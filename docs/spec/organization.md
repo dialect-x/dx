@@ -35,7 +35,9 @@ This manual run creates a temporary build artifact and leaves tags, releases and
    The compiler workflow checks the milestone, builds the package twice and [tests it on Linux amd64, Linux ARM64 and Apple Silicon macOS](self-checks.md#release-checks).
    If GitHub reports that a runner never acquired the job and no steps ran, retry the failed jobs on the same revision.
    If a job fails, preserve the tag and give any code fix a new candidate number.
-   After both workflows pass, push an annotated `vX.Y.Z` tag at the verified candidate commit to repeat the checks and publish.
+   After both workflows pass, push an annotated `vX.Y.Z` tag at the verified candidate commit.
+   The final workflow rebuilds the package and [checks it against the candidate](self-checks.md#checking-the-final-tag).
+   Check the linked candidate run in the job summary or follow all three native checks on the final tag.
    If a final tag fails, keep it fixed and track code changes in a new release milestone.
 5. Compare the public files with the local package using `tools/check-release.sh --latest vX.Y.Z DIRECTORY`.
    The [download check](../../tools/check-release.sh) compares the compiler, archive and both checksums on the versioned and latest routes.

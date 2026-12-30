@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   linux-arm64:
-    if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-rc.')
+    if: needs.verify.outputs.candidate == ''
     needs: verify
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -41,7 +41,7 @@ jobs:
           test "$RUNNER_ARCH" = ARM64
           test "$(uname -sm)" = 'Linux aarch64'
           test "$HOSTTYPE" = aarch64
-          test "$BASH_VERSINFO" -ge 5
+          test "${BASH_VERSINFO[0]}" -ge 5
           type -P sha256sum wasm-tools
           tools/check-release.sh --local release
           tools/seed.sh
@@ -71,7 +71,7 @@ jobs:
         run: bench/portable-tests.sh release
 
   apple-silicon:
-    if: github.event_name == 'push' || !inputs.linux_arm64_only
+    if: needs.verify.outputs.candidate == '' && (github.event_name == 'push' || !inputs.linux_arm64_only)
     needs: verify
     runs-on: macos-26
     timeout-minutes: 30
@@ -166,7 +166,9 @@ jobs:
     timeout-minutes: 30
     outputs:
       linux: ${{ steps.partition.outputs.linux }}
+      candidate: ${{ steps.checked.outputs.candidate }}
     permissions:
+      actions: read
       contents: read
       issues: read
     steps:
@@ -237,6 +239,25 @@ jobs:
           tools/release.sh dx.wasm release
           tools/release.sh dx.wasm "$RUNNER_TEMP/repeat"
           diff -rq release "$RUNNER_TEMP/repeat"
+      - name: Check candidate selection with an offline GitHub fixture
+        env:
+          LINUX_MATRIX: ${{ steps.partition.outputs.linux }}
+        run: bash .github/test-checked-candidate.sh
+      - name: Compare the release with a successful native candidate
+        if: github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-rc.')
+        id: checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX_MATRIX: ${{ steps.partition.outputs.linux }}
+        run: |
+          candidate=$(bash .github/checked-candidate.sh release)
+          if [[ -n $candidate ]]; then
+            [[ $candidate =~ ^[1-9][0-9]*$ ]]
+            echo "Reused native checks from [run $candidate]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$candidate)." >> "$GITHUB_STEP_SUMMARY"
+            echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          else
+            echo 'No matching candidate archive. Running all native checks.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: compiler
@@ -248,7 +269,7 @@ jobs:
           if-no-files-found: error
 
   bootstrap:
-    if: github.event_name == 'push' || !inputs.linux_arm64_only
+    if: needs.verify.outputs.candidate == '' && (github.event_name == 'push' || !inputs.linux_arm64_only)
     needs: verify
     name: bootstrap (${{ matrix.suite }})
     strategy:
@@ -303,8 +324,15 @@ jobs:
           node tests/bootstrap.mjs release/dx.wasm --commands-only "${groups[@]}"
 
   publish:
-    needs: [bootstrap, apple-silicon]
-    if: github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-rc.')
+    needs: [verify, bootstrap, apple-silicon, linux-arm64]
+    # Require native results from all three hosts for this exact build.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      !contains(github.ref_name, '-rc.') && needs.verify.result == 'success' &&
+      ((needs.verify.outputs.candidate == '' && needs.bootstrap.result == 'success' &&
+        needs.apple-silicon.result == 'success' && needs.linux-arm64.result == 'success') ||
+       (needs.verify.outputs.candidate != '' && needs.bootstrap.result == 'skipped' &&
+        needs.apple-silicon.result == 'skipped' && needs.linux-arm64.result == 'skipped'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -97,6 +97,11 @@ Check the logs for a self-build comparison in every emission group because a par
 When changing a group's [platform selection](../../../../tests/command-groups.txt), compare the Bash and Node lists on both a supported and an excluded host.
 Run a supported group with `--native --jobs 2` on both because the runner forwards the worker count after filtering its groups.
 
+On a [final release tag](../../../../docs/spec/self-checks.md#checking-the-final-tag), inspect the verification summary before classifying skipped jobs.
+For reused results, match its run ID to the numbered candidate, check all native jobs on that run and compare both archives against the local package.
+When changing the [GitHub check](../../../../.github/checked-candidate.sh), run the [offline fixture](../../../../.github/test-checked-candidate.sh) with the workflow matrix.
+Reject a changed download even when its archive has a valid digest.
+
 For a cancelled job, [check the runner assignment and steps](../../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
 The general macOS capacity warning can appear on successful jobs too.
 Verify operating system and shell behavior on the target platform with a cold cache.

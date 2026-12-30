@@ -66,7 +66,7 @@ The Linux ARM64 job and the manual macOS rehearsal exercise the same six portabl
 They cover stdin, saved suites, library workspaces, batches, [cached Markdown examples](../../tests/commands/checkout-markdown.sh) and edits in a live session.
 The Linux ARM64 job also reproduces the package, upgrades from the pinned seed and checks native executables, directory grants and [child processes](../../tests/process-host.sh) with the ARM64 Wasmtime SDK.
 Manual rehearsals and numbered candidates run this job.
-The final tag repeats the Linux amd64 and Apple Silicon publication checks.
+The [final tag](#checking-the-final-tag) can reuse these results when the tested files and commit match.
 
 On macOS the rehearsal runs [command fixtures](../../tests/command-groups.txt) that exercise physical paths, closed pipes, long substitutions and empty argument lists under Bash 3.2.
 It also [filters saved tests and checks unsaved buffers](tests.md#unsaved-native-tests) with an explicit compiler.
@@ -97,7 +97,7 @@ It skips other external URLs and examples inside code spans or fences.
 The [download tests](../../tests/release-downloads.sh) exercise the same command with a local GitHub fixture and check that only the selected candidate may have an unpublished tag.
 
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
-Publication requires the Linux Wasm and command suites plus the Apple Silicon installation and execution checks.
+Publication requires the Linux amd64 Wasm and command suites, Linux ARM64 checks and Apple Silicon installation and execution checks.
 For a cancellation before the first step, [check runner availability](../../bench/tests.md#runner-availability) before retrying.
 Both [ARM64 jobs](../../.github/workflows/compiler-release.yml) run `tests/checkout-portable.sh --test --jobs 3` as a separate step.
 This blocks Node, npm and npx for discovery, compilation and execution of the full checkout suite.
@@ -123,6 +123,26 @@ The native checks use the [pinned Wasmtime C API SDK](../../.github/wasmtime-c-a
 The download retries failed transfers up to three times, including connection resets.
 A checksum mismatch stops the job before extraction.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
+
+### Checking the final tag
+
+The final tag rebuilds the compiler, checks the roadmap and packages the tools twice.
+The [candidate check](../../.github/checked-candidate.sh) looks for the most recent numbered candidate of the same version on the same commit.
+It checks the repository and workflow, resolves the candidate tag and verifies every required [GitHub job](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run).
+The candidate must have completed its native suites successfully and skipped publication.
+
+The check downloads the candidate's [compiler archive](https://docs.github.com/en/rest/actions/artifacts#list-workflow-run-artifacts) by ID.
+It verifies the ZIP digest, requires exactly four names and compares each file byte for byte with the final build.
+On a match, the verification summary links to the candidate run.
+The native jobs then appear as skipped on the final tag and the publisher uses the newly built files.
+
+If no matching successful run or usable artifact is available, the workflow schedules fresh checks on all three hosts.
+A moved candidate tag, an incomplete set of jobs or a file mismatch stops the workflow.
+A [local fixture](../../.github/test-checked-candidate.sh) exercises these decisions without a token.
+Numbered candidates and manual rehearsals always schedule their own native checks.
+
+### Checking the installed archive
+
 Run `tests/release.sh release` in a checkout of the release tag with its four downloads in `release/`.
 The [archive test](../../tests/release.sh) blocks Node, npm and npx throughout the rehearsal on both Linux architectures with Bash 5 and Apple Silicon macOS with Apple's Bash.
 It checks both published digests and the release channel before running two independent checks.
