@@ -82,6 +82,7 @@ If only the direct check fails, inspect its namespace in `tools/standalone.mjs` 
 When a command depends on time or child processes, compare both builds with identical deterministic hosts as in the `time` example.
 Build the initial command with `./dx build` and run it through Wasmtime to avoid a dependency on the native C SDK.
 Run `tools/release.sh FILE.wasm NEW_DIRECTORY` on a Linux host with GNU tar and gzip to build the seed and toolchain assets.
+For releases from v0.39.0, [build the editor downloads](../../../../../docs/spec/self-checks.md#editor-downloads) in the same directory before comparing all eight files.
 After adding packaged examples or tools, run `bash tests/release-downloads.sh DIRECTORY` to check the archive members against the expected files before the upgrade tests.
 Check the actual archive with `tests/release.sh DIRECTORY --native` before publishing.
 When a test reads a new fixture format, include it in the clean bootstrap copy and verify with `node tests/bootstrap.mjs FILE.wasm --candidate --native`.
@@ -91,7 +92,7 @@ Keep commands that check WIT or build components in the native groups where `was
 Keep routine commits untagged.
 Rehearse locally before pushing a `vX.Y.Z-rc.N` tag for the [hosted checks](../../../../../.github/workflows/compiler-release.yml).
 After all three native jobs and the grammar pass, push the final version tag at the verified commit.
-Follow the [release checklist](../../../../../docs/spec/organization.md#publishing-a-milestone) and keep the package until `tools/check-release.sh --latest VERSION DIRECTORY` verifies the public downloads.
+Follow the [release checklist](../../../../../docs/spec/organization.md#publishing-a-milestone) and keep the package until `tools/check-release.sh --with-editor --latest VERSION DIRECTORY` verifies the public downloads.
 Run `tools/check-milestones.sh` after closing the corresponding GitHub milestone.
 
 Keep the compiler and library sources unchanged until the run finishes.

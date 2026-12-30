@@ -57,7 +57,7 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
-The check also compares each published commit and all four file digests with the [download records](../../releases/downloads.txt).
+The check also compares each published commit and all file digests with the [download records](../../releases/downloads.txt).
 The [latest installer](https://github.com/dialect-x/dx/releases/latest) must serve the highest version marked `Released`.
 The check skips historical releases and prereleases when comparing versions.
 

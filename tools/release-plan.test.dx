@@ -141,6 +141,46 @@
 (fn saved-row [(tag text/T)] text/T
   (text/format tag " " (digits "a") " " (digits "b") " " (digits "c") " " (digits "d") " " (digits "e")))
 
+(fn editor-assets [] text/T
+  (text/format "dx-lsp.tar.gz,dx-lsp.tar.gz.sha256,dx-tools.tar.gz,dx-tools.tar.gz.sha256,"
+    "dx.vsix,dx.vsix.sha256,dx.wasm,dx.wasm.sha256"))
+
+(test "editor downloads are mandatory from v0.39.0 and absent from earlier releases"
+  (let/* [
+    (released (lambda [(tag text/T) (files text/T)]
+      (result/is-ok (release-plan/check
+        (text/format "| " tag " | [Editor](one) | [Released](https://github.com/dialect-x/dx/releases/tag/" tag ") |\n")
+        (text/format tag "\ttag\n" tag "\tlatest\n" tag "\tmilestone\tclosed\tone\n" tag "\trelease\t" files "\n") "" ""))))]
+    (and
+      (released "v0.38.9" (assets))
+      (! (released "v0.38.9" (editor-assets)))
+      (! (released "v0.39.0" (assets)))
+      (released "v0.39.0" (editor-assets))
+      (released "v1.0.0" (editor-assets))
+      (! (released "v0.39.1" (text/replace (editor-assets) "dx.vsix," "")))
+      (! (released "v0.39.1" (text/replace (editor-assets) "dx-lsp.tar.gz.sha256," ""))))))
+
+(test "an editor release keeps the installer columns and pins all eight files"
+  (let/* [
+    (tag "v0.39.0")
+    (files (text/format tag "\trelease\t" (editor-assets) "\n"))
+    (entries (text/format files tag "\tcommit\t" (digits "a") "\n"
+      tag "\tdigests\t" (digits "1") "\t" (digits "2") "\t" (digits "b") "\t" (digits "c")
+      "\t" (digits "3") "\t" (digits "4") "\t" (digits "d") "\t" (digits "e") "\n"))
+    (saved (text/format (saved-row tag) " " (digits "1") " " (digits "2") " " (digits "3") " " (digits "4")))
+    (wrong (lambda [(part text/T)]
+      (result/is-err (release-plan/check-downloads (text/replace entries (digits part) (digits "f")) saved ""))))]
+    (and
+      (match (release-plan/check-downloads entries "" tag)
+        ((Ok row) (text/= row saved))
+        (_ false))
+      (result/is-ok (release-plan/check-downloads entries saved ""))
+      (result/is-err (release-plan/check-downloads (text/format files (downloads tag)) "" tag))
+      (wrong "1")
+      (wrong "2")
+      (wrong "3")
+      (wrong "4"))))
+
 (test "the commit, both files and both checksum files stay fixed across releases"
   (let/* [
     (inventory (text/format (history) (downloads "v0.4.0")))

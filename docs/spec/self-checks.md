@@ -128,6 +128,26 @@ The download retries failed transfers up to three times, including connection re
 A checksum mismatch stops the job before extraction.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 
+### Editor downloads
+
+Starting with v0.39.0, the release directory includes `dx.vsix`, `dx-lsp.tar.gz` and a matching `.sha256` file for each.
+The compiler and CLI archive still build independently.
+With Node.js 26 on Linux, run these commands from a clean checkout after [building the CLI package](../../.claude/skills/dx-compiler/references/migration/bootstrap.md).
+
+```sh
+npm ci --prefix plugins/vscode --ignore-scripts --no-fund --no-audit
+bash plugins/vscode/release.sh release
+tools/check-release.sh --with-editor --local release
+```
+
+The [packaging script](../../plugins/vscode/release.sh) tests the editor and the extracted server before adding files.
+It refuses to overwrite an earlier build.
+Run `bash plugins/vscode/release.sh --check release` on the second machine to compare the complete downloads and checksums.
+The verification job builds on Linux amd64 and the Linux ARM64 job repeats the build.
+The latter also [runs VS Code](../../.github/test-vscode.sh) in desktop and web extension hosts.
+Tagged builds exercise Test Explorer with the candidate's own tool archive.
+A [manual editor preview](../../.github/workflows/vscode.yml) exercises the same hosts without running the compiler release suites.
+
 ### Checking the final tag
 
 The final tag rebuilds the compiler, checks the roadmap and packages the tools twice.
@@ -136,7 +156,7 @@ It checks the repository and workflow, resolves the candidate tag and verifies e
 The candidate must have completed its native suites successfully and skipped publication.
 
 The check downloads the candidate's [compiler archive](https://docs.github.com/en/rest/actions/artifacts#list-workflow-run-artifacts) by ID.
-It verifies the ZIP digest, requires exactly four names and compares each file byte for byte with the final build.
+It verifies the ZIP digest, requires exactly eight names and compares each file byte for byte with the final build.
 On a match, the verification summary links to the candidate run.
 The native jobs then appear as skipped on the final tag and the publisher uses the newly built files.
 
@@ -147,7 +167,8 @@ Numbered candidates and manual rehearsals always schedule their own native check
 
 ### Checking the installed archive
 
-Run `tests/release.sh release` in a checkout of the release tag with its four downloads in `release/`.
+Run `tests/release.sh release` in a checkout of the release tag with the four CLI downloads in `release/`.
+The test accepts the additional editor downloads and runs without an editor installation.
 The [archive test](../../tests/release.sh) blocks Node, npm and npx throughout the rehearsal on both Linux architectures with Bash 5 and Apple Silicon macOS with Apple's Bash.
 It checks both published digests and the release channel before running two independent checks.
 The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
@@ -291,8 +312,8 @@ The project worker can then exercise the installed tools and reset its cache wit
 Running `bash tests/release-project.sh release` directly keeps all three tests in the project check.
 Run `tests/release-node.sh release --native` to include the reference comparisons on Linux amd64 with the Wasmtime C API installed.
 The project check covers source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
-The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
-The [download check](../../tools/check-release.sh) compares all four public files with the tested package on both the tagged and latest routes.
+The workflow publishes `dx-tools.tar.gz`, `dx.wasm`, `dx.vsix`, `dx-lsp.tar.gz` and their SHA-256 files.
+The [download check](../../tools/check-release.sh) compares all eight public files with the tested package on both the tagged and latest routes.
 If publication succeeded and download verification failed, retry the failed job to check the existing release.
 Downloads from the latest release channel check `dx.wasm.sha256` before execution.
 The [bootstrap test](../../tests/bootstrap.mjs) requires that candidate to reproduce its own bytes.

@@ -28,6 +28,7 @@ This manual run creates a temporary build artifact and leaves tags, releases and
    Use the GitHub CLI with read access to run `tools/check-milestones.sh --candidate vX.Y.Z`.
    This allows one pending release and reports older version tags without public files.
 3. Rehearse [packaging and clean bootstrap](../../.claude/skills/dx-compiler/references/migration/bootstrap.md) locally and keep the verified package for comparison.
+   For v0.39.0 and later, [add the editor downloads](self-checks.md#editor-downloads) to the release directory.
    Check an upgrade from the previous published toolchain with `tests/release.sh --from-seed DIRECTORY` while that release is still pinned.
    Fetch the destination, review the final commit and push an annotated `vX.Y.Z-rc.N` tag pointing at that exact revision.
 4. Follow the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) workflows.
@@ -39,24 +40,27 @@ This manual run creates a temporary build artifact and leaves tags, releases and
    The final workflow rebuilds the package and [checks it against the candidate](self-checks.md#checking-the-final-tag).
    Check the linked candidate run in the job summary or follow all three native checks on the final tag.
    If a final tag fails, keep it fixed and track code changes in a new release milestone.
-5. Compare the public files with the local package using `tools/check-release.sh --latest vX.Y.Z DIRECTORY`.
-   The [download check](../../tools/check-release.sh) compares the compiler, archive and both checksums on the versioned and latest routes.
+5. Compare the public files with the local package using `tools/check-release.sh --with-editor --latest vX.Y.Z DIRECTORY`.
+   The [download check](../../tools/check-release.sh) compares every file with the versioned and latest routes.
+   Omit `--with-editor` for releases through v0.38.0.
    Omit `--latest` to verify a historical version or a prerelease.
    After the comparison succeeds, run `tools/check-milestones.sh --record vX.Y.Z >> releases/downloads.txt` once.
-   Check the new row against the tag and the SHA-256 sums of your four local files.
+   Check the new row against the tag and the SHA-256 sums of all local release files.
 6. Close the GitHub milestone after verifying publication.
    Link the download from the roadmap as `Released`, `Historical release` or `Prerelease` and run `tools/check-milestones.sh` without a candidate.
    Verify a clean rebuild from the public compiler before changing the [seed version and digest](../../tools/seed.txt) together.
    Return `tools/version.txt` to `unreleased` for development and check that a newly packaged launcher prints only the compiler digest.
 
-The [download records](../../releases/downloads.txt) list the version, full commit ID and SHA-256 digests of the four files in name order.
-The digest columns cover `dx-tools.tar.gz`, `dx-tools.tar.gz.sha256`, `dx.wasm` and `dx.wasm.sha256`.
+The [download records](../../releases/downloads.txt) list the version, full commit ID and SHA-256 digests of the published files.
+The first four digest columns always cover `dx-tools.tar.gz`, `dx-tools.tar.gz.sha256`, `dx.wasm` and `dx.wasm.sha256`.
+Starting with v0.39.0, append the digests of `dx-lsp.tar.gz`, `dx-lsp.tar.gz.sha256`, `dx.vsix` and `dx.vsix.sha256`.
+This preserves the columns used to check upgrades from the installed toolchain.
 The milestone check compares the saved values with GitHub's tag targets and upload metadata on every run.
 If a record changes, compare the public files and the original local package before updating the roadmap.
 
 ## Repository and website
 
-When changing download locations, verify the original tag object and all release files, including both checksums.
+When changing download locations, verify the original tag object and all release files, including the checksum files.
 Exercise [release tests](../../tests/release.sh) and rebuild a fresh checkout from the public download before retiring the old location.
 
 [dialect-x/pkg](https://github.com/dialect-x/pkg) maintains the reusable packages previously developed under `pkg/`.

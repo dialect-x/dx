@@ -43,7 +43,7 @@ jobs:
           test "$HOSTTYPE" = aarch64
           test "${BASH_VERSINFO[0]}" -ge 5
           type -P sha256sum wasm-tools
-          tools/check-release.sh --local release
+          tools/check-release.sh --with-editor --local release
           tools/seed.sh
       - name: Check the portable checkout without Node
         run: tests/checkout-portable.sh --compiler lib/dx.wasm
@@ -73,6 +73,12 @@ jobs:
       - name: Compare installed test workers on Linux ARM64
         if: github.event_name == 'workflow_dispatch'
         run: bench/portable-tests.sh release
+      - name: Compare independent editor builds on Linux ARM64
+        run: |
+          npm ci --prefix plugins/vscode --ignore-scripts --no-fund --no-audit
+          bash plugins/vscode/release.sh --check release
+      - name: Test the VSIX in desktop and web extension hosts
+        run: bash .github/test-vscode.sh
 
   apple-silicon:
     if: needs.verify.outputs.candidate == '' && (github.event_name == 'push' || !inputs.linux_arm64_only)
@@ -249,6 +255,11 @@ jobs:
           tools/release.sh dx.wasm release
           tools/release.sh dx.wasm "$RUNNER_TEMP/repeat"
           diff -rq release "$RUNNER_TEMP/repeat"
+      - name: Package the VS Code extension and standalone language server
+        run: |
+          npm ci --prefix plugins/vscode --ignore-scripts --no-fund --no-audit
+          bash plugins/vscode/release.sh release
+          tools/check-release.sh --with-editor --local release
       - name: Check candidate selection with an offline GitHub fixture
         env:
           LINUX_MATRIX: ${{ steps.partition.outputs.linux }}
@@ -276,6 +287,10 @@ jobs:
             release/dx.wasm.sha256
             release/dx-tools.tar.gz
             release/dx-tools.tar.gz.sha256
+            release/dx-lsp.tar.gz
+            release/dx-lsp.tar.gz.sha256
+            release/dx.vsix
+            release/dx.vsix.sha256
           if-no-files-found: error
 
   bootstrap:
@@ -357,18 +372,19 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: compiler
-      - name: Publish the verified compiler
+      - name: Publish the verified compiler and editor downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
+          source/tools/check-release.sh --with-editor --local .
           # A retry after publication only needs to check the existing downloads.
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent 2>/dev/null; then
             exit 0
           fi
           gh release create "$GITHUB_REF_NAME" dx.wasm dx.wasm.sha256 \
             dx-tools.tar.gz dx-tools.tar.gz.sha256 \
+            dx-lsp.tar.gz dx-lsp.tar.gz.sha256 dx.vsix dx.vsix.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file "source/releases/$GITHUB_REF_NAME.md" \
             --title "dX $GITHUB_REF_NAME"
       - name: Compare public downloads with the tested package
-        run: source/tools/check-release.sh --latest "$GITHUB_REF_NAME" .
+        run: source/tools/check-release.sh --with-editor --latest "$GITHUB_REF_NAME" .

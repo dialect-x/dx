@@ -105,6 +105,35 @@ done
 missing=download/v1.2.3/dx.wasm reject 22 v1.2.3 "$package"
 missing=latest/download/dx-tools.tar.gz reject 22 --latest v1.2.3 "$package"
 
+# Use a separate fixture so the CLI package can still be tested with only its own files.
+(
+  mkdir editors
+  for file in "${files[@]}"; do cp "$package/$file" editors/; done
+  package=$PWD/editors
+  reject 1 --with-editor --local "$package"
+  for file in dx-lsp.tar.gz dx.vsix; do
+    echo "$file" > "$package/$file"
+    (
+      cd "$package"
+      if type -P sha256sum >/dev/null; then sha256sum "$file"
+      else shasum -a 256 "$file"
+      fi
+    ) > "$package/$file.sha256"
+    files+=("$file" "$file.sha256")
+  done
+  : >| requests
+  "$check" --with-editor --latest v1.2.3 "$package" >/dev/null
+  printf 'download/v1.2.3/%s\n' "${files[@]}" >| expected
+  printf 'latest/download/%s\n' "${files[@]}" >> expected
+  cmp requests expected
+  corrupt=download/v1.2.3/dx.vsix reject 1 --with-editor --latest v1.2.3 "$package"
+  corrupt=latest/download/dx-lsp.tar.gz reject 1 --with-editor --latest v1.2.3 "$package"
+  missing=latest/download/dx.vsix.sha256 reject 22 --with-editor --latest v1.2.3 "$package"
+  echo wrong >> "$package/dx-lsp.tar.gz"
+  reject 1 --with-editor --local "$package"
+  grep -Fq 'Invalid local checksum for dx-lsp.tar.gz' err
+)
+
 # Even a pair of valid checksums can describe two different compilers.
 mkdir 'wrong package'
 cp "$package"/dx-tools.tar.gz{,.sha256} 'wrong package/'
@@ -188,54 +217,58 @@ set -eu
 [[ $1 == api ]] || exit 1
 case $2 in
   */tags\?*)
-    printf 'v1.2.3\ttag\nv1.2.4\ttag\n'
-    printf 'v1.2.3\tcommit\t%064d\nv1.2.4\tcommit\t%064d\n' "${target:-1}" 2 ;;
+    printf 'v0.38.0\ttag\nv0.39.0\ttag\n'
+    printf 'v0.38.0\tcommit\t%064d\nv0.39.0\tcommit\t%064d\n' "${target:-1}" 2 ;;
   */releases\?*)
-    for tag in v1.2.3 ${published-}; do
-      printf '%s\trelease\tdx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256\n' "$tag"
-      printf '%s\tdigests\t%064d\t%064d\t%064d\t%064d\n' "$tag" 3 4 5 "${checksum:-6}"
-    done ;;
-  */releases/latest) printf '%s\tlatest\n' "${published:-v1.2.3}" ;;
-  */milestones\?*) printf 'v1.2.3\tmilestone\tclosed\tone\nv1.2.4\tmilestone\topen\ttwo\n' ;;
+    printf 'v0.38.0\trelease\tdx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256\n'
+    printf 'v0.38.0\tdigests\t%064d\t%064d\t%064d\t%064d\n' 3 4 5 "${checksum:-6}"
+    if [[ -n ${published-} ]]; then
+      printf '%s\trelease\tdx-lsp.tar.gz,dx-lsp.tar.gz.sha256,dx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.vsix,dx.vsix.sha256,dx.wasm,dx.wasm.sha256\n' "$published"
+      printf '%s\tdigests\t%064d\t%064d\t%064d\t%064d\t%064d\t%064d\t%064d\t%064d\n' "$published" 7 8 3 4 9 "${editor:-10}" 5 6
+    fi ;;
+  */releases/latest) printf '%s\tlatest\n' "${published:-v0.38.0}" ;;
+  */milestones\?*) printf 'v0.38.0\tmilestone\tclosed\tone\nv0.39.0\tmilestone\topen\ttwo\n' ;;
   *) exit 90 ;;
 esac
 GH
 chmod +x dx bin/gh
 cat > docs/spec/milestones.md <<'MD'
-| v1.2.3 | [Commands](one) | [Released](https://github.com/dialect-x/dx/releases/tag/v1.2.3) |
-| v1.2.4 | [Tools](two) | [Next release](#v124-release-milestone) |
-## v1.2.4 release milestone
+| v0.38.0 | [Commands](one) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.38.0) |
+| v0.39.0 | [Tools](two) | [Next release](#v0390-release-milestone) |
+## v0.39.0 release milestone
 MD
-printf '# dX v1.2.4\n\nCheck the tools.\n' > releases/v1.2.4.md
-printf 'v1.2.3 %064d %064d %064d %064d %064d\n' 1 3 4 5 6 > releases/downloads.txt
+printf '# dX v0.39.0\n\nCheck the tools.\n' > releases/v0.39.0.md
+printf 'v0.38.0 %064d %064d %064d %064d %064d\n' 1 3 4 5 6 > releases/downloads.txt
 check=$work/tools/check-milestones.sh
 printf '%s\n' unreleased > tools/version.txt
-reject 1 --candidate v1.2.4
-grep -Fxq 'v1.2.4 does not match tools/version.txt' err
-printf '%s\n' v1.2.3 >| tools/version.txt
-reject 1 --candidate v1.2.4
-grep -Fxq 'v1.2.4 does not match tools/version.txt' err
-printf '%s\n' v1.2.4 >| tools/version.txt
-"$check" --candidate v1.2.4 | grep -Fxq 'Release milestones agree with GitHub'
+reject 1 --candidate v0.39.0
+grep -Fxq 'v0.39.0 does not match tools/version.txt' err
+printf '%s\n' v0.38.0 >| tools/version.txt
+reject 1 --candidate v0.39.0
+grep -Fxq 'v0.39.0 does not match tools/version.txt' err
+printf '%s\n' v0.39.0 >| tools/version.txt
+"$check" --candidate v0.39.0 | grep -Fxq 'Release milestones agree with GitHub'
 reject 1
-grep -Fxq 'v1.2.4 has a tag without a public release' err
-reject 1 --record v1.2.4
-grep -Fxq 'v1.2.4 has no new public downloads to record' err
-target=7 reject 1 --candidate v1.2.4
-grep -Fxq 'v1.2.3 has a changed commit or download' err
-checksum=8 reject 1 --candidate v1.2.4
-grep -Fxq 'v1.2.3 has a changed commit or download' err
-export published=v1.2.4
-printf 'v1.2.4 %064d %064d %064d %064d %064d\n' 2 3 4 5 6 > expected-row
+grep -Fxq 'v0.39.0 has a tag without a public release' err
+reject 1 --record v0.39.0
+grep -Fxq 'v0.39.0 has no new public downloads to record' err
+target=7 reject 1 --candidate v0.39.0
+grep -Fxq 'v0.38.0 has a changed commit or download' err
+checksum=8 reject 1 --candidate v0.39.0
+grep -Fxq 'v0.38.0 has a changed commit or download' err
+export published=v0.39.0
+printf 'v0.39.0 %064d %064d %064d %064d %064d %064d %064d %064d %064d\n' 2 3 4 5 6 7 8 9 10 > expected-row
 printf '%s' "$(cat releases/downloads.txt)" > truncated
 mv truncated releases/downloads.txt
-reject 1 --record v1.2.4
+reject 1 --record v0.39.0
 grep -Fxq 'Expected a final newline in releases/downloads.txt' err
 [[ ! -s out ]] || exit 1
 printf '\n' >> releases/downloads.txt
-"$check" --record v1.2.4 > new-row
+"$check" --record v0.39.0 > new-row
 cmp new-row expected-row
 cat new-row >> releases/downloads.txt
-"$check" --candidate v1.2.4 | grep -Fxq 'Release milestones agree with GitHub'
-reject 1 --record v1.2.4
-grep -Fxq 'v1.2.4 has no new public downloads to record' err
+editor=11 reject 1 --candidate v0.39.0
+grep -Fxq 'v0.39.0 has a changed commit or download' err
+"$check" --candidate v0.39.0 | grep -Fxq 'Release milestones agree with GitHub'
+reject 1 --record v0.39.0
+grep -Fxq 'v0.39.0 has no new public downloads to record' err

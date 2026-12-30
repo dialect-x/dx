@@ -38,6 +38,18 @@
 (fn require [(ok bool/T) (tag text/T) (message text/T)] (result/T unit/T text/T)
   (if ok (variant _ Ok ()) (raise (text/format tag " " message))))
 
+; Lists the exact upload names in the order returned by the release inventory.
+(fn assets [(tag text/T)] (result/T text/T text/T)
+  (let/* [
+    (version (try/result (version-of tag)))
+    (first (try/result (version-of "v0.39.0")))
+    (tools "dx-tools.tar.gz,dx-tools.tar.gz.sha256")
+    (command "dx.wasm,dx.wasm.sha256")]
+    (variant _ Ok
+      (match (semver/compare version first)
+        ((Less) (text/format tools "," command))
+        (_ (text/format "dx-lsp.tar.gz,dx-lsp.tar.gz.sha256," tools ",dx.vsix,dx.vsix.sha256," command))))))
+
 ; A candidate can still link to the checklist while its public files are being verified.
 (fn check-delivery [(tag text/T) (cell text/T) (current bool/T) (relative order/T)
   (releases (array/T text/T))] (result/T unit/T text/T)
@@ -46,7 +58,7 @@
     (planned (text/ends-with cell (text/format "](#" (text/replace tag "." "") "-release-milestone)")))
     (historical (text/= cell (text/format "[Historical release" url)))
     (latest (match relative ((Equal) true) (_ false)))
-    (assets "dx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256")]
+    (names (try/result (assets tag)))]
     (match releases
       ((:array)
         (require (and planned (! latest)) tag "needs a link to its release criteria"))
@@ -55,8 +67,8 @@
           (preview (text/starts-with line (text/format tag "\tprerelease\t")))
           (kind (if preview "prerelease" "release"))
           (label (if preview "[Prerelease" "[Released"))
-          (_ (try/result (require (text/= line (text/format tag "\t" kind "\t" assets))
-            tag "needs the compiler, tool archive and both checksums")))
+          (_ (try/result (require (text/= line (text/format tag "\t" kind "\t" names))
+            tag (text/format "requires the files " names))))
           (_ (try/result (require (! (and latest (or preview historical)))
             tag "must stay off the latest channel")))
           (_ (try/result (require (or preview historical (and current planned)
@@ -141,16 +153,22 @@
     (commit (try/result (metadata entries tag "commit")))
     (_ (try/result (require (is-sha256 commit) tag "needs a full commit ID")))
     (digests (text/split (try/result (metadata entries tag "digests")) "\t"))
-    (_ (try/result (require (and (= (array/length digests) 4) (array/all digests is-sha256))
-      tag "needs four SHA-256 digests")))]
-    (variant _ Ok (text/format tag " " commit " " (text/join digests " ")))))
+    (names (text/split (try/result (assets tag)) ","))
+    (_ (try/result (require (and (= (array/length digests) (array/length names)) (array/all digests is-sha256))
+      tag "needs a SHA-256 digest for every download")))
+    ; The installer reads the archive from column three and the compiler from column five.
+    (ordered (match digests
+      ((:array lsp lsp-sum tools tools-sum vsix vsix-sum command command-sum)
+        (array/literal _ tools tools-sum command command-sum lsp lsp-sum vsix vsix-sum))
+      (_ digests)))]
+    (variant _ Ok (text/format tag " " commit " " (text/join ordered " ")))))
 
 (fn published-tag [(line text/T)] bool/T
   (match (text/split line "\t")
     ((:array tag (:or "release" "prerelease") _) (is-tag tag))
     (_ false)))
 
-; Compares every public tag target and its four asset digests with the saved downloads.
+; Compares every public tag target and its asset digests with the saved downloads.
 ; Returns the missing candidate row after publication or empty text if the record is complete.
 (export/fn check-downloads [(inventory text/T) (saved text/T) (candidate text/T)] (result/T text/T text/T)
   (let/* [

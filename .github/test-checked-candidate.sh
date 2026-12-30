@@ -11,7 +11,8 @@ export GITHUB_REPOSITORY=sample/project GITHUB_REF_NAME=v1.2.3
 export GITHUB_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 export LINUX_MATRIX=${LINUX_MATRIX:?}
 mkdir bin release
-for file in dx-tools.tar.gz dx-tools.tar.gz.sha256 dx.wasm dx.wasm.sha256; do
+for file in dx-tools.tar.gz dx-tools.tar.gz.sha256 dx.wasm dx.wasm.sha256 \
+  dx-lsp.tar.gz dx-lsp.tar.gz.sha256 dx.vsix dx.vsix.sha256; do
   printf '%s\n' "$file" >"release/$file"
 done
 zip -q -j compiler.zip release/*
@@ -61,6 +62,13 @@ trial reject '.jobs.jobs[1].conclusion = "skipped"'
 trial reject '.jobs.jobs[2].name = "verify"'
 trial reject '.jobs.jobs[0].run_id = 45'
 trial reject '.artifacts.artifacts[0].digest = "sha256:" + ("0" * 64)'
-printf 'different\n' >>release/dx.wasm
-trial reject .
+for file in dx.wasm dx-tools.tar.gz dx.vsix dx.vsix.sha256 dx-lsp.tar.gz dx-lsp.tar.gz.sha256; do
+  printf 'different\n' >>"release/$file"
+  trial reject .
+  printf '%s\n' "$file" >|"release/$file"
+done
+# A valid ZIP digest with only the legacy downloads cannot prove the editor build.
+zip -q -d compiler.zip dx-lsp.tar.gz dx-lsp.tar.gz.sha256 dx.vsix dx.vsix.sha256
+digest=$(sha256sum compiler.zip | cut -d' ' -f1)
+trial reject ".artifacts.artifacts[0].digest = \"sha256:$digest\""
 echo "Candidate archive checks passed"

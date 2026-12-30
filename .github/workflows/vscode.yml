@@ -30,23 +30,13 @@ jobs:
           wasmtime run -W gc=y,function-references=y,tail-call=y --dir support::. "$RUNNER_TEMP/vendor.wasm" check
           ./dx test compiler/editor.test.dx support/editor-protocol.test.dx support/vendor/lsp support/vendor/tar
       - name: Build and test both hosts
-        working-directory: plugins/vscode
         run: |
-          npm ci --ignore-scripts --no-fund --no-audit
-          npm run package
+          npm ci --prefix plugins/vscode --ignore-scripts --no-fund --no-audit
+          mkdir "$RUNNER_TEMP/preview"
+          bash plugins/vscode/release.sh "$RUNNER_TEMP/preview"
+          (cd "$RUNNER_TEMP/preview" && sha256sum --check dx-lsp.tar.gz.sha256 dx.vsix.sha256)
       - name: Test the VSIX in desktop and web extension hosts
-        working-directory: plugins/vscode
-        run: |
-          mkdir "$RUNNER_TEMP/editor"
-          curl -fsSL --retry 2 https://update.code.visualstudio.com/1.110.0/linux-arm64/stable -o "$RUNNER_TEMP/editor.tar.gz"
-          echo "c50066e334b10c67800aaf3fc6422f25b16b5b4bc8060223fd357854487494ef  $RUNNER_TEMP/editor.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/editor.tar.gz" -C "$RUNNER_TEMP/editor" --strip-components=1
-          export CODE_BIN="$RUNNER_TEMP/editor/code" DX_VSIX="$PWD/dx.vsix"
-          # The temporary distribution has no system-installed Electron sandbox helper.
-          xvfb-run -a dbus-run-session -- bash tests/editor.sh desktop --no-sandbox
-          xvfb-run -a dbus-run-session -- bash tests/editor.sh web --no-sandbox
-          xvfb-run -a dbus-run-session -- bash tests/editor.sh desktop --testing --no-sandbox
-          xvfb-run -a dbus-run-session -- bash tests/editor.sh web --testing --no-sandbox
+        run: bash .github/test-vscode.sh
       - uses: actions/upload-artifact@v7
         with:
           path: plugins/vscode/dx.vsix

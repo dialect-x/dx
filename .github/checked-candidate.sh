@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints a candidate run ID only after its native checks and all four release files match.
+# Prints a candidate run ID only after its native checks and all eight release files match.
 set -euCo pipefail
 unset CDPATH
 source "${BASH_SOURCE[0]%/*}/../tools/scratch.sh"
@@ -60,10 +60,11 @@ IFS=$'\t' read -r artifact digest <<<"$record"
 [[ $artifact =~ ^[1-9][0-9]*$ && $digest =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 gh api "$api/artifacts/$artifact/zip" >"$work/compiler.zip"
 printf '%s  %s\n' "${digest#sha256:}" "$work/compiler.zip" | sha256sum --check --quiet - >&2
-files=(dx-tools.tar.gz dx-tools.tar.gz.sha256 dx.wasm dx.wasm.sha256)
+files=(dx-lsp.tar.gz dx-lsp.tar.gz.sha256 dx-tools.tar.gz dx-tools.tar.gz.sha256
+  dx.vsix dx.vsix.sha256 dx.wasm dx.wasm.sha256)
 unzip -Z1 "$work/compiler.zip" | LC_ALL=C sort | cmp - <(printf '%s\n' "${files[@]}") >&2
 for file in "${files[@]}"; do
   unzip -p "$work/compiler.zip" "$file" | cmp - "$package/$file" >&2
 done
-printf 'Verified all native checks and four identical files from %s (run %s).\n' "$branch" "$run" >&2
+printf 'Verified all native checks and eight identical files from %s (run %s).\n' "$branch" "$run" >&2
 printf '%s\n' "$run"
