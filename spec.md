@@ -216,6 +216,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
+Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.
+A file change affects its reviewed inventory even when the public declarations stay the same.
+Next, unpack one direct dependency offline and build a native host from its verified source files.
+
 The [v0.30.0 milestone](docs/spec/milestones.md#v0300-release-milestone) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.
 The [exchange check](tests/commands/component-choices.sh) runs one client with dX and WebAssembly providers and rejects a change in case order.
@@ -223,7 +227,6 @@ Run [`dx example shipping demo`](docs/guide/typed-errors.md) to try the same cli
 The [upgrade check](docs/spec/self-checks.md#release-checks) widens an error payload in a proposed lock.
 It verifies that the client rejects the changed contract offline and runs the original binary with a replacement provider.
 With dX v0.30.0 or later, `dx deps --wit` accepts `--dependency`, `--candidate` and `--target` [in any order](docs/spec/components.md#previewing-a-clients-wit-dependencies) before the operation.
-Next, check the packaged example and the installed upgrade on all three native hosts.
 
 The [v0.29.0 release](releases/v0.29.0.md) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
 Define [portable records](docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.

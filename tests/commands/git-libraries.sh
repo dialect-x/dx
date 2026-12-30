@@ -48,8 +48,12 @@ exercise() (
   cp ../source "$lib/src/value.dx"
   printf %s '(import "example.json" :as example)' > "$lib/src/unused.dx"
   printf ignored > "$lib/README"
+  mkdir -p "$lib/share/include"
+  printf '#define VALUE 42\r\n' > "$lib/share/include/greeting.h"
+  printf '\xff' > "$lib/share/unlisted.wit"
   first=$(snapshot)
   printf %s '(export/fn get-message [] text/T "new")' > "$lib/src/value.dx"
+  printf '#define VALUE 43\r\n' > "$lib/share/include/greeting.h"
   second=$(snapshot)
   printf 'broken worktree' > "$lib/src/value.dx"
   printf %s '(import std/cli) (import n/api) (fn main [] unit/T (cli/println (api/message)))' > main.dx
@@ -111,7 +115,7 @@ assert lock['roots']['n'] == 'messages'
 assert pin['commit'] == sys.argv[1]
 assert re.fullmatch('[a-f0-9]{64}', pin['digest'])
 assert pin['files'] == sorted(['host/compact/provider.json', 'host/default/provider.json',
-                               'lib.dx', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2],
+                               'lib.dx', 'share/include/greeting.h', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2],
                                'wit/api.wit', 'wit/app.wit'])
 cache = pathlib.Path('_build/dx-deps') / pin['digest']
 lines = ''.join(f"{hashlib.sha256((cache / name).read_bytes()).hexdigest()}  {name}\n" for name in pin['files'])
@@ -126,6 +130,8 @@ PY
   cmp ../data "$cached/$settings"
   cmp "$lib/wit/api.wit" "$cached/wit/api.wit"
   cmp "$lib/wit/app.wit" "$cached/wit/app.wit"
+  printf '#define VALUE 42\r\n' | cmp - "$cached/share/include/greeting.h"
+  test ! -e "$cached/share/unlisted.wit"
   test ! -e "$cached/wit/examples/ignored.wit"
   cmp "$lib/host/default/provider.json" "$cached/host/default/provider.json"
   test ! -e "$cached/host/default/build.json"
@@ -247,6 +253,11 @@ MD
   reject 'wit/app.wit' deps
   cp "$lib.offline/wit/app.wit" "$cached/wit/app.wit"
 
+  # Warm builds must still verify shared files that the dX code does not read.
+  printf edited > "$cached/share/include/greeting.h"
+  reject 'differs from dx.lock' run "$entry"
+  reject 'differs from dx.lock' check "$entry"
+  printf '#define VALUE 42\r\n' > "$cached/share/include/greeting.h"
   # The full snapshot includes unused sources and imported data.
   printf changed > "$cached/src/unused.dx"
   reject 'differs from dx.lock' run "$entry"
@@ -295,7 +306,7 @@ PY
   check 0 check --candidate "../second-$format" "$entry"
   # Only the exposed namespace in src contributes to the API, even when an internal export changes.
   check 0 deps --json --compare-lock ../original --candidate - --api < "../second-$format"
-  grep -Fq '"modified":["src/value.dx"],"api":{"exposed":[],"hidden":[],"members":[]}' ../out
+  grep -Fq '"modified":["share/include/greeting.h","src/value.dx"],"api":{"exposed":[],"hidden":[],"members":[]}' ../out
   cp ../out ../api-review
   printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' |
     check 0 deps --compare-lock - --candidate "../second-$format" --api
@@ -345,7 +356,7 @@ PY
   cp dx.lock ../updated
   python3 -I -c 'import json, sys
 assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
-    "host/compact/provider.json", "host/default/provider.json", "lib.dx",
+    "host/compact/provider.json", "host/default/provider.json", "lib.dx", "share/include/greeting.h",
     "src/api.dx", "src/unused.dx", "src/value.dx", "wit/api.wit", "wit/app.wit"]' < dx.lock
   printf %s '(library "app")' > lib.dx
   reject 'stale dx.lock' deps
@@ -368,6 +379,18 @@ assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
   cmp ../updated dx.lock
   mv "../public-$format" "$lib/src/api.dx"
   cp ../source "$lib/src/value.dx"
+  printf '\xff' > "$lib/share/include/greeting.h"
+  revision=$(snapshot)
+  plan "$revision"
+  reject 'Invalid Git UTF-8' fetch
+  cmp ../updated dx.lock
+  rm "$lib/share/include/greeting.h"
+  ln -s ../../src/api.dx "$lib/share/include/greeting.h"
+  revision=$(snapshot)
+  plan "$revision"
+  reject 'Unsupported Git source entry "share/include/greeting.h"' fetch
+  cmp ../updated dx.lock
+  rm "$lib/share/include/greeting.h"
   rm "$lib/$settings"
   revision=$(snapshot)
   plan "$revision"

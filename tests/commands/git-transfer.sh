@@ -11,7 +11,9 @@ second='../second app'
 # Two revisions of a reader use the same data, including its original UTF-8 and CRLF bytes.
 fixture_git -C ../shared init -q
 echo '(library "shared" (expose api))' > ../shared/lib.dx
-printf '(export/fn value [] text/T "🍎")\r\n' > ../shared/api.dx
+mkdir ../shared/share
+printf '{"label":"🍎"}\r\n' > ../shared/share/fruit.json
+printf '(import "share/fruit.json" :as fruit) (export/fn value [] text/T (fruit/label))\r\n' > ../shared/api.dx
 fixture_git -C ../shared add .
 fixture_git -C ../shared commit -qm Shared
 shared=$(fixture_git -C ../shared rev-parse HEAD)
@@ -38,10 +40,14 @@ total=0
 for path in "$cache"/* "$second/$cache"/*; do
   if [[ -d "$cache/${path##*/}" && -d "$second/$cache/${path##*/}" ]]; then shared_dir=${path##*/}; fi
   total=$((total + $(cat "$path"/*.dx | wc -c)))
+  if [[ -e $path/share/fruit.json ]]; then
+    cmp "$path/share/fruit.json" ../shared/share/fruit.json
+    total=$((total + $(wc -c < "$path/share/fruit.json")))
+  fi
 done
-unique=$((total - $(cat "$cache/$shared_dir"/*.dx | wc -c)))
+unique=$((total - $(cat "$cache/$shared_dir"/*.dx "$cache/$shared_dir/share/fruit.json" | wc -c)))
 check 0 fetch --locked --plan . "$second"
-grep -Fq '"requested":{"snapshots":4,"files":8,"bytes":'"$total"'},"transfer":{"snapshots":3,"files":6,"bytes":'"$unique"'}' ../out
+grep -Fq '"requested":{"snapshots":4,"files":10,"bytes":'"$total"'},"transfer":{"snapshots":3,"files":7,"bytes":'"$unique"'}' ../out
 grep -Fq '"path":"../second app","name":"app"' ../out
 cp ../out ../plan
 check 0 fetch --workspace .. --locked --plan . "$second"
@@ -118,9 +124,9 @@ reject() {
   [[ ! -s ../out && ! -e ../refused ]]
   if compgen -G '../.dx-export-*'; then exit 1; fi
 }
-echo broken > "$second/$cache/$shared_dir/api.dx"
+echo broken > "$second/$cache/$shared_dir/share/fruit.json"
 reject 'content differs from dx.lock'
-cp "$cache/$shared_dir/api.dx" "$second/$cache/$shared_dir/api.dx"
+cp "$cache/$shared_dir/share/fruit.json" "$second/$cache/$shared_dir/share/fruit.json"
 sed 's/(allow-git "..\/shared")//' "$second/lib.dx" > ../no-grant
 mv ../no-grant "$second/lib.dx"
 reject 'not allowed by root'

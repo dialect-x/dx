@@ -265,12 +265,14 @@
 (test "unsafe, unsorted and duplicate inventory paths fail before manifest parsing"
   (and (invalid (array/literal text/T "../api.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "../other.wit") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "share/.Git/config") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "share/../outside") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx" "api.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx" "lib.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx") "content differs from dx.lock")))
 
 (test "locked WIT files must be direct children of directories declared by the package"
-  (array/all (array/literal text/T "other.wit" "wit/deps/api.wit") (lambda [name]
+  (array/all (array/literal text/T "other.wit" "wit/deps/api.wit" "share/api.wit") (lambda [name]
     (let/* [
       (load (lambda [(path text/T)] (result/T text/T text/T)
         (variant _ Ok (if (text/= path "provider/lib.dx") "(library \"provider\")" "package demo:api@1.0.0;"))))

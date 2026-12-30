@@ -300,12 +300,14 @@ To select a different package, add a repository-relative directory as the third 
     (git "../packages" "0123456789abcdef0123456789abcdef01234567" "pkg/numbers")))
 ```
 
-The snapshot includes that manifest, the package's committed `.dx` files, its declared WIT files, its `host/<id>/provider.json` manifests and data files imported by exposed namespaces or their local dependencies.
+The snapshot includes that manifest, the package's committed `.dx` files, its declared WIT files, its `host/<id>/provider.json` manifests, [shared text](../../../../../docs/spec/dependencies.md#sharing-source-files-with-other-tools) and data files imported by exposed namespaces or their local dependencies.
 All selected files must be regular UTF-8 files.
+On the development checkout, place portable sources for other tools under `share/` beside `lib.dx`.
+The snapshot includes these files recursively while `.wit` files still follow their declared directories.
 Each provider’s [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV tables](../../../../../docs/spec/csv-imports.md) are private and use its own source directory.
 Other files stay out of the snapshot.
 
-If a pinned commit already contained `wit/*.wit` files when you created a lock without them, fetching that same commit now reports a different digest.
+If a pinned commit already contained shared files or `wit/*.wit` files when you created a lock without them, fetching that same commit now reports a different digest.
 Keep the old lock for comparison and regenerate `dx.lock` with `dx fetch` in a clean copy without the old lock.
 Check that the repositories, commits and dependency bindings agree and that only the expected inventories and digests changed.
 Use the reviewed lock and run `dx fetch --locked` to install the snapshots.

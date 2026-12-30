@@ -251,8 +251,8 @@ When the root grants access only through `allow-git`, the first request fixes a 
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 When offline verification cannot read a listed file or reproduce the inventory digest, the error identifies the cache path and the library key from `dx.lock`.
 The key is quoted as JSON and stays the same across dependency nicknames.
-Each snapshot contains the provider's `lib.dx`, its dX sources, its declared WIT files, its provider manifests and the private data files imported from exposed namespaces or their local dependencies.
-The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects all `.dx` files, direct `.wit` children of `wit/` and files at `host/<id>/provider.json` before requesting their blobs.
+Each snapshot contains the provider's `lib.dx`, its dX sources, its declared WIT files, its provider manifests, [shared text files](#sharing-source-files-with-other-tools) and the private data files imported from exposed namespaces or their local dependencies.
+The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects all `.dx` files, shared files, direct `.wit` children of `wit/` and files at `host/<id>/provider.json` before requesting their blobs.
 Consecutive packages from the same fetch job share a parsed listing, including the second pass for data and WIT files.
 The fetcher retains only the most recent listing.
 When paths are ordered by dX text comparison, binary search narrows the selection to the requested directory.
@@ -282,6 +282,25 @@ When two fetches install the same digest, both use the winning directory and ver
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.
 A locked fetch skips publication and needs write access only to the dependency cache inside the project.
+
+### Sharing source files with other tools
+
+On the development checkout, put portable UTF-8 files such as C headers, runtime sources or templates in `share/` next to the package's `lib.dx`.
+This works with a package at the root of a repository or in any [package directory](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries).
+For example, a package in `tools/binding` can ship `tools/binding/share/include/types.h` even when its dX sources live under `tools/binding/src`.
+The lock records `share/include/types.h`.
+
+Fetch includes regular files recursively and keeps their paths and bytes.
+It rejects links and invalid UTF-8.
+A shared JSON or CSV file imported by an exposed module appears once.
+Files ending in `.wit` still require a declared WIT directory.
+Putting a file in `share/` neither exposes a dX namespace nor runs a build step.
+Keep [target-specific builds](providers.md#publishing-artifacts-for-a-pinned-dependency) separate.
+
+Use [`--compare-lock FILE --files`](#finding-modified-files) to review a changed header and [`--locked --export`](#exporting-reviewed-snapshots) to send the files offline.
+If an older lock omitted shared files already present in that commit, a new fetch will report a digest mismatch.
+Keep the accepted lock and generate a proposal with `dx fetch --print-lock` in a clean copy without the old lock.
+Review the added paths and digest before [accepting the proposal](#accepting-a-reviewed-lock).
 
 ### Preparing a candidate lock
 
@@ -379,7 +398,7 @@ An existing directory, file or link at that name prevents publication.
 
 The [compiler](../../compiler/fetch.dx) checks the entire dependency graph and its repository grants before writing any packages.
 The exported directory has one subdirectory per selected digest.
-It includes the locked sources, imported data, WIT files and provider manifests.
+It includes the locked sources, shared files, imported data, WIT files and provider manifests.
 It omits unrelated revisions, unlisted files, editable libraries, build products and the project’s own files.
 The receiving project supplies its own reviewed `lib.dx` and `dx.lock`.
 

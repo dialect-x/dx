@@ -118,7 +118,7 @@
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (bound (with data {git pins dependencies (array/literal manifest/Dependency)}))
     (extra (array/filter (library/data-files bound (lambda [name] (apply load (path/join dir name))))
-      (lambda [file] (! (git-tree/provider-path file)))))
+      (lambda [file] (! (git-tree/source-path file)))))
     (wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))
     (_ (set/remove wit "wit"))
     (selected (if (or (> (array/length extra) 0) (> (set/size wit) 0))

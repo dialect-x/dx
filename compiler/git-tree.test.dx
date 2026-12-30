@@ -41,6 +41,22 @@
     (! (git-tree/source-path "wit/nested/x.wit"))
     (git-tree/source-path "wit/nested/x.dx")))
 
+(test "shared text belongs to the selected package and retains its relative path"
+  (let tree (text/format (row "a/lib.dx") (row "a/share/api.h") (row "a/share/lang/🌱 file")
+    (row "a/share/table.json") (row "a/shared/api.h") (row "a/src/share/api.h") (row "b/share/other.h"))
+    (match (select-blobs tree 40 (array/literal text/T) :directory "a")
+      ((Ok (:array {path "lib.dx"} {path "share/api.h"} {path "share/lang/🌱 file"} {path "share/table.json"})) true)
+      (_ false))))
+
+(test "shared text never selects undeclared WIT files or non-regular entries"
+  (let tree (text/format (row "lib.dx") (row "share/api.wit") (row "share/sub/api.wit"))
+    (and
+      (match (sources tree) ((Ok (:array {path "lib.dx"})) true) (_ false))
+      (array/all (array/literal _ "120000" "160000") (lambda [mode]
+        (result/is-err (sources (text/format tree (row "share/header.h" mode))))))
+      (array/all (array/literal _ "share/.git/config" "share/../file" "share//x")
+        (lambda [name] (result/is-err (sources (text/format tree (row name)))))))))
+
 (test "the source pass takes only direct WIT files from the root package"
   (let tree (text/format (row "lib.dx") (row "wit/api.wit") (row "wit/widget world.wit")
     (row "wit/deps/theme.wit") (row "wit/example.WIT") (row "other.wit") (row "src/wit/x.wit"))
