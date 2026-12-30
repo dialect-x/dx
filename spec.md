@@ -222,13 +222,17 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.37.0 milestone](docs/spec/milestones.md#v0370-release-milestone) follows an interactive application from a browser to Wasmtime.
-Use `./dx example dusk harbor` to copy [Dusk Ferry](docs/guide/installation.md#play-dusk-ferry) into a new workspace.
+The [v0.38.0 milestone](docs/spec/milestones.md#v0380-release-milestone) follows a command from an empty directory to a portable Wasm build.
+Next, select the only command in a project, test a proposed change and compare the result with an explicit target.
+Keep the [argument declarations](docs/guide/cli.md) shared by help, completion and execution.
+
+With [v0.37.0](releases/v0.37.0.md), run `dx` in a terminal for the REPL or use `dx --help` for a command overview.
+Use `dx upgrade` or `dx update` to refresh a managed installation.
+[Install the bundled skill](docs/guide/installation.md#install-the-dx-skill) for one project or your account.
+Use `dx example dusk harbor` to copy [Dusk Ferry](docs/guide/installation.md#play-dusk-ferry) into a new workspace.
 Record a voyage with either pilot and replay the same decisions on both hosts.
 The [standalone applications](https://github.com/dialect-x/app) and their tests have their own repository.
 When [updating from v0.36.0](docs/guide/installation.md#upgrading-from-v0360), use [examples](examples/README.md) for the built-in commands and [fixtures](tests/fixtures) for compiler tests.
-Run `./dx` in a terminal for the REPL or use `./dx --help` for a command overview.
-Next, verify the editable workspace after a toolchain upgrade on all three native platforms.
 
 In [v0.36.0](https://github.com/dialect-x/dx/releases/tag/v0.36.0), run a bounded loopback service and client on each native host.
 Copy the [editable service](docs/guide/rpc.md#relay-file-changes-to-local-workers) with `dx example service relay`.

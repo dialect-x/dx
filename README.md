@@ -11,7 +11,8 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash
 ```
 
-Try `dx eval '(+ 20 22)'` and run `dx upgrade` to update dX.
+Run `dx` in a terminal, try `(+ 20 22)` and press Ctrl-D to exit.
+Use `dx --help` to list commands and `dx upgrade` (also `dx update`) to update dX.
 On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime) if Wasmtime is missing.
 
 [Review the installer](install.sh) · [Requirements and manual installation](docs/guide/installation.md) · [Another command named dx](docs/guide/installation.md#keep-another-dx-command)
@@ -20,7 +21,7 @@ On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/f
 
 ## Coding agents
 
-Run one command from your project with dX v0.37.0 or a current checkout.
+Run one command from your project with dX v0.37.0 or later.
 
 | Agent | This project | All your projects |
 | --- | --- | --- |
@@ -90,7 +91,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.36.0.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.37.0.
+[Play Dusk Ferry offline](releases/v0.37.0.md) and replay the same voyage in Wasmtime.
 [Retry a failed check](releases/v0.36.0.md) on an editable service with independent test and lint workers.
 [Preview and install a dependency update](releases/v0.35.0.md) while keeping the original files available for comparison.
 [Use a dX record in Wasm](releases/v0.34.0.md) and swap the provider without recompiling the client.

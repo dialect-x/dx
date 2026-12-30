@@ -51,7 +51,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.34.0 | [Reuse dX library types in a replaceable Wasm interface](https://github.com/dialect-x/dx/milestone/43) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.34.0) |
 | v0.35.0 | [Prepare and accept a complete package update](https://github.com/dialect-x/dx/milestone/44) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.35.0) |
 | v0.36.0 | [Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.36.0) |
-| v0.37.0 | [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46) | [Next release](#v0370-release-milestone) |
+| v0.37.0 | [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.37.0) |
+| v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Next release](#v0380-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -685,6 +686,7 @@ The public compiler reproduced both interfaces, all evaluation helpers and the c
 ## v0.37.0 release milestone
 
 [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46).
+[Play Dusk Ferry](../../releases/v0.37.0.md) and try the installed commands.
 Steer a ferry in an offline page, exchange recordings with Wasmtime and change the pilot without changing the simulation.
 
 - Keep the voyage state and controls in dX and verify both wins and missed deadlines.
@@ -697,6 +699,27 @@ Steer a ferry in an offline page, exchange recordings with Wasmtime and change t
 - Open a terminal session with `dx`, keep piped input explicit and provide readable help, installation diagnostics and [agent skill setup](../guide/installation.md#install-the-dx-skill).
 - Ship an [editable application](../guide/installation.md#play-dusk-ferry) with its browser host, source dependencies and WIT files.
   Build the offline page and replay a recording without Node or Git after an upgrade from v0.36.0 on all three native platforms.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52770322014) at `159379fdc` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The two pilots finished on ticks 625 and 629 in both hosts.
+The [release](https://github.com/dialect-x/dx/actions/runs/52772966714) reused the native checks after matching the revision and all four files.
+The public compiler reproduced the command, adapter, 70 evaluator helpers and archive.
+
+## v0.38.0 release milestone
+
+[Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47).
+Start with an editable command, check an argument change before saving it and give someone a portable program that only needs Wasmtime.
+
+- Copy a project with typed arguments, help and tests into a new directory using the installed tools offline.
+  Keep an existing project intact when the destination is occupied.
+- Use `dx check .`, `dx run .` and `dx build .` for a single command.
+  List ambiguous commands and preserve workspace limits, explicit target selection and existing output on failure.
+- Catch a regression with the project's tests before writing an edit.
+  Check that a valid change updates help, completion and execution together.
+- Compare source execution with a portable Wasm command in a separate directory.
+  Check arguments, output, error status and completion without the original project or compiler.
+- Measure repeated checks and builds on a real application and compare default and named targets after edits.
+  Repeat the installed walkthrough after upgrading from v0.37.0 on both native Linux architectures and Apple Silicon macOS without Git, Node or a native SDK.
 
 ## v0.5.1 release milestone
 
