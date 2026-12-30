@@ -1,0 +1,212 @@
+(import library)
+(import library-input)
+(import lock-change)
+(import manifest)
+(import pin-edit)
+(import std/array)
+(import std/cli)
+(import std/equal)
+(import std/iter)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Keeps the exact project declaration and distinguishes a missing lock from an empty file.
+(export/struct Files [(manifest text/T) (lock (option/T text/T))])
+
+(fn same-manifest [(a Files) (b Files)] bool/T
+  (text/= (get a manifest) (get b manifest)))
+
+(fn same-lock [(a Files) (b Files)] bool/T
+  (equal/same (get a lock) (get b lock)))
+
+; Rejects any edit since the review began, including whitespace and changes in lock presence.
+(export/fn unchanged [(base Files) (live Files)] (result/T unit/T text/T)
+  (do
+    (if (! (same-manifest base live)) (raise "Project lib.dx changed since the update began") ())
+    (if (! (same-lock base live)) (raise "Project dx.lock changed since the update began") ())
+    (variant _ Ok ())))
+
+(fn input [(grant i32/T) (file text/T) (label text/T)] (result/T (option/T text/T) text/T)
+  (match (cli/inspect-at grant file)
+    ((Err 44) (variant _ Ok (variant _ None)))
+    ((Ok {kind (File) :links}) :when (i64/= links (i64/from-i32 1))
+      (let data (try/result (cli/read-file-text-at grant file :follow false)
+        :map-error (lambda [why] (text/format label file ": " (library-input/read-error why))))
+        (variant _ Ok (variant _ Some data))))
+    (_ (raise (text/format label file ": expected a regular file without links")))))
+
+(fn read [(grant i32/T) (dir text/T) (label text/T)] (result/T Files text/T)
+  (let/* [
+    (file (path/resolve dir "lib.dx"))
+    (manifest (try/result (result/of-option (try/result (input grant file label))
+      (text/format label file ": missing lib.dx"))))
+    (lock (try/result (input grant (path/resolve dir "dx.lock") label)))]
+    (variant _ Ok (new Files manifest lock))))
+
+(fn encode [(data text/T)] (result/T byte-array/T text/T)
+  (result/map-error (utf8/encode data) (lambda [_] "Invalid UTF-8 in package update")))
+
+(fn copy [(dir text/T) (files Files)] (result/T unit/T text/T)
+  (do
+    (try/result (cli/replace-file-at 4 (path/resolve dir "lib.dx") (try/result (encode (get files manifest))))
+      :map-error (lambda [why] (text/format "Cannot copy lib.dx: " why)))
+    (match (get files lock)
+      ((None) (variant _ Ok ()))
+      ((Some lock)
+        (result/map-error (cli/replace-file-at 4 (path/resolve dir "dx.lock") (try/result (encode lock)))
+          (lambda [why] (text/format "Cannot copy dx.lock: " why)))))))
+
+; Copies the project and an independent baseline into an empty staging directory on grant four.
+(export/fn prepare [(dir text/T) (pins (array/T text/T))] (result/T unit/T text/T)
+  (let/* [
+    (files (try/result (read 3 dir "Project ")))
+    (draft (if (= (array/length pins) 0) files
+      (with files {manifest (try/result (pin-edit/rewrite (get files manifest) dir pins))})))]
+    (do
+      (match (cli/read-directory-at 4 ".")
+        ((Ok (:array)) ())
+        (_ (raise "Expected an empty staging directory for --prepare-update")))
+      (try/result (cli/create-directory-at 4 "base")
+        :map-error (lambda [code] (text/format "Cannot create update base (errno " code ")")))
+      (try/result (copy "base" files))
+      (copy "." draft))))
+
+; Names the operations that can affect live files after both replacements have been staged.
+(export/enum Step (Manifest) (InstallLock) (RemoveLock) (RestoreManifest))
+
+; Publishes the lock last and restores the previous declaration on a failed second operation.
+(export/fn publish [(before Files) (after Files) (perform (-> Step (result/T unit/T text/T)))]
+  (result/T unit/T text/T)
+  (let manifest (! (same-manifest before after))
+    (do
+      (if manifest (try/result (apply perform (variant _ Manifest))) ())
+      (if (same-lock before after) (return (variant _ Ok ())) ())
+      (match (apply perform (if (option/is-some (get after lock)) (variant _ InstallLock) (variant _ RemoveLock)))
+        ((Err why) :when manifest
+          (match (apply perform (variant _ RestoreManifest))
+            ((Ok _) (raise why))
+            ((Err extra) (raise (text/format why "\n" extra "\nRestore lib.dx from the update's base/lib.dx before continuing")))))
+        ((:as _ result) result)))))
+
+(fn write [(file text/T) (data text/T)] (result/T unit/T text/T)
+  (result/map-error (cli/write-file file (try/result (encode data)))
+    (lambda [code] (text/format "Cannot stage " file " (errno " code ")"))))
+
+(fn move [(from text/T) (to text/T)] (result/T unit/T text/T)
+  (result/map-error (cli/rename from to)
+    (lambda [code] (text/format "Cannot rename " from " to " to " (errno " code ")"))))
+
+(fn install [(dir text/T) (stage text/T) (base Files) (candidate Files)] (result/T unit/T text/T)
+  (let/* [
+    (manifest (path/resolve dir "lib.dx"))
+    (lock (path/resolve dir "dx.lock"))
+    (previous (path/resolve stage "previous"))
+    (next (path/resolve stage "manifest"))
+    (pins (path/resolve stage "lock"))]
+    (do
+      (if (! (same-manifest base candidate))
+        (do
+          (try/result (write next (get candidate manifest)))
+          (if (! (same-lock base candidate)) (try/result (write previous (get base manifest))) ())) ())
+      (match (get candidate lock)
+        ((Some data) :when (! (same-lock base candidate)) (try/result (write pins data)))
+        (_ ()))
+      (try/result (confirm dir base candidate))
+      (publish base candidate (lambda [step]
+        (match step
+          ((Manifest) (move next manifest))
+          ((InstallLock) (move pins lock))
+          ((RemoveLock) (result/map-error (cli/unlink lock)
+            (lambda [code] (text/format "Cannot remove " lock " (errno " code ")"))))
+          ((RestoreManifest) (move previous manifest))))))))
+
+(fn cleanup [(stage text/T)] (result/T unit/T text/T)
+  (do
+    (try/result (array/try-for-each (array/literal text/T "previous" "manifest" "lock")
+      (lambda [(name text/T)] (result/T unit/T text/T)
+        (match (cli/unlink (path/resolve stage name))
+          ((:or (Ok _) (Err 44)) (variant _ Ok ()))
+          ((Err code) (raise (text/format "Cannot clean " stage "/" name " (errno " code ")")))))))
+    (result/map-error (cli/remove-directory stage)
+      (lambda [code] (text/format "Cannot remove " stage " (errno " code ")")))))
+
+(fn baseline [(dir text/T)] (result/T Files text/T)
+  (let/* [
+    (project (try/result (cli/inspect dir) :map-error (lambda [_] "Cannot inspect the project directory")))
+    (review (try/result (cli/inspect-at 4 ".") :map-error (lambda [_] "Cannot inspect the update directory")))
+    (_ (if (cli/same-file project review) (raise "Expected an update directory separate from the project") ()))
+    (_ (match (cli/inspect-at 4 "base")
+      ((Ok (:as {kind (Directory)} original))
+        (if (cli/same-file project original) (raise "Expected an update base separate from the project") ()))
+      (_ (raise "Expected a base directory from --prepare-update"))))
+    (base (try/result (read 4 "base" "Update ")))
+    (_ (try/result (unchanged base (try/result (read 3 dir "Project ")))))]
+    (variant _ Ok base)))
+
+; Rechecks both ends after Git, graph validation and any lengthy staging operations.
+(fn confirm [(dir text/T) (base Files) (draft Files)] (result/T unit/T text/T)
+  (let/* [
+    (_ (try/result (unchanged base (try/result (baseline dir)))))
+    (current (try/result (read 4 "." "Update ")))]
+    (if (and (same-manifest draft current) (same-lock draft current))
+      (variant _ Ok ())
+      (raise "Update files changed during review"))))
+
+(fn verify [(dir text/T) (candidate Files)] (result/T unit/T text/T)
+  (let/* [
+    (load (library-input/manifest-reader dir (variant _ Some (get candidate manifest))
+      (lambda [path] (result/map-error (cli/read-file-text path) library-input/read-error))))
+    (_ (try/result (library/resolve dir load (get candidate lock))))]
+    (variant _ Ok ())))
+
+(fn write-lock [(old (option/T text/T)) (next (option/T text/T))] (result/T unit/T text/T)
+  (if (equal/same old next) (variant _ Ok ())
+    (match next
+      ((None) (result/map-error (cli/unlink-at 4 "dx.lock")
+        (lambda [code] (text/format "Cannot remove update dx.lock (errno " code ")"))))
+      ((Some data) (result/map-error (cli/replace-file-at 4 "dx.lock" (try/result (encode data)))
+        (lambda [why] (text/format "Cannot save update dx.lock: " why)))))))
+
+; Resolves an approved declaration and publishes only the verified lock in the review directory.
+(export/fn resolve [(dir text/T)
+  (fetch (-> manifest/T (option/T text/T) (result/T text/T text/T)))] (result/T unit/T text/T)
+  (let/* [
+    (base (try/result (baseline dir)))
+    (draft (try/result (read 4 "." "Update ")))
+    (root (try/result (manifest/read (get draft manifest) :directory dir)
+      :map-error (lambda [why] (manifest/diagnostic "update lib.dx" why))))
+    (next (if (= (array/length (get root git)) 0) (variant option/T None)
+      (variant _ Some (try/result (apply fetch root (get base lock))))))
+    (_ (try/result (verify dir (with draft {lock next}))))
+    (_ (try/result (confirm dir base draft)))]
+    (write-lock (get draft lock) next)))
+
+; Specifies how long the consumer must have known each changed pin.
+(export/struct Minimum [(age text/T) (at text/T)])
+
+(fn wait-for-pins [(base Files) (candidate Files) (minimum Minimum)] (result/T unit/T text/T)
+  (let lines (iter/map (cli/stdin-lines) (lambda [line]
+    (result/map-error line (lambda [why] (text/format "pin observation history: " (library-input/read-error why))))))
+    (lock-change/require-age (get base lock) (get candidate lock) (get minimum age) (get minimum at) lines)))
+
+; Checks the proposed graph and optional observation history before changing either file.
+(export/fn accept [(dir text/T) (minimum (option/T Minimum) :optional)] (result/T unit/T text/T)
+  (let/* [
+    (base (try/result (baseline dir)))
+    (candidate (try/result (read 4 "." "Update ")))
+    (_ (try/result (verify dir candidate)))
+    (_ (match minimum
+      ((Some rule) (try/result (wait-for-pins base candidate rule)))
+      ((None) ())))
+    (stage (path/resolve dir ".dx-update"))
+    (_ (try/result (cli/create-directory stage)
+      :map-error (lambda [code] (text/format "Cannot reserve " stage " (errno " code ")"))))
+    (result (install dir stage base candidate))]
+    (match (cleanup stage)
+      ((Ok _) result)
+      ((Err why) (match result
+        ((Ok _) (raise (text/format "Update installed. " why)))
+        ((Err problem) (raise (text/format problem "\n" why))))))))

@@ -3,6 +3,7 @@
 (import lock-change)
 (import source)
 (import std/array)
+(import std/iter)
 (import std/json)
 (import std/map)
 (import std/option)
@@ -24,7 +25,7 @@
   (doc "\"dep\":\"library\"" (text/format "\"library\":" item)))
 
 (fn delta [(left text/T) (right text/T) (json bool/T :default true)] text/T
-  (match (lock-change/report left (variant _ Some right) json) ((Ok output) output) (_ "")))
+  (match (lock-change/report (variant _ Some left) (variant _ Some right) json) ((Ok output) output) (_ "")))
 
 (test "snapshot selection accepts only digests from a complete earlier graph"
   (let/* [
@@ -50,8 +51,27 @@
     (and (text/= (delta left reordered) "{\"format\":\"dx-lock-changes-v1\",\"packages\":[],\"bindings\":[]}")
       (text/= (delta left right false) "(lock-changes)"))))
 
+(test "the first dependency and an explicit empty baseline give the same comparison"
+  (let/* [
+    (next (single (entry "repo")))
+    (empty (doc "" ""))]
+    (match (lock-change/report (variant _ None) (variant _ Some next) true)
+      ((Ok report) (and (text/= report (delta empty next)) (text/contains report "\"before\":null")))
+      (_ false))))
+
+(test "the first pin needs an observation and a removal can proceed without one"
+  (let/* [
+    (next (variant option/T Some (single (entry "repo"))))
+    (at "2026-12-04T00:00:00Z")
+    (rows (array/literal (result/T text/T text/T)))]
+    (and
+      (result/is-err (lock-change/require-age (variant _ None) next "2d" at (iter/of-array rows)))
+      (result/is-ok (lock-change/require-age next next "2d" at (iter/of-array rows)))
+      (result/is-ok (lock-change/require-age next (variant _ None) "2d" at (iter/of-array rows)))
+      (result/is-err (lock-change/require-age (variant _ Some "") next "2d" at (iter/of-array rows))))))
+
 (test "the last dependency can be removed without a current lock"
-  (match (lock-change/report (single (entry "repo")) (variant _ None) true)
+  (match (lock-change/report (variant _ Some (single (entry "repo"))) (variant _ None) true)
     ((Ok report)
       (and (text/contains report "\"after\":null,\"added\":[],\"removed\":[\"lib.dx\"]")
         (text/contains report "\"owner\":null,\"nickname\":\"dep\",\"before\":\"library\",\"after\":null")))
@@ -103,7 +123,7 @@
       "\n  (binding \"right\" \"model\" (before \"leaf\") (after \"left\")))"))))
 
 (fn rejects [(raw text/T) (why text/T)] bool/T
-  (match (lock-change/report raw (variant _ None) true)
+  (match (lock-change/report (variant _ Some raw) (variant _ None) true)
     ((Err message) (and (text/starts-with message "baseline dx.lock: ") (text/contains message why)))
     (_ false)))
 
@@ -116,7 +136,7 @@
       (rejects (text/replace valid "\"version\":2" "\"version\":2,\"unknown\":true") "extra")
       (rejects (text/replace valid "\"dep\":" "\"dep\":\"library\",\"dep\":") "invalid")
       (rejects bad "repeated")
-      (match (lock-change/report valid (variant _ Some bad) false)
+      (match (lock-change/report (variant _ Some valid) (variant _ Some bad) false)
         ((Err why) (text/starts-with why "current dx.lock: "))
         (_ false)))))
 
@@ -177,7 +197,7 @@
     (manifest (text/format "(library \"app\" (depend dep (git \"repo\" \"" (text/repeat "b" 40) "\")))"))
     (graph (try/result (library/resolve "." (lambda [_] (variant _ Ok manifest)) current :pinned (contents true))))
     (review (new lock-change/FileReview "_build/dx-deps" "." graph read detail))]
-    (lock-change/report baseline current json :files (variant _ Some review))))
+    (lock-change/report (variant _ Some baseline) current json :files (variant _ Some review))))
 
 (test "file review separates added and removed paths from edits to retained names"
   (let before (file-lock false "a")
@@ -206,7 +226,7 @@
     (current (variant (option/T text/T) None))
     (graph (try/result (library/resolve "." (lambda [_] (variant _ Ok "(library \"app\")")) current)))
     (review (new lock-change/FileReview "_build/dx-deps" "." graph read detail))]
-    (lock-change/report baseline current true :files (variant _ Some review))))
+    (lock-change/report (variant _ Some baseline) current true :files (variant _ Some review))))
 
 (test "reviewing a deleted API verifies the old module even when no current package remains"
   (let before (file-lock false "a")

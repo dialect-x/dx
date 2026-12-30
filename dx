@@ -2323,11 +2323,22 @@ dependencies() {
     exit
   fi
   local -a report_options=() restore_from=()
+  local update_action= update_dir=
   local baseline= candidate= observations= export_to= unpack= unpack_mode= fetch_input= input_flag=
   query=deps
   if [[ $mode == fetch ]]; then
     query=fetch
     case ${1-} in
+      --prepare-update|--resolve-update|--accept-update)
+        [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+        update_action=$1
+        update_dir=$2
+        shift 2
+        while [[ $update_action == --prepare-update && ${1-} == --pin ]]; do
+          [[ -n ${2-} && $2 != -* && -n ${3-} && $3 != -* ]] || { usage; exit 2; }
+          report_options+=(--pin "$2" "$3")
+          shift 3
+        done ;;
       --print-lock) query=fetch-print-lock; shift ;;
       --locked)
         query=fetch-locked
@@ -2437,17 +2448,20 @@ dependencies() {
       shift 2
     done
   elif [[ $mode == deps && ${1-} == --compare-lock ]]; then
-    [[ -n ${2-} && ( $2 == - || $2 != -* ) ]] || { usage; exit 2; }
     query=compare-lock${query#deps}
-    baseline=$2
-    shift 2
-    if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
+    shift
+    if [[ ${1-} != --candidate ]]; then
+      [[ -n ${1-} && ( $1 == - || $1 != -* ) ]] || { usage; exit 2; }
+      baseline=$1
+      shift
+      if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
+    fi
   fi
-  if [[ ${1-} == --candidate && ( -n $baseline || $query == deps || $query == deps-json ) ]]; then
+  if [[ ${1-} == --candidate && ( $query == compare-lock* || $query == deps || $query == deps-json ) ]]; then
     [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
     candidate=$2
     shift 2
-    if [[ -z $baseline && ( $# -gt 1 || ${1-} == -* ) ]]; then usage; exit 2; fi
+    if [[ $query != compare-lock* && ( $# -gt 1 || ${1-} == -* ) ]]; then usage; exit 2; fi
   fi
   if [[ -n $candidate && ( $query == fetch-plan || $query == fetch-print-lock ) ]]; then
     readable_manifest "$candidate" || exit 1
@@ -2455,12 +2469,12 @@ dependencies() {
     [[ -z $dx_help_reader ]] || exit 2
     exit 1
   fi
-  if [[ -n $baseline ]]; then
-    if [[ ${1-} == --files || ${1-} == --api ]]; then
+  if [[ $query == compare-lock* || $update_action == --accept-update ]]; then
+    if [[ $query == compare-lock* && ( ${1-} == --files || ${1-} == --api ) ]]; then
       report_options=("$1")
       shift
     fi
-    if [[ ${1-} == --observe-at ]]; then
+    if [[ $query == compare-lock* && ${1-} == --observe-at ]]; then
       [[ -z ${report_options[0]-} && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
       report_options=(--observe-at "$2")
       shift 2
@@ -2476,7 +2490,7 @@ dependencies() {
       fi
     fi
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
-    if [[ $baseline != - && ( ! -f $baseline || ! -r $baseline ) ]]; then
+    if [[ -n $baseline && $baseline != - && ( ! -f $baseline || ! -r $baseline ) ]]; then
       echo 'Expected a readable --compare-lock file or - for stdin.' >&2
       exit 1
     fi
@@ -2730,7 +2744,7 @@ dependencies() {
       else
         cat -- "$candidate" >"$work/proposal/dx.lock"
       fi
-    elif [[ -z $baseline && $candidate != - ]]; then
+    elif [[ $query != compare-lock* && $candidate != - ]]; then
       exec < "$candidate"
     fi
   fi
@@ -2799,22 +2813,28 @@ dependencies() {
   fi
   # Pass only the selected bytes and check every read before starting the comparison.
   if [[ -n $candidate ]]; then report_options=("${inspection[@]}" ${report_options[@]+"${report_options[@]}"}); fi
-  if [[ -n $baseline && ( -n $candidate || -n $observations ) ]]; then
-    [[ -n $work ]] || create_work
-    {
-      cat "$baseline" || exit $?
-      if [[ ${inspection[0]-} == --candidate ]]; then
-        printf '\0' || exit $?
-        cat "$candidate" || exit $?
-      fi
-      if [[ -n $observations ]]; then
-        printf '\0' || exit $?
-        cat "$observations" || exit $?
-      fi
-    } > "$work/lock-review"
-    exec < "$work/lock-review"
-  elif [[ -n $baseline && $baseline != - ]]; then
-    exec < "$baseline"
+  if [[ $query == compare-lock* ]]; then
+    local -a sources=()
+    if [[ -n $baseline ]]; then sources+=("$baseline")
+    else report_options=(--current "${report_options[@]}")
+    fi
+    if [[ ${inspection[0]-} == --candidate ]]; then sources+=("$candidate"); fi
+    if [[ -n $observations ]]; then sources+=("$observations"); fi
+    case ${#sources[@]} in
+      0) exec </dev/null ;;
+      1) if [[ ${sources[0]} != - ]]; then exec < "${sources[0]}"; fi ;;
+      *)
+        [[ -n $work ]] || create_work
+        local file first=1
+        {
+          for file in "${sources[@]}"; do
+            if (( ! first )); then printf '\0' || exit $?; fi
+            cat -- "$file" || exit $?
+            first=0
+          done
+        } > "$work/lock-review"
+        exec < "$work/lock-review" ;;
+    esac
   fi
   local run_module
   if default_manifest_tool "$compiler" dependency-report </dev/null 2>/dev/null; then

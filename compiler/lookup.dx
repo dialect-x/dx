@@ -1653,6 +1653,9 @@
       :when (match query ((:or (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
       (batch entry owner query (array/literal text/T) :manifest-root root
         :registry-filter (if (text/= mode "--affected") (variant _ Affected directories) (variant _ PinGroup directories))))
+    ((:array action :rest options) :when (and (match query ((Fetch) true) (_ false)) (option/is-none owner) (! (get entry block)))
+      (let lines (try/result (fetch/review (option/value-or (get entry entry) ".") action options))
+        (variant _ Ok (variant _ Lines lines))))
     ((:as (:array (:or "--sources" "--candidate" "--proposal") :rest _) options)
       :when (match query ((FetchOffline) true) (_ false))
       (batch entry owner query (array/literal text/T) :fetch-options options))

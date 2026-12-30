@@ -422,6 +422,17 @@ cp ../side-lock "$proposal/dx.lock"
   check 0 deps --workspace .. --json --compare-lock dx.lock --candidate "$proposal" --files \
     --min-age 2d --as-of 2026-12-30T12:00:00Z --observations - . < ../side-history
   cp ../out ../side-files
+  check 0 deps --workspace .. --json --compare-lock --candidate "$proposal" --files \
+    --min-age 2d --as-of 2026-12-30T12:00:00Z --observations - . < ../side-history
+  cmp ../out ../side-files
+  # The update command checks the same transitive pins against the exact reviewed pair.
+  check 0 fetch --prepare-update ../verified
+  cp "$proposal/lib.dx" "$proposal/dx.lock" ../verified/
+  check 1 fetch --accept-update ../verified --min-age 2d \
+    --as-of 2026-12-30T11:59:59Z --observations ../side-history
+  [[ $(grep -c 'Wait until' ../err) == 3 ]]
+  cmp dx.lock ../original
+  cmp lib.dx ../live.dx
   # A proposal removing the last Git dependency omits the lock even with a live one beside the caller.
   mkdir "$proposal/unpinned"
   printf '(library "app")\n' > "$proposal/unpinned/lib.dx"
@@ -449,6 +460,12 @@ review_proposed_lock() (
   grep -Fq 'stale Git dependency' ../err
   check 0 deps --json --compare-lock ../original --candidate - < '../proposed lock'
   mv ../out ../proposed-changes
+  check 0 deps --json --compare-lock --candidate - < '../proposed lock'
+  cmp ../out ../proposed-changes
+  check 0 deps --json --compare-lock --candidate '../proposed lock' --min-age 48h \
+    --as-of 2026-12-30T12:00:00Z --observations - < ../side-history
+  cmp ../out ../proposed-changes
+  check 2 deps --compare-lock --candidate - --min-age 2d --as-of now --observations -
   check 0 deps --compare-lock - --candidate '../proposed lock' --observe-at 2026-12-28T12:00:00Z < ../original
   mv ../out ../proposed-history
   cmp ../side-history ../proposed-history

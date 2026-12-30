@@ -247,7 +247,8 @@ Every request for a given repository and normalized directory must agree on one 
 If the root pins a repository directly, transitive dependencies can use only its explicitly selected revisions.
 When the root grants access only through `allow-git`, the first request fixes a single revision for the repository.
 [Fetching](../../compiler/fetch-graph.dx) and [offline verification](../../compiler/lock.dx) enforce the same constraints.
-`dx fetch --locked` checks the complete version 2 lock without rewriting it.
+`dx fetch --locked` contacts Git to reproduce the complete version 2 lock without rewriting it.
+Use [`dx fetch --locked --plan`](#planning-a-snapshot-transfer) to verify snapshots already on disk without contacting Git.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 When offline verification cannot read a listed file or reproduce the inventory digest, the error identifies the cache path and the library key from `dx.lock`.
 The key is quoted as JSON and stays the same across dependency nicknames.
@@ -420,6 +421,97 @@ This also checks the selected target's adapters with `--check-adapters MODULE` a
 After approval, [install the reviewed bytes](#accepting-a-reviewed-lock) and commit `dx.lock` with `lib.dx`.
 To reject the proposal, restore the accepted manifest.
 See the [shipping example](../guide/package-updates.md#see-the-effect-of-one-edit) for both the review and the first build with the accepted lock.
+
+### Accepting a manifest and lock together
+
+In the development checkout, use `dx fetch --prepare-update DIR [PROJECT]` to start an update without contacting Git.
+Choose a new directory outside the project.
+The command copies `lib.dx` and any `dx.lock` into both `DIR` and `DIR/base`.
+Edit the copies in `DIR` and keep `base` unchanged.
+
+To change an existing direct Git dependency, pass its nickname and the new full commit ID after the destination.
+
+```sh
+dx fetch --prepare-update ../revisions --pin rates "$rates_commit" --pin tax "$tax_commit"
+dx fetch --plan --candidate ../revisions
+```
+
+Each selection updates all aliases of the same repository and normalized package directory.
+Other directories at the same commit stay pinned.
+Use [`--pin-group`](#finding-packages-to-pin-together) to find siblings that need to move together and repeat `--pin` for their direct dependencies.
+The [editor](../../compiler/pin-edit.dx) replaces only the selected commit literals.
+It preserves the paths, comments and formatting, including the spelling of unchanged commit IDs.
+Unknown nicknames, editable dependencies, repeated names, conflicting selections and abbreviated commits fail before creating the destination.
+The proposed lock remains a copy of the original until resolution.
+Review the manifest and the plan before granting access to any repository.
+
+Use the project directory as the root for resolving dependencies, including when you pass `--workspace`.
+
+To change a dependency path by hand instead, start in a project that already has Git dependencies.
+
+```sh
+dx fetch --prepare-update ../update
+# Edit ../update/lib.dx and review the whole file.
+dx fetch --plan --candidate ../update
+```
+
+After approving the repositories and commits, resolve the proposal and check the caller.
+
+```sh
+dx fetch --resolve-update ../update
+dx deps --compare-lock --candidate ../update --api
+dx test --candidate ../update quote.test.dx
+```
+
+Stop if any command fails.
+The comparison starts with an empty graph for the first Git pin.
+Use `dx deps --candidate ../update` to inspect editable dependencies too.
+When removing the last Git pin, `--resolve-update` checks the editable graph and removes the draft lock without contacting Git.
+
+Only `--resolve-update` can fetch from the repositories in the proposed manifest.
+It uses the original lock to check previously pinned content and can add verified snapshots to the project cache.
+It rechecks both the draft and the project after resolution.
+An invalid graph, a changed input or a failed fetch leaves the proposal's previous lock intact.
+The live files and both baseline copies stay unchanged.
+For a [transferred proposal](#sending-a-manifest-with-its-lock), skip this step and use the reviewed bytes and restored snapshots directly.
+
+After review, keep the update directory in trusted storage and pause readers and writers of the project.
+
+```sh
+dx fetch --accept-update ../update
+```
+
+The [compiler](../../compiler/update.dx) compares the live files with the baseline, including whitespace and the presence of the lock.
+It checks the proposed graph against editable dependencies and cached snapshots without contacting Git.
+It checks the baseline again after staging the changes.
+A stale baseline, an invalid graph or an occupied `.dx-update` directory stops the update before publication.
+All three commands require regular files without symbolic or hard links.
+Review the exact contents before acceptance.
+
+To enforce a [waiting period](#checking-the-age-of-git-pins), record the changed pins when you first see them.
+Use an observation file you control and supply both timestamps from the consumer's clock.
+
+```sh
+dx deps --compare-lock --candidate ../update --observe-at "$seen" >> ../observations
+# After at least 48 hours, use this form to accept the update.
+dx fetch --accept-update ../update --min-age 48h --as-of "$now" --observations ../observations
+```
+
+This checks the exact pins being installed against the original lock before writing either project file.
+A missing observation or a short wait blocks installation.
+An unchanged pin, a nickname change or the removal of a pin requires no new observation.
+Omitting `--min-age` skips the waiting period.
+
+The command replaces only changed files, using new file permissions.
+It installs the manifest first and then installs or removes the lock.
+If the second step fails it restores the previous manifest and reports any failure to restore it.
+On success the command prints nothing and retains the update directory.
+
+The two changes use separate filesystem operations.
+After an interruption, keep other commands paused and compare both project files with the update and its `base`.
+Restore both from `base` if the pair is incomplete, including removing `dx.lock` if the original had none.
+Inspect and clear any leftover `.dx-update` before retrying.
+The [update checks](../../tests/commands/git-update.sh) exercise both lock transitions and compare the preview and installed binaries.
 
 ### Accepting a reviewed lock
 
@@ -716,6 +808,12 @@ The [shipping example](../guide/package-updates.md) follows a price change throu
 The launcher reads `FILE` relative to the caller or reads standard input for `-`.
 It passes the bytes to the reporter without granting the file’s parent directory.
 Use the same project root for both revisions so that relative repository names have the same meaning.
+
+In the development checkout, use `dx deps --compare-lock --candidate DIR` to compare the project lock with a proposal directly.
+Omitting the baseline requires `--candidate`.
+An absent project lock means the baseline has no pins.
+An empty or invalid lock still fails.
+The candidate may also be a lock file or `-` on stdin.
 
 Add `--candidate FILE` immediately after the baseline to use a [proposed lock](#preparing-a-candidate-lock) in place of the project’s `dx.lock`.
 The compiler resolves the project against those bytes and compares the same bytes with the baseline.

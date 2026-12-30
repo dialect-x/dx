@@ -5,6 +5,7 @@ command_forms() {
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--compare FILE | --candidate DIR] | --print-lock [--candidate DIR] | --accept-lock FILE] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] (--prepare-update DIR [--pin NICKNAME COMMIT ...] | --resolve-update DIR | --accept-update DIR [--min-age AGE --as-of TIME --observations FILE]) [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [--candidate FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) --candidate FILE [--since-lock FILE] [DIR]'
@@ -12,7 +13,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] [--candidate DIR|FILE|-] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | [--files | --api] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock (FILE [--candidate FILE] | --candidate FILE) [--observe-at TIME | [--files | --api] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --export-stubs [DIR]'
@@ -118,7 +119,12 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --print-lock to fetch and verify packages and print the proposed lock without replacing dx.lock.' \
       'Add --candidate DIR to resolve a trusted DIR/lib.dx relative to the project without editing it.' \
       'Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin.' \
-      'Use --locked to reproduce an existing lock without changing it.' \
+      'Use --prepare-update DIR to copy the project manifest and optional lock into a new directory with a separate base.' \
+      'Repeat --pin NICKNAME COMMIT during preparation to change selected Git dependencies and their aliases.' \
+      'Use --resolve-update DIR to fetch approved pins and update only the proposed lock after verification.' \
+      'Use --accept-update DIR to verify the update offline and install both files if the project still matches that base.' \
+      'Add --min-age AGE --as-of TIME --observations FILE to check changed pins before installing the update.' \
+      'Use --locked to reproduce an existing lock from Git without changing it.' \
       'Use --locked --from SNAPSHOTS to restore missing packages offline.' \
       'Repeat --from to search in order and use the first directory for each snapshot.' \
       'Use --locked --unpack NICKNAME DEST to copy one direct Git dependency into a new directory offline.' \
@@ -147,6 +153,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Repeat --pin-group PACKAGE to list libraries connected by local paths in either direction.' \
       'Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.' \
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
+      'Use --compare-lock --candidate DIR to compare with the project lock or start with no pins if it is absent.' \
       'Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.' \
       'Use --candidate DIR for the graph, --compare-lock or --wit to read a separate lib.dx and its lock.' \
       'Add --files to verify earlier snapshots and list edits to existing files.' \
@@ -561,6 +568,7 @@ Repeat --affected PACKAGE to list changed directories and all packages that depe
 Repeat --pin-group PACKAGE to list libraries connected by local paths in either direction.
 Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
+Use --compare-lock --candidate DIR to compare with the project lock or start with no pins if it is absent.
 Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.
 Use --candidate DIR for the graph, --compare-lock or --wit to read a separate lib.dx and its lock.
 Add --files to verify earlier snapshots and list edits to existing files.

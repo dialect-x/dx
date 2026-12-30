@@ -1,0 +1,57 @@
+(import lock)
+(import manifest)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+(fn key [(pin manifest/Pin)] text/T
+  (lock/package-key (get pin repository) (get pin directory)))
+
+; Select by nickname and check for conflicting requests through another name for the same package.
+(fn choose [(args (array/T text/T)) (at i32/T) (names (map/T text/T text/T))
+  (seen (set/T text/T)) (choices (map/T text/T text/T))] (result/T unit/T text/T)
+  (if (= at (array/length args)) (variant _ Ok ())
+    (let/* [
+      (_ (if (or (< (- (array/length args) at) 3) (! (text/= (array/get args at) "--pin")))
+        (raise "Expected --pin NICKNAME COMMIT") ()))
+      (nickname (array/get args (+ at 1)))
+      (commit (array/get args (+ at 2)))
+      (package (try/option (map/get names nickname)
+        :error (text/format "Expected a direct Git dependency named " nickname)))
+      (_ (if (set/insert seen nickname) () (raise (text/format "Repeated --pin for " nickname))))
+      (_ (if (manifest/valid-commit commit) ()
+        (raise (text/format "Expected a full lowercase Git commit for " nickname))))]
+      (do
+        (match (map/get choices package)
+          ((Some earlier) :when (! (text/= earlier commit))
+            (raise (text/format "Conflicting commits for aliases of " nickname)))
+          (_ (map/put choices package commit)))
+        (choose args (+ at 3) names seen choices)))))
+
+; Replaces only selected Git commit literals and their aliases in the original declaration.
+; Preserves every other code unit, including whitespace, comments and escaped paths.
+(export/fn rewrite [(input text/T) (dir text/T) (args (array/T text/T))] (result/T text/T text/T)
+  (let/* [
+    (root (try/result (manifest/read input :directory dir)))
+    (pins (get root git))
+    (names ((map/create text/T text/T)))
+    (choices ((map/create text/T text/T)))
+    (_ (array/for-each pins (lambda [pin] (map/put names (get pin nickname) (key pin)))))
+    (_ (try/result (choose args 0 names (set/create) choices)))
+    (out (text/builder))
+    (end (try/result (array/try-fold pins 0 (lambda [(at i32/T) (pin manifest/Pin)] (result/T i32/T text/T)
+      (match (map/get choices (key pin))
+        ((Some commit) :when (! (text/= commit (get pin commit)))
+          (let token (try/option (get pin literal) :error "Expected a written Git commit")
+            (do
+              (text/append out (text/slice-code-units input at (get token start)))
+              (text/append out (text/format "\"" commit "\""))
+              (variant _ Ok (get token end)))))
+        (_ (variant _ Ok at)))))))]
+    (if (= end 0) (variant _ Ok input)
+      (do
+        (text/append out (text/slice-code-units input end (text/code-unit-length input)))
+        (variant _ Ok (text/of-builder out))))))

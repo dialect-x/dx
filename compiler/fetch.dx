@@ -19,6 +19,7 @@
 (import std/text)
 (import std/utf8)
 (import transfer)
+(import update)
 
 (struct Listing [(job text/T) (tree git-tree/T)])
 
@@ -298,6 +299,11 @@
         (_ (try/result (array/try-for-each exports stage-export)))]
         (variant _ Ok (array/prepend "done" lines))))))
 
+(fn resolve [(dir text/T) (root manifest/T) (old (option/T text/T)) (mode fetch-graph/Mode)]
+  (result/T fetch-graph/Candidate text/T)
+  (let host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines) (variant _ None))
+    (fetch-graph/resolve root old mode (lambda [pin] (obtain host pin)))))
+
 ; Fetches and verifies the snapshots before returning the requested report to the launcher.
 (export/fn run [(dir text/T) (mode fetch-graph/Mode)
   (proposed (option/T text/T) :default (variant _ None))] (result/T (array/T text/T) text/T)
@@ -310,8 +316,7 @@
     (root (try/result (manifest/read input :directory dir)
       :map-error (lambda [why] (manifest/diagnostic (if (option/is-some proposed) "candidate lib.dx" file) why))))
     (old (try/result (previous dir)))
-    (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines) (variant _ None)))
-    (candidate (try/result (fetch-graph/resolve root old mode (lambda [pin] (obtain host pin)))))
+    (candidate (try/result (resolve dir root old mode)))
     (bytes (get candidate bytes))
     (_ (try/result (validate dir bytes (match mode ((Install) true) (_ false)) :manifest proposed)))
     ; Both launchers terminate each reply with a newline.
@@ -322,6 +327,21 @@
     (variant _ Ok (array/prepend "done"
       (array/map entries (lambda [[name entry]] (text/format name " " (get entry commit))))))))
 
+; Handles an update and closes the Git host protocol only for the networked operation.
+(export/fn review [(dir text/T) (action text/T) (options (array/T text/T))] (result/T (array/T text/T) text/T)
+  (do
+    (try/result (match action
+      ("--prepare-update" (update/prepare dir options))
+      ("--resolve-update" :when (= (array/length options) 0)
+        (update/resolve dir (lambda [root old]
+          (result/map (resolve dir root old (variant _ PrintLock)) (lambda [candidate] (get candidate bytes))))))
+      ("--accept-update" (match options
+        ((:array "--min-age" age "--as-of" at) (update/accept dir :minimum (new update/Minimum age at)))
+        ((:array) (update/accept dir))
+        (_ (raise "Invalid package acceptance options"))))
+      (_ (raise "Invalid package update action"))))
+    (variant _ Ok (if (text/= action "--resolve-update") (array/literal text/T "done") (array/literal text/T)))))
+
 ; Serves the launcher's fetch protocol without loading the full compiler.
 (fn main [] unit/T
   (let reply (match (cli/args)
@@ -329,6 +349,7 @@
     ((:array dir "fetch-offline" "--" :rest options) (offline dir :options options))
     ((:array dir "fetch-export") (export-snapshots dir))
     ((:array dir "fetch-export" "--" :rest options) (export-snapshots dir :options options))
+    ((:array dir "fetch" "--" action :rest options) (review dir action options))
     ((:array dir "fetch") (run dir (variant _ Install)))
     ((:array dir "fetch-locked") (run dir (variant _ Locked)))
     ((:array dir "fetch-print-lock") (run dir (variant _ PrintLock)))
@@ -337,5 +358,6 @@
         (run dir (variant _ PrintLock) :proposed (variant _ Some input)))))
     (_ (do (cli/exit 2) (trap))))
     (match reply
+      ((Ok (:array)) ())
       ((Ok lines) (cli/println (text/join lines "\n")))
       ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

@@ -53,7 +53,7 @@
 ; Checks the four source identity fields shared by lock comparisons and pin observations.
 (export/fn valid-source [(repository text/T) (directory text/T) (commit text/T) (digest text/T)] bool/T
   (and (manifest/git-repository repository) (manifest/git-directory directory)
-    (or (manifest/valid-hex commit 40) (manifest/valid-hex commit 64))
+    (manifest/valid-commit commit)
     (manifest/valid-hex digest 64)))
 
 ; Maps root aliases and all reachable provider names in a versioned lockfile.

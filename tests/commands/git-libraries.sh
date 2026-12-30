@@ -394,9 +394,16 @@ PY
   cp ../err ../mixed-errors
   # The accepted lock must never fill in for a missing lock in the proposal.
   local proposal="../next graph-$format"
-  mkdir "$proposal"
-  cp lib.dx "$proposal/lib.dx"
+  cp lib.dx ../next-declaration
   plan "$first"
+  reject 'Expected a direct Git dependency' fetch --prepare-update "$proposal" --pin missing "$second"
+  [[ ! -e $proposal ]]
+  check 0 fetch --prepare-update "$proposal" --pin n "$second"
+  cmp lib.dx "$proposal/base/lib.dx"
+  cmp dx.lock "$proposal/base/dx.lock"
+  cmp ../next-declaration "$proposal/lib.dx"
+  cmp dx.lock "$proposal/dx.lock"
+  rm "$proposal/dx.lock"
   reject 'missing dx.lock' check --candidate "$proposal" "$entry"
   reject 'missing dx.lock' build --candidate "$proposal" "$entry"
   cmp /dev/null ../out
@@ -408,7 +415,8 @@ PY
   ln -s "../second-$format" "$proposal/dx.lock"
   reject 'Expected a readable dx.lock' test --list --candidate "$proposal" "$page"
   rm "$proposal/dx.lock"
-  cp "../second-$format" "$proposal/dx.lock"
+  check 0 fetch --resolve-update "$proposal"
+  cmp "../second-$format" "$proposal/dx.lock"
   check 0 deps --json --candidate "$proposal"
   cmp ../out ../proposed-graph
   check 0 deps

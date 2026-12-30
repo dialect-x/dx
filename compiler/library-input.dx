@@ -392,7 +392,7 @@
 (struct Stream [(chunks Chunks) (start i64/T)])
 
 ; Holds the accepted lock, an optional proposed lock and a lazy observation history.
-(export/struct LockReview [(baseline text/T) (candidate (option/T text/T)) (detail (option/T lock-change/Detail))
+(export/struct LockReview [(baseline (option/T text/T)) (candidate (option/T text/T)) (detail (option/T lock-change/Detail))
   (review lock-change/Review) (history (iter/T (result/T text/T text/T)))])
 
 ; Reports byte offsets within each input even when several share a chunk.
@@ -424,7 +424,8 @@
             (variant _ Ok (pair/make value (new Stream (iter/chain first (get input chunks)) start)))))))))
 
 ; Decodes the launcher's lock comparison inputs and streams any remaining observation lines.
-(export/fn review-input [(chunks (iter/T (result/T text/T cli/TextReadError))) (options (array/T text/T))] (result/T LockReview text/T)
+(export/fn review-input [(chunks (iter/T (result/T text/T cli/TextReadError))) (options (array/T text/T))
+  (project (option/T text/T) :default (variant _ None))] (result/T LockReview text/T)
   (let/* [
     ([proposed remaining] (match options
       ((:array "--candidate" :rest rest) (pair/make true rest))
@@ -440,7 +441,11 @@
       (_ (raise "unexpected lock comparison options"))))
     (history (match review ((Minimum _ _) true) (_ false)))
     (input (new Stream chunks (i64/from-i32 0)))
-    ([baseline rest] (try/result (next-lock input "baseline dx.lock" (! (or proposed history)) (text/builder))))
+    ([baseline rest] (match project
+      ((Some dir) (pair/make (try/result (lockfile (path/resolve dir "dx.lock"))) input))
+      ((None)
+        (let [data remaining] (try/result (next-lock input "baseline dx.lock" (! (or proposed history)) (text/builder)))
+          (pair/make (variant _ Some data) remaining)))))
     ([candidate tail] (if proposed
       (let [value remaining] (try/result (next-lock rest "candidate dx.lock" (! history) (text/builder)))
         (pair/make (variant option/T Some value) remaining))
@@ -618,12 +623,15 @@
           :filter filter))
       ((:or "compare-lock" "compare-lock-json")
         (let/* [
+          ([project sources] (match options
+            ((:array "--current" :rest tail) (pair/make (variant option/T Some dir) tail))
+            (_ (pair/make (variant _ None) options))))
           ; A directory supplies both files independently of the streamed baseline and history.
-          ([staged rest] (match options
+          ([staged rest] (match sources
             ((:array "--proposal" "--candidate" :rest) (raise "Expected only one proposal."))
             ((:array "--proposal" :rest tail) (pair/make (variant option/T Some (try/result (proposal 4))) tail))
-            (_ (pair/make (variant _ None) options))))
-          (inputs (try/result (review-input (cli/stdin-chunks) rest)))
+            (_ (pair/make (variant _ None) sources))))
+          (inputs (try/result (review-input (cli/stdin-chunks) rest :project project)))
           (candidate (match (get inputs candidate)
             ((Some lock) (variant _ Some (new Candidate (variant _ None) (variant _ Some lock))))
             (_ staged)))

@@ -10,7 +10,7 @@
 
 (fn pin [(name text/T) (repo text/T) (commit text/T :default "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
   (directory text/T :default ".")] manifest/Pin
-  (new manifest/Pin name repo commit directory))
+  (new manifest/Pin name repo commit directory (variant _ None)))
 
 (fn library [(name text/T) (git (array/T manifest/Pin))] manifest/T
   (new manifest/T name "." (array/literal text/T) (array/literal manifest/Dependency) git

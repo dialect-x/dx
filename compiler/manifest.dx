@@ -15,8 +15,10 @@
 ; Names a local library relative to the declaring manifest.
 (export/struct Dependency [(nickname text/T) (directory text/T)])
 
-; Binds a dependency nickname to a package directory at an exact Git revision.
-(export/struct Pin [(nickname text/T) (repository text/T) (commit text/T) (directory text/T)])
+; Binds a nickname to a package directory and preserves the commit literal for source edits.
+; A sibling dependency inherited from the same Git tree has no literal.
+(export/struct Pin [(nickname text/T) (repository text/T) (commit text/T) (directory text/T)
+  (literal (option/T reader/Form))])
 
 ; Distinguishes a literal WIT directory from a directory in a named dependency.
 (export/enum WitPackage (Local text/T) (Named text/T text/T))
@@ -202,13 +204,17 @@
     (and (module/valid-path directory) (single-line directory)
       (! (array/any (text/split directory "/") (lambda [part] (ascii/equal-ignore-case part ".git")))))))
 
-(fn git-dependency [(fields Fields) (name text/T) (raw text/T) (commit text/T) (directory text/T)]
+; Checks the full lowercase object name for each supported Git format.
+(export/fn valid-commit [(commit text/T)] bool/T
+  (or (valid-hex commit 40) (valid-hex commit 64)))
+
+(fn git-dependency [(fields Fields) (name text/T) (raw text/T) (commit text/T) (literal reader/Form) (directory text/T)]
   (result/T unit/T text/T)
   (let clean (path/normalize directory)
     (if (and (relative directory) (single-line directory) (git-directory clean))
-      (if (or (valid-hex commit 40) (valid-hex commit 64))
+      (if (valid-commit commit)
         (let repo (try/result (repository (get fields origin) raw))
-          (variant _ Ok (vector/push (get fields git) (new Pin name repo commit clean))))
+          (variant _ Ok (vector/push (get fields git) (new Pin name repo commit clean (variant _ Some literal)))))
         (raise "expected a Git repository and full lowercase commit ID"))
       (raise "expected a relative package directory inside the Git tree"))))
 
@@ -231,13 +237,13 @@
           (if (set/insert (get fields allowed) repo) (variant _ Ok ())
             (raise "duplicate allow-git repository"))))
       ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
-        {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} {value (Text commit)}))}))
+        {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} (:as {value (Text commit)} literal)))}))
         :when (and (valid-name name) (set/insert (get fields names) name))
-        (git-dependency fields name raw commit "."))
+        (git-dependency fields name raw commit literal "."))
       ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
-        {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} {value (Text commit)} {value (Text directory)}))}))
+        {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} (:as {value (Text commit)} literal) {value (Text directory)}))}))
         :when (and (valid-name name) (set/insert (get fields names) name))
-        (git-dependency fields name raw commit directory))
+        (git-dependency fields name raw commit literal directory))
       (_ (raise invalid)))))
 
 (fn wit-field [(fields Fields) (item reader/Form) (edges (array/T reader/Form))] (result/T unit/T text/T)
@@ -290,7 +296,7 @@
 (export/fn pinned-dependencies [(data T) (repo text/T) (commit text/T) (directory text/T)] (result/T (array/T Pin) text/T)
   (let local (try/result (array/try-map (get data dependencies) (lambda [edge] (result/T Pin text/T)
     (let target (path/resolve directory (get edge directory))
-      (if (git-directory target) (variant _ Ok (new Pin (get edge nickname) repo commit target))
+      (if (git-directory target) (variant _ Ok (new Pin (get edge nickname) repo commit target (variant _ None)))
         (raise (text/format "Pinned path dependency '" (get edge nickname) "' leaves the Git tree")))))))
     (result/of-option (array/concat (array/literal _ (get data git) local)) "Too many Git dependencies")))
 

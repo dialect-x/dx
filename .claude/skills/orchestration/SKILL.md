@@ -112,6 +112,10 @@ Replay the existing tests and the [new case](../../../tests/wasm/calls/callback.
 Keep short tests that combine mutations and nested ranges local.
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
 For range writes, vary the destination offset independently and check untouched bytes on both sides.
+
+When reviewing a change to [two files](../../../compiler/update.test.dx), include the case where one disappears.
+Fail the second operation after the first succeeds, compare both original files and retry the same update without the fault.
+Check the [real command](../../../tests/commands/git-update.sh) alongside the simulated failures.
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
 When assigning a test for an absent option, show the constructor pattern `(None)` because bare `None` binds a name.
 Change only that field to a present value in a disposable fixture and require the test to fail.

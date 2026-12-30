@@ -1,0 +1,51 @@
+(import pin-edit)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn old [] text/T (text/repeat "a" 40))
+
+(fn escaped [] text/T (text/format "\\u0061" (text/repeat "a" 39)))
+
+(fn source [(first text/T) (second text/T) (last text/T)] text/T
+  (text/format "; Keep 🌱 " (old) ".\r\n"
+    "(library \"app\"\r\n"
+    "  (depend prices (git \"../store\" \"" first "\" \"grid/price\"))\r\n"
+    "  (depend rates (git \"../store\" \"" (old) "\" \"grid/rate\"))\r\n"
+    "  (depend alias (git \"../store/.\"\r\n"
+    "    \"" second "\" \"grid/./price\"))\r\n"
+    "  (depend vendor (git \"../other\" \"" last "\"))\r\n"
+    "  (depend app-local (path \"../draft\"))) ; Keep " (old) "."))
+
+(fn initial [] text/T (source (old) (escaped) (old)))
+
+(fn proposed [(options (array/T text/T))] text/T
+  (result/value-or (pin-edit/rewrite (initial) "." options) ""))
+
+(test "two aliases share a revision while an unrelated package keeps identical text"
+  (let next (text/repeat "b" 64)
+    (text/= (source next next (old)) (proposed (array/literal _ "--pin" "alias" next)))))
+
+(test "multiple selections follow source offsets regardless of command order"
+  (let/* [
+    (a (text/repeat "c" 64))
+    (b (text/repeat "d" 40))]
+    (text/= (proposed (array/literal _ "--pin" "vendor" b "--pin" "prices" a "--pin" "alias" a))
+      (source a a b))))
+
+(test "an unchanged revision keeps an escaped literal in the original spelling"
+  (text/= (initial) (proposed (array/literal _ "--pin" "prices" (old)))))
+
+(test "unknown editable and repeated names cannot hide a failed pin selection"
+  (and
+    (text/= "" (proposed (array/literal _ "--pin" "other" (old))))
+    (text/= "" (proposed (array/literal _ "--pin" "app-local" (old))))
+    (text/= "" (proposed (array/literal _ "--pin" "alias" (old) "--pin" "alias" (old))))
+    (text/= "" (proposed (array/literal _ "--pin" "prices" (old) "--pin" "alias" (text/repeat "b" 40))))))
+
+(test "every pin requires a complete lowercase commit ID"
+  (and
+    (text/= "" (proposed (array/literal _ "--pin" "alias")))
+    (text/= "" (proposed (array/literal _ "--pin" "alias" (text/repeat "f" 39))))
+    (text/= "" (proposed (array/literal _ "--pin" "alias" (text/repeat "A" 64))))
+    (text/= "" (proposed (array/literal _ "--pin" "alias" "main")))))

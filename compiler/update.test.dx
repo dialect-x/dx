@@ -1,0 +1,80 @@
+(import std/option)
+(import std/result)
+(import std/text)
+(import update)
+
+(fn pinned [(name text/T) (lock text/T)] update/Files
+  (new update/Files name (variant _ Some lock)))
+
+(fn local [(name text/T)] update/Files
+  (new update/Files name (variant _ None)))
+
+(test "baseline checks compare exact bytes and distinguish absent and empty locks"
+  (let base (pinned "shop\r\n" "pins\n")
+    (and
+      (result/is-ok (update/unchanged base (pinned "shop\r\n" "pins\n")))
+      (result/is-err (update/unchanged base (pinned "shop\n" "pins\n")))
+      (result/is-err (update/unchanged base (pinned "shop\r\n" "pins")))
+      (result/is-err (update/unchanged (local "shop") (pinned "shop" "")))
+      (result/is-err (update/unchanged (pinned "shop" "") (local "shop"))))))
+
+(struct Disk [(mut files update/Files) (mut writes text/T)])
+
+; Records each attempted operation even when the simulated filesystem rejects it.
+(fn trial [(before update/Files) (after update/Files) (fail text/T) (writes text/T) (final update/Files)
+  (error text/T :default "")] bool/T
+  (let/* [
+    (disk (new Disk before ""))
+    (reply (update/publish before after (lambda [(step update/Step)] (result/T unit/T text/T)
+      (let/* [
+        (op (match step
+          ((Manifest) "manifest")
+          ((InstallLock) "install")
+          ((RemoveLock) "remove")
+          ((RestoreManifest) "restore")))
+        (current (get disk files))]
+        (do
+          (set disk writes (text/format (get disk writes) "/" op))
+          (if (text/contains fail op) (raise (text/format op " failed")) ())
+          (set disk files (match step
+            ((Manifest) (with current {manifest (get after manifest)}))
+            ((RestoreManifest) (with current {manifest (get before manifest)}))
+            ((InstallLock) (with current {lock (get after lock)}))
+            ((RemoveLock) (with current {lock (variant _ None)}))))
+          (variant _ Ok ()))))))]
+    (and (text/= (get disk writes) writes)
+      (result/is-ok (update/unchanged final (get disk files)))
+      (match reply
+        ((Ok _) (text/= error ""))
+        ((Err why) (and (! (text/= error "")) (text/contains why error)))))))
+
+(test "acceptance touches only changed files"
+  (let/* [
+    (a (pinned "shop" "first"))
+    (b (pinned "shop" "second"))
+    (c (pinned "market" "second"))]
+    (and
+      (trial a a "" "" a)
+      (trial a b "" "/install" b)
+      (trial b c "" "/manifest" c)
+      (trial a c "" "/manifest/install" c)
+      (trial (local "offline") c "" "/manifest/install" c)
+      (trial c (local "offline") "" "/manifest/remove" (local "offline")))))
+
+(test "a failed manifest install stops before any lock operation"
+  (let old (pinned "shop" "first")
+    (trial old (local "offline") "manifest" "/manifest" old :error "manifest failed")))
+
+(test "failed changes to the first or last pin restore the old pair"
+  (let/* [
+    (a (local "offline"))
+    (b (pinned "shop" "first"))]
+    (and
+      (trial a b "install" "/manifest/install/restore" a :error "install failed")
+      (trial b a "remove" "/manifest/remove/restore" b :error "remove failed")
+      (trial b (pinned "other" "second") "install" "/manifest/install/restore" b :error "install failed")
+      (trial b (pinned "shop" "second") "install" "/install" b :error "install failed"))))
+
+(test "a failed restoration identifies both operations and the surviving baseline"
+  (trial (pinned "shop" "first") (local "offline") "remove restore" "/manifest/remove/restore"
+    (pinned "offline" "first") :error "remove failed\nrestore failed\nRestore lib.dx from the update's base/lib.dx"))

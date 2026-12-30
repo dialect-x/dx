@@ -96,13 +96,15 @@
       (raise "library dependency cycle")))]
     (variant _ Ok graph)))
 
-(fn read-baseline [(input text/T)] (result/T Graph text/T)
-  (result/map-error (read input) (lambda [why] (text/format "baseline dx.lock: " why))))
+(fn graph [(input (option/T text/T)) (label text/T)] (result/T Graph text/T)
+  (match input
+    ((Some raw) (result/map-error (read raw) (lambda [why] (text/format label " dx.lock: " why))))
+    ((None) (variant _ Ok (new Graph (new lock/Document 2 (map/create) (map/create)) (map/create))))))
 
 ; Lists the snapshot digests named by a valid earlier graph without opening any of its files.
 (export/fn snapshot-digests [(input text/T)] (result/T (set/T text/T) text/T)
   (let/* [
-    (graph (try/result (read-baseline input)))
+    (graph (try/result (graph (variant _ Some input) "baseline")))
     (packages (map/entries-unsorted (get (get graph doc) libraries)))]
     (variant _ Ok (set/of-iter (iter/map (iter/of-array packages) (lambda [[_ entry]] (get entry digest)))))))
 
@@ -307,18 +309,24 @@
           (new observation/Pin (get pin repository) (get pin directory) (get pin commit) (get pin digest)))))
       (_ (variant _ None))))))
 
+; Checks the changed pins in two verified inputs without rendering a comparison report.
+(export/fn require-age [(baseline (option/T text/T)) (input (option/T text/T)) (age text/T) (at text/T)
+  (history (iter/T (result/T text/T text/T)))] (result/T unit/T text/T)
+  (let/* [
+    (left (try/result (graph baseline "baseline")))
+    (right (try/result (graph input "current")))]
+    (observation/check age at history (candidates (compare left right)))))
+
 ; Compares a supplied baseline with the same lock bytes used to resolve the project offline.
-; A current project without Git dependencies has an empty graph.
-(export/fn report [(baseline text/T) (input (option/T text/T)) (json bool/T)
+; Either absent lock represents an empty graph.
+(export/fn report [(baseline (option/T text/T)) (input (option/T text/T)) (json bool/T)
   (review Review :default (variant _ Compare))
   (history (option/T (iter/T (result/T text/T text/T))) :optional)
   (files (option/T FileReview) :default (variant _ None))]
   (result/T text/T text/T)
   (let/* [
-    (left (try/result (read-baseline baseline)))
-    (right (match input
-      ((Some raw) (try/result (read raw) :map-error (lambda [why] (text/format "current dx.lock: " why))))
-      (_ (new Graph (new lock/Document 2 (map/create) (map/create)) (map/create)))))
+    (left (try/result (graph baseline "baseline")))
+    (right (try/result (graph input "current")))
     (base (compare left right))
     (changes (match files
       ((Some review) (try/result (with-files base left review)))

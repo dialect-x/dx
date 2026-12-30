@@ -126,14 +126,48 @@ fetch_export() (
   cat "$work/export-pins"
 )
 
+# Give connected commands a reply pipe while keeping the offline modes off the Git path.
+fetch_connected() {
+  mkfifo "$work/replies"
+  "${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"
+}
+
+# Keep the project grant first and the review directory separate from the live workspace.
+fetch_update() (
+  local export_stage export_target project=$root
+  umask 077
+  if [[ $update_action == --prepare-update ]]; then
+    prepare_directory_export "$update_dir" update
+    update_dir=$export_stage
+  else
+    while [[ $update_dir == */ && $update_dir != / ]]; do update_dir=${update_dir%/}; done
+    if [[ -L $update_dir ]] || ! physical_directory "$update_dir"; then
+      echo "Expected an update directory without :: in its path: $update_dir" >&2
+      exit 1
+    fi
+    update_dir=$root
+  fi
+  fetch_prepare --dir "$project::." --dir "$update_dir::update"
+  invocation+=(-- "$update_action" ${report_options[@]+"${report_options[@]}"})
+  if [[ $update_action == --resolve-update ]]; then
+    fetch_connected
+  elif [[ -n $observations ]]; then
+    if [[ $observations != - ]]; then exec < "$observations"; fi
+    "${invocation[@]}"
+  else
+    "${invocation[@]}" </dev/null
+  fi
+  if [[ $update_action == --prepare-update ]]; then publish_directory_export; fi
+)
+
 if [[ -z $work ]]; then stream_work; fi
 set -o pipefail
 local -a invocation
-if [[ $query == fetch-export ]]; then
+if [[ -n $update_action ]]; then
+  fetch_update
+elif [[ $query == fetch-export ]]; then
   fetch_export "$@"
 else
-  # A private reply pipe keeps repository names and binary payloads out of the command grammar.
-  mkfifo "$work/replies"
   local -a grants=(--dir "$root::.") options=()
   if [[ $query == fetch-offline ]]; then
     local directory index=0
@@ -150,5 +184,5 @@ else
   if (( ${#restore_from[@]} > 1 )); then options+=(--sources "${restore_from[@]}"); fi
   fetch_prepare "${grants[@]}"
   if (( ${#options[@]} )); then invocation+=(-- "${options[@]}"); fi
-  "${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"
+  fetch_connected
 fi

@@ -38,7 +38,7 @@
     (iter/all (iter/range 0 (+ 1 (text/code-unit-length input))) (lambda [at]
       (let chunks (parts (array/literal _ (text/slice input 0 at) "" (text/slice input at (text/code-unit-length input))))
         (match (library-input/review-input chunks (check-age))
-          ((Ok {baseline "oldé" candidate (Some "newλ") review (Minimum "2d" "2026-12-30T12:00:00Z") history rows})
+          ((Ok {baseline (Some "oldé") candidate (Some "newλ") review (Minimum "2d" "2026-12-30T12:00:00Z") history rows})
             (match (array/of-iter rows)
               ((:array (Ok "first") (Ok "next")) true)
               (_ false)))
@@ -47,14 +47,14 @@
 (test "a candidate alone occupies the rest of the input and an empty one stays present"
   (and
     (match (library-input/review-input (parts (array/literal _ "first\u0000se" "cond")) (array/literal _ "--candidate"))
-      ((Ok {baseline "first" candidate (Some "second") review (Compare)}) true)
+      ((Ok {baseline (Some "first") candidate (Some "second") review (Compare)}) true)
       (_ false))
     (match (library-input/review-input (parts (array/literal _ "first\u0000"))
       (array/literal _ "--candidate" "--observe-at" "time"))
-      ((Ok {baseline "first" candidate (Some "") review (Observe "time")}) true)
+      ((Ok {baseline (Some "first") candidate (Some "") review (Observe "time")}) true)
       (_ false))
     (match (library-input/review-input (parts (array/literal _ "accepted")) (array/literal text/T))
-      ((Ok {baseline "accepted" candidate (None)}) true)
+      ((Ok {baseline (Some "accepted") candidate (None)}) true)
       (_ false))))
 
 (test "file review accepts a candidate and an age check but produces no observations"
@@ -69,7 +69,7 @@
 (test "API review accepts a proposal but cannot be recorded as an observation"
   (and
     (match (library-input/review-input (parts (array/literal _ "old\u0000new")) (array/literal _ "--candidate" "--api"))
-      ((Ok {baseline "old" candidate (Some "new") detail (Some (Api)) review (Compare)}) true)
+      ((Ok {baseline (Some "old") candidate (Some "new") detail (Some (Api)) review (Compare)}) true)
       (_ false))
     (result/is-err (library-input/review-input (parts (array/literal _ "old"))
       (array/literal _ "--api" "--observe-at" "time")))

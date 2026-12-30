@@ -143,7 +143,20 @@ Use `--compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` to r
 Supply the accepted lock, observation history and RFC 3339 times from trusted sources outside the proposed checkout.
 Check the status before using the output.
 
-After approval, use [`dx fetch --accept-lock FILE [DIR]`](../../../../../docs/spec/dependencies.md#accepting-a-reviewed-lock) with the exact file you reviewed or `-` for stdin.
+In the development checkout, start a [paired update](../../../../../docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) with `dx fetch --prepare-update DIR`.
+Repeat `--pin NICKNAME COMMIT` after the directory to update one or more direct Git dependencies.
+The command changes every alias of each selected package and preserves unrelated packages at the same revision.
+For other edits, change `DIR/lib.dx` and keep `DIR/base` intact.
+Review the Git requests with `dx fetch --plan --candidate DIR`.
+Run `dx fetch --resolve-update DIR` after approval to replace only the draft lock.
+It removes that lock when the approved graph has no Git pins.
+Check the proposal with `--candidate DIR` and pause readers and writers before installing it with `dx fetch --accept-update DIR`.
+This verifies both baseline files and the proposed graph offline.
+It can add the first lock or remove the last one.
+Use `dx deps --compare-lock --candidate DIR --observe-at TIME` to record changed pins against the active project even before its first lock.
+Pass `--min-age AGE --as-of TIME --observations FILE` after `--accept-update DIR` to enforce the wait on those exact pins during installation.
+
+For a lock alone, use [`dx fetch --accept-lock FILE [DIR]`](../../../../../docs/spec/dependencies.md#accepting-a-reviewed-lock) with the exact file you reviewed or `-` for stdin.
 It verifies the current graph offline and installs the supplied bytes.
 Check your baseline and waiting period separately before acceptance.
 
