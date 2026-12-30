@@ -166,7 +166,9 @@ check_seed_upgrade() (
   next=$(readlink "$bin")
   [[ $next != "$current" && -x $current ]] || exit 1
   cmp "$RELEASE/dx.wasm" "${next%/*}/dx-tools/lib/dx.wasm"
-  dx upgrade --check
+  dx upgrade --check > upgrade-check
+  dx update --check | cmp - upgrade-check
+  [[ $(readlink "$bin") == "$next" ]] || exit 1
   dx check order.dx
   run_projects after "$next"
   work=$HOME/after check_filter_examples

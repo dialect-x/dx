@@ -162,7 +162,7 @@ Building the page and replaying a recording work offline without Git or Node.
 ## Check for a different release
 
 Run `dx upgrade` to update the launcher, compiler and standard library together.
-Launchers created by the current [installer](../../install.sh) also accept `dx update` with the same options.
+Managed installations of dX v0.37.0 or later also accept `dx update` with the same options.
 Use `dx upgrade` for older installations.
 In a managed installation from v0.13.0 onward, run `dx upgrade --check` to compare the recorded archive digest with the latest release.
 Only the checksum is downloaded.

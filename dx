@@ -301,6 +301,11 @@ if [[ ${1-} == example ]]; then
 fi
 if [[ ${1-} == upgrade || ${1-} == update ]]; then
   if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then set -- help upgrade
+  # A previous release can install this archive with a wrapper that handles only upgrade.
+  elif [[ ${1-} == update && ${HOME-} == /* && $repo == */dx-tools &&
+          -L $HOME/.local/bin/dx && $HOME/.local/bin/dx -ef $repo/../launch ]]; then
+    shift
+    exec bash "$repo/install.sh" "$@"
   else
     echo 'dx upgrade requires a managed installation. Checkouts and unpacked archives are never overwritten.' >&2
     exit 2
