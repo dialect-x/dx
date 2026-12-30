@@ -22,8 +22,8 @@ export async function run() {
   const uri = (name: string) => vscode.Uri.joinPath(root, name)
   const main = await vscode.workspace.openTextDocument(uri('main.dx'))
   await vscode.window.showTextDocument(main)
-  await extension.activate()
   check(main.languageId === 'dx', 'Missing language association')
+  await until(() => extension.isActive, 'Opening main.dx did not activate the dX extension')
   const at = (text: string) => {
     const index = main.getText().indexOf(text)
     check(index >= 0, 'Missing editor fixture text ' + text)
