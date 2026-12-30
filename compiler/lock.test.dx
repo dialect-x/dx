@@ -271,6 +271,30 @@
     (invalid (array/literal text/T "lib.dx" "lib.dx") "invalid dx.lock file inventory")
     (invalid (array/literal text/T "lib.dx") "content differs from dx.lock")))
 
+(test "reviewing new shared files preserves required paths and verifies the earlier bytes"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T) (variant _ Ok file)))
+    (inventory (lambda [(names (array/T text/T))] lock/Inventory
+      (match (lock/inventory "stage" names load :directory "nested")
+        ((Ok item) item)
+        (_ (trap)))))
+    (old (array/literal text/T "lib.dx" "share/a.dx" "share/b.wit" "share/items.csv" "share/items.json"))
+    (previous (apply inventory old))
+    (entry (new lock/Entry "repo" "commit" (get previous digest) old (map/create) (variant _ Some "nested")))
+    (imports (array/literal text/T "share/items.json" "share/items.csv"))
+    (current (apply inventory (array/prepend "share/new.json" (array/prepend "share/extra.h" old))))
+    (allowed (lambda [(next lock/Inventory)] bool/T
+      (lock/adds-shared-files "stage" entry next imports load)))]
+    (and (apply allowed current)
+      (! (apply allowed previous))
+      (! (lock/adds-shared-files "stage" entry current imports (lambda [file] (variant _ Ok (text/format file "!")))))
+      (! (lock/adds-shared-files "stage" entry current (array/literal text/T) load))
+      (! (lock/adds-shared-files "stage" (with entry {directory (variant _ None)}) current imports load))
+      (! (lock/adds-shared-files "stage" (with entry {files (array/literal text/T "lib.dx" "share/b.wit"
+        "share/a.dx" "share/items.csv" "share/items.json")}) current imports (lambda [_] (trap))))
+      (array/all (array/literal text/T "share/extra.dx" "share/extra.wit" "outside.dx" "host/c/provider.json")
+        (lambda [added] (! (apply allowed (apply inventory (array/prepend added (array/prepend "share/new.txt" old))))))))))
+
 (test "locked WIT files must be direct children of directories declared by the package"
   (array/all (array/literal text/T "other.wit" "wit/deps/api.wit" "share/api.wit") (lambda [name]
     (let/* [

@@ -155,6 +155,23 @@
     (digest (try/result (fingerprint dir files load (variant _ None) directory)))]
     (variant _ Ok (new Inventory files digest))))
 
+; Checks whether a new inventory adds only files selected by the share directory.
+; Compare the required paths before reading them and reproduce the old digest from the fetched bytes.
+(export/fn adds-shared-files [(dir text/T) (entry Entry) (current Inventory) (imports (array/T text/T))
+  (load source/Loader)] bool/T
+  (let old (get entry files)
+    (and (< (array/length old) (array/length (get current files)))
+      (let/* [
+        (data (set/of-iter (iter/of-array imports)))
+        (required (array/filter (get current files) (lambda [file]
+          (or (! (git-tree/shared-path file)) (set/contains data file)))))]
+        (and (= (array/length old) (array/length required))
+          (iter/all (iter/zip (iter/of-array old) (iter/of-array required))
+            (lambda [[before after]] (text/= before after)))
+          (match (fingerprint dir required load (variant _ None) (package-directory entry))
+            ((Ok digest) (text/= digest (get entry digest)))
+            (_ false)))))))
+
 ; Verifies the entire inventory before interpreting any provider declarations.
 (export/fn verify [(dir text/T) (entry Entry) (load source/Loader) (workspace text/T :default ".")]
   (result/T Snapshot text/T)

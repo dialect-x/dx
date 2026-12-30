@@ -298,15 +298,35 @@ Putting a file in `share/` neither exposes a dX namespace nor runs a build step.
 Keep [target-specific builds](providers.md#publishing-artifacts-for-a-pinned-dependency) separate.
 
 Use [`--compare-lock FILE --files`](#finding-modified-files) to review a changed header and [`--locked --unpack`](#unpacking-one-dependency) to give another tool a copy.
-If an older lock omitted shared files already present in that commit, a new fetch will report a digest mismatch.
-Keep the accepted lock and generate a proposal with `dx fetch --print-lock` in a clean copy without the old lock.
-Review the added paths and digest before [accepting the proposal](#accepting-a-reviewed-lock).
+
+#### Reviewing new files at the same commit
+
+A lock from dX v0.30.0 or earlier can omit files that were already under `share/` when you pinned the package.
+The original project keeps working offline with its original snapshots.
+Both `dx fetch` and `dx fetch --locked` refuse the changed inventory.
+Use a new file for the proposal and keep your existing `dx.lock` in place.
+
+```sh
+dx fetch --print-lock > ../proposed.lock
+dx deps --compare-lock dx.lock --candidate ../proposed.lock --files
+```
+
+At an unchanged pin, the proposal may add files selected solely by the `share/` convention.
+The compiler checks the package name, reconstructs the previous inventory from the fetched tree and verifies its digest.
+Every previously required path must match in order, including dX sources, declared WIT files and imported JSON and CSV files in `share/`.
+A missing entry or changed byte fails the check.
+The [file comparison](#finding-modified-files) uses both snapshots.
+If you lack the old snapshot, compare the inventory lists with `--files` omitted.
+
+Review the added paths and the new digest before [accepting the proposal](#accepting-a-reviewed-lock).
+A [minimum age](#checking-the-age-of-git-pins) applies to the new digest even though the commit stayed the same.
 
 ### Preparing a candidate lock
 
 With dX v0.20.0 or later, use `dx fetch --print-lock [DIR]` to resolve and verify a proposed graph before replacing the project lock.
 Like an ordinary fetch, it contacts Git, reads any existing lock and installs verified snapshots under `_build/dx-deps`.
-On success it prints the exact version 2 lock an ordinary fetch would write, including the final newline.
+On success it prints a complete version 2 lock, including the final newline.
+It can also propose [new shared files at the same commit](#reviewing-new-files-at-the-same-commit), which require explicit acceptance.
 It leaves a missing lock absent and an existing lock untouched.
 Failed resolution can leave complete verified snapshots in the cache for reuse.
 

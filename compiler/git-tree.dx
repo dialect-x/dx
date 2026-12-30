@@ -24,11 +24,16 @@
       (= (text/scan-to-unit path 47 (text/code-unit-length "host/"))
         (- (text/code-unit-length path) (text/code-unit-length suffix))))))
 
+; Identifies shared files whose inclusion can depend on the directory alone.
+; A dX source or WIT declaration follows its own selection rules.
+(export/fn shared-path [(path text/T)] bool/T
+  (and (text/starts-with path "share/") (! (text/ends-with path ".dx")) (! (text/ends-with path ".wit"))))
+
 ; Selects dX sources, shared text, root WIT files and provider manifests before data import discovery.
 ; WIT files still belong to their declared directories, even under `share/`.
 (export/fn source-path [(path text/T)] bool/T
   (or (text/ends-with path ".dx") (provider-path path)
-    (and (text/starts-with path "share/") (! (text/ends-with path ".wit")))
+    (shared-path path)
     (and (text/ends-with path ".wit") (text/starts-with path "wit/")
       (= (text/scan-to-unit path 47 (text/code-unit-length "wit/")) (text/code-unit-length path)))))
 

@@ -220,7 +220,8 @@ Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other
 A file change affects its reviewed inventory even when the public declarations stay the same.
 Use [`dx fetch --locked --unpack NICKNAME DEST`](docs/spec/dependencies.md#unpacking-one-dependency) to copy just one direct dependency offline.
 [Build a native host](docs/guide/typed-errors.md#serve-the-same-client-from-c) from the pinned WIT generator and the five runtime files in the same snapshot.
-Next, check the inventory change and offline build during an installed upgrade.
+[Review added files at the same commit](docs/spec/dependencies.md#reviewing-new-files-at-the-same-commit) with `dx fetch --print-lock` while keeping the accepted lock in place.
+Next, verify the proposal and build the native code offline during an installed upgrade.
 
 The [v0.30.0 milestone](docs/spec/milestones.md#v0300-release-milestone) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.

@@ -10,15 +10,19 @@
 (import std/text)
 (import std/vector)
 
+; Chooses whether to replace the lock, check it or print a proposed replacement.
+(export/enum Mode (Install) (Locked) (PrintLock))
+
 ; Describes one staged repository before its dependency edges are bound.
-(export/struct Provider [(data manifest/T) (inventory lock/Inventory) (publish (-> (result/T unit/T text/T)))])
+(export/struct Provider [(data manifest/T) (inventory lock/Inventory) (adds-shared (-> lock/Entry bool/T))
+  (publish (-> (result/T unit/T text/T)))])
 
 (struct Node [(data manifest/T) (chain (list/T text/T)) (edges (map/T text/T text/T))
   (expected (map/T text/T text/T))])
 
 (struct Seen [(node Node) (commit text/T)])
 
-(struct State [(locked bool/T) (allowed lock/Permissions) (previous lock/Document)
+(struct State [(mode Mode) (allowed lock/Permissions) (previous lock/Document)
   (prior (map/T text/T text/T)) (repositories (map/T text/T Seen)) (packages (map/T text/T Seen)) (names (map/T text/T Node))
   (queue (vector/T Node)) (output lock/Document)
   (fetch (-> manifest/Pin (result/T Provider text/T)))])
@@ -29,6 +33,18 @@
 (fn conflict [(seen Seen) (owner Node) (pin manifest/Pin)] text/T
   (text/format "Conflicting revisions for " (get pin repository) ": " (chain (get seen node)) " at "
     (get seen commit) " and " (chain owner) " -> " (get pin nickname) " at " (get pin commit)))
+
+(fn check-content [(mode Mode) (provider Provider) (prior text/T) (entry lock/Entry)] (result/T unit/T text/T)
+  (let/* [
+    (name (get (get provider data) name))
+    (same (text/= prior name))]
+    (if (and same (text/= (get (get provider inventory) digest) (get entry digest))) (variant _ Ok ())
+      (let why (text/format "Pinned Git content differs from dx.lock for " name)
+        (if (and same (apply (get provider adds-shared) entry))
+          (match mode
+            ((PrintLock) (variant _ Ok ()))
+            (_ (raise (text/format why "\nReview the additional share/ files with dx fetch --print-lock."))))
+          (raise why))))))
 
 (fn obtain [(state State) (owner Node) (pin manifest/Pin)] (result/T Node text/T)
   (let/* [
@@ -41,7 +57,7 @@
       (raise (text/format (chain owner) ": Git repository not allowed by root: " repo))))
     (prior (map/get-or (get state prior) identity ""))
     (previous (map/get (get (get state previous) libraries) prior))
-    (_ (if (get state locked)
+    (_ (if (match (get state mode) ((Locked) true) (_ false))
       (match previous
         ((Some entry) :when (and (text/= (get entry commit) commit)
           (text/= (map/get-or (get owner expected) key "") prior)) ())
@@ -69,9 +85,9 @@
     (digest (get inventory digest))
     (expected (match previous
       ((Some entry)
-        (if (and (text/= (get entry commit) commit)
-          (or (! (text/= prior name)) (! (text/= digest (get entry digest)))))
-          (raise (text/format "Pinned Git content differs from dx.lock for " name))
+        (do
+          (if (text/= (get entry commit) commit)
+            (try/result (check-content (get state mode) provider prior entry)) ())
           (get entry dependencies)))
       (_ ((map/create text/T text/T)))))
     (node (new Node data (list/prepend name (get owner chain)) (map/create) expected))
@@ -108,11 +124,12 @@
 (export/struct Candidate [(document lock/Document) (bytes text/T)])
 
 ; Visits each authorized pinned package once and returns the candidate lock for full library resolution.
-(export/fn resolve [(root manifest/T) (old (option/T text/T)) (locked bool/T)
+(export/fn resolve [(root manifest/T) (old (option/T text/T)) (mode Mode)
   (fetch (-> manifest/Pin (result/T Provider text/T)))]
   (result/T Candidate text/T)
   (let/* [
     (_ (if (= (array/length (get root git)) 0) (raise "No direct Git dependencies in lib.dx") ()))
+    (locked (match mode ((Locked) true) (_ false)))
     (previous (match old
       ((None) (if locked (raise "--locked requires dx.lock") (new lock/Document 2 (map/create) (map/create))))
       ((Some raw) (try/result (lock/read raw) :map-error (lambda [why] (text/format "dx.lock: " why))))))
@@ -123,7 +140,7 @@
           (if (map/contains prior key) (variant result/T Err (text/format "Duplicate Git package in dx.lock: " name))
             (do (map/put prior key name) (variant _ Ok ()))))))))
     (output (new lock/Document 2 (map/create) (map/create)))
-    (state (new State locked (lock/permissions root) previous prior (map/create) (map/create) (map/create)
+    (state (new State mode (lock/permissions root) previous prior (map/create) (map/create) (map/create)
       (vector/create) output fetch))
     (_ (vector/push (get state queue)
       (new Node root (list/prepend (get root name) (list/empty)) (get output roots) (get previous roots))))

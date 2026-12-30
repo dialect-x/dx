@@ -23,7 +23,7 @@
 (fn run [(app manifest/T) (requests (vector/T text/T)) (right (option/T manifest/Pin) :optional)
   (locked bool/T :default false) (old (option/T text/T) :default (variant _ None))]
   (result/T fetch-graph/Candidate text/T)
-  (fetch-graph/resolve app old locked
+  (fetch-graph/resolve app old (if locked (variant _ Locked) (variant _ Install))
     (lambda [request]
       (let/* [
         (repo (get request repository))
@@ -35,7 +35,7 @@
           (_ (array/literal manifest/Pin))))]
         (variant _ Ok (new fetch-graph/Provider (library name pins)
           (new lock/Inventory (array/literal text/T "lib.dx") "digest")
-          (lambda [] (variant _ Ok ()))))))))
+          (lambda [_] false) (lambda [] (variant _ Ok ()))))))))
 
 (test "fetch requests each shared provider once in breadth-first nickname order"
   (let requests ((vector/create text/T))

@@ -24,6 +24,32 @@ reject() {
   grep -Fq "$reason" ../err || { cat ../err >&2; exit 1; }
 }
 
+# Recreate the earlier inventory at the same revision by leaving out just the header.
+check_shared_upgrade() (
+  local dir="$work/upgrade-$1"
+  mkdir "$dir"
+  cd "$dir"
+  plan "$2"
+  check 0 fetch --print-lock
+  sed "s/$2/$3/" ../out > dx.lock
+  cp dx.lock ../before-share
+  plan "$3"
+  reject 'Review the additional share/ files' fetch
+  reject 'Review the additional share/ files' fetch --locked
+  cmp dx.lock ../before-share
+  check 0 fetch --print-lock
+  cmp dx.lock ../before-share
+  mv ../out ../with-share
+  check 0 deps --json --compare-lock dx.lock --candidate ../with-share --files
+  grep -Fq '"added":["share/include/greeting.h"]' ../out
+  sed 's/"digest": "[0-9a-f]*"/"digest": "0000000000000000000000000000000000000000000000000000000000000000"/' ../before-share > dx.lock
+  cp dx.lock ../wrong-digest
+  reject 'Pinned Git content differs' fetch --print-lock
+  [[ ! -s ../out ]] || exit 1
+  if grep -Fq 'Review the additional share/' ../err; then exit 1; fi
+  cmp dx.lock ../wrong-digest
+)
+
 exercise() (
   local format=$1 name="provider $1" lib="$work/provider $1"
   fixture_git init -q --object-format="$format" "$work/app-$format"
@@ -48,6 +74,7 @@ exercise() (
   cp ../source "$lib/src/value.dx"
   printf %s '(import "example.json" :as example)' > "$lib/src/unused.dx"
   printf ignored > "$lib/README"
+  before_share=$(snapshot)
   mkdir -p "$lib/share/include"
   printf '#define VALUE 42\r\n' > "$lib/share/include/greeting.h"
   printf '\xff' > "$lib/share/unlisted.wit"
@@ -62,7 +89,10 @@ exercise() (
   reject 'full lowercase commit ID' fetch
   plan "$first"
   reject dx.lock check "$entry"
+
+  check_shared_upgrade "$format" "$before_share" "$first"
   check 0 fetch --print-lock .
+  cmp ../out ../with-share
   [[ ! -e dx.lock && ! -e dx.lock.dx-stage ]] || exit 1
   mv ../out "../candidate-$format"
   printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' |

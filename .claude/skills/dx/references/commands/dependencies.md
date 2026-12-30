@@ -309,7 +309,10 @@ The snapshot includes these files recursively while `.wit` files still follow th
 Each provider’s [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV tables](../../../../../docs/spec/csv-imports.md) are private and use its own source directory.
 Other files stay out of the snapshot.
 
-If a pinned commit already contained shared files or `wit/*.wit` files when you created a lock without them, fetching that same commit now reports a different digest.
+If an earlier lock omitted files selected only by `share/` at the same commit, [review the additions](../../../../../docs/spec/dependencies.md#reviewing-new-files-at-the-same-commit) with `dx fetch --print-lock` and keep the original lock in place.
+The compiler must reproduce the earlier digest from the fetched bytes before it can propose the additional paths.
+
+If an older lock omitted `wit/*.wit` files, fetching that same commit now reports a different digest.
 Keep the old lock for comparison and regenerate `dx.lock` with `dx fetch` in a clean copy without the old lock.
 Check that the repositories, commits and dependency bindings agree and that only the expected inventories and digests changed.
 Use the reviewed lock and run `dx fetch --locked` to install the snapshots.

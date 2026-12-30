@@ -117,8 +117,8 @@
     (pins (try/result (manifest/pinned-dependencies data repo commit directory)
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (bound (with data {git pins dependencies (array/literal manifest/Dependency)}))
-    (extra (array/filter (library/data-files bound (lambda [name] (apply load (path/join dir name))))
-      (lambda [file] (! (git-tree/source-path file)))))
+    (imports (library/data-files bound (lambda [name] (apply load (path/join dir name)))))
+    (extra (array/filter imports (lambda [file] (! (git-tree/source-path file)))))
     (wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))
     (_ (set/remove wit "wit"))
     (selected (if (or (> (array/length extra) 0) (> (set/size wit) 0))
@@ -127,6 +127,7 @@
     (_ (if (> (array/length selected) 0) (try/result (batch host work snapshot selected)) ()))
     (inventory (try/result (lock/inventory dir (git-blob/paths snapshot) load :directory directory)))]
     (variant _ Ok (new fetch-graph/Provider bound inventory
+      (lambda [entry] (lock/adds-shared-files dir entry inventory imports load))
       (lambda [] (publish host dir (get inventory digest) snapshot))))))
 
 ; Checks every cached snapshot and path dependency before optionally replacing the lockfile.
@@ -251,19 +252,15 @@
         (_ (try/result (array/try-for-each exports stage-export)))]
         (variant _ Ok (array/prepend "done" lines))))))
 
-; Chooses whether to replace the lock, check it or print a proposed replacement.
-(export/enum Mode (Install) (Locked) (PrintLock))
-
 ; Fetches and verifies the snapshots before returning the requested report to the launcher.
-(export/fn run [(dir text/T) (mode Mode)] (result/T (array/T text/T) text/T)
+(export/fn run [(dir text/T) (mode fetch-graph/Mode)] (result/T (array/T text/T) text/T)
   (let/* [
-    (locked (match mode ((Locked) true) (_ false)))
     (file (path/resolve dir "lib.dx"))
     (root (try/result (manifest/read (try/result (read file)) :directory dir)
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (old (try/result (previous dir)))
     (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines) (variant _ None)))
-    (candidate (try/result (fetch-graph/resolve root old locked (lambda [pin] (obtain host pin)))))
+    (candidate (try/result (fetch-graph/resolve root old mode (lambda [pin] (obtain host pin)))))
     (bytes (get candidate bytes))
     (_ (try/result (validate dir bytes (match mode ((Install) true) (_ false)))))
     ; Both launchers terminate each reply with a newline.
