@@ -1,0 +1,27 @@
+; @module
+; Offers two steering rules for the Dusk ferry.
+
+(fn sign [(x i32/T)] i32/T (if (< x 0) -1 (if (> x 0) 1 0)))
+
+(fn magnitude [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))
+
+; Coasting moves the boat by one less unit of speed on each successive tick.
+(fn drift [(speed i32/T)] i32/T (i32// (* speed (- (magnitude speed) 1)) 2))
+
+; Aims to coast to rest within four pixels of the mooring.
+; Positions use sixteenths of a pixel and speed is between -32 and 32.
+(export/fn glide [(x i32/T) (speed i32/T) (goal i32/T)] i32/T :effects []
+  (let remaining (- (- goal x) (drift speed))
+    (if (<= (magnitude remaining) 64) 0 (sign remaining))))
+
+; Applies reverse thrust within twelve pixels and approaches slowly until coasting is safe.
+; Accepts the same position and speed units as glide.
+(export/fn brake [(x i32/T) (speed i32/T) (goal i32/T)] i32/T :effects []
+  (let/* [
+    (delta (- goal x))
+    (distance (magnitude delta))
+    (direction (sign delta))]
+    (if (> distance 192) direction
+      (if (> (magnitude speed) 4) (- 0 (sign speed))
+        (if (or (<= (+ distance (magnitude (drift speed))) 112) (> (* direction speed) 2))
+          0 direction)))))

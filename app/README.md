@@ -9,6 +9,7 @@ Use `./dx example market demo` to [share one price](../docs/guide/shared-types.m
 Use `./dx example shipping demo` to [check the same six quotes](../docs/guide/typed-errors.md) with dX, WebAssembly and native C providers.
 The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
 Build [one offline HTML file](../host/README.md#offline-scene-player) to play, pause and inspect its frames.
+[Record a ferry voyage](#record-a-ferry-voyage) with two pilots and replay every decision in Wasmtime.
 
 Use [paste](paste.dx) to [join two inputs by line](../docs/guide/filters.md#join-two-inputs-by-line).
 Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](../docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](../docs/guide/filters.md#stream-json-lines-and-csv).
@@ -105,6 +106,56 @@ This example reads from the [echo service](#serve-http-through-wasi) while it is
 The `-S http=y` option grants access to the network.
 A failed request, an incomplete body or a status of 400 or higher prints a message to standard error and exits with status 1.
 The command does not follow redirects.
+
+## Record a ferry voyage
+
+Steer between five lanterns before the harbor closes.
+The [simulation](dusk/voyage.dx) advances at 60 ticks per second and ends after 1,500 ticks.
+To light a lantern, spend 24 consecutive ticks within seven pixels of it at a speed of at most a quarter pixel per tick.
+A last delivery on tick 1,500 counts.
+
+Use a [gliding pilot](dusk/wasm.dx) or a [braking pilot](dusk/brake.dx) to record a trip.
+Both implement the same [WIT interface](dusk/wit/lib.wit).
+The pilot sees only the position, speed and destination in sixteenths of a pixel.
+It returns −1 for left, 0 to coast or 1 for right.
+The boat rejects any other decision without changing state.
+
+Run the following in Bash from the repository root with Wasmtime and `wasm-tools`.
+Use trusted modules.
+The fuel and memory limits apply to the entire run, including the command that produces the recording.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  ./dx deps --workspace . --wit --target glide --check-contract --adapters app/dusk
+  ./dx build --workspace . --module app/dusk/ferry.dx -o "$work/ferry.wasm"
+  ./dx build --workspace . --module app/dusk/adapter.dx -o "$work/glide.wasm"
+  ./dx build --workspace . --module app/dusk/brake.dx -o "$work/brake.wasm"
+  ./dx build --workspace . app/dusk/record.dx -o "$work/record.wasm"
+  ./dx build --workspace . app/dusk/replay.dx -o "$work/replay.wasm"
+  cd "$work"
+  run=(wasmtime run -W gc=y,function-references=y,tail-call=y,fuel=50000000,max-memory-size=4194304)
+  for pilot in glide brake; do
+    "${run[@]}" --preload ferry=ferry.wasm --preload "pilot=$pilot.wasm" record.wasm > "$pilot.txt"
+    "${run[@]}" --preload ferry=ferry.wasm replay.wasm < "$pilot.txt" > "$pilot.log"
+    tail -n 1 "$pilot.log"
+  done
+)
+```
+
+The [recording](dusk/record.dx) contains one character per tick.
+The [replay command](dusk/replay.dx) takes `L`, `.` and `R` with an optional final LF or CRLF.
+It needs only the ferry module.
+It writes the initial state and one row per accepted tick.
+Each row gives the tick, position, velocity, lit lanterns, consecutive docking ticks, target and status.
+Status 0 means sailing, 1 means complete and 2 means out of time.
+An invalid character or a tick after the voyage ends rejects the recording without printing a partial trace.
+
+The first boat glides into port at `625 2944 0 5 0 0 1`.
+The second arrives four ticks later at `629 3076 0 5 0 0 1`.
+Run `tests/commands.sh dusk` to check both component builds, a missed deadline, a rejected decision and a pilot that never returns.
 
 ## Inspect a synthetic price chart
 

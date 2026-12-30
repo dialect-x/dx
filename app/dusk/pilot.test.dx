@@ -1,0 +1,26 @@
+(import pilot)
+(import voyage)
+
+(fn sail [(controller (-> i32/T i32/T i32/T i32/T)) (state voyage/T)] voyage/T
+  (match (voyage/status state)
+    ((Sailing)
+      (let helm (apply controller (get state x) (get state speed) (voyage/target state))
+        (match (voyage/step state helm) ((Some next) (sail controller next)) (_ (trap)))))
+    (_ state)))
+
+(test "both pilots reach all five lights with distinct arrival times"
+  (let/* [
+    (first (sail pilot/glide (global/get voyage/departure)))
+    (second (sail pilot/brake (global/get voyage/departure)))]
+    (and (= (get first lit) 5) (= (get second lit) 5)
+      (!= (get first tick) (get second tick)))))
+
+(test "glide uses the signed stopping distance including the last coast tick"
+  (and (= (pilot/glide 1024 32 1584) 0) (= (pilot/glide 1024 32 1585) 1)
+    (= (pilot/glide 2048 -32 1488) 0) (= (pilot/glide 2048 -32 1487) -1)
+    (= (pilot/glide 1024 32 1280) -1)))
+
+(test "braking accounts for inertia near the target and handles both shores"
+  (and (= (pilot/brake 1024 -6 960) 1) (= (pilot/brake 1024 6 1088) -1)
+    (= (pilot/brake 1024 -4 918) 0) (= (pilot/brake 1024 -2 913) 0)
+    (= (pilot/brake 4864 32 560) -1) (= (pilot/brake 256 -32 4560) 1)))

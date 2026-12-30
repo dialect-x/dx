@@ -33,6 +33,7 @@ Run `tests/commands.sh offline-help completion packaging` to exercise the help c
 Add `--native` to include the native executable in the packaging check.
 Run `tests/commands.sh directory environment` to check directory listings, file summaries and WASI argument and environment reads without Node.
 The [empty vector checks](../../tests/fixtures/environment/empty.wast) supply zero or one entry for each vector and trap if the program tries to read data for an empty vector.
+Run [`tests/commands.sh dusk`](../../tests/commands/dusk.sh) to [record the same route with two pilots](../../app/README.md#record-a-ferry-voyage) and replay their decisions without either pilot.
 Run [`tests/commands.sh codec`](../../tests/commands/codec.sh) for query strings, UUIDs, configuration reports and event streams.
 The [`json-directory` group](../../tests/commands/json-directory.sh) checks recursive validation, progress reports and staged JSON writes.
 Edits to `app/check-config.dx` select both groups because the directory validator imports the same checks.

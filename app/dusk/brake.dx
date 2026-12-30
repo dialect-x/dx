@@ -1,0 +1,4 @@
+(import pilot)
+
+; Supplies a second helm through the same scalar core interface.
+(export "example:dusk/helm@1.0.0#steer" pilot/brake)

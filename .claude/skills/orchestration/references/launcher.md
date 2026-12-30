@@ -27,6 +27,10 @@ A newer Mac can supply `/usr/bin/timeout` even when the release runner has no su
 Run `tests/commands.sh --native clock process-host` on Linux ARM64 and Apple Silicon after changing [process imports](../../../../tools/process-host.h).
 Check that the Apple host rejects an interactive start before the callback and that both hosts preserve exact input with descriptor zero closed.
 
+When checking [a preloaded pilot](../../../../tests/commands/dusk.sh), run a successful guest first and require the looping guest to report fuel exhaustion.
+Wasmtime 48.0.11 can interrupt a preload before the first call with `-W timeout`.
+Apply the wall clock limit outside Wasmtime so a preload failure cannot pass as a guest timeout.
+
 For [child deadlines](../../../../tests/process-host.sh), test both orders of process exit and stream closure.
 Have a descendant keep a pipe and an observable resource open after the leader exits.
 Remove the group signal in a disposable build and require the resource check to fail even when the call still reports a timeout.

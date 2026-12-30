@@ -1,0 +1,62 @@
+(import voyage)
+(import std/option)
+
+(fn advance [(state voyage/T) (helm i32/T)] voyage/T
+  (match (voyage/step state helm) ((Some next) next) (_ (trap))))
+
+(fn still [(state voyage/T) (ticks i32/T)] voyage/T
+  (if (= ticks 0) state (still (advance state 0) (- ticks 1))))
+
+(test "thrust changes speed before moving and drift loses one unit each tick"
+  (let/* [
+    (a (advance (global/get voyage/departure) 1))
+    (b (advance a 0))
+    (c (advance b -1))
+    (d (advance c 0))]
+    (and (= (get a x) 1026) (= (get b x) 1027)
+      (= (get c speed) -1) (= (get d x) 1026) (= (get d speed) 0)
+      (= (get d tick) 4) (= (get a tick) 1))))
+
+(test "both shores stop overshoot after the speed limit is applied"
+  (let/* [
+    (east (advance (new voyage/T 7 4832 31 1 0) 1))
+    (west (advance (new voyage/T 7 288 -31 2 0) -1))
+    (a (advance east 1))
+    (b (advance west -1))]
+    (and (= (get east speed) 32) (= (get west speed) -32)
+      (= (get a x) 4864) (= (get a speed) 0)
+      (= (get b x) 256) (= (get b speed) 0))))
+
+(fn near [(offset i32/T) (speed i32/T)] i32/T
+  (let state (new voyage/T 10 (+ (voyage/target (global/get voyage/departure)) offset) speed 0 3)
+    (get (advance state 0) hold)))
+
+(test "holding uses the new position and speed including both boundaries"
+  (and (= (near 108 5) 4) (= (near -108 -5) 4)
+    (= (near 109 5) 0) (= (near -109 -5) 0)
+    (= (near 0 6) 0) (= (near 0 -6) 0)))
+
+(test "a short stop resets on departure and a full stop advances exactly once"
+  (let/* [
+    (waiting (still (new voyage/T 0 3776 0 0 0) 23))
+    (leaving (advance (advance (advance (new voyage/T 10 3776 0 0 10) 1) 1) 1))
+    (docked (still waiting 2))]
+    (and (= (get waiting hold) 23) (= (get waiting lit) 0)
+      (= (get leaving hold) 0)
+      (= (get docked hold) 0) (= (get docked lit) 1) (= (voyage/target docked) 1648))))
+
+(test "finishing on the last tick wins and both endings freeze the voyage"
+  (let/* [
+    (won (advance (new voyage/T 1499 3008 0 4 23) 0))
+    (lost (advance (new voyage/T 1499 3008 0 4 22) 0))]
+    (and
+      (match (voyage/status won) ((Complete) true) (_ false))
+      (match (voyage/status lost) ((Late) true) (_ false))
+      (= (voyage/target won) 0)
+      (option/is-none (voyage/step won 0))
+      (option/is-none (voyage/step lost 1)))))
+
+(test "an invalid extension decision never becomes thrust"
+  (let initial (global/get voyage/departure)
+    (and (option/is-none (voyage/step initial -2)) (option/is-none (voyage/step initial 2))
+      (option/is-none (voyage/step initial -2147483648)) (option/is-none (voyage/step initial 2147483647)))))

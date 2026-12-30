@@ -31,6 +31,21 @@ app/distance/incoming.dx component-records packaging
 app/distance/lib.dx component-records packaging
 app/distance/logic.dx component-records packaging
 app/distance/wit-type.dx component-records packaging
+app/dusk/adapter.dx dusk
+app/dusk/brake.dx dusk
+app/dusk/bridge.dx dusk
+app/dusk/ferry.dx dusk
+app/dusk/harbor.dx frame-page
+app/dusk/lib.dx dusk frame-page
+app/dusk/pilot.dx dusk
+app/dusk/pilot.test.dx dusk
+app/dusk/record.dx dusk
+app/dusk/replay.dx dusk
+app/dusk/scene.dx frame-page
+app/dusk/voyage.dx dusk
+app/dusk/voyage.test.dx dusk
+app/dusk/wasm.dx dusk
+app/dusk/wit/lib.wit dusk
 app/extension-host.c extension packaging
 app/extension.dx extension packaging
 app/extension.test.dx extension packaging

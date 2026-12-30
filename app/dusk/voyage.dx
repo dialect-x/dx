@@ -1,0 +1,47 @@
+; @module
+; Moves a lantern boat between five moorings at 60 ticks per second.
+
+(import std/option)
+
+; Tracks timing, motion, completed deliveries and consecutive slow ticks at the next mooring.
+; Measures position in sixteenths of a pixel and velocity in those units per tick.
+(export/struct T [(tick i32/T) (x i32/T) (speed i32/T) (lit i32/T) (hold i32/T)])
+
+; Distinguishes a live voyage from reaching all five lights or running out of time.
+(export/enum Status (Sailing) (Complete) (Late))
+
+; Starts the boat at rest near the west pier.
+(export/global departure T (new T 0 1024 0 0 0))
+
+; Gives the next mooring in sixteenths of a pixel or zero after the final delivery.
+(export/fn target [(state T)] i32/T
+  (* 16 (match (get state lit) (0 236) (1 103) (2 271) (3 40) (4 188) (_ 0))))
+
+; Counts completing the last delivery at exactly 25 seconds as a win.
+(export/fn status [(state T)] Status
+  (if (= (get state lit) 5) (variant _ Complete)
+    (if (>= (get state tick) 1500) (variant _ Late) (variant _ Sailing))))
+
+(fn velocity [(speed i32/T) (helm i32/T)] i32/T
+  (if (= helm 0)
+    (if (> speed 0) (- speed 1) (if (< speed 0) (+ speed 1) 0))
+    (let next (+ speed (* 2 helm))
+      (if (> next 32) 32 (if (< next -32) -32 next)))))
+
+(fn alongside [(distance i32/T) (speed i32/T)] bool/T
+  (and (>= distance -112) (<= distance 112) (>= speed -4) (<= speed 4)))
+
+; Advances a live voyage by one tick with left thrust, coasting or right thrust.
+; Returns None for any input outside -1 through 1 or after the voyage ends.
+(export/fn step [(state T) (helm i32/T)] (option/T T) :effects []
+  (match (status state)
+    ((Sailing) :when (and (>= helm -1) (<= helm 1))
+      (let/* [
+        (v (velocity (get state speed) helm))
+        (next (+ (get state x) v))
+        (x (if (< next 256) 256 (if (> next 4864) 4864 next)))
+        (speed (if (= next x) v 0))
+        (hold (if (alongside (- x (target state)) speed) (+ (get state hold) 1) 0))
+        (lit (if (= hold 24) (+ (get state lit) 1) (get state lit)))]
+        (variant _ Some (new T (+ (get state tick) 1) x speed lit (if (= hold 24) 0 hold)))))
+    (_ (variant _ None))))

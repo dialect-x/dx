@@ -1,0 +1,31 @@
+(import bridge)
+(import std/byte-array)
+(import std/cli)
+(import std/text)
+
+(fn fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn trace [(out text/Builder)] unit/T
+  (text/append out (text/format (bridge/tick) " " (bridge/position) " " (bridge/speed) " "
+    (bridge/lit) " " (bridge/hold) " " (bridge/goal) " " (bridge/status) "\n")))
+
+(fn play [(out text/Builder) (input byte-array/T) (length i32/T) (i i32/T)] unit/T
+  (if (= i length) (cli/print (text/of-builder out))
+    (let helm (match (byte-array/get input i) (76 -1) (46 0) (82 1) (_ 2))
+      (if (= (bridge/step helm) -1)
+        (fail (text/format "Rejected input at tick " i))
+        (do (trace out) (play out input length (+ i 1)))))))
+
+; Reads up to 1500 controls and writes the initial state and each new state.
+(fn main [] unit/T
+  (let/* [
+    (input (match (cli/read-stdin-bytes 1502)
+      ((Ok bytes) bytes)
+      (_ (return (fail "Expected a recording of at most 1500 ticks")))))
+    (size (byte-array/length input))
+    (length (if (and (> size 0) (= (byte-array/get input (- size 1)) 10))
+      (if (and (> size 1) (= (byte-array/get input (- size 2)) 13)) (- size 2) (- size 1)) size))
+    (out (text/builder))]
+    (if (> length 1500) (fail "Expected a recording of at most 1500 ticks")
+      (do (trace out) (play out input length 0)))))

@@ -1,0 +1,38 @@
+; @module
+; Owns one voyage per Wasm instance.
+
+(import voyage)
+
+(global (mut boat) voyage/T (global/get voyage/departure))
+
+; Returns the boat to the west pier and clears the clock and lights.
+(export/fn reset [] unit/T (global/set boat (global/get voyage/departure)))
+
+; Counts the completed simulation steps.
+(export/fn tick [] i32/T (get (global/get boat) tick))
+
+; Reports the horizontal position in sixteenths of a pixel.
+(export/fn position [] i32/T (get (global/get boat) x))
+
+; Reports the signed displacement per tick in sixteenths of a pixel.
+(export/fn speed [] i32/T (get (global/get boat) speed))
+
+; Counts the lights already reached.
+(export/fn lit [] i32/T (get (global/get boat) lit))
+
+; Counts consecutive slow ticks at the active light.
+(export/fn hold [] i32/T (get (global/get boat) hold))
+
+; Locates the next light in sixteenths of a pixel or returns zero after the last one.
+(export/fn goal [] i32/T (voyage/target (global/get boat)))
+
+; Returns zero while sailing, one on completion or two when time runs out.
+(export/fn status [] i32/T
+  (match (voyage/status (global/get boat)) ((Sailing) 0) ((Complete) 1) ((Late) 2)))
+
+; Advances one tick and reports the new status or -1 for a rejected input.
+; A rejected input leaves the entire state untouched.
+(export/fn step [(helm i32/T)] i32/T
+  (match (voyage/step (global/get boat) helm)
+    ((Some next) (do (global/set boat next) (status)))
+    (_ -1)))

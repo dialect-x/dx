@@ -1,0 +1,12 @@
+; @module
+; Adapts exports for `example:dusk/pilot@1.0.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import wasm :as wit-implementation)
+
+; Adapts the WIT export `example:dusk/helm@1.0.0#steer`.
+(fn helm--steer [(argument-0 i32/T) (argument-1 i32/T) (argument-2 i32/T)] i32/T
+  (as i32/T (wit-implementation/helm--steer argument-0 argument-1 argument-2)))
+; Exports `example:dusk/helm@1.0.0#steer` through the canonical ABI.
+(export "example:dusk/helm@1.0.0#steer" helm--steer)

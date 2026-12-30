@@ -1,0 +1,19 @@
+; @module
+; Binds the two headless commands to the same ferry module as the browser.
+
+; Counts the completed ticks.
+(export/import/fn tick "ferry" "tick" [] i32/T)
+; Reads the current horizontal position.
+(export/import/fn position "ferry" "position" [] i32/T)
+; Reads the current velocity.
+(export/import/fn speed "ferry" "speed" [] i32/T)
+; Counts completed deliveries.
+(export/import/fn lit "ferry" "lit" [] i32/T)
+; Reads the number of qualifying ticks at this light.
+(export/import/fn hold "ferry" "hold" [] i32/T)
+; Locates the next light.
+(export/import/fn goal "ferry" "goal" [] i32/T)
+; Reports whether this voyage is still live.
+(export/import/fn status "ferry" "status" [] i32/T)
+; Advances the boat and returns the status or -1 on rejection.
+(export/import/fn step "ferry" "step" [i32/T] i32/T)

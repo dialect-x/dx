@@ -1,0 +1,18 @@
+(import bridge)
+(import std/cli)
+(import std/text)
+
+(import/fn steer "pilot" "example:dusk/helm@1.0.0#steer" [i32/T i32/T i32/T] i32/T)
+
+(fn record [(out text/Builder)] unit/T
+  (let/* [
+    (helm (steer (bridge/position) (bridge/speed) (bridge/goal)))
+    (result (bridge/step helm))]
+    (if (= result -1)
+      (do (cli/eprintln (text/format "Invalid helm " helm " at tick " (bridge/tick))) (cli/exit 1))
+      (do
+        (text/append out (match helm (-1 "L") (0 ".") (_ "R")))
+        (if (= result 0) (record out) (cli/println (text/of-builder out)))))))
+
+; Records one complete voyage with the preloaded pilot.
+(fn main [] unit/T (record (text/builder)))
