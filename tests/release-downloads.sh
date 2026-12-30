@@ -31,8 +31,10 @@ expected_files | awk -F/ '
   }
 ' | LC_ALL=C sort > expected-members
 tar -tzf "$package/dx-tools.tar.gz" | LC_ALL=C sort > members
-if grep -Ei '\.[cm]?js$' members >&2; then
-  echo 'Unexpected JavaScript in the release archive' >&2
+# Only the two editable browser modules may contain JavaScript outside HTML.
+printf '%s\n' dx-tools/host/gpu/web/{frame,voyage}.mjs > browser
+if ! grep -Ei '\.[cm]?js$' members | diff -u browser -; then
+  echo 'Expected only the Dusk browser modules in the JavaScript inventory' >&2
   exit 1
 fi
 diff -u expected-members members

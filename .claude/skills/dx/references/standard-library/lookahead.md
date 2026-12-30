@@ -78,7 +78,7 @@ For a callback returning `(result/T unit/T E)`, use `iter/try-for-each`.
 It returns `Ok ()` on exhaustion (including an empty cursor) or the first callback error.
 The failing item is consumed.
 Later items remain available from the cursor.
-See the [integer-reading script](../../../../../app/read-integers.dx) for an example using a record as the error type.
+See the [integer-reading script](../../../../../support/app/read-integers.dx) for an example using a record as the error type.
 
 Use `(iter/enumerate source)` for an iterator of `(pair/T i32/T Item)`.
 The first item pulled through this iterator gets index zero, even if the source has already yielded items.

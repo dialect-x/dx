@@ -58,7 +58,7 @@ Use `selector/view-kind` to recognize an explicit data file and check its genera
 The library supports structural selectors and [table queries](search.md).
 All three selection functions return `Err` when a table query encounters a missing or ambiguous schema, an unknown field or a malformed row.
 File filters remain a command operation.
-Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `start:end` pair per match.
+Run `./dx run tools/select-span.dx '(form fn)' < support/app/hello.dx` to print one `start:end` pair per match.
 
 For lower-level syntax access, [`reader/read`](../../../../../std/reader.dx) exposes parsed roots and written forms in closing order.
 Use the written forms for source tools so bracket sugar introduces no extra tokens.

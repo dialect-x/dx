@@ -4392,7 +4392,7 @@ ${layers}]
     }
 
     // A text line cursor stores the input iterator inside another record.
-    writeFileSync(file, readFileSync(new URL('../app/read-integers.dx', import.meta.url)))
+    writeFileSync(file, readFileSync(new URL('../support/app/read-integers.dx', import.meta.url)))
     const lines = await request('effects main')
     assert.equal(lines.ok, true)
     assert.doesNotMatch(lines.effects, /\(unresolved /)

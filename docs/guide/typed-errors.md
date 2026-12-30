@@ -6,7 +6,7 @@ A checkout asks for a shipping quote.
 On success it receives the total in cents.
 On failure it can distinguish an empty parcel, a rejected quantity and a rejected price.
 
-Build the checkout once and run it against three implementations of the same [interface](../../app/shipping/wit/lib.wit).
+Build the checkout once and run it against three implementations of the same [interface](../../support/app/shipping/wit/lib.wit).
 The first two work offline with dX v0.30.0 or later, `wasm-tools` and Wasmtime.
 The optional C host uses dX v0.31.0 or later, Git, a C11 compiler and the [Wasmtime C SDK](scripts.md#native-build-tools).
 For dX v0.30.0, follow [the original C build](https://github.com/dialect-x/dx/blob/6992bfd320d787740de7730f089340c3da9a160adad3ebab73e546ac3ae89549/docs/guide/typed-errors.md#serve-the-same-client-from-c).
@@ -22,7 +22,7 @@ dx deps --wit --target carrier --export shared --docs shipping
 cat shared/lib.wit
 ```
 
-The [dX provider](../../app/shipping/wasm.dx) declares both choices with `export/enum`.
+The [dX provider](../../support/app/shipping/wasm.dx) declares both choices with `export/enum`.
 Every service is just a name, so the generated WIT uses `enum`.
 The problem cases carry different values, so the generated WIT uses `variant`.
 
@@ -33,7 +33,7 @@ variant problem { empty, count(s32), price(s64) }
 estimate: func(item: parcel) -> result<s64, problem>;
 ```
 
-The [client](../../app/checkout/report.dx) matches each reply against its own types generated from WIT.
+The [client](../../support/app/checkout/report.dx) matches each reply against its own types generated from WIT.
 For example, sending a price of −4,294,967,298 cents must give back that exact value in `price`.
 Truncating it to 32 bits would give −2.
 
@@ -46,7 +46,7 @@ cp client.wasm original.wasm
 
 ## Swap two components
 
-Build the dX provider and a second one written in [WebAssembly text](../../app/shipping/other.wat).
+Build the dX provider and a second one written in [WebAssembly text](../../support/app/shipping/other.wat).
 Both must satisfy the same world.
 
 ```sh
@@ -66,9 +66,9 @@ The six requests in each call cover all services and errors on one component ins
 
 ## Serve the same client from C
 
-The [native provider](../../app/shipping/native/provider.c) calculates the price in C.
+The [native provider](../../support/app/shipping/native/provider.c) calculates the price in C.
 It implements `bill_estimate` and sets the error tag and matching payload when rejecting a request.
-The client also exports the [WASI command entry point](../../app/checkout/wit/lib.wit), which runs the same checks and reports failure through its exit status.
+The client also exports the [WASI command entry point](../../support/app/checkout/wit/lib.wit), which runs the same checks and reports failure through its exit status.
 
 Pin the [header generator and C runtime](https://github.com/dialect-x/pkg/tree/637bd287ece281df552cb1c14d2221aeed7bcd75e92a8c2861308e4066f2e8a9/incubator/tooling/wit-c) together.
 Keep this build tool in a separate project so it adds no dependency to the client.

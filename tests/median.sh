@@ -2,7 +2,7 @@
 set -euC -o pipefail
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-./dx build app/median.dx -o "$work/median.wasm"
+./dx build support/app/median.dx -o "$work/median.wasm"
 ./dx build tests/median.dx -o "$work/expected.wasm"
 wasmtime "$work/expected.wasm" > "$work/input"
 : > "$work/empty"

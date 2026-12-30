@@ -75,9 +75,9 @@ A final symlink gives `Symlink` by default.
 Pass `:follow true` to inspect its target.
 For a raw WASI file type byte, `directory/kind` decodes the same three kinds and preserves every other code in `Other`.
 
-The [example](../../../../../app/list-directory.dx) sorts by name for display.
-On Linux x86-64 run it from the repository root with `./dx run --read-dir . app/list-directory.dx std`.
-For a portable module, build with `./dx build app/list-directory.dx -o list.wasm` and supply the directory when launching, for example `wasmtime run --dir std::. list.wasm`.
+The [example](../../../../../support/app/list-directory.dx) sorts by name for display.
+On Linux x86-64 run it from the repository root with `./dx run --read-dir . support/app/list-directory.dx std`.
+For a portable module, build with `./dx build support/app/list-directory.dx -o list.wasm` and supply the directory when launching, for example `wasmtime run --dir std::. list.wasm`.
 
 `(directory/decode-page data capacity cookie)` is pure.
 Supply the bytes actually read, the requested capacity and the starting cookie (initially zero).
@@ -163,5 +163,5 @@ For host reads, also pass `:follow false` to `cli/read-file-text` to reject a fi
       (_ false))))
 ```
 
-See [check-directory](../../../../../app/check-directory.dx) for typed validation with a real directory grant.
+See [check-directory](../../../../../support/app/check-directory.dx) for typed validation with a real directory grant.
 The [walk tests](../../../../../tests/directory-walk.test.dx) count reads and pruning decisions.

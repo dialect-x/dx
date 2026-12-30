@@ -48,7 +48,7 @@ It can also give the cell a private type.
 Other namespaces cannot use `sequence/count` in a read, write, initializer or export.
 The declaring namespace can still explicitly export a global to a Wasm host with `(export "count" (global count))`.
 A private global follows the same initialization, mutability and reachability rules as a public global.
-The [label component](../../app/label/label.dx) uses one to track ownership of its transfer buffer.
+The [label component](../../support/app/label/label.dx) uses one to track ownership of its transfer buffer.
 
 ## Reference initializers
 

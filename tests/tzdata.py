@@ -105,7 +105,7 @@ def main():
         raise SystemExit("Run tools/tzdata.sh first")
     with TemporaryDirectory() as work:
         wasm = Path(work) / "zone.wasm"
-        subprocess.run(["./dx", "build", "app/zone.dx", "-o", wasm], check=True)
+        subprocess.run(["./dx", "build", "support/app/zone.dx", "-o", wasm], check=True)
         with ThreadPoolExecutor() as pool:
             instants, walls = zip(*pool.map(lambda path: check(path, wasm), files))
     print(f"{version}: {len(files)} zones and aliases, {sum(instants)} instants and {sum(walls)} wall times passed")

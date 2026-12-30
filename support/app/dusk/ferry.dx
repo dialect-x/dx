@@ -3,7 +3,7 @@
 
 (import frame/batch)
 (import waterfront)
-(import voyage)
+(import navigation/voyage)
 
 (global (mut boat) voyage/T (global/get voyage/departure))
 

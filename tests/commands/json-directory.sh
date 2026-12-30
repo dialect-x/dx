@@ -29,7 +29,7 @@ progress() {
   printf '{"event":"progress","phase":"%s","processed":%d,"failed":%d}\n' "$@"
 }
 
-"$repo/dx" build "$repo/app/check-directory.dx" -o check.wasm
+"$repo/dx" build "$repo/support/app/check-directory.dx" -o check.wasm
 run 0 empty empty check
 valid='{"host":"localhost","port":8080}'
 invalid='{"host":"","port":-1}'
@@ -80,7 +80,7 @@ run 1 empty missing check --json missing
 listing_error . 8 > denied
 (grant=(); run 1 empty denied check --json)
 
-"$repo/dx" build "$repo/app/format-json.dx" -o formatter.wasm
+"$repo/dx" build "$repo/support/app/format-json.dx" -o formatter.wasm
 target=$root/0.json
 stage=$target.dx-stage
 printf '%s\r\n' '{"x":1.00e2,"x":"\u0061"}' > original
@@ -189,10 +189,10 @@ progress check 101 0 >> batch
 run 0 empty batch check --json --progress batch
 
 # Validate the last file before printing or changing the first one.
-"$repo/dx" test "$repo/app/patch-directory.test.dx"
-"$repo/dx" run "$repo/app/patch-directory.dx" --help > help
+"$repo/dx" test "$repo/support/app/patch-directory.test.dx"
+"$repo/dx" run "$repo/support/app/patch-directory.dx" --help > help
 grep -Fxq 'Usage: patch-directory [OPTIONS] <patch> [root]' help
-"$repo/dx" build "$repo/app/patch-directory.dx" -o patch.wasm
+"$repo/dx" build "$repo/support/app/patch-directory.dx" -o patch.wasm
 mkdir -p "$root/site/dir"
 patch='[{"op":"test","path":"/stage","value":"dev"},{"op":"replace","path":"/port","value":443}]'
 printf '%s\r\n' '{"stage":"dev","port":80,"limit":9007199254740993}' > dev

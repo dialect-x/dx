@@ -1,5 +1,6 @@
 csv-columns command csv-columns.dx shared/csv-input.dx shared/input.dx
 csv-json command csv-json.dx shared/csv-input.dx shared/input.dx
+dusk workspace support/app/dusk/adapter.dx support/app/dusk/brake.dx support/app/dusk/bridge.dx support/app/dusk/ferry.dx support/app/dusk/harbor.dx support/app/dusk/lib.dx support/app/dusk/navigation/lib.dx support/app/dusk/navigation/pilot.dx support/app/dusk/navigation/pilot.test.dx support/app/dusk/navigation/voyage.dx support/app/dusk/navigation/voyage.test.dx support/app/dusk/play.md support/app/dusk/record.dx support/app/dusk/replay.dx support/app/dusk/scene.dx support/app/dusk/wasm.dx support/app/dusk/waterfront.dx support/app/dusk/wit/lib.wit host/gpu/web/asset.dx host/gpu/web/dusk.dx host/gpu/web/dusk.html host/gpu/web/frame.mjs host/gpu/web/voyage.mjs support/vendor/frame/batch.dx support/vendor/frame/batch.test.dx support/vendor/frame/canvas.dx support/vendor/frame/canvas.test.dx support/vendor/frame/lib.dx support/vendor/frame/rectangle.dx support/vendor/frame/rectangle.test.dx support/wit/frame/0.1.0/scene.wit
 extension project extension.dx extension.test.dx extension-host.c
 json-csv command json-csv.dx shared/input.dx shared/json-input.dx
 json-patch command json-patch.dx shared/input.dx shared/json-input.dx

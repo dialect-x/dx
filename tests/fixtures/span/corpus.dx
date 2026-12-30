@@ -34,11 +34,14 @@
       (let error (client/edit-error result)
         (if (text/= error "") () (do (cli/eprintln error) (cli/exit 1)))))))
 
+(fn reject [(path text/T) (reason text/T)] text/T
+  (do (cli/eprintln (text/format path ": " reason)) (cli/exit 1) (trap)))
+
 ; Checks each file independently before concatenation so neighboring files cannot balance each other.
 (fn read [(path text/T)] text/T
   (match (cli/read-file-text path)
     ((Ok source) (do (parse path source) source))
-    ((Err _) (do (cli/eprintln path) (trap)))))
+    ((Err _) (reject path "cannot read corpus file"))))
 
 (fn directory [(path text/T)] text/T
   (match (cli/read-directory path)
@@ -47,9 +50,9 @@
         (names (array/map entries (lambda [entry] (get entry name))))
         (sources (array/filter names (lambda [name] (text/ends-with name ".dx"))))
         (paths (array/map (array/sorted sources) (lambda [name] (text/format path "/" name))))]
-        (if (= (array/length paths) 0) (trap)
+        (if (= (array/length paths) 0) (reject path "no dX sources in corpus directory")
           (text/join (array/map paths read) "\n"))))
-    ((Err _) (trap))))
+    ((Err _) (reject path "cannot list corpus directory"))))
 
 (fn decimal [(i i32/T)] text/T
   (text/format "(new {x [" (if (= (i32/& i 1) 0) "" "-") "1.234567890123456789e" (- i 350) "] :y})"))

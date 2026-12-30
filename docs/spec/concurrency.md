@@ -3,34 +3,34 @@
 [Specification](../../spec.md) · [Services and data](index.md#services-and-data) · [Glossary](../glossary.md)
 
 [Channels](../../std/channel.dx) and [broadcast subscriptions](../../std/broadcast.dx) offer `peek` to inspect the next item without removing it.
-The [change feed](../../app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements and cancellations carrying a `Change-Id` even when a worker rejoins and the label repeats.
+The [change feed](../../support/app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements and cancellations carrying a `Change-Id` even when a worker rejoins and the label repeats.
 The [loopback tests](../../tests/listener.mjs) check that reading a label keeps the publisher blocked until the worker confirms it.
 
-The [Node supervisor](../../app/supervise.mjs) honors shared signals even when a prior listener stops event propagation.
-Cancellation during setup reaches [dX](../../app/supervise.dx) before the first job starts and a tied deadline wins.
+The [Node supervisor](../../support/app/supervise.mjs) honors shared signals even when a prior listener stops event propagation.
+Cancellation during setup reaches [dX](../../support/app/supervise.dx) before the first job starts and a tied deadline wins.
 
-The [batch planner](../../app/README.md#plan-a-batch-before-launching-jobs) uses an ordered index of completion times and input positions to simulate the supervisor.
+The [batch planner](https://github.com/dialect-x/app/blob/main/app/README.md#plan-a-batch-before-launching-jobs) uses an ordered index of completion times and input positions to simulate the supervisor.
 It compares each duration with the remaining budget before adding it to the simulated time.
 With positive launch spacing, a shared bucket holds one token and refills once per interval.
 Only the first admitted waiter requests a token.
 A worker completion during a wait frees its slot and the newly admitted job joins the back of the queue.
 A refill at the deadline cannot start work.
-The [planner tests](../../app/batch-plan.test.dx) cover simultaneous completions and jobs whose finish time would overflow a signed 32-bit millisecond count.
+The [planner tests](../../support/app/batch-plan.test.dx) cover simultaneous completions and jobs whose finish time would overflow a signed 32-bit millisecond count.
 Run `tests/commands.sh batch-plan` to check the [launcher and standalone command](../../tests/commands/batch-plan.sh).
 
-The [dX supervisor](../../app/supervise.dx) checks the deadline when claiming a job and before each paced launch or retry.
-The [dX caller tests](../../app/supervise.test.dx) check slot reuse, deadline ties and failure reporting after cleanup.
+The [dX supervisor](../../support/app/supervise.dx) checks the deadline when claiming a job and before each paced launch or retry.
+The [dX caller tests](../../support/app/supervise.test.dx) check slot reuse, deadline ties and failure reporting after cleanup.
 The typed `outcome` uses zero-based input indices while the Wasm `status` reserves zero for success and reports failures from one.
-The [host adapter](../../app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
+The [host adapter](../../support/app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
 
-The [loopback change feed](../../app/README.md#relay-file-changes-to-local-workers) keeps each delivery queued through repeated reads.
+The [loopback change feed](https://github.com/dialect-x/app/blob/main/app/README.md#relay-file-changes-to-local-workers) keeps each delivery queued through repeated reads.
 For a publication blocked by full queues, it checks each subscription with `broadcast/blocks-publication` and reports only fixed worker routes in `Change-Blocked-By`.
 A worker sends its current `Change-Id` with POST to acknowledge the change or DELETE to cancel the subscription.
 A supervisor can cancel unconditionally by omitting that header on DELETE.
-The [handler tests](../../app/change-feed.test.dx) cover lost replies, stale acknowledgements and rejoining without replay.
+The [handler tests](../../support/app/change-feed.test.dx) cover lost replies, stale acknowledgements and rejoining without replay.
 The [listener checks](../../tests/listener.mjs) drive the same state across independent HTTP connections.
-The [typed client](../../app/shared/change-client.dx) requires a matching delivery ID even for cancellation.
-It [validates delivery and queue headers](../../app/change-client.test.dx) and leaves publication retries to the caller.
+The [typed client](../../support/app/shared/change-client.dx) requires a matching delivery ID even for cancellation.
+It [validates delivery and queue headers](../../support/app/change-client.test.dx) and leaves publication retries to the caller.
 The [installed example](../guide/rpc.md#relay-file-changes-to-local-workers) handles the same responses as the native client.
 
 [Run one check](../guide/rpc.md#run-a-check-before-acknowledging) with `work-once` and a callback that receives the delivery ID and label.
@@ -40,7 +40,7 @@ After success the client acknowledges only that ID.
 If the acknowledgement fails, the result preserves the completed ID in `Unconfirmed` and the caller can inspect the queue.
 The client never retries automatically.
 Two concurrent readers can run the same job.
-The [worker command](../../app/check-change.dx) uses a [bounded child](launcher.md#timed-process-capture) and supplies only operator-selected arguments with empty stdin.
+The [worker command](../../support/app/check-change.dx) uses a [bounded child](launcher.md#timed-process-capture) and supplies only operator-selected arguments with empty stdin.
 
 [`std/broadcast`](../../.claude/skills/dx/references/standard-library/channels.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
 A full queue rejects the event for all subscribers so a retry cannot duplicate a partial delivery.
@@ -56,7 +56,7 @@ Circular selection leaves the inputs intact and lets callers rotate fairly acros
 
 ## Bounded work and scheduling
 
-[Rate-limited batches](../../app/README.md#pace-launches-and-retries) share one token bucket across fresh launches and retries.
+[Rate-limited batches](https://github.com/dialect-x/app/blob/main/app/README.md#pace-launches-and-retries) share one token bucket across fresh launches and retries.
 Only the first waiter arms a refill timer and an early wakeup checks the remaining delay without spending credit.
 [Host checks](../../tests/supervise.mjs) cover simultaneous waiters, deadline ties, cancellation and failure while waiting.
 
@@ -64,7 +64,7 @@ Only the first waiter arms a refill timer and an early wakeup checks the remaini
 A request can consume multiple tokens and a rejected request never reserves future capacity.
 [Rate tests](../../tests/token-bucket.test.dx) compare short request schedules with a tick-by-tick model and check the largest representable refill time.
 
-[Supervised retries](../../app/README.md#retry-transient-failures) require an explicit classification and apply the shared batch deadline to every attempt.
+[Supervised retries](https://github.com/dialect-x/app/blob/main/app/README.md#retry-transient-failures) require an explicit classification and apply the shared batch deadline to every attempt.
 Waiting jobs retain their slots and yield to cancellation even for immediate retries.
 [Host tests](../../tests/supervise.mjs) cover early wakeups, exhausted budgets, synchronous failure, sibling cancellation and cleanup.
 
@@ -73,11 +73,11 @@ Each wakeup rechecks cancellation and requires enough time to start the next att
 [Schedule tests](../../tests/retry.test.dx) cover every initial delay through each cap from zero to 64 nanoseconds and signed boundary cases.
 Task groups and retry waits share the saturating `duration/remaining` calculation.
 
-[Bounded batches](../../app/README.md#supervise-asynchronous-jobs) claim jobs in input order from dX as worker slots become available.
+[Bounded batches](https://github.com/dialect-x/app/blob/main/app/README.md#supervise-asynchronous-jobs) claim jobs in input order from dX as worker slots become available.
 Each admission binds an input position to a new handle so delayed completions cannot release a reused slot.
 [Host checks](../../tests/supervise.mjs) measure peak concurrency and verify caller cancellation, ordered results and cleanup with work still queued.
 
-[Supervised host jobs](../../app/README.md#supervise-asynchronous-jobs) use a single host timer and opaque WasmGC handles.
+[Supervised host jobs](https://github.com/dialect-x/app/blob/main/app/README.md#supervise-asynchronous-jobs) use a single host timer and opaque WasmGC handles.
 The dX supervisor checks elapsed time before admission, paced attempts, retries and completion so a delayed timer cannot turn a timeout into success.
 The native `claim` result returns the input index, opaque job and stop requests from one clock reading.
 The native `charge` result pairs the wait duration with any stop requests due at that instant.

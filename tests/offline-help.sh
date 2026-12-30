@@ -47,20 +47,55 @@ fi
   PATH=$index/bin DX_COMPILER=missing "$index/dx" run --list-examples > "$work/examples"
   printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - "$work/examples"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" example --list > "$work/projects"
-  printf '%s\n' csv-columns csv-json extension json-csv json-patch limits market service shapes shipping | cmp - "$work/projects"
+  printf '%s\n' csv-columns csv-json dusk extension json-csv json-patch limits market service shapes shipping | cmp - "$work/projects"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" help example > "$work/example-help"
   grep -Fq 'dx example service relay' "$work/example-help"
+  grep -Fq 'dx example dusk harbor' "$work/example-help"
   # Every listed file must be usable before the destination appears.
-  mkdir "$index/app" "$index/other"
-  touch "$index/app/first.dx" "$index/other/second.dx"
-  ln -s ../other "$index/app/nested"
-  ln -s ../other/second.dx "$index/app/indirect.dx"
-  for file in missing.dx ../other/second.dx nested/second.dx indirect.dx; do
+  mkdir -p "$index/support/app" "$index/other"
+  touch "$index/support/app/first.dx" "$index/other/second.dx"
+  ln -s ../../other "$index/support/app/nested"
+  ln -s ../../other/second.dx "$index/support/app/indirect.dx"
+  for file in missing.dx ../../other/second.dx nested/second.dx indirect.dx; do
     printf 'demo project first.dx %s\n' "$file" >| "$index/tools/examples.txt"
     status=0
     DX_COMPILER=missing "$index/dx" example demo "$index/output" >| "$work/out" 2>| "$work/err" || status=$?
     [[ $status == 1 && ! -s $work/out && -s $work/err && ! -e $index/output ]] || exit 1
   done
+  # A workspace may include sibling source roots while still rejecting links and traversal.
+  mkdir -p "$index"/{host/web,support/vendor/frame,support/wit/frame}
+  printf 'view\n' > "$index/host/web/game.html"
+  printf 'library\n' > "$index/support/vendor/frame/lib.dx"
+  printf 'world\n' > "$index/support/wit/frame/lib.wit"
+  ln -s ../other "$index/host/outside"
+  ln -s ../../other/second.dx "$index/host/web/link.dx"
+  ln -s ../../other "$index/support/vendor/other"
+  for file in other/second.dx host/../other/second.dx host/outside/second.dx host/web/link.dx \
+      support/vendor/other/second.dx tools/examples.txt support/wit/missing.wit /app/first.dx; do
+    printf 'demo workspace support/app/first.dx %s\n' "$file" >| "$index/tools/examples.txt"
+    status=0
+    DX_COMPILER=missing "$index/dx" example demo "$index/output" >| "$work/out" 2>| "$work/err" || status=$?
+    [[ $status == 1 && ! -s $work/out && -s $work/err && ! -e $index/output ]] || exit 1
+  done
+  printf '%s\n' 'demo workspace support/app/first.dx host/web/game.html support/vendor/frame/lib.dx support/wit/frame/lib.wit' \
+    'other project first.dx' >| "$index/tools/examples.txt"
+  DX_COMPILER=missing "$index/dx" example demo "$index/full copy"
+  cmp "$index/host/web/game.html" "$index/full copy/host/web/game.html"
+  for file in app/first.dx vendor/frame/lib.dx wit/frame/lib.wit; do
+    cmp "$index/support/$file" "$index/full copy/$file"
+  done
+  DX_COMPILER=missing "$index/dx" example other "$index/plain copy"
+  cmp "$index/support/app/first.dx" "$index/plain copy/first.dx"
+  # A packager must reject a conflicting root before it writes the first source.
+  (
+    repo=$index
+    source "$index/tools/example.sh"
+    mkdir "$index/staged"
+    ln -s ../other "$index/staged/host"
+    if example_inventory install '' "$index/staged" 2>"$work/collision"; then exit 1; fi
+    grep -Fq 'Existing example directory host' "$work/collision"
+    [[ ! -e $index/staged/support && ! -e $index/other/web ]] || exit 1
+  )
   # Editing help must work before the checkout has a compiler or Wasmtime.
   for command in check build select; do
     PATH=$index/bin DX_COMPILER=missing "$index/dx" "$command" --help > "$work/$command" 2> "$work/$command.err"

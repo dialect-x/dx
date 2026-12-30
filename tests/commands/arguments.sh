@@ -5,7 +5,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
-hello="$repo/app/hello.dx"
+hello="$repo/support/app/hello.dx"
 [[ $("$repo/dx" run "$hello") == 'Hello from dX!' ]]
 [[ $("$repo/dx" run "$hello" 'first 🙂' second third) == 'first 🙂' ]]
 

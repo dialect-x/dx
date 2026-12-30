@@ -40,32 +40,32 @@ For example, `./dx run hello.dx -- -h` greets someone named `-h`.
 ## Collect arguments and flags
 
 For a list of positional integers, use `(command/rest-integers "byte" :min 0 :max 255 :required true)`.
-The [UTF-8 decoder](../../app/utf8-decode.dx) receives the checked values as an array.
-Try `./dx run app/utf8-decode.dx 72 105 33` to print `Hi!`.
+The [UTF-8 decoder](../../support/app/utf8-decode.dx) receives the checked values as an array.
+Try `./dx run support/app/utf8-decode.dx 72 105 33` to print `Hi!`.
 
-The [repeat command](../../app/repeat.dx) declares a required named integer with `(command/required-integer-option "count" "n" :min 1 :max 100)`.
+The [repeat command](../../support/app/repeat.dx) declares a required named integer with `(command/required-integer-option "count" "n" :min 1 :max 100)`.
 The handler gets an `i32/T`.
 Try the script, then package the same source with its generated help.
 
 ```sh
-./dx run app/repeat.dx -n2 hello
-./dx build app/repeat.dx -o repeat.wasm
+./dx run support/app/repeat.dx -n2 hello
+./dx build support/app/repeat.dx -o repeat.wasm
 wasmtime run repeat.wasm --help
 ```
 
-The [measure command](../../app/measure.dx) requires a choice of units.
-Run `./dx run app/measure.dx -h` to see the available spellings.
-Try `./dx run app/measure.dx -ubytes '🍐'` for 4 or `./dx run app/measure.dx --unit=utf16 '🍐'` for 2.
+The [measure command](../../support/app/measure.dx) requires a choice of units.
+Run `./dx run support/app/measure.dx -h` to see the available spellings.
+Try `./dx run support/app/measure.dx -ubytes '🍐'` for 4 or `./dx run support/app/measure.dx --unit=utf16 '🍐'` for 2.
 
 A single declaration can collect several values.
-The [CSV column filter](../../app/csv-columns.dx) combines `command/integers` for repeated indices with `command/options` for repeated names.
+The [CSV column filter](../../support/app/csv-columns.dx) combines `command/integers` for repeated indices with `command/options` for repeated names.
 Both arrays preserve command-line order.
 The filter uses [command/validate](../../.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to require exactly one nonempty array before reading stdin.
 
-The [multilingual greeting](../../app/greet.dx) accepts typed language choices.
-Try `./dx run app/greet.dx -l -Lfr`.
+The [multilingual greeting](../../support/app/greet.dx) accepts typed language choices.
+Try `./dx run support/app/greet.dx -l -Lfr`.
 
-Try `./dx run app/greet.dx --version` to print `greet 1.0` and exit.
+Try `./dx run support/app/greet.dx --version` to print `greet 1.0` and exit.
 For [subcommands](../../.claude/skills/dx/references/commands/choices.md#subcommands), use `cli/run` with a handler per command.
 Try `./dx run tools/test-report.dx -h` and `./dx run tools/test-report.dx list -h`.
 See [declaring a CLI](../../.claude/skills/dx/references/commands/cli.md).
@@ -76,7 +76,7 @@ Use [argument labels and defaults](../../.claude/skills/dx/references/language/a
 For example, `(argument/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range.
 Add `:help "Worker count."` to describe it.
 Read the validated integer with `(argument/expect-number opts "jobs")`.
-See [capture](../../app/capture.dx) for a complete command.
+See [capture](../../support/app/capture.dx) for a complete command.
 For text, `(argument/option "format" "f" :fallback "csv")` includes the default in generated help.
 Read it with `(argument/expect-value opts "format")` and check `(argument/has opts "format")` for an explicit override.
 
@@ -89,19 +89,19 @@ After parsing, `(argument/expect-value opts "output")` reads the supplied value.
 Use the [native build tools](scripts.md#native-build-tools) on Linux x86-64, Linux ARM64 or Apple Silicon macOS.
 On ARM64, use v0.16.0 or later for these examples.
 
-The [timing example](../../app/time.dx) measures a child process and writes the elapsed duration to stderr.
-Run `./dx run --allow-clock --allow-run /bin/echo app/time.dx --max 250ms /bin/echo hello`.
+The [timing example](../../support/app/time.dx) measures a child process and writes the elapsed duration to stderr.
+Run `./dx run --allow-clock --allow-run /bin/echo support/app/time.dx --max 250ms /bin/echo hello`.
 The optional limit checks elapsed time after the child exits and preserves child failures.
 See [clock permissions](../../.claude/skills/dx/references/commands/grants.md#monotonic-clock).
 
-The [capture example](../../app/capture.dx) combines a checked integer option with a child command.
-Try `./dx run --allow-run /usr/bin/printf app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
+The [capture example](../../support/app/capture.dx) combines a checked integer option with a child command.
+Try `./dx run --allow-run /usr/bin/printf support/app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
 
 To limit the running time, pass a positive millisecond budget as the last argument to [`process/capture-with-timeout`](../../.claude/skills/dx/references/commands/processes.md#limiting-a-childs-lifetime).
 It captures stdout and stderr separately and returns `TimeLimit` without partial output if the budget expires.
 
-The [shell example](../../app/shell.dx) uses a fixed command with positional arguments.
-Try `./dx run --allow-run /bin/sh app/shell.dx 'hello world'`.
+The [shell example](../../support/app/shell.dx) uses a fixed command with positional arguments.
+Try `./dx run --allow-run /bin/sh support/app/shell.dx 'hello world'`.
 Prefer `process/run` with an exact executable and argument array for ordinary tools.
 **Granting a shell permits arbitrary commands as the host user.**
 Child processes have host access beyond the script's directory grants.
@@ -124,8 +124,8 @@ For a successful `process/Streams` value named `streams`, use the two byte write
 ## Read and update files
 
 On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory.
-The [cat script](../../app/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
-Try `./dx run --read-dir . app/cat.dx README.md`.
+The [cat script](../../support/app/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
+Try `./dx run --read-dir . support/app/cat.dx README.md`.
 When this is the only grant, the installed native runner reads the directory path on each invocation without rebuilding the host.
 Without the installed runner, dX builds a temporary host using the same prerequisites as native packaging.
 For a packaged command, `./dx build --read-dir ./inputs script.dx --format native` records the directory path.
@@ -134,24 +134,24 @@ Use `--write-dir ./outputs` to grant read and write access there.
 The installed runner applies the current grant even when it reuses a cached command.
 A script can then call `(cli/write-file "report.bin" bytes)` to create or truncate that file in the granted directory.
 
-The [replace command](../../app/replace.dx) previews literal edits on stdout.
+The [replace command](../../support/app/replace.dx) previews literal edits on stdout.
 To apply the edit, grant write access to the smallest trusted directory and pass `--write`.
 
 ```sh
-./dx run --read-dir ./notes app/replace.dx draft.txt old new
-./dx run --write-dir ./notes app/replace.dx --write draft.txt old new
+./dx run --read-dir ./notes support/app/replace.dx draft.txt old new
+./dx run --write-dir ./notes support/app/replace.dx --write draft.txt old new
 ```
 
 The command rejects a final symlink and skips unchanged files.
 A changed file is replaced by renaming a fully written sibling with new permissions.
 Use a private directory without competing writers and review the [replacement guarantees](../../.claude/skills/dx/references/commands/streams.md) before editing sensitive files.
 
-Try `./dx run --read-dir . app/list-directory.dx std` to list the standard library.
-The [listing command](../../app/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
+Try `./dx run --read-dir . support/app/list-directory.dx std` to list the standard library.
+The [listing command](../../support/app/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
 See [directory listing](../../.claude/skills/dx/references/commands/directories.md).
 
-Run `./dx run --read-dir ./std app/file-summary.dx` to count regular files by extension.
-The [report](../../app/file-summary.dx) walks subdirectories, skips symlinks and writes CSV in extension order.
+Run `./dx run --read-dir ./std support/app/file-summary.dx` to count regular files by extension.
+The [report](../../support/app/file-summary.dx) walks subdirectories, skips symlinks and writes CSV in extension order.
 A blank extension groups files such as `README` and `.env`.
 
 For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`.

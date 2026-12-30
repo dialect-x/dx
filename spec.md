@@ -56,7 +56,7 @@ Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](doc
 With dX v0.22.0 or later, [plan a shared transfer](docs/spec/dependencies.md#planning-a-snapshot-transfer) with `dx fetch --locked --plan DIR...` and export those snapshots once.
 [Restore a clean project](docs/guide/package-updates.md#start-a-new-project-from-both-transfers) with `--locked --from ORIGINAL --from UPDATE` and build it after removing both transfers.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
-The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
+The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](https://github.com/dialect-x/app/blob/main/app/README.md) exercise it in scripts, services and embedded extensions.
 Use [structural editing](.claude/skills/dx/references/commands/select.md) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) to inspect a compiled module.
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
@@ -91,11 +91,11 @@ Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide exa
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
 Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to report invalid combinations before running a command.
 Typed fields now use a single decoder and [report validation errors](bench/size.md#typed-command-decoders) at the command or subcommand boundary.
-The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
-The [decimal filter](app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](app/format-json.dx) selects one mode before scanning files.
-The [JSON Lines filter](app/json-field.dx) accepts `--default JSON` to replace missing fields or paths without changing explicit nulls.
-Use `--pointer` with [json-csv](app/json-csv.dx) to select [nested values](docs/guide/filters.md#stream-json-lines-and-csv) and `--missing TEXT` to fill absent cells.
-Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) with `./dx run app/csv-json.dx` or supply column names for headerless data.
+The [CSV column filter](support/app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
+The [decimal filter](support/app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](support/app/format-json.dx) selects one mode before scanning files.
+The [JSON Lines filter](support/app/json-field.dx) accepts `--default JSON` to replace missing fields or paths without changing explicit nulls.
+Use `--pointer` with [json-csv](support/app/json-csv.dx) to select [nested values](docs/guide/filters.md#stream-json-lines-and-csv) and `--missing TEXT` to fill absent cells.
+Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) with `./dx run support/app/csv-json.dx` or supply column names for headerless data.
 Use `--no-header` for the reverse direction and [command/map](.claude/skills/dx/references/commands/supplied-arguments.md#transform-one-argument) to transform a single parsed argument.
 The [iterator guide](.claude/skills/dx/references/standard-library/iterators.md) covers grouping runs, dropping adjacent duplicates, forming pairs and inserting separators.
 Use [text/join-iter](.claude/skills/dx/references/standard-library/text.md) to join the remaining fields of a text iterator.
@@ -168,7 +168,7 @@ Use `tests/run-wasm.sh memory-access` for [unaligned scalar accesses, floating-p
 
 Use [`dx deps --select-provider ID`](docs/spec/providers.md#choosing-an-implementation) with `--resolve` to choose among implementations of the same interface.
 The report retains all candidates and checks the chosen provider against the target and grants.
-The [viewport package](app/viewport/wit) defines its interface and worlds in separate WIT files.
+The [viewport package](support/app/viewport/wit) defines its interface and worlds in separate WIT files.
 The [viewport walkthrough](host/README.md#viewport) builds two dX providers and runs the same guest with either published component.
 
 Run [`dx deps --json --wit`](docs/spec/components.md#indexing-a-wit-package) to index `wit/` or add `--target NAME` to index the package selected by `lib.dx`.
@@ -222,8 +222,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.37.0 milestone](docs/spec/milestones.md#v0370-release-milestone) follows an interactive application from a browser to Wasmtime.
-Next, record a voyage in dX and replay the controls with a second host.
-Compare every tick and change the pilot through a shared WIT interface.
+Use `./dx example dusk harbor` to copy [Dusk Ferry](docs/guide/installation.md#play-dusk-ferry) into a new workspace.
+Record a voyage with either pilot and replay the same decisions on both hosts.
+The [applications](https://github.com/dialect-x/app) now have their own repository.
+When [updating from v0.36.0](docs/guide/installation.md#upgrading-from-v0360), use the pinned programs under `support/app/` in compiler scripts.
+Next, verify the editable workspace after a toolchain upgrade on all three native platforms.
 
 In [v0.36.0](https://github.com/dialect-x/dx/releases/tag/v0.36.0), run a bounded loopback service and client on each native host.
 Copy the [editable service](docs/guide/rpc.md#relay-file-changes-to-local-workers) with `dx example service relay`.
@@ -289,12 +292,12 @@ WIT [enum and flags adapters](docs/spec/components.md#sharing-nominal-types-betw
 [Resources](docs/spec/components.md#resources) use opaque dX values that track ownership and trap after a drop or transfer.
 One command [writes or checks all generated adapter modules](docs/spec/components.md#generating-all-adapter-modules) of a component target.
 The [line counters](docs/spec/components.md#wasi-command) share the same counting logic across WASI 0.2 and 0.3.
-The [WASI 0.3 command](app/line-count-p3/main.dx) opens files asynchronously and checks each transfer's completion future.
-The [WASI 0.3 directory command](app/list-directory-p3/main.dx) reads batches of records and sorts their names before printing.
+The [WASI 0.3 command](support/app/line-count-p3/main.dx) opens files asynchronously and checks each transfer's completion future.
+The [WASI 0.3 directory command](support/app/list-directory-p3/main.dx) reads batches of records and sorts their names before printing.
 The [WASI 0.2 HTTP service](docs/spec/components.md#wasi-http-service) implements `incoming-handler` and streams request bodies back.
 The [WASI 0.2 fetch command](docs/spec/components.md#wasi-http-client) sends requests through `outgoing-handler` and waits with a pollable.
-The [WASI 0.3 echo service](app/web-echo-p3/main.dx) forwards the request stream and trailers future directly to the response.
-The [WASI 0.3 fetch command](app/web-fetch-p3/main.dx) streams the response directly to stdout and checks both completion results.
+The [WASI 0.3 echo service](support/app/web-echo-p3/main.dx) forwards the request stream and trailers future directly to the response.
+The [WASI 0.3 fetch command](support/app/web-fetch-p3/main.dx) streams the response directly to stdout and checks both completion results.
 [Exported resources](docs/spec/components.md#exported-resources) keep a dX value behind each handle until its destructor runs.
 A component can [import and export the same interface](docs/spec/components.md#interfaces-on-both-sides-of-a-world) to wrap another implementation.
 An asynchronous export can [continue after it returns](docs/spec/components.md#continuing-after-an-export-returns) to write a stream or future that it handed out.
@@ -506,7 +509,7 @@ The launcher verifies the process command separately and supplies the exact exec
 The [dX session driver](verify/stdio.dx) uses [interactive children](.claude/skills/dx/references/commands/processes.md#interactive-children) to exercise installed check and test sessions with Node blocked.
 A [dX verifier](verify/check-replies.dx) checks the ordered JSON replies and parses the reported effect paths in both portable and native release checks.
 It checks that a failed overlay leaves the saved definition available to later requests.
-The [timing command](app/time.dx) combines `--allow-clock` with `--allow-run` through a separate installed entry point that checks both grants independently.
+The [timing command](support/app/time.dx) combines `--allow-clock` with `--allow-run` through a separate installed entry point that checks both grants independently.
 Source-mapped process scripts support both combinations in loose files and library entry files.
 Mapped builds and runs of loose commands share verified frames under separate tags for each combination of retained imports.
 Local and workspace library builds record the retained clock and process imports so later runs can use the installed hosts with fresh grants.

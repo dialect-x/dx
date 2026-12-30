@@ -55,7 +55,7 @@ Use another tool for regular expressions or when the dX compiler cannot build.
 Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select '(inside (form fn NAME) (atom TOKEN))' FILE` for scoped token searches.
 Use `./dx select --forms '(enclosing (form fn) (atom NAME))' FILE` to inspect plain `fn` declarations that mention a token.
 Use `./dx select --forms '(any (form export/fn NAME) (form fn NAME))' FILE` to match both declaration heads, including `fn` inside an export group.
-Use `./dx select --forms '(inside (file "lib.dx") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
+Use `./dx select --forms '(inside (file "lib.dx") (form target))' support/app` to inspect target declarations or pipe them to a second query on `-`.
 Use `./dx select --forms '(exact (get walk read))' FILE` for a complete expression, ignoring comments, commas and spacing between tokens.
 For repeated queries under a directory grant, send one selector per line to `./dx select --stdio DIR -- PATH ...` and read one JSON reply per line.
 See [structural editing](.claude/skills/dx/references/commands/select.md) for patch previews.
@@ -75,6 +75,10 @@ Check that a slash starts a qualified name before replacing it, since it can als
 Remove superseded spellings.
 Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`.
 Standard-library function names must never start with `to-`.
+
+Develop applications and shared application WIT in [dialect-x/app](https://github.com/dialect-x/app).
+Use the [pinned inputs](support/README.md#offline-applications) under `support/app/` and `support/wit/` for integration.
+Refresh them from a reviewed revision and run `tools/check-app.sh` after staging the update.
 
 Develop the self-hosted compiler under `compiler/`.
 Write new portable tooling and test logic in dX and migrate existing JavaScript as its replacement passes the same checks.

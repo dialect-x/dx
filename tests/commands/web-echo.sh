@@ -7,7 +7,7 @@ trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
 check_service() {
   local app=$1
-  cd "$repo/app/$app"
+  cd "$repo/support/app/$app"
   "$repo/dx" deps --workspace "$repo" --wit --target service --check-adapters main
   "$repo/dx" build --workspace "$repo" --target service -o "$work/$app.wasm"
 

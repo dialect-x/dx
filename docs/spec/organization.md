@@ -64,14 +64,22 @@ The [checkout tools](../../support/README.md) and example applications use [pinn
 Change a package in its repository, then [verify the new inputs](../../support/README.md#updating-offline-packages) before updating the compiler checkout.
 The same [Git dependency convention](dependencies.md#resolving-dependencies) works for any repository and directory.
 
-1. Extract `app/` into `dialect-x/app` once core CI runs independently.
-   Keep minimal compiler fixtures in the toolchain repository.
-   Use sibling checkouts for development and pin revisions for integration CI.
-   Run the package tests, replay and outline commands, both benchmarks and all three component builds from a fresh workspace.
-   Keep WIT in `dx/wit` and grant the shared workspace explicitly.
-   Update cross-repository links, manifest paths, license files and release checks before removing the original trees.
-2. Build a static site for `dialect-x.com` with the [dX documentation renderer](../../support/README.md#generating-an-api-page).
-   Start with a language overview, installation, runnable examples and a searchable standard library index.
-   Check links and examples in a preview and test the Pages deployment at its default URL before the DNS switch.
-   [Verify the domain for the organization](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages) and [configure it on the Pages site](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) before pointing web traffic there.
-   Check HTTPS, the canonical URL and redirects once DNS resolves.
+[dialect-x/app](https://github.com/dialect-x/app) maintains the programs previously developed under `app/`.
+Run them from that workspace with an installed compiler.
+[Transfer the ferry’s drawing package](https://github.com/dialect-x/app#use-frame-from-a-git-pin) to rebuild it in a second workspace offline.
+Its shared WIT packages and manifests use the same relative paths as the [offline application inputs](../../support/README.md#offline-applications).
+Pin both trees together so the compiler can test a reviewed revision without a network connection.
+Keep the runtime hosts and [solver interface](../../wit/solver) in the compiler repository.
+
+Check each application update in a fresh workspace.
+Run the package tests, replay and outline commands, benchmarks and component builds.
+Check the same targets in the compiler checkout with [the recorded pin](../../support/app-source.txt) before packaging.
+Run the [installed examples](../guide/installation.md#copy-an-example-to-edit) without either checkout.
+
+## Website
+
+Build a static site for `dialect-x.com` with the [dX documentation renderer](../../support/README.md#generating-an-api-page).
+Start with a language overview, installation, runnable examples and a searchable standard library index.
+Check links and examples in a preview and test the Pages deployment at its default URL before the DNS switch.
+[Verify the domain for the organization](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages) and [configure it on the Pages site](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) before pointing web traffic there.
+Check HTTPS, the canonical URL and redirects once DNS resolves.

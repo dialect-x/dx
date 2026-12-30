@@ -1,4 +1,4 @@
-(import pilot)
+(import navigation/pilot)
 
 ; Chooses left thrust, coasting or right thrust from a live observation.
 (export/fn helm--steer [(x i32/T) (speed i32/T) (goal i32/T)] i32/T :effects []

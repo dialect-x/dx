@@ -150,8 +150,8 @@ You can review a different checkout, another implementation or a [proposed lock]
 For example, these two applications in the compiler checkout implement the same world.
 
 ```sh
-dx deps --workspace . --json --wit --target chart --api app/chart > frame.json
-dx deps --workspace . --wit --target dusk --compare-api frame.json app/dusk
+dx deps --workspace . --json --wit --target chart --api support/app/chart > frame.json
+dx deps --workspace . --wit --target dusk --compare-api frame.json support/app/dusk
 ```
 
 The second command prints `(wit-api-changes)`.
@@ -190,10 +190,10 @@ Run `dx deps --wit [--target NAME] --export DEST [DIR]` to give another tool the
 The command validates the package and the selected world without compiling or running the implementation.
 It copies the checked files into a new directory and prints nothing on success.
 
-For example, from a checkout root, export the [WASI 0.3 line counter](../../app/line-count-p3/lib.dx) with its CLI and filesystem dependencies.
+For example, from a checkout root, export the [WASI 0.3 line counter](../../support/app/line-count-p3/lib.dx) with its CLI and filesystem dependencies.
 
 ```sh
-dx deps --workspace . --wit --target command --export counter-wit app/line-count-p3
+dx deps --workspace . --wit --target command --export counter-wit support/app/line-count-p3
 wasm-tools component wit counter-wit
 ```
 
@@ -494,7 +494,7 @@ For the checked generated world, `wit-type/record--range` aliases `wasm/bounds--
 Declare the struct in `wasm.dx` without importing `wit-type` back into it.
 With a different implementation module or a WIT package shared using `--export DEST --docs`, the generator creates independent [record types](#record-parameters).
 
-The [record exchange example](../guide/record-exchange.md) builds one [client](../../app/distance/logic.dx) and links it to [dX](../../app/shapes/src/server/wasm.dx), [Rust](../../app/rust-shapes/src/lib.rs) and [WebAssembly text](../../app/shapes/other.wat) implementations.
+The [record exchange example](../guide/record-exchange.md) builds one [client](../../support/app/distance/logic.dx) and links it to [dX](../../support/app/shapes/src/server/wasm.dx), [Rust](../../support/app/rust-shapes/src/lib.rs) and [WebAssembly text](../../support/app/shapes/other.wat) implementations.
 The [command check](../../tests/commands/component-records.sh) exercises nested fields with different alignments across two calls.
 Run `bash tests/commands/component-records.sh "$PWD/dx" --rust` to include the Rust provider.
 
@@ -554,11 +554,11 @@ Use handwritten WIT for that case.
 Run [`dx example market demo`](../guide/shared-types.md) to compare the native dX interface with two interchangeable providers.
 The [command check](../../tests/commands/component-sharing.sh) sends a price between interfaces and reads it again inside a variant on failure.
 It also builds a fresh provider from [generated stubs](#starting-from-an-existing-wit-world) and checks that the original provider and the linked client have no imports.
-With a Rust toolchain for `wasm32-unknown-unknown`, run `bash tests/commands/component-sharing.sh "$PWD/dx" --rust` from the checkout to test the same client against a [Rust implementation](../../app/rust-market/src/lib.rs).
+With a Rust toolchain for `wasm32-unknown-unknown`, run `bash tests/commands/component-sharing.sh "$PWD/dx" --rust` from the checkout to test the same client against a [Rust implementation](../../support/app/rust-market/src/lib.rs).
 
 ### Generating enums and variants
 
-With dX v0.30.0 or later, declare a public `enum` in [`wasm.dx`](../../app/shipping/wasm.dx) for a choice that crosses the component boundary.
+With dX v0.30.0 or later, declare a public `enum` in [`wasm.dx`](../../support/app/shipping/wasm.dx) for a choice that crosses the component boundary.
 Use `case-NAME` to spell each WIT case explicitly.
 The [WIT client](#sharing-nominal-types-between-adapters) uses this form for its own constructors.
 
@@ -607,9 +607,9 @@ A native dX module exposed through `lib.dx` can still use its own names, methods
 Case order assigns the numeric values exchanged by the two components.
 After a change, run `--write-contract` before `--write-adapters wasm`.
 The provider uses aliases of the original declarations and needs no derived traits.
-The [client](../../app/checkout/report.dx) gets its own bindings from WIT.
+The [client](../../support/app/checkout/report.dx) gets its own bindings from WIT.
 Use `dx example shipping demo` to [run the same client with a native C provider](../guide/typed-errors.md#serve-the-same-client-from-c).
-The [exchange check](../../tests/commands/component-choices.sh) calls both dX and [WebAssembly text](../../app/shipping/other.wat) implementations and rejects a provider with two cases reversed.
+The [exchange check](../../tests/commands/component-choices.sh) calls both dX and [WebAssembly text](../../support/app/shipping/other.wat) implementations and rejects a provider with two cases reversed.
 
 ## Generating all adapter modules
 
@@ -722,7 +722,7 @@ Import it in the implementation when defining or calling those functions.
 
 The generator resolves names across the imports and exports of the selected world.
 If two definitions of the same kind have the same name, both gain a numeric suffix based on their positions among that world's types.
-For example, a [client](../../app/distance/logic.dx) importing only `bounds` keeps `record--point` when another interface adds its own `point`.
+For example, a [client](../../support/app/distance/logic.dx) importing only `bounds` keeps `record--point` when another interface adds its own `point`.
 A world using both records gets a distinct name for each.
 Adding unrelated worlds leaves [the generated modules](../../tests/commands/component-records.sh) unchanged.
 After upgrading from v0.28.0, regenerate adapters and check references to any names that previously depended on the whole package.
@@ -1074,7 +1074,7 @@ The generator rejects elements containing resources, futures or other streams.
 Transferring handles for a whole batch would give up ownership of values that a reader might never accept.
 The [provider](../../tests/fixtures/typed-stream/provider.dx) and [consumer](../../tests/fixtures/typed-stream/bridge.dx) exercise split writes, signed integers and records containing text and lists.
 
-The [WASI 0.3 directory command](../../app/list-directory-p3/main.dx) reads `stream<directory-entry>` in batches of up to 32 records.
+The [WASI 0.3 directory command](../../support/app/list-directory-p3/main.dx) reads `stream<directory-entry>` in batches of up to 32 records.
 Each record contains a name and a variant describing the file type.
 The command waits for the completion future before sorting and displaying the names, so a failed read cannot print a partial listing.
 The `directory` command group compares the output with the standalone command on the same directory tree.
@@ -1137,23 +1137,23 @@ Wasmtime 48 needs `-S p3` to provide WASI 0.3.
 
 ### WASI command
 
-The [WASI 0.2 line counter](../../app/line-count/main.dx) uses generated adapters for streams, files and arguments.
+The [WASI 0.2 line counter](../../support/app/line-count/main.dx) uses generated adapters for streams, files and arguments.
 Run this command from the checkout root to regenerate its adapters after editing the world.
 
 ```sh
-./dx deps --workspace . --wit --target command --write-adapters main app/line-count
+./dx deps --workspace . --wit --target command --write-adapters main support/app/line-count
 ```
 
 A stream opened from a file is a child of its descriptor, so drop the stream first.
 A `last-operation-failed` error owns a resource, so drop it after reading its message.
 
-The [WASI 0.3 line counter](../../app/line-count-p3/main.dx) uses the same target under `app/line-count-p3`.
+The [WASI 0.3 line counter](../../support/app/line-count-p3/main.dx) uses the same target under `support/app/line-count-p3`.
 Run it with `wasmtime run -S p3`.
 The asynchronous `open-at` returns a descriptor and `read-via-stream` pairs its byte stream with a completion future.
 Drain the stream, drop it and check the future before reporting a count because a read can fail after delivering bytes.
 For output, pass the stream to the host before writing and close the writer before waiting for completion.
 
-Both commands use the [same counter](../../app/line-counter/counter.dx) to count line feeds in raw bytes and visit all paths after a failure.
+Both commands use the [same counter](../../support/app/line-counter/counter.dx) to count line feeds in raw bytes and visit all paths after a failure.
 The `line-count` command group checks both programs with the same files and standard input and compares the committed adapters with fresh output.
 See the [size measurement](../../bench/size.md#generated-wasi-adapters) for the cost of the adapters.
 
@@ -1172,8 +1172,8 @@ The library contains no WASI types because each component generates its own.
 
 ### WASI HTTP service
 
-The [echo service](../../app/web-echo/main.dx) exports `wasi:http/incoming-handler` and runs under `wasmtime serve`.
-Generate its adapters with `--target service` and `app/web-echo` in the same command.
+The [echo service](../../support/app/web-echo/main.dx) exports `wasi:http/incoming-handler` and runs under `wasmtime serve`.
+Generate its adapters with `--target service` and `support/app/web-echo` in the same command.
 
 WIT names can contain uppercase words, such as `DNS-error`, and the generated dX names keep them, as in `case-DNS-error`.
 Declare every case of an imported variant because component types must match exactly.
@@ -1181,8 +1181,8 @@ Send the response with `response-outparam.set` before writing more body than the
 Drop the body stream before calling `outgoing-body.finish`.
 Drop an unfinished body after an error so that the client does not receive a complete response.
 
-The [WASI 0.3 service](../../app/web-echo-p3/main.dx) exports `wasi:http/handler`.
-Build it with the same target in `app/web-echo-p3` and run it with `wasmtime serve -S p3`.
+The [WASI 0.3 service](../../support/app/web-echo-p3/main.dx) exports `wasi:http/handler`.
+Build it with the same target in `support/app/web-echo-p3` and run it with `wasmtime serve -S p3`.
 For `POST /echo`, pass the stream and trailers future from `request.consume-body` directly to `response.new`.
 This lets the host stream the upload back while the component handles another request.
 Copy the `Trailer` declarations into the response so the HTTP/1.1 host sends those fields to clients that accept trailers.
@@ -1194,13 +1194,13 @@ On WASI 0.3 it also checks that a client can read a chunk and get a separate gre
 
 ### WASI HTTP client
 
-The [fetch command](../../app/web-fetch/main.dx) sends a request through `wasi:http/outgoing-handler`.
+The [fetch command](../../support/app/web-fetch/main.dx) sends a request through `wasi:http/outgoing-handler`.
 The call returns a pending response, and `subscribe` returns a pollable that blocks until the response or an error is ready.
 Drop the pollable before the pending response because it is a child resource.
 The `get` result nests an option and two results, which the adapters map to `(option/T (result/T (result/T RESPONSE ERROR) unit/T))`.
 The outer error means that the response was already taken and the inner error describes the failed request.
 
-The [WASI 0.3 fetch command](../../app/web-fetch-p3/main.dx) uses `wasi:http/client` and runs with `wasmtime run -S p3,http=y`.
+The [WASI 0.3 fetch command](../../support/app/web-fetch-p3/main.dx) uses `wasi:http/client` and runs with `wasmtime run -S p3,http=y`.
 Start the asynchronous send before writing the empty request trailers so the host can read them.
 Pass the response stream to `stdout.write-via-stream` and check its completion future.
 The separate trailers future reports HTTP errors such as a truncated response even when stdout accepted all available bytes.
@@ -1405,7 +1405,7 @@ The compiler resolves the name to a regular file relative to the manifest and th
 The file may be in a subdirectory and each path component must stay inside the package without following symlinks.
 Keep loose scripts and direct file builds working.
 
-The [application directory](../../app) contains loose commands and a [named command](../../app/outline/lib.dx) that imports a sibling package.
+The [application directory](../../support/app) contains loose commands and a [named command](../../support/app/outline/lib.dx) that imports a sibling package.
 The self-hosted `dx deps` lists command targets in S-expression and JSON reports without reading editable command sources.
 Each library owns its names and command paths are relative to the requested root.
 
@@ -1421,7 +1421,7 @@ Use `(depend NAME (path "..."))` for a supporting directory in the same dependen
 A pinned package must declare these nondefault directories on its own targets so `dx fetch` can capture their files.
 A named root uses the same resolution and snapshot checks as a named WIT dependency.
 Additional packages cannot repeat the root directory.
-The package directory can contain several WIT files, as in the [viewport example](../../app/viewport/wit).
+The package directory can contain several WIT files, as in the [viewport example](../../support/app/viewport/wit).
 List additional packages explicitly on the world, including transitive dependencies.
 The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.

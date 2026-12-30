@@ -121,7 +121,7 @@ It exercises real builds on an isolated copy, including failed builds, edits, re
 Use the [cached search benchmark](../../../../bench/launch.md#cached-repository-search) to measure the public command and verify output across repeated runs.
 
 Use [structural selectors](../../dx/references/commands/select.md) for scoped edits.
-Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx`.
+Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' support/app/hello.dx`.
 Inspect scope and shadowing before adding `--write`.
 For malformed files, preview `./dx fix FILE` and check the proposed boundaries.
 Run `tests/commands.sh fix select-directory select-output select-source select-typed select` for selector or repair changes.

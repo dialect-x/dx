@@ -30,7 +30,7 @@ Keep models, input validation and frame construction in dX.
 Use Rust to instantiate components, apply resource limits and communicate with native devices.
 The dX compiler and its normal test commands do not require Cargo.
 
-The [frame player](frame/src/lib.rs) generates its bindings from the [scene world](../wit/frame/0.1.0/scene.wit).
+The [frame player](frame/src/lib.rs) generates its bindings from the [scene world](../support/wit/frame/0.1.0/scene.wit).
 It accepts a trusted component of at most 1 MiB and links no imports.
 The player limits linear memory to one 64 KiB result page and gives WasmGC objects a separate 4 MiB heap budget.
 The host resets a five-million-unit fuel budget on each render.
@@ -45,7 +45,7 @@ Use a current compiler in `DX_COMPILER` to reuse it across builds.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-./dx test --workspace . support/vendor/frame app/dusk/harbor.dx
+./dx test --workspace . support/vendor/frame support/app/dusk/harbor.dx
 ```
 
 The [tests](frame/tests/component.rs) keep a frame alive across later calls, fill the result page with 3,276 distinct records and reject an extra rectangle.
@@ -54,7 +54,7 @@ They also reject a component that requires a viewport import.
 See the [frame contract](../wit/README.md#frame) to build the guest separately.
 
 For a scene with a fixed design grid, use [`frame/canvas`](../support/vendor/frame/canvas.dx).
-[Dusk](../app/dusk/harbor.dx) starts with `(canvas/create 320 200 width height)`.
+[Dusk](../support/app/dusk/harbor.dx) starts with `(canvas/create 320 200 width height)`.
 Each `canvas/fill` clips to that grid and scales both edges down to whole pixels so adjacent rectangles stay flush.
 `canvas/rectangles` snapshots the visible fills for `batch/encode` in paint order.
 Empty fills use no slots in the 3,276-rectangle output page.
@@ -102,7 +102,7 @@ Choose an unused destination path for the PNG.
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  (cd app/dusk && ../../dx build --workspace ../.. --target dusk -o "$work/dusk.wasm")
+  (cd support/app/dusk && ../../../dx build --workspace ../.. --target dusk -o "$work/dusk.wasm")
   cargo run --locked -p dx-gpu --example snapshot -- "$work/dusk.wasm" 40 dusk.png
 )
 ```
@@ -128,7 +128,7 @@ This path requires neither Cargo nor wasm-tools.
   set -euC
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  ./dx build --workspace . --module app/dusk/scene.dx -o "$work/scene.wasm"
+  ./dx build --workspace . --module support/app/dusk/scene.dx -o "$work/scene.wasm"
   ./dx run --read-dir host/gpu host/gpu/web/page.dx < "$work/scene.wasm" > dusk.html
 )
 ```
@@ -148,7 +148,7 @@ Run `tests/commands.sh frame-page` to check descriptor bounds, fallback clipping
 
 ## Play Dusk Ferry
 
-Build a single offline page with its [ferry](../app/dusk/ferry.dx), [two interchangeable pilots](../app/dusk/wit/lib.wit) and the Canvas renderer.
+Build a single offline page with its [ferry](../support/app/dusk/ferry.dx), [two interchangeable pilots](../support/app/dusk/wit/lib.wit) and the Canvas renderer.
 Use trusted browser assets and Wasm modules.
 The [page builder](gpu/web/dusk.dx) checks the core signatures, rejects imports and omits all output on an error.
 The page runs a pilot on a separate worker with a three-second deadline.
@@ -163,9 +163,9 @@ Choose a new output filename.
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
   cp host/gpu/web/{dusk.html,frame.mjs,voyage.mjs} "$work/"
-  ./dx build --workspace . --module app/dusk/ferry.dx -o "$work/ferry.wasm"
-  ./dx build --workspace . --module app/dusk/adapter.dx -o "$work/glide.wasm"
-  ./dx build --workspace . --module app/dusk/brake.dx -o "$work/brake.wasm"
+  ./dx build --workspace . --module support/app/dusk/ferry.dx -o "$work/ferry.wasm"
+  ./dx build --workspace . --module support/app/dusk/adapter.dx -o "$work/glide.wasm"
+  ./dx build --workspace . --module support/app/dusk/brake.dx -o "$work/brake.wasm"
   ./dx run --read-dir "$work" host/gpu/web/dusk.dx > ferry.html
 )
 ```
@@ -182,7 +182,7 @@ Switching away from the page pauses the game and cancels an unfinished pilot.
 Choose **Glide** or **Brake** and select **Watch pilot**.
 Steer during playback to take over and keep the earlier controls in your recording.
 **Save** writes the controls through the current tick.
-Use **Open** with this file or a [recording from Wasmtime](../app/README.md#record-a-ferry-voyage).
+Use **Open** with this file or a [recording from Wasmtime](https://github.com/dialect-x/app/blob/main/app/README.md#record-a-ferry-voyage).
 A short recording pauses after its last tick.
 Invalid input leaves your current voyage intact.
 
@@ -191,8 +191,8 @@ The browser host redraws every tick before checking the state against the record
 
 ## Viewport
 
-The [widget](../app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.
-Its [world](../app/viewport/wit/widget.wit) imports `dx:viewport/metrics@0.1.0`.
+The [widget](../support/app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.
+Its [world](../support/app/viewport/wit/widget.wit) imports `dx:viewport/metrics@0.1.0`.
 The [component host](viewport.c) checks the exact interface version and the `width() -> s32` signature before linking.
 It supplies the function only with an explicit `--allow-width N` grant.
 Without the grant, linking fails before the host calls the guest.
@@ -202,15 +202,15 @@ Use it for this example with trusted inputs.
 
 It does not bound compiler memory or wall time.
 
-The widget can also use either of the package-owned [compact](../app/viewport/host/compact/provider.json) and [wide](../app/viewport/host/wide/provider.json) dX providers.
+The widget can also use either of the package-owned [compact](../support/app/viewport/host/compact/provider.json) and [wide](../support/app/viewport/host/wide/provider.json) dX providers.
 Their component builds target `wasm32-unknown-unknown` and publish both a core module and a component.
 On Linux amd64, Linux ARM64 or Apple Silicon macOS, put `wasm-tools` and `wasmtime` on `PATH` and run the following from the checkout root.
-Keep `linux-x86-64` on every host because that is the [deployment platform](../app/viewport/host/compact/provider.json) declared by both providers.
+Keep `linux-x86-64` on every host because that is the [deployment platform](../support/app/viewport/host/compact/provider.json) declared by both providers.
 
 ```sh
 (
   export PATH="$PWD:$PATH"
-  cd app/viewport
+  cd support/app/viewport
   for id in compact wide; do
     dx build --target widget --build-provider wasm32-unknown-unknown release "$id"
     dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
@@ -234,7 +234,7 @@ Run from the checkout root on Linux with the self-hosted compiler, wasm-tools, a
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   cc -O2 -Wall -Wextra -Werror -I"$sdk/include" host/viewport.c \
     -L"$sdk/lib" -lwasmtime -Wl,-rpath,"$sdk/lib" -o "$work/viewport"
-  (cd app/viewport && ../../dx build --workspace ../.. --target widget -o "$work/widget.wasm")
+  (cd support/app/viewport && ../../../dx build --workspace ../.. --target widget -o "$work/widget.wasm")
   if "$work/viewport" "$work/widget.wasm" 50; then exit 1; fi
   "$work/viewport" --allow-width 800 "$work/widget.wasm" 50
 )
@@ -244,14 +244,14 @@ Expect a missing import diagnostic followed by `375`.
 An odd spare pixel stays on the right.
 A negative or oversized widget returns `-1`.
 
-To run both hosts from one build, use `(cd app/viewport && ../../dx build --workspace ../.. --target widget --out-dir out)`.
-Read [the inventory](../docs/spec/components.md#component-output-directories) at `app/viewport/out/artifacts.json` and resolve each file path relative to `app/viewport/out/`.
+To run both hosts from one build, use `(cd support/app/viewport && ../../../dx build --workspace ../.. --target widget --out-dir out)`.
+Read [the inventory](../docs/spec/components.md#component-output-directories) at `support/app/viewport/out/artifacts.json` and resolve each file path relative to `support/app/viewport/out/`.
 The [host test](../tests/component-host.mjs) passes the `component` file to the C executable and the `core` file to the JavaScript adapter.
 
 ### Browser and headless JavaScript
 
-Build the same widget with `(cd app/viewport && ../../dx build --workspace ../.. --module --target widget)`.
-Read `app/viewport/widget.core.wasm` after the component passes validation.
+Build the same widget with `(cd support/app/viewport && ../../../dx build --workspace ../.. --module --target widget)`.
+Read `support/app/viewport/widget.core.wasm` after the component passes validation.
 Give the [core adapter](viewport.mjs) a compiled module and a nonnegative signed 32-bit pixel width.
 For example, with the file contents in `bytes` use the following code in a browser or Node.js.
 

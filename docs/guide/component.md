@@ -13,7 +13,7 @@ It creates an empty project and copies the WIT packages that describe WASI strea
 
 ```sh
 dx=$PWD/dx
-wasi=$PWD/wit/wasi/0.2.6
+wasi=$PWD/support/wit/wasi/0.2.6
 cd "$(mktemp -d)"
 mkdir wit wasi
 cp -R "$wasi/io" "$wasi/cli" wasi/
@@ -237,7 +237,7 @@ This command prints nothing when they match the world and fails otherwise.
 ## Continue from here
 
 - [Transfer a widget and its provider](deployment.md) to a second project and verify the deployment offline.
-- The [line counter](../../app/line-count/main.dx) reads files and command-line arguments.
+- The [line counter](../../support/app/line-count/main.dx) reads files and command-line arguments.
 - The [HTTP service](../spec/components.md#wasi-http-service) and [HTTP client](../spec/components.md#wasi-http-client) use the same steps with the WASI HTTP package.
 - [Exported resources](../spec/components.md#exported-resources) let another component hold a dX value.
 - [Chunked streams](../spec/components.md#chunked-streams) handle output longer than WASI accepts in one write.

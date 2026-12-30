@@ -8,7 +8,7 @@ work=$(cd "$work" && pwd -P)
 
 check_fetch() {
   local app=$1
-  cd "$repo/app/$app"
+  cd "$repo/support/app/$app"
   "$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
   "$repo/dx" build --workspace "$repo" --target command -o "$work/$app.wasm"
 

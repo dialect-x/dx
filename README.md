@@ -58,7 +58,7 @@ Parentheses make the structure explicit, so a reader can find the boundaries of 
 That makes it easy to build small domain-specific languages like the selector below.
 The same selector can query [typed tables](docs/guide/inspection.md#typed-tables-and-reports) without running the program.
 
-Here’s [hello.dx](app/hello.dx), a complete command that destructures its argument array.
+Here’s [hello.dx](support/app/hello.dx), a complete command that destructures its argument array.
 
 ```dx
 (import std/cli)
@@ -73,7 +73,7 @@ Here’s [hello.dx](app/hello.dx), a complete command that destructures its argu
 To send the greeting to stderr, preview a change scoped to `main`.
 
 ```sh
-./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' support/app/hello.dx
 ```
 
 The selector skips comments and strings.
@@ -89,7 +89,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
   For example, `(|> items iter/distinct (iter/take 5) array/of-iter)` collects the first five distinct items from an iterator.
 - **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
 - **[WebAssembly SIMD](.claude/skills/dx/references/numerics/simd.md)** with six lane layouts.
-  The [replay example](app/README.md#replay) advances four points at once and prints a state checksum.
+  The [replay example](https://github.com/dialect-x/app/blob/main/app/README.md#replay) advances four points at once and prints a state checksum.
 - **[Scripting](docs/guide/scripts.md)** with `#!/usr/bin/env dx`, argument parsing, generated help and explicit grants for host access.
 - **[Standard library](std)** with over 100 modules covering collections, parsing, compression, time zones and network protocols.
   Run `dx help std` to browse offline or `dx help std/array/map` to inspect a function.
@@ -136,7 +136,7 @@ Run these commands from the repository root.
 
 ```sh
 tools/seed.sh
-./dx run app/hello.dx "Hello, dX!"
+./dx run support/app/hello.dx "Hello, dX!"
 ./dx test README.md
 ```
 
@@ -151,7 +151,9 @@ The same command accepts a local seed for offline builds.
 Try [testing a library edit before saving it](docs/guide/inspection.md#test-a-module-before-saving-it).
 The example uses `--stdin-import` and `dx select --check --test`, available since [v0.16.0](releases/v0.16.0.md).
 
-The [hello script](app/hello.dx) prints its first argument.
+The [hello script](support/app/hello.dx) prints its first argument.
+Develop examples in [dialect-x/app](https://github.com/dialect-x/app) with an installed `dx`.
+The compiler checkout includes [pinned sources](support/README.md#offline-applications) for offline tests and packaging.
 Try [building a command](docs/guide/scripts.md), [writing tests](#writing-tests) or [exploring the compiler](docs/guide/compiler.md).
 
 With a current standalone compiler, run `./dx eval` to try expressions in a fresh scope each time.
@@ -202,7 +204,7 @@ The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
 With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands/targets.md#named-commands) in `lib.dx`.
-For example, put this manifest beside a copy of [hello.dx](app/hello.dx).
+For example, put this manifest beside a copy of [hello.dx](support/app/hello.dx).
 
 ```lisp
 (library "demo"

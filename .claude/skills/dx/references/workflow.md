@@ -11,7 +11,7 @@ For sibling libraries use `./dx check --workspace . --stdio ENTRY` from their sh
 Each request takes one line and returns one JSON reply.
 
 ```sh
-./dx check --stdio app/hello.dx <<'EOF'
+./dx check --stdio support/app/hello.dx <<'EOF'
 check
 type --sexp --with-definition --select (atom cli/args)
 patch (replace (inside (form fn main) (text "Hello from dX!")) "Ready")
@@ -24,7 +24,7 @@ To apply a [structural edit](commands/select.md), review the matches and run `./
 When exactly one form should change, use `(replace QUERY FORM :expect 1)` or `(remove QUERY :expect 1)` to catch a stale or overly broad selector.
 Send `check` after saving and run the affected tests.
 Check each named component target from its library directory with a workspace that includes the WIT files.
-From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. --target label)` for the label component.
+From the checkout root, run `(cd support/app/label && ../../../dx check --workspace ../.. --target label)` for the label component.
 
 ## Short feedback loop
 
@@ -38,7 +38,7 @@ From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. -
   Pass the name offset to `./dx type --with-definition FILE --offsets N` on the same revision.
   To list just the functions, pipe the help output to `./dx select --forms '(form fn)' -`.
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.
-  See [hello.dx](../../../../app/hello.dx).
+  See [hello.dx](../../../../support/app/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
   Query signatures and definitions of inline exports with `./dx type --with-definition FILE --select '(name (form export/fn))'`.
   Use `--sexp` to pipe checked signatures to `./dx select --forms '(clause :result bool/T)' -` for functions returning a boolean.

@@ -55,7 +55,7 @@ printf '%s\n' '{"id":7,"name":"Lee, Jo"}' | wasmtime report.wasm id name
 ```
 
 This writes a header and the row `7,"Lee, Jo"`.
-The generated Wasm uses the same sources as the [checkout examples](../../app/README.md).
+The generated Wasm uses the same sources as the [checkout examples](https://github.com/dialect-x/app/blob/main/app/README.md).
 
 The example receives no access to local files by default.
 With the [native build tools](scripts.md#native-build-tools), put a grant before `--example` and filter options after the name.
@@ -121,6 +121,23 @@ It copies `csv-json.dx` and its two shared modules into `reports`.
 Run the edited version with `dx run reports/csv-json.dx`.
 The command `dx run --example csv-json` always uses the installed version.
 
+## Play Dusk Ferry
+
+With the current checkout, use `./dx example dusk harbor` to copy the [ferry](https://github.com/dialect-x/app/tree/main/app/dusk) into a new directory.
+With the corresponding installed tools, run these commands outside the checkout.
+
+```sh
+dx example dusk harbor
+cd harbor
+dx test app/dusk
+```
+
+Follow [the play guide](../../support/app/dusk/play.md) in `app/dusk/play.md` inside the copy.
+It builds `build/index.html` from the included sources, browser host and frame library.
+Open that file in a browser with WasmGC to steer the boat, save a voyage or try the two pilots.
+Use Wasmtime to replay the same inputs from a file.
+Building the page and replaying a recording work offline without Git or Node.
+
 ## Check for a different release
 
 In a managed installation from v0.13.0 onward, run `dx upgrade --check` to compare the recorded archive digest with the latest release.
@@ -166,7 +183,7 @@ The default is the toolchain's `lib/dx.wasm`.
 In a source checkout this file is the [bootstrap seed](compiler.md#bootstrap-the-standalone-compiler).
 To identify a local rebuild, pass its output file explicitly.
 The command uses only Bash and a checksum reader and never starts a build, contacts GitHub or fills a cache.
-An argument after a program name still belongs to the program, so `./dx run app/greet.dx --version` prints `greet 1.0`.
+An argument after a program name still belongs to the program, so `./dx run support/app/greet.dx --version` prints `greet 1.0`.
 
 ## Install a specific release
 
@@ -232,6 +249,17 @@ Use the archive digest saved when you accepted the build.
 You can also look up the archive digest in the third column of the [download records](../../releases/downloads.txt).
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
+
+## Upgrading from v0.36.0
+
+The [applications](https://github.com/dialect-x/app) now have their own repository.
+To edit them, clone that repository and run the installed `dx` from its root.
+Commands there keep paths such as `app/hello.dx` and `wit/motion/0.1.0`.
+
+For scripts running in a compiler checkout, change `./dx run app/hello.dx` to `./dx run support/app/hello.dx`.
+The shared application interfaces now live in `support/wit/` alongside the [pinned programs](../../support/README.md#offline-applications).
+Use `dx example NAME DIR` to edit installed examples without relying on the installation layout.
+Existing copies keep their own sources.
 
 ## Upgrading from v0.35.0
 
@@ -421,7 +449,8 @@ The same builds support `--format native` and directory grants for source script
 With the same tools, dX v0.16.0 and later can [run and measure child processes](cli.md#run-a-child-process) on both platforms.
 Interactive children require Linux.
 For [loopback TCP](rpc.md#connect-over-tcp) on ARM64, use v0.36.0 or later with the same SDK.
-The [archive built from this checkout](#manual-installation) contains no JavaScript files.
+The [archive built from this checkout](#manual-installation) includes two JavaScript modules for the [offline browser page](#play-dusk-ferry).
+The command line tools run without Node.
 Keep the bundled compiler and tools together.
 An explicit compiler must support the requested command and its protocol.
 You can also [check, run and build from a source checkout](compiler.md#select-a-checkout-compiler) without Node.
@@ -455,7 +484,7 @@ A directory grant affects the Wasm guest and leaves the child’s working direct
 The same grants work with local and workspace library commands.
 Repeat `--allow-run` before the script name for each additional executable.
 Use `--env NAME` to share a variable with the script and its children.
-Add `--allow-clock` to time child processes as in [the timing example](../../app/time.dx).
+Add `--allow-clock` to time child processes as in [the timing example](../../support/app/time.dx).
 Use `--source-map` to show dX locations when the script traps.
 For [loopback TCP](../../.claude/skills/dx/references/commands/processes.md), pass `--allow-listen 127.0.0.1:PORT` to the server and `--allow-connect 127.0.0.1:PORT` to the client.
 Installed native hosts check those grants on each run without compiling another host.
@@ -511,7 +540,7 @@ You can move the whole directory and add it to your shell’s search path.
 tools/distribute.sh lib/dx.wasm "$HOME/dx-tools"
 export PATH="$HOME/dx-tools:$PATH"
 unset DX_COMPILER
-dx run app/hello.dx "Hello from the bundle!"
+dx run support/app/hello.dx "Hello from the bundle!"
 ```
 
 The bundle uses its own `lib/dx.wasm`.

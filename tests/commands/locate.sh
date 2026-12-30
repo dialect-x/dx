@@ -10,7 +10,7 @@ echo '{"version":3,"sources":["x.dx"],"mappings":"AAAA,A,AACA,C"}' > input
 printf '0\tx.dx:1:1\n0\tunmapped\n0\tx.dx:2:1\n1\tunmapped\n' | cmp - out
 "$dx" locate 0x1 0 < input > out
 printf 'unmapped\nx.dx:2:1\n' | cmp - out
-"$dx" locate --json --segments < input | "$dx" run "$repo/app/json-csv.dx" --no-header offset source line column > out
+"$dx" locate --json --segments < input | "$dx" run "$repo/support/app/json-csv.dx" --no-header offset source line column > out
 printf '0,x.dx,1,1\n0,,,\n0,x.dx,2,1\n1,,,\n' | cmp - out
 "$dx" locate --json 0x2 0 2 < input > out
 cat > expected-json <<'JSON'

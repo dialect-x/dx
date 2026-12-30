@@ -12,7 +12,7 @@ printf '%s\n' '#!/bin/sh' 'echo node >> "${0%/*}/calls"' 'exit 45' > "$work/bin/
 chmod +x "$work/bin/node"
 export PATH="$work/bin:$PATH"
 for name in log-filter zone; do
-  ./dx build "app/$name.dx" -o "$work/$name.wasm"
+  ./dx build "support/app/$name.dx" -o "$work/$name.wasm"
 done
 ./dx run tests/calendar-zone.dx > "$work/central"
 cd "$work"

@@ -83,7 +83,7 @@ Use the [adapter generator](components.md#generating-all-adapter-modules) to upd
   Check that Apple's Bash can report the WIT package and update the adapter files.
 - Regenerate the [WASI line counters](components.md#wasi-command) and check that the committed adapters match.
   Count lines in a multi-chunk stream and report errors for paths outside the granted directories.
-- Run the [WASI 0.3 directory listing](../../app/README.md#list-a-directory-through-wasi), HTTP echo service and fetch client with Wasmtime 48.
+- Run the [WASI 0.3 directory listing](https://github.com/dialect-x/app/blob/main/app/README.md#list-a-directory-through-wasi), HTTP echo service and fetch client with Wasmtime 48.
   Check typed stream batches, trailers, failed reads and completion futures.
 - Compose a guest with pinned providers and [publish the bundle](providers.md#publishing-a-composed-bundle) for offline use.
   Verify its recorded file digests before running it.
@@ -402,7 +402,7 @@ Start with two working projects that share one package and use different revisio
   Verify that the other still builds offline with its original lock and independent files.
 - Use the restored [session report](../guide/session-report.md) to [edit and export JSON records](../guide/filters.md#edit-a-document-or-a-stream-of-records).
   Check exact numbers, failed preconditions and input larger than the working heap.
-  [Apply a patch across files](../../app/README.md#patch-several-json-files) and verify that one failed precondition prevents writes to the entire selection.
+  [Apply a patch across files](https://github.com/dialect-x/app/blob/main/app/README.md#patch-several-json-files) and verify that one failed precondition prevents writes to the entire selection.
 - Check both Git object formats and upgrades from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 The [candidate](https://github.com/dialect-x/dx/actions/runs/52476027676) at `08f9bd6d` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
@@ -693,7 +693,8 @@ Steer a ferry in an offline page, exchange recordings with Wasmtime and change t
   Reject an invalid decision before publishing a recording and stop a looping pilot under a budget.
 - Run the same ferry module in the browser and Wasmtime and compare every tick of both recordings.
   Exercise pause, manual takeover, save, import and rejection of a corrupted recording.
-- Ship an editable application with its browser host, source dependencies and WIT files.
+- Build the [applications](https://github.com/dialect-x/app) with an installed compiler and verify the [pinned inputs](../../support/README.md#offline-applications) in an independent compiler checkout.
+- Ship an [editable application](../guide/installation.md#play-dusk-ferry) with its browser host, source dependencies and WIT files.
   Build the offline page and replay a recording without Node or Git after an upgrade from v0.36.0 on all three native platforms.
 
 ## v0.5.1 release milestone

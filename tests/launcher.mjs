@@ -4086,7 +4086,8 @@ async function checkLauncher() {
   const distribute = join(repo, 'tools/distribute.sh')
   const bundle = join(work, 'portable')
   execFileSync('bash', [distribute, resolve(seed), bundle])
-  assert.deepEqual(readdirSync(bundle, {recursive: true}).filter(path => /\.[cm]?js$/i.test(path)), [])
+  assert.deepEqual(readdirSync(bundle, {recursive: true}).filter(path => /\.[cm]?js$/i.test(path)).sort(),
+    ['host/gpu/web/frame.mjs', 'host/gpu/web/voyage.mjs'])
   for (const name of ['documentation-reader.wasm', 'test-discovery.wasm']) {
     assert.equal(existsSync(join(bundle, 'lib', name)), false, name)
   }

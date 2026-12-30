@@ -9,11 +9,11 @@ For example, `json/of` can encode an array of requests for a batch.
 Import `std/jsonrpc` as `rpc` for the [JSON-RPC 2.0](https://www.jsonrpc.org/specification) client and server library.
 The [implementation](../../../../../std/jsonrpc.dx) has no host dependencies.
 Give `rpc/handle` one complete message as text and a handler.
-The [echo command](../../../../../app/jsonrpc.dx) handles the transport separately using one message per line.
-The [TCP service](../../../../../app/serve.dx) and [HTTP router](../../../../../app/shared/http-route.dx) use the same [handler](../../../../../app/shared/rpc.dx).
+The [echo command](../../../../../support/app/jsonrpc.dx) handles the transport separately using one message per line.
+The [TCP service](../../../../../support/app/serve.dx) and [HTTP router](../../../../../support/app/shared/http-route.dx) use the same [handler](../../../../../support/app/shared/rpc.dx).
 
 Send one UTF-8 document or batch to `POST /rpc` with `Content-Type: application/json`.
-The [shared check](../../../../../app/shared/json-http.dx) accepts a UTF-8 charset parameter and ignores other well-formed parameters.
+The [shared check](../../../../../support/app/shared/json-http.dx) accepts a UTF-8 charset parameter and ignores other well-formed parameters.
 Missing or unsupported media types and unsupported charsets produce 415.
 Repeated or malformed Content-Type fields produce 400.
 The HTTP example returns 200 with JSON for protocol results and errors, including malformed JSON.

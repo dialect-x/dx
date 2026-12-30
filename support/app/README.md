@@ -1,25 +1,27 @@
 # Applications
 
-Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
-Use [`./dx example extension edit`](../docs/guide/installation.md#copy-an-example-to-edit) to copy a guest, its tests and a host into a new directory.
-Build the [text extension](extension.dx) with `./dx build --module app/extension.dx` and [edit a series of documents](../docs/guide/wasm.md#edit-several-documents) in one host process.
-Use `./dx example limits demo` to [run a client with two providers](../docs/guide/library.md#try-both-implementations) and try the [source API](limits/span.dx) directly from dX.
-Use `./dx example shapes demo` to [pass nested records](../docs/guide/record-exchange.md) between a dX client and providers written in dX, Rust and WebAssembly text.
-Use `./dx example market demo` to [share one price](../docs/guide/shared-types.md) between interfaces and try a second implementation in Rust.
-Use `./dx example shipping demo` to [check the same six quotes](../docs/guide/typed-errors.md) with dX, WebAssembly and native C providers.
-The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
-Build [one offline HTML file](../host/README.md#offline-scene-player) to play, pause and inspect its frames.
+Use the [installed dX tools](../README.md) on `PATH` and start in the root of this repository.
+
+Run a loose command from the repository root with `dx run app/hello.dx "Hello!"`.
+Use [`dx example extension edit`](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/installation.md#copy-an-example-to-edit) to copy a guest, its tests and a host into a new directory.
+Build the [text extension](extension.dx) with `dx build --module app/extension.dx` and [edit a series of documents](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/wasm.md#edit-several-documents) in one host process.
+Use `dx example limits demo` to [run a client with two providers](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/library.md#try-both-implementations) and try the [source API](limits/span.dx) directly from dX.
+Use `dx example shapes demo` to [pass nested records](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/record-exchange.md) between a dX client and providers written in dX, Rust and WebAssembly text.
+Use `dx example market demo` to [share one price](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/shared-types.md) between interfaces and try a second implementation in Rust.
+Use `dx example shipping demo` to [check the same six quotes](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/typed-errors.md) with dX, WebAssembly and native C providers.
+The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/wit/README.md#frame).
+Build [one offline HTML file](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/host/README.md#offline-scene-player) to play, pause and inspect its frames.
 [Record a ferry voyage](#record-a-ferry-voyage) with two pilots and replay every decision in Wasmtime.
 
-Use [paste](paste.dx) to [join two inputs by line](../docs/guide/filters.md#join-two-inputs-by-line).
-Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](../docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](../docs/guide/filters.md#stream-json-lines-and-csv).
-Pass `--array` to [convert a large JSON array to CSV](../docs/guide/filters.md#stream-a-json-array-to-csv) as the records arrive.
-[Combine files and stdin](../docs/guide/filters.md#combine-files-and-stdin) with repeated `--input` options on `csv-json`, `csv-columns`, `json-csv` or `json-patch`.
-Use `--output FILE` to [save one report after success](../docs/guide/filters.md#save-a-report-after-success) or leave it out to stream rows to stdout.
-Use [json-patch](json-patch.dx) to [edit records before selecting columns](../docs/guide/filters.md#edit-a-document-or-a-stream-of-records).
+Use [paste](paste.dx) to [join two inputs by line](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#join-two-inputs-by-line).
+Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#stream-json-lines-and-csv).
+Pass `--array` to [convert a large JSON array to CSV](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#stream-a-json-array-to-csv) as the records arrive.
+[Combine files and stdin](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#combine-files-and-stdin) with repeated `--input` options on `csv-json`, `csv-columns`, `json-csv` or `json-patch`.
+Use `--output FILE` to [save one report after success](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#save-a-report-after-success) or leave it out to stream rows to stdout.
+Use [json-patch](json-patch.dx) to [edit records before selecting columns](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#edit-a-document-or-a-stream-of-records).
 [Preview and apply the same patch to several files](#patch-several-json-files) with `patch-directory`.
 
-Try the [48-hour waiting period](../docs/guide/package-updates.md#try-a-consumer-waiting-period) when reviewing a Git package update.
+Try the [48-hour waiting period](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/package-updates.md#try-a-consumer-waiting-period) when reviewing a Git package update.
 
 ## Count lines through WASI
 
@@ -31,7 +33,7 @@ It reads standard input or the files named by its arguments and reports each unr
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  (cd app/line-count && ../../dx build --workspace ../.. --target command -o "$work/line-count.wasm")
+  (cd app/line-count && dx build --workspace ../.. --target command -o "$work/line-count.wasm")
   printf 'one\ntwo\n' > "$work/words"
   wasmtime run -W gc=y,tail-call=y,function-references=y --dir "$work::." "$work/line-count.wasm" words
 )
@@ -54,7 +56,7 @@ Grant a directory as `.` and optionally supply a relative path below it.
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  (cd app/list-directory-p3 && ../../dx build --workspace ../.. --target command -o "$work/list.wasm")
+  (cd app/list-directory-p3 && dx build --workspace ../.. --target command -o "$work/list.wasm")
   wasmtime run -W gc=y,tail-call=y,function-references=y -S p3 --dir 'app::.' "$work/list.wasm" line-count
 )
 ```
@@ -69,7 +71,7 @@ It greets `GET /` and streams the body of `POST /echo` back with its content typ
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  (cd app/web-echo && ../../dx build --workspace ../.. --target service -o "$work/web-echo.wasm")
+  (cd app/web-echo && dx build --workspace ../.. --target service -o "$work/web-echo.wasm")
   wasmtime serve -W gc=y,tail-call=y,function-references=y --addr 127.0.0.1:8080 "$work/web-echo.wasm"
 )
 ```
@@ -97,7 +99,7 @@ The [fetch command](web-fetch/main.dx) sends a `GET` request through the WASI HT
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  (cd app/web-fetch && ../../dx build --workspace ../.. --target command -o "$work/web-fetch.wasm")
+  (cd app/web-fetch && dx build --workspace ../.. --target command -o "$work/web-fetch.wasm")
   wasmtime run -W gc=y,tail-call=y,function-references=y -S http=y "$work/web-fetch.wasm" http://127.0.0.1:8080/
 )
 ```
@@ -109,10 +111,11 @@ The command does not follow redirects.
 
 ## Record a ferry voyage
 
-[Play in a browser](../host/README.md#play-dusk-ferry) or steer between five lanterns with one of two pilots.
-The [simulation](dusk/voyage.dx) advances at 60 ticks per second and ends after 1,500 ticks.
+[Play in a browser](dusk/play.md) or steer between five lanterns with one of two pilots.
+The [simulation](dusk/navigation/voyage.dx) advances at 60 ticks per second and ends after 1,500 ticks.
 To light a lantern, spend 24 consecutive ticks within seven pixels of it at a speed of at most a quarter pixel per tick.
 A last delivery on tick 1,500 counts.
+Use `dx test app/dusk/navigation` to check the pilots and simulation without the renderer.
 
 Use a [gliding pilot](dusk/wasm.dx) or a [braking pilot](dusk/brake.dx) to record a trip.
 Both implement the same [WIT interface](dusk/wit/lib.wit).
@@ -129,12 +132,12 @@ The fuel and memory limits apply to the entire run, including the command that p
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  ./dx deps --workspace . --wit --target glide --check-contract --adapters app/dusk
-  ./dx build --workspace . --module app/dusk/ferry.dx -o "$work/ferry.wasm"
-  ./dx build --workspace . --module app/dusk/adapter.dx -o "$work/glide.wasm"
-  ./dx build --workspace . --module app/dusk/brake.dx -o "$work/brake.wasm"
-  ./dx build --workspace . app/dusk/record.dx -o "$work/record.wasm"
-  ./dx build --workspace . app/dusk/replay.dx -o "$work/replay.wasm"
+  dx deps --workspace . --wit --target glide --check-contract --adapters app/dusk
+  dx build --workspace . --module app/dusk/ferry.dx -o "$work/ferry.wasm"
+  dx build --workspace . --module app/dusk/adapter.dx -o "$work/glide.wasm"
+  dx build --workspace . --module app/dusk/brake.dx -o "$work/brake.wasm"
+  dx build --workspace . app/dusk/record.dx -o "$work/record.wasm"
+  dx build --workspace . app/dusk/replay.dx -o "$work/replay.wasm"
   cd "$work"
   run=(wasmtime run -W gc=y,function-references=y,tail-call=y,fuel=50000000,max-memory-size=4194304)
   for pilot in glide brake; do
@@ -155,7 +158,7 @@ An invalid character or a tick after the voyage ends rejects the recording witho
 
 The first boat glides into port at `625 2944 0 5 0 0 1`.
 The second arrives four ticks later at `629 3076 0 5 0 0 1`.
-Run `tests/commands.sh dusk` to check both component builds, a missed deadline, a rejected decision and a pilot that never returns.
+From a [compiler checkout](https://github.com/dialect-x/dx), run `tests/commands.sh dusk` to check both component builds, a missed deadline, a rejected decision and a pilot that never returns.
 
 ## Inspect a synthetic price chart
 
@@ -171,8 +174,8 @@ Choose a new path for the offline page and run these commands from the checkout 
   set -euC
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  ./dx build --workspace . --module app/chart/scene.dx -o "$work/chart.wasm"
-  ./dx run --read-dir host/gpu host/gpu/web/page.dx --ticks 48 --rate 3 < "$work/chart.wasm" > chart.html
+  dx build --workspace . --module app/chart/scene.dx -o "$work/chart.wasm"
+  dx run --read-dir host/gpu host/gpu/web/page.dx --ticks 48 --rate 3 < "$work/chart.wasm" > chart.html
 )
 ```
 
@@ -185,8 +188,8 @@ Tick 17 selects the missing 10:55 interval.
 Tick 47 selects the amber candle with only three observed minutes.
 The slider measures playback time and the chart header shows the selected interval's start time.
 
-For a native snapshot, follow the [GPU renderer instructions](../host/README.md#rendering-a-frame) with `app/chart` and target `chart`.
-Run `./dx test --workspace . app/chart/sample.dx app/chart/plot.dx app/chart/view.dx` for the dX checks.
+For a native snapshot, follow the [GPU renderer instructions](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/host/README.md#rendering-a-frame) with `app/chart` and target `chart`.
+Run `dx test --workspace . app/chart/sample.dx app/chart/plot.dx app/chart/view.dx` for the dX checks.
 
 ## Plan a batch before launching jobs
 
@@ -195,7 +198,7 @@ Supply the budget and each job duration as whole milliseconds.
 The planner advances a simulated clock and never launches the jobs.
 
 ```sh
-./dx run app/batch-plan.dx --limit 2 --budget 30 10 100 100 1
+dx run app/batch-plan.dx --limit 2 --budget 30 10 100 100 1
 ```
 
 ```text
@@ -217,7 +220,7 @@ The first job can start immediately.
 Each admitted job holds a worker slot even while it waits for a launch token.
 
 ```sh
-./dx run app/batch-plan.dx -l 2 -b 10 --spacing 5 8 1 4 2 0
+dx run app/batch-plan.dx -l 2 -b 10 --spacing 5 8 1 4 2 0
 ```
 
 ```text
@@ -234,7 +237,7 @@ They remain `waiting` and the last job stays `queued` because it never acquired 
 ## Supervise asynchronous jobs
 
 Use the [dX supervisor](supervise.dx) to admit jobs, pace launches and wait for cleanup.
-Run `./dx test app/supervise.test.dx app/supervise.dx` for [deterministic schedules](supervise.test.dx) without a host timer.
+Run `dx test app/supervise.test.dx app/supervise.dx` for [deterministic schedules](supervise.test.dx) without a host timer.
 Pass elapsed nanoseconds from the same monotonic clock to every operation.
 
 - `admit` returns `Claimed` with a zero-based input index and a job, or `Unavailable` with any stop requests.
@@ -253,14 +256,14 @@ All three share a 30 millisecond budget.
 (
   work=$(mktemp -d) || exit 1
   trap 'rm -rf -- "$work"' EXIT
-  ./dx build --module app/supervise.dx -o "$work/supervise.wasm" &&
+  dx build --module app/supervise.dx -o "$work/supervise.wasm" &&
     node app/supervise.mjs "$work/supervise.wasm"
 )
 ```
 
 Expect `Timed out and waited for cleanup`.
 The host keeps one deadline timer for the batch and passes monotonic elapsed nanoseconds to Wasm.
-The [task group](../.claude/skills/dx/references/standard-library/tasks.md#task-group-deadlines) checks the deadline on wakeup, before each launch and before accepting a completion.
+The [task group](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/.claude/skills/dx/references/standard-library/tasks.md#task-group-deadlines) checks the deadline on wakeup, before each launch and before accepting a completion.
 The adapter arms its timer before asking dX for the first input.
 If timer setup consumes the budget, no job starts.
 An early wakeup schedules another timer for the remaining duration rounded up to milliseconds.
@@ -300,11 +303,11 @@ The adapter passes a fresh clock reading to `charge` before each paced attempt o
 The result carries the delay and any stops due at that instant.
 The host maps worker handles to abort controllers and delivers each stop request once.
 The module imports no host functions.
-Run `tests/commands.sh supervise` to exercise the real timer and deterministic callback schedules.
+From a compiler checkout, run `tests/commands.sh supervise` to exercise the real timer and deterministic callback schedules.
 
 ### Pace launches and retries
 
-Use `rate` to share one [token bucket](../.claude/skills/dx/references/standard-library/retries.md#token-bucket-rate-limits) across the batch.
+Use `rate` to share one [token bucket](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/.claude/skills/dx/references/standard-library/retries.md#token-bucket-rate-limits) across the batch.
 This example permits four immediate launches and replenishes three tokens per second.
 
 ```js
@@ -328,7 +331,7 @@ Cancellation or failure wakes the queue without launching any remaining attempts
 ### Retry transient failures
 
 By default a job runs once.
-Enable [capped exponential retries](../.claude/skills/dx/references/standard-library/retries.md) only for operations that are safe to repeat.
+Enable [capped exponential retries](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/.claude/skills/dx/references/standard-library/retries.md) only for operations that are safe to repeat.
 This batch of reads retries a busy service up to three times after the initial call.
 
 ```js
@@ -361,13 +364,13 @@ If time has already expired when the worker reports back, the timeout wins.
 ## Relay file changes to local workers
 
 The [change feed](change-feed.dx) lets a file watcher notify a linter and a test runner over loopback HTTP.
-Use the [dX client](../docs/guide/rpc.md#relay-file-changes-to-local-workers) to read a delivery as JSON and acknowledge it by ID or follow the HTTP examples below.
-Use [check-change](../docs/guide/rpc.md#run-a-check-before-acknowledging) to run a fixed command and keep a failing test queued while you edit it.
-Each worker starts with its own one-slot [subscription](../.claude/skills/dx/references/standard-library/channels.md#broadcasting-events).
+Use the [dX client](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/rpc.md#relay-file-changes-to-local-workers) to read a delivery as JSON and acknowledge it by ID or follow the HTTP examples below.
+Use [check-change](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/rpc.md#run-a-check-before-acknowledging) to run a fixed command and keep a failing test queued while you edit it.
+Each worker starts with its own one-slot [subscription](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/.claude/skills/dx/references/standard-library/channels.md#broadcasting-events).
 Use it with trusted local clients because anyone who can reach the port can read, acknowledge or cancel either subscription.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 app/change-feed.dx 9000 --count 8 --timeout 30000
+dx run --allow-listen 127.0.0.1:9000 app/change-feed.dx 9000 --count 8 --timeout 30000
 ```
 
 Once the server prints `listening on 127.0.0.1:9000`, run these eight requests in another terminal.
@@ -431,11 +434,11 @@ If a worker loses an acknowledgement reply, it can retry with the same identifie
 If the publisher loses its reply, retrying can duplicate a change.
 
 The [request handler](shared/change-feed.dx) needs no host imports.
-Run `./dx test app/change-feed.test.dx` without a socket grant or `tests/commands.sh --native listener` for the loopback exchange.
+Run `dx test app/change-feed.test.dx` without a socket grant or use `tests/commands.sh --native listener` in a compiler checkout for the loopback exchange.
 
 ## Patch several JSON files
 
-Use [patch-directory](patch-directory.dx) to preview one [JSON Patch](../docs/guide/filters.md#edit-a-document-or-a-stream-of-records) across a trusted directory.
+Use [patch-directory](patch-directory.dx) to preview one [JSON Patch](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/docs/guide/filters.md#edit-a-document-or-a-stream-of-records) across a trusted directory.
 For example, switch the port only if every configuration belongs to the development environment.
 
 ```sh
@@ -449,9 +452,9 @@ For example, switch the port only if every configuration belongs to the developm
     {"op":"test","path":"/stage","value":"dev"},
     {"op":"replace","path":"/port","value":443}
   ]'
-  ./dx run --read-dir "$root" app/patch-directory.dx "$patch"
-  ./dx run --write-dir "$root" app/patch-directory.dx --write "$patch"
-  ./dx run --read-dir "$root" app/patch-directory.dx --check "$patch"
+  dx run --read-dir "$root" app/patch-directory.dx "$patch"
+  dx run --write-dir "$root" app/patch-directory.dx --write "$patch"
+  dx run --read-dir "$root" app/patch-directory.dx --check "$patch"
 )
 ```
 
@@ -464,7 +467,7 @@ The command reports all affected paths and zero-based operation indices where av
 Pass `--json` for structured diagnostics or `--progress` for scan and write counts.
 Use `--max-depth N` to change the default limit of 256 nested arrays or objects.
 
-If the result [compares equal](../.claude/skills/dx/references/standard-library/json.md#compare-json-values) to the original, the file keeps its exact bytes and inode.
+If the result [compares equal](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/.claude/skills/dx/references/standard-library/json.md#compare-json-values) to the original, the file keeps its exact bytes and inode.
 This includes changes only to number spelling or object member order.
 Changed documents use two-space indentation and a final newline.
 The [formatter](#format-a-directory-of-json-files) describes the same file selection, memory use and replacement rules.
@@ -479,9 +482,9 @@ It accepts any JSON document and changes only whitespace outside tokens.
 Each formatted file ends in one LF.
 
 ```sh
-./dx run --read-dir ./configs app/format-json.dx
-./dx run --read-dir ./configs app/format-json.dx --check
-./dx run --write-dir ./configs app/format-json.dx --write
+dx run --read-dir ./configs app/format-json.dx
+dx run --read-dir ./configs app/format-json.dx --check
+dx run --write-dir ./configs app/format-json.dx --write
 ```
 
 Use `--check` in CI to list changed paths without their contents and exit 1 if formatting is needed.
@@ -493,7 +496,7 @@ Preview and write modes keep the proposed outputs in memory until the scan compl
 
 Use `--write` only in a trusted directory without concurrent writers.
 Unchanged files keep their inode.
-Each changed file gets a new inode with default permissions through [staged replacement](../.claude/skills/dx/references/commands/streams.md).
+Each changed file gets a new inode with default permissions through [staged replacement](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/.claude/skills/dx/references/commands/streams.md).
 A replacement failure stops the command and leaves earlier successful replacements in place.
 
 ## Validate a directory of server configurations
@@ -502,7 +505,7 @@ A replacement failure stops the command and leaves earlier successful replacemen
 Each file should contain a nonempty `servers` array whose entries have a nonempty string `host` and an integer `port` from 1 through 65535.
 
 ```sh
-./dx run --read-dir ./configs app/check-directory.dx --json
+dx run --read-dir ./configs app/check-directory.dx --json
 ```
 
 Run the command from the repository root with the directory containing your configurations in place of `./configs`.
@@ -524,7 +527,7 @@ Use `--json` for one event per line.
 A failure identifies the phase and file, with an array of issues and a truncation flag.
 
 ```sh
-./dx run --read-dir ./configs app/check-directory.dx --json --progress
+dx run --read-dir ./configs app/check-directory.dx --json --progress
 ```
 
 For a single file with an empty server list this prints two events.
@@ -549,7 +552,7 @@ Other envelope fields are ignored.
 Equal instants keep the first record.
 
 ```sh
-./dx run app/latest-event.dx <<'JSON'
+dx run app/latest-event.dx <<'JSON'
 {"id":"01234567-89AB-4CDE-8012-3456789ABCDE","at":"2024-03-01T00:30:00+01:00","data":"old"}
 {"id":"01234567-89ab-4cde-8012-3456789abcde","at":"2024-02-29T23:45:00Z","data":"new"}
 JSON
@@ -569,7 +572,7 @@ The command reads all of stdin, removes the common margin and adds the optional 
 It preserves line endings and leaves whitespace-only lines alone.
 
 ```sh
-printf '    (fn answer [] i32/T\n      42)\n' | ./dx run app/reindent.dx --prefix '> '
+printf '    (fn answer [] i32/T\n      42)\n' | dx run app/reindent.dx --prefix '> '
 ```
 
 ```text
@@ -581,19 +584,19 @@ printf '    (fn answer [] i32/T\n      42)\n' | ./dx run app/reindent.dx --prefi
 
 The [motion module](motion/motion.dx) models a point bouncing between two walls.
 Its [manifest](motion/lib.dx) declares the component target and WIT directory.
-Follow the [component walkthrough](../wit/README.md#motion) to call it through a versioned WebAssembly interface.
+Follow the [component walkthrough](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/wit/README.md#motion) to call it through a versioned WebAssembly interface.
 
 ## Outline
 
 The [outline command](outline/main.dx) lists the line number and name of each public declaration in a dX source file.
 It imports the [documentation package](https://github.com/dialect-x/pkg/tree/main/stable/tooling/documentation) through its [manifest](outline/lib.dx).
-With a self-hosted compiler, start at the repository root.
+Start at the application repository root.
 
 ```sh
-./dx deps --workspace . app/outline
+dx deps --workspace . app/outline
 cd app/outline
-../../dx check --workspace ../.. --target outline
-../../dx run --workspace ../.. --target outline < ../../std/comment.dx
+dx check --workspace ../.. --target outline
+dx run --workspace ../.. --target outline < ../dusk/navigation/voyage.dx
 ```
 
 The compiler needs the shared workspace to follow the package dependency.
@@ -604,27 +607,27 @@ The running command only reads standard input.
 The [widget](viewport/widget.dx) centers a rectangle using a width supplied by its host.
 The [viewport package](viewport/lib.dx) contains its own [WIT files](viewport/wit).
 It offers two [package-owned provider implementations](viewport/host) for the same interface.
-Use [the build and runtime walkthrough](../host/README.md#viewport) to try both providers and the explicit host grant.
+Use [the build and runtime walkthrough](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/host/README.md#viewport) to try both providers and the explicit host grant.
 
 ## Label
 
 The [label component](label/label.dx) counts Unicode scalars, checks a prefix and returns the first scalar as text.
 Its `inspect` export accepts arbitrary bytes and reports the offset of malformed UTF-8.
-The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 in both directions through a single memory page.
+The [walkthrough](https://github.com/dialect-x/dx/blob/a8026ea1ccfc83dcd9abdd59cd4dfbeba3c34ba31b241d9154f15fa6f8fbdc34/wit/README.md#label) shows how to pass UTF-8 in both directions through a single memory page.
 
 ## Replay
 
-The [replay command](replay/main.dx) advances 257 independent points in the [motion package](../support/vendor/physics/motion.dx) at 64 ticks per second.
-Run from the checkout root with the self-hosted compiler.
+The [replay command](replay/main.dx) advances 257 independent points in the [motion package](../vendor/physics/motion.dx) at 64 ticks per second.
+Run from the application repository root.
 
 ```sh
-(cd app/replay && ../../dx run --workspace ../.. --target replay --ticks 256)
+(cd app/replay && dx run --workspace ../.. --target replay --ticks 256)
 ```
 
 The command prints `(replay (ticks "256") (checksum "1696810863"))`.
 Changing the tick count changes the state before the command hashes the bit patterns of all four fields in input order.
 The last vector contains a single active lane.
-The [tests](../support/vendor/physics/motion.test.dx) also cover two and three active lanes and compare each tick with scalar arithmetic.
+The [tests](../vendor/physics/motion.test.dx) also cover two and three active lanes and compare each tick with scalar arithmetic.
 
 This example models gravity and a bounce when a point crosses the floor.
 Points pass through one another and the model has no rotation, friction or resting contacts.

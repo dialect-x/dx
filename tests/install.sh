@@ -149,6 +149,7 @@ check_seed_upgrade() (
   run_projects after "$next"
   work=$HOME/after check_filter_examples
   work=$HOME/after check_service_example
+  work=$HOME/after check_dusk_example
   work=$HOME/after WASMTIME_C_API=$sdk check_extension_example "${1-}"
   work=$HOME/before check_interval_provider
   work=$HOME/before check_interface_review
@@ -501,7 +502,7 @@ chmod +x sample.dx
 [[ $(dx run sample.dx) == 42 ]] || exit 1
 if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
     ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]]; then
-  # Check the managed launcher first and then exercise a direct copy of the unmodified installation.
+  # Check the managed launcher and then repeat the portable cases without the browser example modules.
   # Bash 3.2 propagates failure from a function call even when it would ignore a bare subshell.
   check_portable_install() (
     source "$repo/tests/release-loop.sh"
@@ -509,6 +510,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
     work=$work/standalone
     mkdir "$work"
     cp -R "${updated%/*}/dx-tools" "$work/"
+    rm -- "$work/dx-tools/host/gpu/web/"{frame,voyage}.mjs
     [[ -z $(find "$work/dx-tools" \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print -quit) ]] || exit 1
     export PATH="$work/dx-tools:$PATH"
     [[ $(command -v dx) == "$work/dx-tools/dx" ]] || exit 1

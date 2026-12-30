@@ -1,0 +1,2 @@
+; Simulates the ferry and its pilots without a drawing host.
+(library "navigation" (expose voyage pilot))

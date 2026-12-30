@@ -38,7 +38,7 @@ The [list](../../std/list.dx) and [array](../../std/array.dx) modules traverse l
 The [symbol index](../../compiler/symbol.dx) and [sparse sampler](../../std/random.dx) now use it.
 
 [Maps](../../std/map.dx) provide `update-or-insert` to change an existing value or insert an initial one.
-[Group counts](../../std/fold.dx) and the [file summary](../../app/file-summary.dx) share one increment function across each traversal.
+[Group counts](../../std/fold.dx) and the [file summary](../../support/app/file-summary.dx) share one increment function across each traversal.
 
 [Maps](../../std/map.dx) append values to per-key vectors with `map/push`.
 A missing key starts with [`vector/single`](../../std/vector.dx) and subsequent pushes preserve the vector.

@@ -60,7 +60,7 @@ for value in -1 51 abc; do
   grep -Fxq "limit: invalid --lines '$value', expected an integer in 0..50" err
 done
 
-"$repo/dx" build "$repo/app/repeat.dx" -o repeat.wasm
+"$repo/dx" build "$repo/support/app/repeat.dx" -o repeat.wasm
 run_repeat() { wasmtime run repeat.wasm "$@"; }
 run_repeat -h > help
 run_repeat --help | cmp help -
@@ -122,7 +122,7 @@ DX
 [[ $("$repo/dx" run offset.dx) == auto ]]
 [[ $("$repo/dx" run offset.dx -- -5) == -5 ]]
 
-decode_source="$repo/app/utf8-decode.dx"
+decode_source="$repo/support/app/utf8-decode.dx"
 [[ $("$repo/dx" run "$decode_source" 240 159 153 130) == '🙂' ]]
 check_decode() {
   local status=0

@@ -85,7 +85,7 @@ The [patch tests](../../tests/json-patch.test.dx) cover movement after removal, 
 The [filter](../guide/filters.md#edit-a-document-or-a-stream-of-records) edits one document or reuses the plan for an array or JSON Lines.
 The [token writer proof](../../verify/pointer-law.md) checks how the emitted copy and escape paths preserve separators.
 
-The [JSON Lines filter](../../app/json-field.dx) parses its pointer and compacts an optional [default value](../guide/filters.md#stream-json-lines-and-csv) once before reading stdin.
+The [JSON Lines filter](../../support/app/json-field.dx) parses its pointer and compacts an optional [default value](../guide/filters.md#stream-json-lines-and-csv) once before reading stdin.
 A missing key, absent array element or traversal through a scalar uses the default when supplied.
 Explicit nulls pass through unchanged.
 Invalid index syntax and ambiguous pointer matches still fail at the offending line.
@@ -96,13 +96,13 @@ Both formatting paths copy spans of tokens into the writer’s packed output chu
 The [lock generator](../../compiler/fetch-graph.dx) validates its serialized text with `json/try-format` because a lock must be readable again.
 
 [`json/try-format`](../../.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
-[format-json](../../app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
+[format-json](../../support/app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
 Each replacement is independent and requires an explicit write flag.
 Run `./dx test tests/json-format.test.dx` and `tests/commands.sh codec json-directory` for the pure operation and command checks.
 
 `json/decode-parsed` lifts a string parser into typed JSON decoding.
 UUIDs, calendar dates, local date-times and timestamps support both JSON traits.
-The [latest event command](../../app/README.md#latest-event-per-uuid) groups JSON Lines by UUID and compares instants at nanosecond precision.
+The [latest event command](https://github.com/dialect-x/app/blob/main/app/README.md#latest-event-per-uuid) groups JSON Lines by UUID and compares instants at nanosecond precision.
 
 ## Derivation and validation
 
@@ -127,7 +127,7 @@ Structural errors preserve the field names and array indices leading to the prob
 `((json/read-as Type) source)` combines parsing and typed decoding.
 Its `json/ReadError` distinguishes `Syntax` with a UTF-16 offset from `Decode` with a nested error.
 [`json/read-located`](../../.claude/skills/dx/references/standard-library/json-locations.md) adds a source range to either error and follows a typed path only on failure.
-The [JSON Lines totals command](../../app/json-total.dx) reports the line and Unicode scalar column alongside the path to a rejected payment field.
+The [JSON Lines totals command](../../support/app/json-total.dx) reports the line and Unicode scalar column alongside the path to a rejected payment field.
 
 `json/read-with` applies a supplied decoder to a complete document.
 `json/try-lines` applies it to each line of a fallible text stream and stops at the first input, syntax or decoding error.
@@ -136,7 +136,7 @@ The [JSON Lines totals command](../../app/json-total.dx) reports the line and Un
 `json/LineError` implements `text/Display` when its upstream error does.
 `json/format-line-error` takes a formatter for the upstream cause, such as [`cli/format-stdin-error`](../../std/cli.dx) for standard input.
 Use `json/line-position` for the same coordinates when reading a single line.
-The [JSON Lines to CSV filter](../../app/json-csv.dx) uses `json/decode-fields` to select keys in order.
+The [JSON Lines to CSV filter](../../support/app/json-csv.dx) uses `json/decode-fields` to select keys in order.
 It requires all keys by default.
 With `--missing TEXT` it uses the [missing field callback](../../.claude/skills/dx/references/standard-library/decoding.md) for each absent selection.
 It writes null as an empty cell and reports non-scalar fields by line and path in both modes.

@@ -86,7 +86,7 @@ Both propagate `None` without calling the callback.
 Use `option/try-map` when an optional input can be invalid.
 It returns `Ok None` for a missing input and calls the transform once for a present one.
 A successful reply becomes `Ok (Some value)` and an error keeps its payload.
-The [log filter](../../../../../app/log-filter.dx) uses this distinction for its optional timestamp bounds.
+The [log filter](../../../../../support/app/log-filter.dx) uses this distinction for its optional timestamp bounds.
 
 ```dx
 (import std/option)

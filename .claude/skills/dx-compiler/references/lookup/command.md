@@ -11,7 +11,7 @@ See [self-hosting checks](../migration.md) for stage-specific tests.
 See [compiler usage](../../../../../docs/guide/compiler.md) to bootstrap the standalone command.
 When starting from an older seed after changing code generation, use the first build to compile the checkout twice in succession.
 Compare the second and third builds byte for byte because the older seed emitted the first build.
-For the ordinary launcher, use `./dx build --compiler FILE.wasm app/hello.dx` or `./dx run --compiler FILE.wasm app/hello.dx`.
+For the ordinary launcher, use `./dx build --compiler FILE.wasm support/app/hello.dx` or `./dx run --compiler FILE.wasm support/app/hello.dx`.
 The launcher uses `tools/standalone.mjs` to supply the entry directory or explicit library workspace on descriptor 3 and the standard library on descriptor 4 with `--std-preopen`.
 The compiler opens files relative to each descriptor explicitly.
 A second WASI grant alone cannot redirect a lookup relative to descriptor 3.

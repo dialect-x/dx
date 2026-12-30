@@ -51,7 +51,7 @@ if [[ $driver == rename || $driver == snapshot-edit ]]; then
     (cd "$repo" && find "$dir" -type f -name '*.dx' ! -name '*.test.dx' -print0) > "$work/$dir.files"
     while IFS= read -r -d '' file; do files+=("$file"); done < "$work/$dir.files"
   done
-  if [[ $driver == snapshot-edit ]]; then grants+=(--dir "$repo/app::app"); fi
+  if [[ $driver == snapshot-edit ]]; then grants+=(--dir "$repo/support/app::app"); fi
 fi
 wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=67108864 \
   "${imports[@]}" ${grants[@]+"${grants[@]}"} "$work/driver.wasm" "$@" ${files[@]+"${files[@]}"}

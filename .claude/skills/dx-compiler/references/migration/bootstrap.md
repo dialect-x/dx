@@ -67,7 +67,7 @@ A candidate must reproduce itself on its first rebuild.
 
 When a compiler response changes, exercise that command with the pinned release as the checkout seed in a fresh cache.
 Leave `DX_COMPILER` unset for this run and repeat with the pinned release selected explicitly.
-Check tools that build helpers directly with the seed, including `./dx deps --json --wit app/viewport`.
+Check tools that build helpers directly with the seed, including `./dx deps --json --wit support/app/viewport`.
 A clean bootstrap can pass after replacing the seed with the rebuilt compiler while the original seed still fails on a helper.
 The [launcher checks](../../../../../tests/launcher.mjs) expect incompatible fetch plans and source maps to fail before replacing files.
 
@@ -107,8 +107,8 @@ After changing the transfer interface, use the command seed to rebuild the adapt
 Keep signed offsets at 32 bits when packing UTF-16 input.
 Test an odd final page, a surrogate pair across pages and attempted writes through both the input handle and the returned text.
 Run `node tests/in-memory.mjs FILE.wasm` to verify the module without bootstrapping another generation.
-An optional second path receives a new command built from `app/hello.dx`.
-Compare that file with a separate `./dx build --compiler COMMAND.wasm app/hello.dx -o REFERENCE.wasm` using `cmp`.
+An optional second path receives a new command built from `support/app/hello.dx`.
+Compare that file with a separate `./dx build --compiler COMMAND.wasm support/app/hello.dx -o REFERENCE.wasm` using `cmp`.
 When replacing a wrapper with a Wasm re-export, migrate dX callers to the defining module and run `./dx test compiler/pipeline.test.dx`.
 The exported Wasm name alone does not define a dX binding.
 Use `compiler.snapshot(files)` for repeated builds from fixed sources.

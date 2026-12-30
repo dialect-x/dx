@@ -29,7 +29,7 @@ check_counter() {
   local app=$1 guest="$work/$1.wasm" long
   shift
   local -a command=("${runner[@]}" -W "$features" "$@")
-  cd "$repo/app/$app"
+  cd "$repo/support/app/$app"
   "$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
   "$repo/dx" build --workspace "$repo" --target command -o "$guest"
   cd "$work"

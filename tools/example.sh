@@ -1,7 +1,8 @@
 # Shares the inventory between the launcher and the archive builder.
-# A command starts with its runnable entry and a project contains editable files only.
+# Commands and projects start in support/app and workspaces preserve the application layout.
 example_inventory() {
   local LC_ALL=C action=$1 requested=${2-} dest=${3-} name kind previous= file part
+  local base strip= target seen=' '
   local -a row files=()
   while read -r -a row; do
     if (( ${#row[@]} < 3 )) || [[ ! ${row[0]} =~ ^[a-z][a-z0-9-]*$ || ! $previous < ${row[0]} ]]; then
@@ -11,7 +12,7 @@ example_inventory() {
     name=${row[0]}
     previous=$name
     kind=${row[1]}
-    if [[ $kind != project && ( $kind != command || ${row[2]} != "$name.dx" ) ]]; then
+    if [[ $kind != project && $kind != workspace && ( $kind != command || ${row[2]} != "$name.dx" ) ]]; then
       echo "Invalid example entry for $name" >&2
       return 1
     fi
@@ -20,11 +21,15 @@ example_inventory() {
       commands) if [[ $kind == command ]]; then printf '%s\n' "$name"; fi ;;
       entry)
         if [[ $kind == command && $name == "$requested" ]]; then
-          example_entry=$repo/app/$name.dx
+          example_entry=$repo/support/app/$name.dx
           return
         fi ;;
-      copy) if [[ $name == "$requested" ]]; then files=("${row[@]:2}"); fi ;;
-      install) files+=("${row[@]:2}") ;;
+      copy|install)
+        if [[ $action == copy && $name != "$requested" ]]; then continue; fi
+        base=support/app/
+        if [[ $kind == workspace ]]; then base=; fi
+        if [[ $action == copy ]]; then strip=${base:-support/}; fi
+        for file in "${row[@]:2}"; do files+=("$base$file"); done ;;
     esac
   done < "$repo/tools/examples.txt"
   if [[ -z $previous ]] || (( ${#row[@]} )); then echo 'Invalid example list' >&2; return 1; fi
@@ -38,20 +43,28 @@ example_inventory() {
 
   # Validate every source before creating the caller's directory.
   for file in "${files[@]}"; do
-    if [[ ! $file =~ ^([a-z0-9][a-z0-9.-]*/)*[A-Za-z0-9][A-Za-z0-9.-]*$ || ! -f $repo/app/$file ]]; then
+    if [[ ! $file =~ ^(host|support/(app|vendor|wit))/([a-z0-9][a-z0-9.-]*/)*[A-Za-z0-9][A-Za-z0-9.-]*$ || ! -f $repo/$file ]]; then
       echo "Invalid example file $file" >&2
       return 1
     fi
-    part=app/$file
-    while [[ $part == */* ]]; do
+    part=$file
+    while :; do
       if [[ -L $repo/$part ]]; then echo "Unexpected link in $part" >&2; return 1; fi
+      [[ $part == */* ]] || break
       part=${part%/*}
     done
+    if [[ $action == install && ( -e $dest/$part || -L $dest/$part ) ]]; then
+      echo "Existing example directory $part" >&2
+      return 1
+    fi
   done
-  if [[ -L $repo/app ]]; then echo 'Unexpected link in app' >&2; return 1; fi
-  mkdir -- "$dest" || return 1
+  if [[ $action == copy ]]; then mkdir -- "$dest" || return 1; fi
   for file in "${files[@]}"; do
-    if [[ $file == */* ]]; then mkdir -p -- "$dest/${file%/*}" || return 1; fi
-    cp -- "$repo/app/$file" "$dest/$file" || return 1
+    # Several examples may share one installed module.
+    [[ $seen != *" $file "* ]] || continue
+    seen+="$file "
+    target=${file#"$strip"}
+    if [[ $target == */* && ! -d $dest/${target%/*} ]]; then mkdir -p -- "$dest/${target%/*}" || return 1; fi
+    cp -- "$repo/$file" "$dest/$target" || return 1
   done
 }

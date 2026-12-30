@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
 
 Use `std/validation` to check application rules on typed inputs from any source.
-The [configuration command](../../../../../app/check-config.dx) uses [JSON decoding](decoding.md) for structure and validation for acceptable hosts and ports.
+The [configuration command](../../../../../support/app/check-config.dx) uses [JSON decoding](decoding.md) for structure and validation for acceptable hosts and ports.
 
 ```dx
 (import std/validation :as v)
@@ -114,4 +114,4 @@ An empty phase emits a zero count when progress is enabled.
 Use `:stop true` for operations such as file replacement that must leave the next item unread after a failure.
 
 Use `text/of` for terminal output or `json/write` for lossless structured events.
-The [directory commands](../../../../../app/README.md#directory-diagnostics-and-progress) send both formats to stderr.
+The [directory commands](https://github.com/dialect-x/app/blob/main/app/README.md#directory-diagnostics-and-progress) send both formats to stderr.

@@ -65,7 +65,7 @@ The optional `:limit` applies to the combined result.
 
 ## Preview an unsaved buffer
 
-For an unsaved buffer, call the [JSON-RPC command](../../../../../app/jsonrpc.dx) with `dx/select` and parameters `[selector, source]` or `[[selector1, selector2], source]`.
+For an unsaved buffer, call the [JSON-RPC command](../../../../../support/app/jsonrpc.dx) with `dx/select` and parameters `[selector, source]` or `[[selector1, selector2], source]`.
 The latter reads the document once and returns a separate list of spans for every selector.
 For example, `[["(path 1)", "(path 3)"], "(f x)"]` returns `[[[0,5],[1,2]],[[0,5],[3,4]]]`.
 An invalid query fails the entire request.

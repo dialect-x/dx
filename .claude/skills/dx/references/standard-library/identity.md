@@ -5,7 +5,7 @@
 Use `uuid/try-parse` for exactly 8-4-4-4-12 hexadecimal digits separated by hyphens.
 It accepts uppercase and lowercase input and preserves all 128 bits.
 Display produces lowercase canonical text.
-The [UUID command](../../../../../app/uuid.dx) shows how to print a compact identifier with `hex/encode`.
+The [UUID command](../../../../../support/app/uuid.dx) shows how to print a compact identifier with `hex/encode`.
 UUIDs support equality, hashing and unsigned network-byte ordering.
 
 ```dx
@@ -56,7 +56,7 @@ Use the displayed text for exact identity when builds matter.
 Each error carries a zero-based UTF-16 offset.
 `ExpectedNumber`, `ExpectedDot` and `ExpectedIdentifier` point where a required part was missing.
 `LeadingZero` points at the start of the number and `UnexpectedCharacter` at the unconsumed character.
-Use `text/of` on the error for a diagnostic as in [latest](../../../../../app/latest.dx).
+Use `text/of` on the error for a diagnostic as in [latest](../../../../../support/app/latest.dx).
 
 ## WIT identifiers
 

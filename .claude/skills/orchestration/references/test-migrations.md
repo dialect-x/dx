@@ -3,7 +3,7 @@
 ## Prepare an isolated checkout
 
 Run `node tests/bootstrap.mjs COMPILER.wasm --commands-only GROUP...` to reproduce command failures in the seed-only bootstrap checkout.
-Register script fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies inputs under `tests/fixtures/` and `app/` even when their extensions differ from the source files.
+Register script fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies inputs under `tests/fixtures/` and `support/app/` even when their extensions differ from the source files.
 For a Node or WASI group the manifest accepts only its own standalone entry point.
 For a shell helper used by such a group, verify that the [bootstrap filter](../../../../tests/bootstrap.mjs) copies it and run the group in that checkout.
 For helpers used by [the single compiler checks](../../../../tests/bootstrap-command.sh), run `node tests/bootstrap.mjs SEED.wasm --native` on Linux amd64 before merging.
@@ -20,6 +20,17 @@ For groups that need native test sessions on Linux amd64, run `tools/test-host.s
 Check the exact command with Node blocked because a missing helper can trigger the JavaScript fallback.
 For [portable checkout tests](../../../../docs/spec/tests.md#portable-test-execution), start with only the seed in the library directory and check both default and explicit compiler selection.
 Repeat after changing a helper without changing its size or timestamp to verify cache invalidation.
+
+## Moving shared test inputs
+
+Trace each path from the checkout into a clean bootstrap, a temporary test project and an installed example.
+A copied manifest still resolves paths relative to its own directory.
+Compare plain test discovery with the explicit workspace run when moving a suite into a library.
+A manifest that reaches a sibling can require a workspace grant even when the test only uses local modules.
+Change the source of a copy separately from paths inside the copy and check both with the ordinary launcher.
+Search for bare directory names in discovery lists as well as file paths.
+For outputs derived from input filenames, use the basename so a longer directory prefix cannot change the output directory.
+Run the [application pin check](../../../../tools/check-app.sh) and [documentation checks](../../../../tools/check-docs.sh) before the clean bootstrap.
 
 ## Compare the original behavior
 

@@ -102,7 +102,7 @@ async function verify() {
     hostChecks.add(manifest)
     for (const line of readFileSync(manifest, 'utf8').split('\n')) {
       const [input] = line.split(' ')
-      if (input.startsWith('tests/fixtures/') || input.startsWith('app/')) hostChecks.add(join(repo, input))
+      if (input.startsWith('tests/fixtures/') || input.startsWith('support/app/')) hostChecks.add(join(repo, input))
     }
     hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
     // The Wasm runner and the V8 boundary checks share templates and case tables.
@@ -116,7 +116,7 @@ async function verify() {
   for (const name of readdirSync(fixtures, {recursive: true})) {
     if (/\.(csv|json)$/.test(name)) hostChecks.add(join(fixtures, name))
   }
-  hostChecks.add(join(repo, 'app/supervise.mjs'))
+  hostChecks.add(join(repo, 'support/app/supervise.mjs'))
   hostChecks.add(join(repo, 'tests/supervise.mjs'))
   mkdirSync(bin)
   mkdirSync(cwd)
@@ -129,19 +129,19 @@ async function verify() {
     'releases/v0.15.0.md',
   ]
   if (includeNative) files.push('Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'releases/v0.5.0.md')
-  for (const path of [...files, 'tools', 'compiler', 'std', 'support', 'app', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {
+  for (const path of [...files, 'tools', 'compiler', 'std', 'support', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {
     const options = {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
-        (['support', 'app', 'bench', 'verify'].includes(path) && basename(file) === 'dx.lock') ||
+        (['support', 'bench', 'verify'].includes(path) && basename(file) === 'dx.lock') ||
         file.endsWith('.md') || hostChecks.has(file) ||
         (path === 'tools' && /\.(mjs|sh|wat|txt)$/.test(file)) ||
-        (includeNative && path === 'wit' && file.endsWith('.wit')) ||
+        (includeNative && ['wit', 'support'].includes(path) && file.endsWith('.wit')) ||
         (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs|json)$/.test(file) || basename(file) === 'Cargo.toml')) ||
         (includeNative && ['tests', 'verify'].includes(path) && file.endsWith('.wast')) ||
         (includeNative && path === 'tests' && file.endsWith('.wat')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
-        (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
+        (includeNative && ['tools', 'support', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     }
     const source = join(repo, path)
@@ -230,7 +230,7 @@ async function verify() {
   console.log('Compiler reproduced byte for byte')
   install(compiler)
   // Build from the clean tree before the test runner can populate any caches.
-  const examples = readdirSync(join(cwd, 'app'))
+  const examples = readdirSync(join(cwd, 'support/app'))
     .filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx')).sort()
   const directory = join(work, 'examples')
   mkdirSync(directory)
@@ -245,7 +245,7 @@ async function verify() {
     const base = name.slice(0, -3)
     const output = join(directory, base + '.wasm')
     const flags = name === 'hello.dx' ? ['--source-map'] : moduleExamples.has(base) ? ['--module'] : []
-    await build(name, './dx', 'build', ...flags, join('app', name), '-o', output)
+    await build(name, './dx', 'build', ...flags, join('support/app', name), '-o', output)
     if (name === 'supervise.dx') run('node', 'tests/supervise.mjs', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
@@ -312,13 +312,13 @@ async function verify() {
   run('node', 'tests/application.mjs', compiler, directory)
   console.log(`Built ${examples.length} examples`)
   const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
-    cwd: join(cwd, 'app/outline'), env, encoding: 'utf8',
+    cwd: join(cwd, 'support/app/outline'), env, encoding: 'utf8',
     input: '(fn hidden [] i32/T 0)\n(export/fn size [] i32/T 1)',
   })
   assert.equal(outline, '2\tsize\n')
   for (const [ticks, checksum] of [[0, -1575238379], [256, 1696810863], [256, 1696810863]]) {
     const replay = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'replay', '--ticks', String(ticks)], {
-      cwd: join(cwd, 'app/replay'), env, encoding: 'utf8',
+      cwd: join(cwd, 'support/app/replay'), env, encoding: 'utf8',
     })
     assert.equal(replay, `(replay (ticks "${ticks}") (checksum "${checksum}"))\n`)
   }
@@ -348,16 +348,16 @@ async function verify() {
   const memoryCommand = join(work, 'memory.wasm')
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
   const reference = join(work, 'hello.wasm')
-  run('./dx', 'build', 'app/hello.dx', '-o', reference)
+  run('./dx', 'build', 'support/app/hello.dx', '-o', reference)
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
   // Schedule the long suites first once the source mutation and compiler comparisons are complete.
   const checks = [
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
-    ['dusk', './dx', 'test', '--workspace', '.', 'app/dusk/harbor.dx'],
-    ['chart', './dx', 'test', '--workspace', '.', 'app/chart/sample.dx', 'app/chart/plot.dx', 'app/chart/view.dx'],
-    ['documentation', './dx', 'test', '--markdown', 'README.md', guides, 'app/in-range.dx', 'app/supervise.dx', 'std/comment.dx'],
+    ['dusk', './dx', 'test', '--workspace', '.', 'support/app/dusk/harbor.dx'],
+    ['chart', './dx', 'test', '--workspace', '.', 'support/app/chart/sample.dx', 'support/app/chart/plot.dx', 'support/app/chart/view.dx'],
+    ['documentation', './dx', 'test', '--markdown', 'README.md', guides, 'support/app/in-range.dx', 'support/app/supervise.dx', 'std/comment.dx'],
     ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],

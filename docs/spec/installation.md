@@ -114,7 +114,8 @@ The packager creates the destination only after these steps succeed and refuses 
 The [release script](../../tools/release.sh) adds the reproducible archive and checksums without invoking Node.
 The [archive inventory](../../tests/release-files.txt) lists the fixed files.
 The [download check](../../tests/release-downloads.sh) adds the standard modules, generated helpers and directories before comparing every archive entry.
-It rejects duplicate names and JavaScript files and compares each copied source with the checkout.
+It rejects duplicate names and compares each copied source with the checkout.
+Only the browser host for [Dusk Ferry](../guide/installation.md#play-dusk-ferry) ships JavaScript, in `frame.mjs` and `voyage.mjs`.
 The [launcher comparisons](../../tests/launcher-reference.sh) restore the JavaScript references and their two Wasm modules only in a private test copy.
 The [clean bootstrap test](../../tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.

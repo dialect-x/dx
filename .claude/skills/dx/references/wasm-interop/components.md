@@ -36,8 +36,8 @@ Check the trap reason so a failed instance cannot satisfy a later input rejectio
 
 ## Embedded text extension
 
-Build [extension.dx](../../../../../app/extension.dx) with `./dx build --module` using the self-hosted compiler.
-The [example host](../../../../../app/extension-host.c) runs one request or a [session](../../../../../docs/guide/wasm.md#edit-several-documents) with `--stdio`.
+Build [extension.dx](../../../../../support/app/extension.dx) with `./dx build --module` using the self-hosted compiler.
+The [example host](../../../../../support/app/extension-host.c) runs one request or a [session](../../../../../docs/guide/wasm.md#edit-several-documents) with `--stdio`.
 It accepts a core Wasm module up to 1 MiB with no imports and exactly two exports.
 
 | Export | Contract |

@@ -108,7 +108,7 @@ Compare the duration of this step with time spent waiting for a runner.
 The [clock checks](../../tests/commands/clock.sh) run a timed command with and without its grant and verify the source location of a trap after a clock read.
 The [streaming checks](../../tests/stdio-session.sh) read replies while the input pipe is open and reject trailing output.
 The [runner check](../../tests/script-runner.sh) requires a malformed script to fail even when its cleanup succeeds.
-Run `./dx deps --json --wit app/viewport` from a clean checkout under Apple's Bash.
+Run `./dx deps --json --wit support/app/viewport` from a clean checkout under Apple's Bash.
 Without the Linux tool cache, the checkout builds the [manifest reader](../../compiler/dependency-report.dx), [component input reader](../../tools/component-input.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
 The [component checks](../../tests/commands/component.sh) compare both transitive WIT and component target reports with a restricted tool path.
 The [checkout check](../../tests/checkout-portable.sh) blocks Node and compares a component target report from the automatically rebuilt compiler with one from an explicit compiler.
@@ -259,7 +259,9 @@ The [Node comparisons](../../tests/release-node.sh) run separately in the releas
 They retain the bootstrap option diagnostics, the Apple checkout's roadmap check and the native build session comparison with the JavaScript host.
 The installer check runs the [shipment example](../../releases/v0.9.0.md) after an upgrade and again in an unmodified copy of the installation.
 The [inventory check](../../tests/release-downloads.sh) compares the complete member list and the copied sources, including the installer and launcher.
-It rejects JavaScript files, inline Node evaluation in shell scripts and links in place of regular files.
+The only JavaScript files are the two browser modules for [Dusk Ferry](../guide/installation.md#play-dusk-ferry).
+The check rejects other JavaScript paths, inline Node evaluation in shell scripts and links in place of regular files.
+The [upgrade test](../../tests/release-loop.sh) builds the page offline and replays both recordings without Git or Node.
 Check both named tests before and after the edit, the changed command output, a locked Git dependency and a component target with providers.
 Keep the unmodified installation for the remaining upgrade checks.
 Run the [source map](../../tests/commands/source-map.sh) and [arithmetic trap](../../tests/commands/arithmetic-map.sh) groups against the extracted tools.

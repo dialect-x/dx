@@ -129,8 +129,8 @@ The [in-memory compiler](embedding.md) accepts the same selection as a name or a
 
 ## Embed a text extension
 
-The [dX extension](../../app/extension.dx) turns `->` into `→` in a UTF-8 document.
-The [example host](../../app/extension-host.c) passes the document through one fixed page of Wasm memory.
+The [dX extension](../../support/app/extension.dx) turns `->` into `→` in a UTF-8 document.
+The [example host](../../support/app/extension-host.c) passes the document through one fixed page of Wasm memory.
 The extension receives no file handles, network access or other host imports.
 
 Use [`dx example extension edit`](installation.md#copy-an-example-to-edit) with dX v0.24.0 or later to copy the guest, tests and host to a new directory.
@@ -142,8 +142,8 @@ From a checkout, try the same files with the standalone compiler and the [native
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
-  ./dx build --module app/extension.dx -o "$scratch/edit.wasm"
-  cc -O2 -pthread -I"$sdk/include" app/extension-host.c "-L$sdk/lib" -lwasmtime \
+  ./dx build --module support/app/extension.dx -o "$scratch/edit.wasm"
+  cc -O2 -pthread -I"$sdk/include" support/app/extension-host.c "-L$sdk/lib" -lwasmtime \
     -Wl,-rpath,"$sdk/lib" -o "$scratch/host"
   printf 'draft -> review -> publish\n' | "$scratch/host" "$scratch/edit.wasm"
   printf '5\na->b\n1\n\3775\nc->d\n' | "$scratch/host" --stdio "$scratch/edit.wasm"

@@ -1,13 +1,13 @@
 # Pass one price between two interfaces
 
-Use `dx example market` with dX v0.32.0 or later to try the [market library](../../app/market/lib.dx).
+Use `dx example market` with dX v0.32.0 or later to try the [market library](../../support/app/market/lib.dx).
 A dX buyer can choose between offers of its own type.
 A component client can pass a price from a catalog to a sale and recover a rejected price from an error.
 You can replace the market with Rust without recompiling that client.
 
 ## Use the dX library
 
-From an empty directory, copy the project and run the [buyer](../../app/offers/choose.dx).
+From an empty directory, copy the project and run the [buyer](../../support/app/offers/choose.dx).
 
 ```sh
 dx example market demo
@@ -16,15 +16,15 @@ dx run --workspace . offers/choose.dx
 ```
 
 The program prints `Market Hall`.
-It passes [`price/first-valid`](../../app/market/price.dx) a function that reads the cents from its own `Offer` record.
+It passes [`price/first-valid`](../../support/app/market/price.dx) a function that reads the cents from its own `Offer` record.
 The function skips the closed seller with a zero price and returns the first positive offer.
 The caller keeps the seller's name without putting it in the component contract.
 
 ## Use the same price in two interfaces
 
-From v0.34.0 onward, the [price module](../../app/market/price.dx) owns both `Price` and the `Problem` returned for a bad quote.
+From v0.34.0 onward, the [price module](../../support/app/market/price.dx) owns both `Price` and the `Problem` returned for a bad quote.
 The buyer keeps a `price/Price` inside each offer.
-The [component entry points](../../app/market/wasm.dx) select those same types for the Wasm contract.
+The [component entry points](../../support/app/market/wasm.dx) select those same types for the Wasm contract.
 
 ```dx
 ; Stores a price in cents.
@@ -35,19 +35,19 @@ The [component entry points](../../app/market/wasm.dx) select those same types f
 ```
 
 A dX caller can match `(Bad item)` from `price/quote`.
-The [component client](../../app/basket/logic.dx) still matches `(case-bad item)` and needs only the WIT package.
+The [component client](../../support/app/basket/logic.dx) still matches `(case-bad item)` and needs only the WIT package.
 The v0.33.0 example declared both types in `wasm.dx` and published the same WIT.
 
 The `read--get` function returns a `types--price` and `sale--quote` accepts one.
-The `sale--price` function also uses the name `price`, so the [generated WIT](../../app/market/wit/lib.wit) uses a local alias in `sale`.
+The `sale--price` function also uses the name `price`, so the [generated WIT](../../support/app/market/wit/lib.wit) uses a local alias in `sale`.
 
 ```wit
 use types.{price as types-price};
 ```
 
 The alias names the same record.
-The [buyer world](../../app/offers/wit/lib.wit) imports just `read` and `sale`.
-The [basket](../../app/basket/wit/lib.wit) includes that world and exports a single check.
+The [buyer world](../../support/app/offers/wit/lib.wit) imports just `read` and `sale`.
+The [basket](../../support/app/basket/wit/lib.wit) includes that world and exports a single check.
 
 Verify the contract and build both components from `demo`.
 Use a [component toolchain](component.md) with wasm-tools and Wasmtime.
@@ -63,15 +63,15 @@ wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'verify()' linke
 ```
 
 The result is `true`.
-The [client](../../app/basket/logic.dx) checks a price of 4,294,967,338 cents and submits a second price of −4,294,967,298 cents.
+The [client](../../support/app/basket/logic.dx) checks a price of 4,294,967,338 cents and submits a second price of −4,294,967,298 cents.
 It checks both the rejection case and the exact signed amount inside it.
 Both numbers need more than 32 bits.
 
 ## Change the implementation
 
 For this optional step, use Cargo with the `wasm32-unknown-unknown` target.
-The first build needs the crates in [Cargo.lock](../../app/rust-market/Cargo.lock).
-The [Rust provider](../../app/rust-market/src/lib.rs) generates its bindings from the documented WIT alone.
+The first build needs the crates in [Cargo.lock](../../support/app/rust-market/Cargo.lock).
+The [Rust provider](../../support/app/rust-market/src/lib.rs) generates its bindings from the documented WIT alone.
 
 ```sh
 dx deps --wit --target shop --export rust-market/wit --docs market

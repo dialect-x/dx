@@ -91,7 +91,7 @@ Use `./dx test compiler/position.test.dx` for the focused checks.
 Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source locations and missing answers.
 For an edited standard module, copy the launcher and tools beside the test library so the standalone launcher recognizes it as installed.
 An unrelated project directory named `std` must remain local.
-Compare `./dx definition --compiler dx.wasm app/hello.dx 6 6` with the same command without the compiler flag.
+Compare `./dx definition --compiler dx.wasm support/app/hello.dx 6 6` with the same command without the compiler flag.
 The standalone `effects NAME [NAME ...]` query resolves every function in the entry namespace through `pipeline/effects` before tracing any of them.
 Share the body cache across roots in `effect/reports` and start a fresh traversal for each root to preserve independent paths.
 Use `program/dependency` for validated standard bodies when the checked pass carries a dependency cache.

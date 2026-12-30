@@ -14,14 +14,14 @@ check_pipeline() {
   "$@" < /dev/null > out
   [[ ! -s out ]] || exit 1
 }
-check_pipeline "$repo/dx" run "$repo/app/copy.dx"
+check_pipeline "$repo/dx" run "$repo/support/app/copy.dx"
 status=0
-"$repo/dx" run "$repo/app/copy.dx" first second < pipeline-input > out || status=$?
+"$repo/dx" run "$repo/support/app/copy.dx" first second < pipeline-input > out || status=$?
 [[ $status == 2 && ! -s out ]] || exit 1
-"$repo/dx" build "$repo/app/copy.dx" -o copy.wasm
+"$repo/dx" build "$repo/support/app/copy.dx" -o copy.wasm
 check_pipeline wasmtime run -W gc=y,function-references=y,tail-call=y copy.wasm
 if [[ ${1-} == --native ]]; then
-  "$repo/dx" build "$repo/app/copy.dx" --format native -o copy-command
+  "$repo/dx" build "$repo/support/app/copy.dx" --format native -o copy-command
   check_pipeline env -i PATH=/nonexistent ./copy-command
 fi
 
@@ -93,7 +93,7 @@ DX
 head -c 4097 pipeline-input > stop-input
 "$repo/dx" run stop.dx < stop-input
 { printf 'a%.0s' {1..4095}; printf '🙂%s' "$arg"; } > unicode-input
-"$repo/dx" build "$repo/app/utf8-length.dx" -o length.wasm
+"$repo/dx" build "$repo/support/app/utf8-length.dx" -o length.wasm
 measure=(wasmtime run -W gc=y,function-references=y,tail-call=y length.wasm)
 [[ $("${measure[@]}" < unicode-input) == 39097 ]] || exit 1
 printf '\360\237' >> unicode-input
@@ -175,7 +175,7 @@ if [[ ${1-} == --native ]]; then
     [[ -f $sdk/lib/$library ]] || continue
     ln -s "$sdk/lib/$library" "test sdk/lib/$library"
     WASMTIME_C_API="$work/test sdk" "$repo/dx" run --write-dir 'write dir' \
-      "$repo/app/copy.dx" "$library.out" < pipeline-input
+      "$repo/support/app/copy.dx" "$library.out" < pipeline-input
     cmp pipeline-input "write dir/$library.out"
     unlink "test sdk/lib/$library"
   done
@@ -204,10 +204,10 @@ if [[ ${1-} == --native ]]; then
       [[ ! -s out ]] || exit 1
     done
   }
-  "$repo/dx" run --read-dir 'input dir' "$repo/app/cat.dx" 'λ🙂' > out
+  "$repo/dx" run --read-dir 'input dir' "$repo/support/app/cat.dx" 'λ🙂' > out
   cmp pipeline-input out
-  if "$repo/dx" run "$repo/app/cat.dx" 'λ🙂' > out; then exit 1; fi
-  "$repo/dx" build --read-dir 'input dir' "$repo/app/cat.dx" --format native -o reader
+  if "$repo/dx" run "$repo/support/app/cat.dx" 'λ🙂' > out; then exit 1; fi
+  "$repo/dx" build --read-dir 'input dir' "$repo/support/app/cat.dx" --format native -o reader
   check_files env -i PATH=/nonexistent ./reader
   # Check the host grant independently of the access rights requested by std/cli.
   cat > create.dx <<'DX'
@@ -228,7 +228,7 @@ DX
 fi
 
 mkdir -p edit/sub
-edit_script="$repo/app/replace.dx"
+edit_script="$repo/support/app/replace.dx"
 "$repo/dx" build "$edit_script" -o replace.wasm
 edit() { wasmtime run --dir edit::. replace.wasm "$@"; }
 refuse_edit() {

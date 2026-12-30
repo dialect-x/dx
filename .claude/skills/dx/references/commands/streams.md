@@ -59,7 +59,7 @@ See the [session report](../../../../../docs/guide/session-report.md#rebuild-aft
 For a pull parser, use `(cli/with-input path use)` and consume the input inside the callback.
 The supplied `cli/Reader` takes no arguments and returns `(result/T byte-array/T i32/T)`.
 An empty array marks EOF.
-The [JSON filters](../../../../../app/shared/json-input.dx) pass this reader to `utf8/read-chunks`.
+The [JSON filters](../../../../../support/app/shared/json-input.dx) pass this reader to `utf8/read-chunks`.
 They can stop after a decoding error without reading the rest of the file.
 In `with-input`, `Io` covers opening and closing, while `Consumer` carries any callback error, including a read failure the callback returns.
 An escaped file reader returns error 8 after the callback ends.
@@ -80,7 +80,7 @@ Use `(cli/file-lines file)` for the same line and error rules starting at the cu
 The iterator borrows the file and can read ahead by a chunk.
 Consume it inside `cli/with-open-read` and avoid other reads on that file while the iterator is active.
 A read after closing the file yields `Io 8` even if the host has reused the descriptor.
-The [paste command](../../../../../app/paste.dx) uses two line cursors with `iter/try-zip-longest` to preserve unmatched lines.
+The [paste command](../../../../../support/app/paste.dx) uses two line cursors with `iter/try-zip-longest` to preserve unmatched lines.
 
 Use `(cli/fold-stdin-lines initial step)` to process UTF-8 lines.
 The callback receives the accumulator and one line without its LF, CRLF or CR terminator.
@@ -100,7 +100,7 @@ At the command boundary, use `(cli/or-exit (cli/fold-stdin-lines initial step))`
 It returns the final accumulator on success.
 On failure it writes one diagnostic line to stderr and exits with status 1.
 The diagnostic keeps the consumer's message, the invalid UTF-8 byte offset or the host code in `input error CODE`.
-The [integer reader](../../../../../app/read-integers.dx) formats a typed error with the offending word, line and column.
+The [integer reader](../../../../../support/app/read-integers.dx) formats a typed error with the offending word, line and column.
 Propagate errors through callbacks and finish cleanup before calling `cli/or-exit`.
 
 Use `(cli/fold-file-lines path initial step)` for a file under a granted directory.
@@ -166,7 +166,7 @@ It returns `(result/T unit/T cli/ReplaceError)`.
 Use `text/of` to display the failed step and error code, including a secondary cleanup failure.
 It creates `path.dx-stage` exclusively and writes all bytes before closing and renaming that sibling over `path`.
 The rename can create a missing destination or replace an existing directory entry, including a final symlink.
-The [replace example](../../../../../app/replace.dx) first reads an existing file with `:follow false` and skips an unchanged result.
+The [replace example](../../../../../support/app/replace.dx) first reads an existing file with `:follow false` and skips an unchanged result.
 
 - `Create` reports a staging open failure and leaves any existing sibling untouched.
 - `Save` reports a write or close failure, preferring the write error when both fail.

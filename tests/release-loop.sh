@@ -510,10 +510,10 @@ prepare_record_review() (
   cd "$work/record review"
   # Leave the generated contract and adapters to the two installed commands.
   mkdir -p shapes/wit shapes/src/server distance
-  cp "$repo/app/shapes/lib.dx" shapes/
-  cp "$repo/app/shapes/src/server/wasm.dx" shapes/src/server/
-  cp "$repo/app/shapes/wit/client.wit" shapes/wit/
-  cp "$repo/app/distance/"{lib,logic}.dx distance/
+  cp "$repo/support/app/shapes/lib.dx" shapes/
+  cp "$repo/support/app/shapes/src/server/wasm.dx" shapes/src/server/
+  cp "$repo/support/app/shapes/wit/client.wit" shapes/wit/
+  cp "$repo/support/app/distance/"{lib,logic}.dx distance/
   cat >shapes/wit/lib.wit <<'WIT'
 package example:shapes@1.0.0;
 
@@ -540,7 +540,7 @@ WIT
   dx deps --json --wit --target distance --api distance >client.json
   dx deps --wit --target distance --write-adapters logic distance
   (cd distance; dx build --target distance -o ../client.wasm)
-  wasm-tools component embed --world layout shapes/wit "$repo/app/shapes/other.wat" -o embedded.wasm
+  wasm-tools component embed --world layout shapes/wit "$repo/support/app/shapes/other.wat" -o embedded.wasm
   wasm-tools component new embedded.wasm -o original.wasm
   dx deps --wit --dependency shapes --target geometry --check-component original.wasm distance
   dx compose client.wasm --with original.wasm -o first.wasm
@@ -610,13 +610,13 @@ prepare_shipping_client() (
   mkdir "$work/shipping review"
   cd "$work/shipping review"
   mkdir shipping checkout
-  cp -R "$repo/app/shipping/"{lib.dx,wit} shipping/
-  cp -R "$repo/app/checkout/"{report.dx,cli,wit} checkout/
+  cp -R "$repo/support/app/shipping/"{lib.dx,wit} shipping/
+  cp -R "$repo/support/app/checkout/"{report.dx,cli,wit} checkout/
   git init --quiet --template= shipping
   git -C shipping add lib.dx wit
   git -C shipping -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm published
   pin=$(git -C shipping rev-parse HEAD)
-  sed "s|(path \"\\.\\./shipping\")|(git \"../shipping\" \"$pin\")|" "$repo/app/checkout/lib.dx" >checkout/lib.dx
+  sed "s|(path \"\\.\\./shipping\")|(git \"../shipping\" \"$pin\")|" "$repo/support/app/checkout/lib.dx" >checkout/lib.dx
   dx fetch checkout
   cp checkout/dx.lock original.lock
   cp checkout/lib.dx original.dx
@@ -624,7 +624,7 @@ prepare_shipping_client() (
   dx deps --wit --target report --write-adapters report checkout
   (cd checkout; dx build --target report -o ../client.wasm)
   cp client.wasm original.wasm
-  wasm-tools component embed --world carrier shipping/wit "$repo/app/shipping/other.wat" -o core.wasm
+  wasm-tools component embed --world carrier shipping/wit "$repo/support/app/shipping/other.wat" -o core.wasm
   wasm-tools component new core.wasm -o first.wasm
   dx compose client.wasm --with first.wasm -o first-linked.wasm
   expect true wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'exercise()' first-linked.wasm
@@ -634,20 +634,20 @@ prepare_shipping_client() (
 check_shipping_client() (
   local pin features=gc=y,function-references=y,tail-call=y
   cd "$work/shipping review"
-  cp "$repo/app/shipping/wasm.dx" shipping/
+  cp "$repo/support/app/shipping/wasm.dx" shipping/
   dx deps --wit --target carrier --check-contract shipping
   dx deps --wit --target carrier --write-adapters wasm shipping
   (cd shipping; dx build --target carrier -o ../second.wasm)
   # Widen one case while another already requires an eight-byte payload.
   sed -e 's/(case-count i32\/T)/(case-count i64\/T)/' \
-    -e 's/case-count n/case-count (i64\/from-i32 n)/' "$repo/app/shipping/wasm.dx" >|shipping/wasm.dx
+    -e 's/case-count n/case-count (i64\/from-i32 n)/' "$repo/support/app/shipping/wasm.dx" >|shipping/wasm.dx
   dx deps --wit --target carrier --write-contract shipping
   dx deps --wit --target carrier --write-adapters wasm shipping
   (cd shipping; dx build --target carrier -o ../changed.wasm)
   git -C shipping add wit
   git -C shipping -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm changed
   pin=$(git -C shipping rev-parse HEAD)
-  sed "s|(path \"\\.\\./shipping\")|(git \"../shipping\" \"$pin\")|" "$repo/app/checkout/lib.dx" >|checkout/lib.dx
+  sed "s|(path \"\\.\\./shipping\")|(git \"../shipping\" \"$pin\")|" "$repo/support/app/checkout/lib.dx" >|checkout/lib.dx
   dx fetch --print-lock checkout >proposal.lock
   mv shipping offline
   block_review_git
@@ -700,11 +700,11 @@ prepare_market_review() (
   mkdir "$work/market review"
   cd "$work/market review"
   mkdir -p basket registry/{offers,market/wit}
-  cp -R "$repo/app/basket/"{logic.dx,wit} basket/
-  cp "$repo/app/basket/lib.dx" local.dx
-  cp -R "$repo/app/offers/"{lib.dx,wit} registry/offers/
+  cp -R "$repo/support/app/basket/"{logic.dx,wit} basket/
+  cp "$repo/support/app/basket/lib.dx" local.dx
+  cp -R "$repo/support/app/offers/"{lib.dx,wit} registry/offers/
   echo '(library "market")' >registry/market/lib.dx
-  sed '/^\/\/ Generated by dX /d' "$repo/app/market/wit/lib.wit" >registry/market/wit/lib.wit
+  sed '/^\/\/ Generated by dX /d' "$repo/support/app/market/wit/lib.wit" >registry/market/wit/lib.wit
   git init --quiet --template= registry
   market_revision original basket
   dx fetch basket >original.pins
@@ -1535,6 +1535,39 @@ DX
   cmp documented.wasm revised.wasm
 )
 
+# Build the copied page and exchange pilot recordings with the installed tools.
+check_dusk_example() (
+  local i file payload
+  mkdir "$work/dusk-blocked"
+  cat > "$work/dusk-blocked/git" <<'BLOCK'
+#!/bin/sh
+echo "$0" >> "${0%/*}/calls"
+exit 91
+BLOCK
+  chmod +x "$work/dusk-blocked/git"
+  ln -s git "$work/dusk-blocked/node"
+  export PATH="$work/dusk-blocked:$PATH"
+  dx example dusk "$work/night crossing"
+  cd "$work/night crossing"
+  for i in 1 2 3; do release_example app/dusk/play.md sh "$i" > "part-$i"; done
+  bash -euCo pipefail part-1 > results
+  grep -Fxq '22 passed, 0 failed, 0 file errors' results
+  grep -Fq 'both pilots reach all five lights' results
+  grep -Fq 'moving and moored boats fit a frame' results
+  for file in ferry.wasm glide.wasm brake.wasm frame.mjs voyage.mjs; do
+    payload=$(base64 < "build/$file" | tr -d '\r\n')
+    [[ -n $payload ]] || exit 1
+    grep -Fq "$payload" build/index.html
+  done
+  if grep -Eq '@[A-Z_]+@' build/index.html; then exit 1; fi
+  bash -euCo pipefail part-2 | cmp - <(printf '%s\n' '625 2944 0 5 0 0 1' '629 3076 0 5 0 0 1')
+  printf 'R.L\r\n' > build/mine.txt
+  bash -euCo pipefail part-3 | cmp - <(printf '%s\n' '0 1024 0 0 0 3776 0' '1 1026 2 0 0 3776 0' \
+    '2 1027 1 0 0 3776 0' '3 1026 -1 0 0 3776 0')
+  [[ ! -e $work/dusk-blocked/calls ]] || exit 1
+  echo 'Verified the offline ferry page and both pilot recordings without Git or Node'
+)
+
 # The installed server owns its loopback port before the first client can use it.
 # Check the editable project after upgrading a managed installation on any host.
 check_service_example() (
@@ -1712,7 +1745,7 @@ check_service_package() (
 )
 
 check_tcp_script() (
-  local app=${BASH_SOURCE[0]%/*}/../app pid= port address other ready file attempt
+  local app=${BASH_SOURCE[0]%/*}/../support/app pid= port address other ready file attempt
   mkdir -p "$work/tcp project/shared"
   cd "$work/tcp project"
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
@@ -1964,7 +1997,7 @@ DX
 # Reuse one command while changing the exact child grants and arguments.
 check_process_script() (
   mkdir "$work/process project"
-  cp "${BASH_SOURCE[0]%/*}/../app/capture.dx" "$work/process project/"
+  cp "${BASH_SOURCE[0]%/*}/../support/app/capture.dx" "$work/process project/"
   cd "$work/process project"
   export CC=false WASMTIME_C_API="$PWD/missing-sdk"
   export DX_CACHE_DIR=$PWD/cache
@@ -2024,7 +2057,7 @@ DX
 # Exercise both retained imports on the same command across changes to each grant.
 check_timed_script() (
   mkdir "$work/time project"
-  cp "${BASH_SOURCE[0]%/*}/../app/time.dx" "$work/time project/"
+  cp "${BASH_SOURCE[0]%/*}/../support/app/time.dx" "$work/time project/"
   cd "$work/time project"
   export CC=false WASMTIME_C_API="$PWD/missing-sdk" DX_CACHE_DIR=$PWD/cache
   local status=0
@@ -2116,7 +2149,7 @@ DX
 # Check fresh and replayed command frames for local targets and workspace entries.
 check_library_process() (
   mkdir -p "$work/library child/scripts"
-  cp "${BASH_SOURCE[0]%/*}"/../app/{time,capture}.dx "$work/library child/scripts/"
+  cp "${BASH_SOURCE[0]%/*}"/../support/app/{time,capture}.dx "$work/library child/scripts/"
   cd "$work/library child/scripts"
   printf '%s\n' '(library "scripts" (target child (command "capture.dx")))' > lib.dx
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
@@ -2285,7 +2318,7 @@ DX
 # An explicit compiler can report checked sources and retained imports on the first launch.
 check_selected_compiler() (
   mkdir "$work/selected process"
-  cp "${BASH_SOURCE[0]%/*}"/../app/{capture,time}.dx "$work/selected process/"
+  cp "${BASH_SOURCE[0]%/*}"/../support/app/{capture,time}.dx "$work/selected process/"
   cp "$1" "$work/selected process/selected.wasm"
   cd "$work/selected process"
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
@@ -3013,7 +3046,7 @@ check_git_fetch() (
   echo '(import "labels.json" :as cfg) (export/fn value [] i32/T (cfg/count))' > 'pin λ/api.dx'
   echo '{"count":42}' > 'pin λ/labels.json'
   mkdir -p 'pin λ/wit' 'pin λ/host/viewport-wasmtime'
-  cp "$source/app/viewport/wit/"*.wit 'pin λ/wit/'
+  cp "$source/support/app/viewport/wit/"*.wit 'pin λ/wit/'
   cp "$source/host/viewport-native.json" 'pin λ/host/viewport-wasmtime/provider.json'
   git -C 'pin λ' add .
   git -C 'pin λ' -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false \
@@ -3072,7 +3105,7 @@ DX
   grep -Fq "\"repository\":\"../pin λ\",\"commit\":\"$commit\"" pinned-providers.json
   grep -Fq '"providers":["viewport-wasmtime"]' pinned-providers.json
   # The requested platform selects a Wasm component independently of the machine running the test.
-  cp "$source/app/viewport/widget.dx" app/
+  cp "$source/support/app/viewport/widget.dx" app/
   printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")) (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from p))))\n' "$commit" >| app/lib.dx
   dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
     --provider-dependency p --feature wasmtime-48 --feature component-model \
@@ -3295,8 +3328,8 @@ check_component_target() (
   local source=${BASH_SOURCE[0]%/*}/.. world=dx:viewport/widget@0.1.0 wit=wit
   mkdir -p "$work/component workspace"/app/viewport/wit
   cd "$work/component workspace/app/viewport"
-  cp "$source/app/viewport/lib.dx" .
-  cp "$source/app/viewport/wit/"*.wit "$wit/"
+  cp "$source/support/app/viewport/lib.dx" .
+  cp "$source/support/app/viewport/wit/"*.wit "$wit/"
   dx deps --workspace ../.. --json --wit --target widget > index.json
   printf '%s\n' '{"package":"dx:viewport@0.1.0","interfaces":["dx:viewport/metrics@0.1.0"],"worlds":["dx:viewport/provider@0.1.0","dx:viewport/widget@0.1.0"]}' | cmp - index.json
   cp "$source/host/viewport-native.json" provider.json
@@ -3353,7 +3386,7 @@ SH
     cmp runtime.wasm "$generation/runtime.wasm"
     cmp lib/math.wasm "$generation/lib/math.wasm"
   done
-  cp "$source/app/viewport/widget.dx" .
+  cp "$source/support/app/viewport/widget.dx" .
   dx check --workspace ../.. --target widget
   dx build --workspace ../.. --target widget
   dx build --compiler "$1" --workspace ../.. --module --target widget
@@ -3371,8 +3404,8 @@ SH
   grep -Fq '"module":"dx:viewport/metrics@0.1.0","name":"width"' report
   grep -Fq '"status":"ready","selected":"viewport-wasmtime"' report
 
-  cp "$source/app/viewport/build-metrics.sh" .
-  cp -R "$source/app/viewport/host/compact" host/
+  cp "$source/support/app/viewport/build-metrics.sh" .
+  cp -R "$source/support/app/viewport/host/compact" host/
   mkdir ../../consumer
   printf '%s\n' '(library "consumer" (depend display (path "../app/viewport")))' > ../../consumer/lib.dx
   dx deps --workspace ../.. --json --wit --provider-dependency display ../../consumer > dependency-providers.json

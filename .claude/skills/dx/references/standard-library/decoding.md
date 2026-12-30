@@ -40,7 +40,7 @@ Offsets inside parser messages refer to the decoded string.
 Use `(json/decode-parsed value try-parse)` to give another string-backed type the same behavior.
 The parser returns a result whose error implements `text/Display`.
 Its displayed message becomes part of the diagnostic, so avoid including sensitive inputs.
-Pass `(as (json/Decoder Event) json/decode)` to `json/try-lines` to read typed records as in [latest-event](../../../../../app/latest-event.dx).
+Pass `(as (json/Decoder Event) json/decode)` to `json/try-lines` to read typed records as in [latest-event](../../../../../support/app/latest-event.dx).
 
 For a custom decoder use `(json/read-with source decoder)` on one document or `(json/try-lines chunks decoder)` on a stream such as `(cli/stdin-chunks)`.
 The iterator accepts LF, CR and CRLF across chunks and reads a final unterminated line.
@@ -64,7 +64,7 @@ Missing keys fail by default even with a nullable decoder.
 Pass `:missing (lambda [key] ...)` to supply a decoded value for each absent selection.
 Repeated absent keys call the function again in selection order.
 Present fields still use the decoder, including explicit nulls.
-See the [streaming CSV example](../../../../../app/json-csv.dx).
+See the [streaming CSV example](../../../../../support/app/json-csv.dx).
 
 ```dx
 (import std/array)
@@ -161,7 +161,7 @@ Use `(json/read-with source (json/decode-array decoder))` when the whole documen
 
 Use `(json/try-array-chunks chunks decoder)` for an array arriving from a file, pipe or network.
 The input yields `(result/T text/T E)` chunks and can split strings, escapes, numbers and nested values.
-The [CSV example](../../../../../app/json-csv.dx) uses `cli/stdin-chunks` to handle split UTF-8 input.
+The [CSV example](../../../../../support/app/json-csv.dx) uses `cli/stdin-chunks` to handle split UTF-8 input.
 
 ```dx
 (import std/array)

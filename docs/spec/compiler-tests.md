@@ -23,21 +23,21 @@ Unlisted JavaScript files still select the full suite.
 An edit to `verify/help.dx` selects `offline-help` so expected output changes can be checked independently.
 Edits to `verify/array-law.dx` select `array-law` and edits to `verify/option-law.dx` select `list-law`.
 For example, editing `support/vendor/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
-Editing `app/median.dx` or `tests/median.dx` selects `median`.
+Editing `support/app/median.dx` or `tests/median.dx` selects `median`.
 The runner schedules each group once even when several paths match.
 Run `tests/commands.sh type-query` to compare [resident type and definition queries](../../tests/commands/type-query.sh) with [expected positions](../../tests/fixtures/type-query.dx) across entry and dependency edits.
 The group runs the standalone compiler through Wasmtime and compares the initial project probes with the embedded hosts when installed.
-For example, `app/shared/csv-input.dx` selects both `formats` and `csv-json`.
-The projection in `app/json-csv.dx` also serves `locate` and `size`.
+For example, `support/app/shared/csv-input.dx` selects both `formats` and `csv-json`.
+The projection in `support/app/json-csv.dx` also serves `locate` and `size`.
 Run `tests/commands.sh offline-help completion packaging` to exercise the help catalog, Bash completions and packaged command output without Node.
 Add `--native` to include the native executable in the packaging check.
 Run `tests/commands.sh directory environment` to check directory listings, file summaries and WASI argument and environment reads without Node.
 The [empty vector checks](../../tests/fixtures/environment/empty.wast) supply zero or one entry for each vector and trap if the program tries to read data for an empty vector.
-Run [`tests/commands.sh dusk`](../../tests/commands/dusk.sh) to [record the same route with two pilots](../../app/README.md#record-a-ferry-voyage) and replay their decisions without either pilot.
+Run [`tests/commands.sh dusk`](../../tests/commands/dusk.sh) to [record the same route with two pilots](https://github.com/dialect-x/app/blob/main/app/README.md#record-a-ferry-voyage) and replay their decisions without either pilot.
 Pair it with `frame-page` to compare every tick with the [offline game's browser host](../../host/README.md#play-dusk-ferry).
 Run [`tests/commands.sh codec`](../../tests/commands/codec.sh) for query strings, UUIDs, configuration reports and event streams.
 The [`json-directory` group](../../tests/commands/json-directory.sh) checks recursive validation, progress reports and staged JSON writes.
-Edits to `app/check-config.dx` select both groups because the directory validator imports the same checks.
+Edits to `support/app/check-config.dx` select both groups because the directory validator imports the same checks.
 Run [`tests/commands.sh compression`](../../tests/commands/compression.sh) to compare checksums, raw DEFLATE, gzip and zlib streams with Python’s standard library without Node.
 Run [`tests/commands.sh proposals`](../../tests/commands/proposals.sh) without Node to check continuations, custom page sizes and wide arithmetic.
 Wasmtime 48 runs the continuation examples on x86-64.
@@ -53,14 +53,15 @@ The command runner includes staged, unstaged and untracked paths.
 It skips the project and application overviews, specification, agent instructions and Markdown under docs and skills unless the input list names the file.
 For example, editing the [generic method guide](../guide/method-effects.md) selects `packed-view` because that group runs the guide's example.
 Deleting a listed guide selects the full suite, just like deleting any other listed input.
+When updating the applications, the [pin check](../../tools/check-app.sh) verifies the revision separately so the changed files still select their own groups.
 Adding a script group selects `script-runner` and the new group.
 Use a unique name and a regular file directly under `tests/commands/`, as in `all motion script tests/commands/motion.sh`.
 The optional flag can be `--compiler`, `--native` or `--check`.
 Adding a fixture under `tests/fixtures/` or a shell helper directly under `tests/commands/` to the input inventory selects `script-runner` and every newly listed consumer.
-The same applies to `.dx` and `.test.dx` files directly under `app/`, `app/shared/` and `verify/`.
-An application library with a `lib.dx` in the base revision can also register files directly under `app/NAME/` and contracts under `app/NAME/wit/`.
+The same applies to `.dx` and `.test.dx` files directly under `support/app/`, `support/app/shared/` and `verify/`.
+An application library with a `lib.dx` in the base revision can also register files directly under `support/app/NAME/` and contracts under `support/app/NAME/wit/`.
 List every consumer, including any browser group registered with `node --test`.
-A listed file under `host/` can select the same browser group.
+A listed file under `host/` or `support/vendor/` can select the same browser group.
 A new library or a linked directory still needs integration.
 For example, when extracting a shared JSON reader, include the groups that run every application importing it.
 You can insert consumers into an existing mapping for any of these inputs.

@@ -4,13 +4,13 @@ import {getEventListeners} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {supervise} from '../app/supervise.mjs'
+import {supervise} from '../support/app/supervise.mjs'
 
 function build() {
   const work = mkdtempSync(join(tmpdir(), 'dx-supervise-'))
   try {
     const path = join(work, 'batch.wasm')
-    execFileSync('./dx', ['build', '--module', 'app/supervise.dx', '-o', path])
+    execFileSync('./dx', ['build', '--module', 'support/app/supervise.dx', '-o', path])
     return readFileSync(path)
   } finally {
     rmSync(work, {recursive: true, force: true})

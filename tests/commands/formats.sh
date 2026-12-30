@@ -4,11 +4,11 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 source "$repo/tests/stdio-session.sh"
 cd "$work"
-"$repo/dx" run "$repo/app/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
+"$repo/dx" run "$repo/support/app/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
 printf '%s\n' '""' '"a\"b"' '"one\ntwo"' '"🙂"' | cmp - quoted
 
 printf '%s\n' ',"a,b","a""b","🙂' 'end",' > expected-csv
-"$repo/dx" run "$repo/app/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
+"$repo/dx" run "$repo/support/app/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
 cmp expected-csv out
 # Split a multibyte scalar inside a quoted field at the 4096-byte read boundary.
 printf '%4092s,"🙂\r\n""ok"""\r\nx,\nmissing' '' > csv-input
@@ -87,7 +87,7 @@ check_csv_columns() {
   printf '["head"]\n' | cmp - out
   printf 'record 2, field 3: invalid UTF-8 at byte 8191\n' | cmp - err
 }
-csv_script="$repo/app/csv-columns.dx"
+csv_script="$repo/support/app/csv-columns.dx"
 check_csv_columns "$repo/dx" run "$csv_script"
 "$repo/dx" build "$csv_script" -o csv-columns.wasm
 check_csv_columns wasmtime run -W gc=y,function-references=y,tail-call=y csv-columns.wasm
@@ -142,7 +142,7 @@ check_format_modes() {
   [[ $status == 2 && ! -s out ]] || exit 1
   printf "%s\n" 'format-json: --check and --write cannot be combined' "Try 'format-json --help' for usage." | cmp - err
 }
-format_script="$repo/app/format-json.dx"
+format_script="$repo/support/app/format-json.dx"
 check_format_modes "$repo/dx" run "$format_script"
 "$repo/dx" build "$format_script" -o format-json.wasm
 check_format_modes wasmtime run format-json.wasm
@@ -160,9 +160,9 @@ cat > rpc-expected <<'RPC'
 {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}
 {"jsonrpc":"2.0","id":"ok","result":[]}
 RPC
-"$repo/dx" run "$repo/app/jsonrpc.dx" < rpc-input > out
+"$repo/dx" run "$repo/support/app/jsonrpc.dx" < rpc-input > out
 cmp rpc-expected out
-"$repo/dx" build "$repo/app/jsonrpc.dx" -o rpc.wasm
+"$repo/dx" build "$repo/support/app/jsonrpc.dx" -o rpc.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y rpc.wasm < rpc-input > out
 cmp rpc-expected out
 
@@ -233,7 +233,7 @@ check_json_field() {
     printf 'line 2: invalid array index at token 1\n' | cmp - err
   done
 }
-json_script="$repo/app/json-field.dx"
+json_script="$repo/support/app/json-field.dx"
 check_json_field "$repo/dx" run "$json_script"
 "$repo/dx" build "$json_script" -o json-field.wasm
 check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-field.wasm
@@ -347,7 +347,7 @@ check_json_csv() {
   printf 'x\nfalse\n' | cmp - out
   printf 'line 2: invalid UTF-8 at byte 12\n' | cmp - err
 }
-projection="$repo/app/json-csv.dx"
+projection="$repo/support/app/json-csv.dx"
 check_json_csv "$repo/dx" run "$projection"
 "$repo/dx" build "$projection" -o json-csv.wasm
 check_json_csv wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm
@@ -409,7 +409,7 @@ check_json_patch() {
   [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fq 'choose either --array or --lines' err
 }
-patch_script="$repo/app/json-patch.dx"
+patch_script="$repo/support/app/json-patch.dx"
 check_json_patch "$repo/dx" run "$patch_script"
 "$repo/dx" build "$patch_script" -o json-patch.wasm
 check_json_patch wasmtime run -W gc=y,function-references=y,tail-call=y json-patch.wasm
@@ -577,7 +577,7 @@ check_json_total() {
   [[ $status == 1 && ! -s out ]] || exit 1
   printf '%s\n' 'line 1, column 51: $["payments"][0]["cents"]: expected number, got string' | cmp - err
 }
-total_script="$repo/app/json-total.dx"
+total_script="$repo/support/app/json-total.dx"
 check_json_total "$repo/dx" run "$total_script"
 "$repo/dx" build "$total_script" -o json-total.wasm
 check_json_total wasmtime run -W gc=y,function-references=y,tail-call=y json-total.wasm
@@ -628,7 +628,7 @@ check_base64() {
   [[ $status == 1 && ! -s out ]] || exit 1
   printf 'invalid Base64 padding at 4\n' | cmp - err
 }
-base64_script="$repo/app/base64.dx"
+base64_script="$repo/support/app/base64.dx"
 check_base64 "$repo/dx" run "$base64_script"
 "$repo/dx" build "$base64_script" -o base64.wasm
 check_base64 wasmtime run -W gc=y,function-references=y,tail-call=y base64.wasm
@@ -674,7 +674,7 @@ check_latest() {
   [[ $status == 1 && ! -s out ]] || exit 1
   printf 'invalid UTF-8 at byte 6\n' | cmp - err
 }
-latest_script="$repo/app/latest.dx"
+latest_script="$repo/support/app/latest.dx"
 check_latest "$repo/dx" run "$latest_script"
 "$repo/dx" build "$latest_script" -o latest.wasm
 check_latest wasmtime run -W gc=y,function-references=y,tail-call=y latest.wasm

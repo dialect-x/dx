@@ -195,5 +195,5 @@ Use separate caches, alternate launcher order between trials and compare elapsed
 
 ```bash
 set -o pipefail
-time seq 0 29999 | ./dx run app/median.dx 15000 | cmp - <(seq 7499 22499)
+time seq 0 29999 | ./dx run support/app/median.dx 15000 | cmp - <(seq 7499 22499)
 ```

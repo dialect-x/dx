@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euCo pipefail
 mode=saved
-entry=app/json-total.dx
+entry=support/app/json-total.dx
 if (( $# > 1 )) || [[ ${1-} == -* && $1 != --unsaved ]]; then
   echo 'Usage: bench/query-session.sh [--unsaved | FILE]' >&2
   exit 2

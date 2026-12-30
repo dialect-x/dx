@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 ```sh
-./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' support/app/hello.dx
 ```
 
 `(replace SELECTOR FORM)` previews a literal substitution for every match.

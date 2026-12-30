@@ -31,5 +31,5 @@ Only a decoding error causes the reader to follow the error path through the sou
 - An unknown constructor selects the tag string.
 - A path that expects the wrong container stops at the current value.
 
-Use `(json/line-position number line start)` for a one-based line and Unicode scalar column in a [JSON Lines filter](../../../../../app/json-total.dx).
+Use `(json/line-position number line start)` for a one-based line and Unicode scalar column in a [JSON Lines filter](../../../../../support/app/json-total.dx).
 See the [range tests](../../../../../tests/json-location.test.dx) for nested fields, arrays and custom decoding errors.

@@ -75,7 +75,7 @@ def wit_index(directory):
     package = directory / "viewport"
     (package / "wit").mkdir(parents=True)
     for name in ("metrics.wit", "widget.wit"):
-        put(package / "wit" / name, (Path("app/viewport/wit") / name).read_bytes())
+        put(package / "wit" / name, (Path("support/app/viewport/wit") / name).read_bytes())
     run = launcher(directory, os.environ)
     assert json.loads(run(0, "deps", "--json", "--wit", "viewport")) == {
         "package": "dx:viewport@0.1.0",
@@ -124,8 +124,8 @@ exec "$WIT_CP" "$@"
 def input_batches(directory, wit):
     # Check the first and last imports in a workspace larger than one validation batch.
     app = directory / "app/motion"
-    shutil.copytree("app/motion", app)
-    shutil.copytree(wit, directory / wit)
+    shutil.copytree("support/app/motion", app)
+    shutil.copytree(wit, directory / wit.relative_to("support"))
     parts = [app / f"part-{i}.dx" for i in range(67)]
     source = b"(export/fn value [] i32/T 1)\n"
     for part in parts:
@@ -160,8 +160,8 @@ def targets(directory, wit, world, component):
     hit = warm_launcher(directory, app)
     app.mkdir(parents=True)
     api.mkdir()
-    config = Path("app/motion/lib.dx").read_bytes().replace(
-        f"../../{wit}".encode(), b"../local wit", 1
+    config = Path("support/app/motion/lib.dx").read_bytes().replace(
+        f"../../{wit.relative_to('support')}".encode(), b"../local wit", 1
     )
     put(manifest, config)
     libraries = json.loads(run(0, "deps", "--workspace", "..", "--json"))["libraries"]
@@ -172,7 +172,7 @@ def targets(directory, wit, world, component):
         f'(target "motion" (component "motion.dx") (world "{world}" (path "../local wit")))'
         in run(0, "deps", "--workspace", "..")
     )
-    program = Path("app/motion/motion.dx").read_bytes()
+    program = Path("support/app/motion/motion.dx").read_bytes()
     definition = (wit / "simulation.wit").read_bytes()
     put(contract, definition)
     assert hit(0, "deps", "--workspace", "..", "--wit", "--target", "motion") == (
@@ -441,7 +441,7 @@ def pinned_target(directory, wit, world, component):
     target = "dx:pinned/selected@0.1.0"
     put(app / "wit" / "selected.wit",
         f"package dx:pinned@0.1.0;\nworld selected {{ include {world}; }}\n".encode())
-    put(app / "motion.dx", Path("app/motion/motion.dx").read_bytes())
+    put(app / "motion.dx", Path("support/app/motion/motion.dx").read_bytes())
     put(app / "lib.dx", f"""(library "motion"
   (target motion (component "motion.dx")
     (world "{target}" (depend movement)))
@@ -3843,11 +3843,11 @@ def check_composition(directory, selected):
 def check_all(directory):
     wit_index(directory)
     wit_batches(directory / "large WIT package")
-    wit = Path("wit/motion/0.1.0")
+    wit = Path("support/wit/motion/0.1.0")
     world = "dx:motion/simulation@0.1.0"
     core = directory / "motion.wasm"
     component = directory / "simulation.wasm"
-    exec_checked("./dx", "build", "--module", "app/motion/motion.dx", "-o", core)
+    exec_checked("./dx", "build", "--module", "support/app/motion/motion.dx", "-o", core)
     embedded = exec_checked("wasm-tools", "component", "embed", "--world", world, wit, core)
     exec_checked("wasm-tools", "component", "new", "-", "-o", component, input=embedded)
     exec_checked("wasm-tools", "validate", component)

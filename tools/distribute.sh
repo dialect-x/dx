@@ -40,7 +40,7 @@ cp -- "${sources[@]}" "$out/tools/"
 
 # Stage the same files an installed launcher can copy.
 source "$out/tools/example.sh"
-example_inventory install '' "$out/app"
+example_inventory install '' "$out"
 
 # Pass the source directory and standard library separately, as for a loose-file build.
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)

@@ -681,11 +681,11 @@ Run `./dx run --allow-clock bench/semver.dx` to measure [parsing and precedence]
 The [driver](semver.dx) prepares each batch before timing and checks the results afterward.
 It parses 4,096 typical spellings, 256 versions with wide numbers or 128 versions with many identifiers.
 Comparisons use parsed versions and include long shared prefixes, mixed identifiers and numeric differences beyond machine precision.
-Use `tests/commands.sh formats` to exercise [selection from stdin](../app/latest.dx) including the first spelling on a tie.
+Use `tests/commands.sh formats` to exercise [selection from stdin](../support/app/latest.dx) including the first spelling on a tie.
 
 ## WIT strings
 
-Use the [line counter’s generated adapter](../app/line-count/wit-type.dx) to measure [string lifting](../docs/spec/components.md#strings) without the cost of a component call.
+Use the [line counter’s generated adapter](../support/app/line-count/wit-type.dx) to measure [string lifting](../docs/spec/components.md#strings) without the cost of a component call.
 Run the [driver](wit-string.dx) with the adapter from each checkout under comparison.
 
 ```sh
@@ -693,7 +693,7 @@ Run the [driver](wit-string.dx) with the adapter from each checkout under compar
   set -euC
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
-  cp bench/wit-string.dx bench/sample.dx app/line-count/wit-type.dx "$work/"
+  cp bench/wit-string.dx bench/sample.dx support/app/line-count/wit-type.dx "$work/"
   DX_CACHE_DIR="$work/cache" ./dx run --allow-clock "$work/wit-string.dx"
 )
 ```

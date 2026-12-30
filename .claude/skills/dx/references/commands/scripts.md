@@ -52,8 +52,8 @@ A name can appear on a later line than its declaration.
 
 ```sh
 ./dx help --file support/catalog.dx catalog
-./dx help --library app/limits --search overlaps
-./dx help --library app/viewer --dependency limits --workspace . --search overlaps
+./dx help --library support/app/limits --search overlaps
+./dx help --library support/app/viewer --dependency limits --workspace . --search overlaps
 ./dx help --sexp --file - --search 'structured local' < support/catalog.dx | ./dx select --forms '(form location)' -
 ./dx help --sexp --file support/catalog.dx catalog | ./dx select --forms '(child (form member) (form location))' -
 ./dx help --sexp --file - < support/catalog.dx | ./dx select --forms '(form fn)' -
@@ -79,8 +79,8 @@ The [release checks](../../../../../tests/release-loop.sh) run the same external
 Run `tests/release.sh RELEASE_DIRECTORY --native` to check both routes.
 
 To try a [standalone compiler](../../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
-For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
-For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.
+For example, `./dx run --compiler dx.wasm support/app/hello.dx world` prints `world`.
+For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check support/app/hello.dx`.
 The path must be absolute and readable.
 Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
 The [standalone distribution](../../../../../docs/guide/installation.md) defaults to its bundled compiler.

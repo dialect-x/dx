@@ -73,7 +73,7 @@ select_entry() {
   [[ ! -L $repo/$1 ]] || return 1
   while read -r scope name kind script rest; do
     [[ $scope == all && $name == "$2" ]] || continue
-    if [[ $1 == app/* || $1 == host/* ]]; then
+    if [[ $1 == support/app/* || $1 == host/* || $1 == support/vendor/* ]]; then
       [[ $kind == node && $script == --test && $rest == *.test.mjs && -f $repo/$rest && ! -L $repo/$rest ]] || continue
     else
       [[ $1 == tests/*.mjs && $script == "$1" && ( $kind == node || $kind == wasi ) ]] || continue
@@ -117,13 +117,13 @@ select_consumer_changes() {
 # Keep new library boundaries and linked directories on the full integration path.
 application_input() {
   local path=$1 dir
-  [[ ! -L $repo/app ]] || return 1
-  if [[ $path =~ ^app/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
-    [[ $path != app/shared/* || ! -L $repo/app/shared ]]
+  [[ ! -L $repo/support && ! -L $repo/support/app ]] || return 1
+  if [[ $path =~ ^support/app/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
+    [[ $path != support/app/shared/* || ! -L $repo/support/app/shared ]]
     return
   fi
-  [[ $path =~ ^app/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*(\.test)?\.dx|wit/[a-z0-9][a-z0-9-]*\.wit)$ ]] || return 1
-  dir=app/${BASH_REMATCH[1]}
+  [[ $path =~ ^support/app/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*(\.test)?\.dx|wit/[a-z0-9][a-z0-9-]*\.wit)$ ]] || return 1
+  dir=support/app/${BASH_REMATCH[1]}
   [[ ! -L $repo/$dir && -f $repo/$dir/lib.dx && ! -L $repo/$dir/lib.dx &&
      ( $path != "$dir"/wit/* || ! -L $repo/$dir/wit ) ]] &&
     git -C "$repo" cat-file -e "$changed:$dir/lib.dx" 2>/dev/null
@@ -280,7 +280,7 @@ if [[ -n $changed ]]; then
     done < "$repo/tests/command-inputs.txt"
     if ! "$matched"; then
       case $path in
-        spec.md|AGENTS.md|README.md|app/README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
+        spec.md|AGENTS.md|README.md|support/app-source.txt|support/app/README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
       esac
       printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
       if "$preview"; then list_groups; exit 0; fi

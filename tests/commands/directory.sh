@@ -19,7 +19,7 @@ for ((i=1; i<=420; i++)); do
   printf '%s\n' "$name"
 done > many
 
-source_file="$repo/app/list-directory.dx"
+source_file="$repo/support/app/list-directory.dx"
 "$repo/dx" build "$source_file" -o list.wasm
 check_directory() {
   local status=0
@@ -48,7 +48,7 @@ check_directory wasmtime run --dir 'grant dir::.' list.wasm
 
 # Compare the generated WASI 0.3 command against the same names, grants and argument diagnostics.
 (
-  cd "$repo/app/list-directory-p3"
+  cd "$repo/support/app/list-directory-p3"
   "$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
   "$repo/dx" build --workspace "$repo" --target command -o "$work/list-p3.wasm"
 )
@@ -64,7 +64,7 @@ grep -Fxq 'Cannot list directory: .' err
 if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
 [[ ! -s out ]] || exit 1
 grep -Fxq 'Cannot list directory: .' err
-summary="$repo/app/file-summary.dx"
+summary="$repo/support/app/file-summary.dx"
 "$repo/dx" test "$summary"
 "$repo/dx" build "$summary" -o summary.wasm
 mkdir -p report/sub report/empty

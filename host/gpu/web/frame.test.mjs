@@ -215,7 +215,7 @@ test('bundles a core module and replays every tick of Dusk through its exported 
   t.after(() => rmSync(work, {recursive: true, force: true}))
   const options = {cwd, env: {...process.env, DX_CACHE_DIR: join(work, 'cache')}}
   const path = join(work, 'dusk.wasm')
-  execFileSync('./dx', ['build', '--workspace', '.', '--module', 'app/dusk/scene.dx', '-o', path], options)
+  execFileSync('./dx', ['build', '--workspace', '.', '--module', 'support/app/dusk/scene.dx', '-o', path], options)
   const bytes = readFileSync(path)
   // Exercise both binary assets beyond the first 4 KiB read.
   const root = join(work, 'assets')
@@ -325,10 +325,10 @@ test('replays both pilots through the browser and Wasmtime with the same ferry',
   function build(name, entry, ...flags) {
     execFileSync('./dx', ['build', '--workspace', '.', ...flags, entry, '-o', join(dir, name + '.wasm')], options)
   }
-  build('ferry', 'app/dusk/ferry.dx', '--module')
-  build('glide', 'app/dusk/adapter.dx', '--module')
-  build('brake', 'app/dusk/brake.dx', '--module')
-  build('replay', 'app/dusk/replay.dx')
+  build('ferry', 'support/app/dusk/ferry.dx', '--module')
+  build('glide', 'support/app/dusk/adapter.dx', '--module')
+  build('brake', 'support/app/dusk/brake.dx', '--module')
+  build('replay', 'support/app/dusk/replay.dx')
   const bundle = ['run', '--read-dir', dir, 'host/gpu/web/dusk.dx']
   const page = execFileSync('./dx', bundle, {...options, encoding: 'utf8'})
   assert.doesNotMatch(page, /@[A-Z_]+@/)

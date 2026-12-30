@@ -8,7 +8,7 @@ cd -P -- "$(dirname -- "$0")/../.."
 repo=$PWD
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-./dx build --compiler "$compiler" app/jsonrpc.dx -o "$work/service.wasm"
+./dx build --compiler "$compiler" support/app/jsonrpc.dx -o "$work/service.wasm"
 for fixture in query replace patch edit; do
   ./dx build --compiler "$compiler" "tests/fixtures/rpc-$fixture.dx" -o "$work/$fixture.wasm"
 done

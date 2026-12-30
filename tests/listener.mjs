@@ -6,7 +6,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {request as httpRequest} from 'node:http'
 import {createConnection, createServer} from 'node:net'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {basename, join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {setTimeout as delay} from 'node:timers/promises'
 import {promisify} from 'node:util'
@@ -14,10 +14,10 @@ import {promisify} from 'node:util'
 const work = mkdtempSync(join(tmpdir(), 'dx listener '))
 const run = promisify(execFile)
 const host = '127.0.0.1'
-const server = 'app/serve.dx'
-const httpServer = 'app/http-server.dx'
-const inspector = 'app/http.dx'
-const client = 'app/request.dx'
+const server = 'support/app/serve.dx'
+const httpServer = 'support/app/http-server.dx'
+const inspector = 'support/app/http.dx'
+const client = 'support/app/request.dx'
 const active = new Set()
 
 async function check(program, args, status = 0, output = '', error = '') {
@@ -152,7 +152,7 @@ try {
     writeFileSync(effects, bounded.replace('tcp/close]', 'tcp/close log]'))
     await check('./dx', ['check', effects])
     for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'read', 'reply']], [client, ['exchange']]]) {
-      const file = join(work, source.slice(4, -3) + '.wasm')
+      const file = join(work, basename(source, '.dx') + '.wasm')
       await check('./dx', ['build', source, '-o', file])
       const imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(file)))
       assert.deepEqual(imports.filter(i => i.module === 'dx_tcp_v1').map(i => i.name).sort(), expected)
@@ -315,7 +315,7 @@ try {
     ['DELETE', '/lint', 204],
     ['POST', '/changes', 503, {input: 'no-readers.dx'}],
   ]
-  const feed = start('./dx', ['run', ...grant, 'app/change-feed.dx', port, '--count', String(changes.length + 1)])
+  const feed = start('./dx', ['run', ...grant, 'support/app/change-feed.dx', port, '--count', String(changes.length + 1)])
   await feed.ready(ready)
   const partial = 'POST /changes HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabc'
   assert.match((await exchange(port, partial)).toString(), /^HTTP\/1\.1 400 /)

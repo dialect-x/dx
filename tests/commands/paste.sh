@@ -40,7 +40,7 @@ check_paste() {
   grep -Eq '^paste: missing: file error [0-9]+$' err
 }
 
-script="$repo/app/paste.dx"
+script="$repo/support/app/paste.dx"
 "$repo/dx" build "$script" -o paste.wasm
 check_paste wasmtime run --dir . paste.wasm
 "$repo/dx" build "$repo/tests/fixtures/file-lines.dx" -o file-lines.wasm

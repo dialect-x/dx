@@ -24,7 +24,7 @@ Call `(tcp/serve-loopback port handler :count 2 :timeout-ms 5000)` to serve two 
 The handler receives a fresh `byte-array/T` and returns `(result/T byte-array/T E)`.
 It can return an empty array for a notification.
 The optional `:ready` callback takes no arguments and runs once after the listener opens.
-See the [JSON-RPC server](../../../../../app/serve.dx) for a complete example.
+See the [JSON-RPC server](../../../../../support/app/serve.dx) for a complete example.
 
 The default count is one and the maximum is 1,024 per invocation.
 Each accept gets its own timeout and each accepted exchange gets a fresh budget covering the read, handler and reply.
@@ -42,7 +42,7 @@ The callback receives a `tcp/Error` of `Timeout` or `Disconnected` and the numbe
 It runs after closing the failed peer and only when at least one slot remains.
 The next peer gets fresh state and a fresh deadline.
 The failed connection consumes its slot and its handler is never retried.
-The [JSON-RPC](../../../../../app/serve.dx) and [HTTP](../../../../../app/http-server.dx) commands both report that peer failure on stderr.
+The [JSON-RPC](../../../../../support/app/serve.dx) and [HTTP](../../../../../support/app/http-server.dx) commands both report that peer failure on stderr.
 A final peer failure, a timeout during accept or an error from the handler still ends the call.
 Even if the handler returns a `tcp/Error` of its own, that value stays inside `Handler`.
 
@@ -50,7 +50,7 @@ Even if the handler returns a `tcp/Error` of its own, that value stays inside `H
 
 Call `(tcp/serve-chunks-loopback port init step)` for a protocol that can identify a complete request before EOF.
 The same `:ready`, `:count`, `:timeout-ms` and `:on-peer-error` options and `tcp/ServeError` result apply.
-The [HTTP server](../../../../../app/http-server.dx) passes `http/reader` as `init` so every accepted peer starts with fresh state.
+The [HTTP server](../../../../../support/app/http-server.dx) passes `http/reader` as `init` so every accepted peer starts with fresh state.
 
 The callback type `(tcp/Step S E)` takes the state and a fresh byte array and returns `(result/T (option/T byte-array/T) E)`.
 Chunk boundaries have no protocol meaning.

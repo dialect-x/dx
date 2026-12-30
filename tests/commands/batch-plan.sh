@@ -5,10 +5,10 @@ cd -- "$(dirname -- "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
-./dx test app/batch-plan.test.dx
-./dx run app/batch-plan.dx --limit 2 --budget 30 10 100 100 1 >"$work/plan"
+./dx test support/app/batch-plan.test.dx
+./dx run support/app/batch-plan.dx --limit 2 --budget 30 10 100 100 1 >"$work/plan"
 printf '%s\n' 'finished 0 10' 'stopped 0 30' 'stopped 10 30' queued | cmp - "$work/plan"
-./dx build app/batch-plan.dx -o "$work/plan.wasm"
+./dx build support/app/batch-plan.dx -o "$work/plan.wasm"
 run_plan() {
   wasmtime run -W gc=y,function-references=y,tail-call=y "$work/plan.wasm" "$@"
 }

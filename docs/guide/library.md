@@ -17,7 +17,7 @@ Start in an empty directory.
 
 ## Try both implementations
 
-Copy the [library](../../app/limits/lib.dx) and [client](../../app/viewer/lib.dx) into a new directory.
+Copy the [library](../../support/app/limits/lib.dx) and [client](../../support/app/viewer/lib.dx) into a new directory.
 
 ```sh
 dx example limits demo
@@ -33,10 +33,10 @@ dx deps --workspace . --wit --target viewer --check-adapters logic viewer
 The source test includes intervals that touch at one end and an empty interval.
 The dX command prints `overlap` after comparing two ranges.
 The workspace grant lets the client read its sibling library.
-The client's component uses the handwritten [viewer world](../../app/limits/wit/viewer.wit) from that library.
+The client's component uses the handwritten [viewer world](../../support/app/limits/wit/viewer.wit) from that library.
 It asks the provider whether a number belongs to the interval from −3 up to 6, excluding 6.
 
-Build the independent [Wasm implementation](../../app/limits/other.wat) and link the same client with each provider.
+Build the independent [Wasm implementation](../../support/app/limits/other.wat) and link the same client with each provider.
 
 ```sh
 wasm-tools component embed --world provider limits/wit limits/other.wat -o core.wasm

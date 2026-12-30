@@ -100,10 +100,10 @@ jobs:
           /bin/bash -n tests/release-loop.sh
           tools/seed.sh
           /bin/bash tests/checkout-portable.sh --compiler lib/dx.wasm
-          test "$(/bin/bash ./dx run app/hello.dx standalone)" = standalone
-          (cd app/replay && /bin/bash ../../dx run --workspace ../.. --target replay)
+          test "$(/bin/bash ./dx run support/app/hello.dx standalone)" = standalone
+          (cd support/app/replay && /bin/bash ../../../dx run --workspace ../.. --target replay)
           tools/check-docs.sh
-          ./dx deps --json --wit app/viewport
+          ./dx deps --json --wit support/app/viewport
           ./dx test README.md
       - name: Run all checkout tests without Node on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/checkout-portable.sh --test --jobs 3
@@ -216,12 +216,13 @@ jobs:
         run: tools/check-milestones.sh --candidate "${GITHUB_REF_NAME%-rc.*}"
       - name: Exercise the fresh checkout with its pinned compiler seed
         run: |
-          test "$(./dx run app/hello.dx standalone)" = standalone
+          tools/check-app.sh
+          test "$(./dx run support/app/hello.dx standalone)" = standalone
           examples=(README.md docs/spec/*.md)
           if [[ $GITHUB_EVENT_NAME == push ]]; then examples+=("releases/${GITHUB_REF_NAME%-rc.*}.md"); fi
           ./dx test "${examples[@]}"
-          ./dx deps --workspace . app/outline
-          ./dx deps --json --wit app/viewport
+          ./dx deps --workspace . support/app/outline
+          ./dx deps --json --wit support/app/viewport
       - name: Rebuild from the trusted seed and verify the resulting command
         run: |
           node tests/bootstrap.mjs lib/dx.wasm --save-command dx.wasm

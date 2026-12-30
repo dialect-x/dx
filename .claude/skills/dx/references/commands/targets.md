@@ -81,7 +81,7 @@ Test named and direct invocations together with `tests/commands.sh --compiler "$
 
 ## Named components
 
-A [component target](../../../../../app/motion/lib.dx) combines a package-relative source file with a versioned WIT world.
+A [component target](../../../../../support/app/motion/lib.dx) combines a package-relative source file with a versioned WIT world.
 Run the [motion example](../../../../../wit/README.md#motion) with the self-hosted compiler and wasm-tools.
 Select the workspace containing the application and its interface.
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, a checkout can check and build a component and run `dx deps --json --target NAME` with dX and wasm-tools without Node.
@@ -164,7 +164,7 @@ The sender checks for a changed publication before copying files and the recipie
 Pass the reviewed receiving plan to `--verify-plan` when building or running, even when only local paths changed.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.
 Use [`dx run --bundle DIR --invoke CALL`](../../../../../docs/spec/providers.md#running-a-published-bundle) to run a published bundle without the original sources and provider builds.
-For example, from `app/viewport` run `../../dx build --workspace ../.. --target widget --out-dir out/widget`.
+For example, from `support/app/viewport` run `../../../dx build --workspace ../.. --target widget --out-dir out/widget`.
 Read [the inventory](../../../../../docs/spec/components.md#component-output-directories) at `out/widget/artifacts.json` to find the current files by role.
 Give each target or host implementation its own directory when you want to keep several builds side by side.
 Use [`dx deps --target NAME`](dependencies.md#component-host-functions) to trace host imports to their declarations.

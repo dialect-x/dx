@@ -21,7 +21,7 @@ The [runner checks](../../tests/dx-test.mjs) replay a byte round trip that reduc
 [Validation rules](../../.claude/skills/dx/references/standard-library/validation.md) support predicate checks and typed results with field and index paths.
 Independent checks share a limit on retained issues with alternatives.
 A later successful alternative discards its own earlier failures and restores the budget.
-Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](../../app/check-config.dx).
+Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](../../support/app/check-config.dx).
 
 ## Reproducible array sampling
 
@@ -48,7 +48,7 @@ The standalone compiler marks [validation assertions](../../.claude/skills/dx/re
 The runner reads the stored result without repeating the validation.
 
 `validation/collect` and `validation/collect-each` check independent requirements and array items in order.
-[Configuration validation](../../app/check-config.dx) accepts `--json` for structured reports from decoding and domain checks.
+[Configuration validation](../../support/app/check-config.dx) accepts `--json` for structured reports from decoding and domain checks.
 `validation/of-json-error` preserves typed paths while omitting rejected tokens.
 
 `parser/take-bounded` reads a range of matching Unicode scalars without consuming the next field.

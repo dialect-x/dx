@@ -3,9 +3,9 @@ set -euo pipefail
 cd "$(dirname -- "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-./dx build app/checksum.dx -o "$work/checksum.wasm"
-./dx build app/inflate.dx -o "$work/inflate.wasm"
-./dx build app/deflate.dx -o "$work/deflate.wasm"
+./dx build support/app/checksum.dx -o "$work/checksum.wasm"
+./dx build support/app/inflate.dx -o "$work/inflate.wasm"
+./dx build support/app/deflate.dx -o "$work/deflate.wasm"
 cd "$work"
 
 # Use the system zlib as an independent encoder, decoder and checksum reference.

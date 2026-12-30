@@ -1,7 +1,7 @@
 ; Renders a harbor scene and runs a lantern boat with a replaceable pilot.
 (library "dusk"
-  (expose voyage pilot)
-  (depend frame (path "../../support/vendor/frame"))
+  (depend navigation (path "navigation"))
+  (depend frame (path "../../vendor/frame"))
   (target glide (component "adapter.dx") (world "example:dusk/pilot@1.0.0"))
   (target brake (component "brake.dx") (world "example:dusk/pilot@1.0.0"))
   (target dusk (component "scene.dx")

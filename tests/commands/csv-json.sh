@@ -53,7 +53,7 @@ check_rows() {
   reject $'a\nabc\xff' 'record 2, field 1: invalid UTF-8 at byte 5' '' "$@"
 }
 
-script="$repo/app/csv-json.dx"
+script="$repo/support/app/csv-json.dx"
 check_rows "$repo/dx" run "$script"
 "$repo/dx" build "$script" -o filter.wasm
 check_rows wasmtime run filter.wasm
@@ -112,7 +112,7 @@ printf '%s\n' '{"name":"Ada","id":"2"}' | cmp - batches/rows
 stop_session
 
 # All fields are strings so projecting them back in the same order is lossless.
-"$repo/dx" build "$repo/app/json-csv.dx" -o projection.wasm
+"$repo/dx" build "$repo/support/app/json-csv.dx" -o projection.wasm
 printf '%s\n' '0012,"a,b","two' 'lines"' '3,"a""b",' > records
 wasmtime run filter.wasm id name note < records |
   wasmtime run projection.wasm --no-header id name note | cmp - records

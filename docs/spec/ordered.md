@@ -10,7 +10,7 @@ Each endpoint and map value shares the existing display budget and the outer len
 ## Persistent ordered collections
 
 The [ordered index and bag](../../.claude/skills/dx/references/standard-library/ordered.md) share unchanged subtrees and cache occurrence counts.
-The [median command](../../app/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
+The [median command](../../support/app/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
 Run `tests/commands.sh median` for independent comparisons and `./dx test tests/rb-tree.test.dx tests/bag.test.dx` for model and snapshot checks.
 
 ## Priority queues

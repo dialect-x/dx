@@ -15,7 +15,7 @@ The [path law](../../verify/paths.md) checks the spelling against a forward scan
 
 ## Command examples
 
-The [file summary command](../../app/file-summary.dx) walks a granted directory and reports regular files by extension as CSV.
+The [file summary command](../../support/app/file-summary.dx) walks a granted directory and reports regular files by extension as CSV.
 It uses `path/extension` for the final suffix and `map/entries` for a snapshot in ascending key order.
 The pure traversal accepts a supplied reader so the same code can be tested without filesystem access.
 
@@ -34,28 +34,28 @@ The [file finder](../../tools/find-files.dx) accepts `--glob` alongside suffix f
 
 [Semantic versions](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
 `semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
-The [latest command](../../app/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
+The [latest command](../../support/app/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
 When a Wasm import or export uses `glob/T` or `semver/T`, follow the [upgrade instructions for opaque types](../../verify/abi.md#opaque-records-across-upgrades).
 
-The [replace command](../../app/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
+The [replace command](../../support/app/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
 It rejects a final symlink, skips unchanged files and requires both `--write` and a writable grant to change a file.
 `cli/replace-file` creates a sibling exclusively, closes it after writing and renames it over the destination.
 The [file access guide](../../.claude/skills/dx/references/commands/streams.md) describes cleanup errors, new permissions and the limits under concurrent access or a crash.
 Run `tests/run-wasm.sh scoped-file` for injected I/O failures and `tests/commands.sh --native files` for directory grants.
 
 [`diagnostic/process`](../../.claude/skills/dx/references/standard-library/validation.md#structured-diagnostics) emits typed failures and progress snapshots independently of rendering.
-The [directory commands](../../app/README.md#directory-diagnostics-and-progress) share `--json` and `--progress` on stderr.
+The [directory commands](https://github.com/dialect-x/app/blob/main/app/README.md#directory-diagnostics-and-progress) share `--json` and `--progress` on stderr.
 Check interval boundaries, empty phases and early stopping with `./dx test tests/diagnostic.test.dx` and `tests/commands.sh codec`.
 
 [`directory/read-files`](../../.claude/skills/dx/references/commands/directories.md#walking-a-directory) pulls typed results for regular files and preserves listing and reader failures with their paths.
-[check-directory](../../app/check-directory.dx) reuses the server configuration validator and emits one JSON report per failing file.
+[check-directory](../../support/app/check-directory.dx) reuses the server configuration validator and emits one JSON report per failing file.
 Run `tests/commands.sh codec` to exercise the complete command with a directory grant.
 
 The [ASCII helpers](../../std/ascii.dx) convert ASCII letter case and compare text without folding non-ASCII characters.
 The [HTTP reader and writer](../../std/http.dx) use that comparison for field names.
 `http/header-values` retains ordered duplicate values and the request keeps the original method and target.
 
-The [reindent command](../../app/reindent.dx) uses `text/reindent` to replace the common margin of a block.
+The [reindent command](../../support/app/reindent.dx) uses `text/reindent` to replace the common margin of a block.
 It gives the same text as applying `text/dedent` and then `text/indent`, preserving blank lines and exact line endings.
 The library records nonblank line offsets and copies directly into the result.
 The [text tests](../../tests/text.test.dx) cover mixed spaces and tabs, non-ASCII content and a final unterminated line.
@@ -64,7 +64,7 @@ The [text tests](../../tests/text.test.dx) cover mixed spaces and tabs, non-ASCI
 
 [Monotonic timing](../../.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) separates pure signed durations from clock reads.
 `text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`.
-The [timing command](../../app/time.dx) measures a child process and checks an optional `--max` threshold after it exits.
+The [timing command](../../support/app/time.dx) measures a child process and checks an optional `--max` threshold after it exits.
 [Named and positional durations](../../.claude/skills/dx/references/commands/cli.md) support required, optional, defaulted and repeated values without importing a clock.
 Optional [duration bounds](../../.claude/skills/dx/references/commands/options.md) compare signed nanoseconds inclusively.
 Registration rejects reversed endpoints and out-of-range defaults.

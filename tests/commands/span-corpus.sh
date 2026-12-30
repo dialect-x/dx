@@ -27,6 +27,16 @@ for name in sugar atoms numbers generated empty mixed strings deep; do
 done
 "${client[@]}" "$work/corpus.wasm" errors <tests/fixtures/range-errors.json
 
+# A moved source tree should identify the missing input before any range comparison.
+mkdir "$work/empty-dir"
+for path in missing empty-dir; do
+  status=0
+  "${client[@]}" --dir "$work::." "$work/corpus.wasm" directory "$path" >"$work/$path.out" 2>"$work/$path.err" || status=$?
+  [[ $status == 1 && ! -s $work/$path.out ]] || exit 1
+done
+printf 'missing: cannot list corpus directory\n' | cmp - "$work/missing.err"
+printf 'empty-dir: no dX sources in corpus directory\n' | cmp - "$work/empty-dir.err"
+
 # The concatenation parses, but each file must also stand alone.
 mkdir "$work/fragments"
 printf '(' >"$work/fragments/a.dx"
@@ -37,7 +47,7 @@ status=0
 [[ $status == 1 && ! -s $work/out ]] || exit 1
 printf './a.dx:1:1: unclosed delimiter, expected )\n' | cmp - "$work/err"
 
-for dir in compiler std tools app tests tests/fixtures; do
+for dir in compiler std tools support/app tests tests/fixtures; do
   "${client[@]}" --dir . "$work/corpus.wasm" directory "$dir" >"$work/${dir//\//-}.dx"
   compare "$dir"
 done

@@ -25,7 +25,7 @@ The tab-separated table has a header and one row per section in file order.
 Use `--json` for JSON Lines without the heading.
 
 ```sh
-./dx build app/hello.dx -o hello.wasm
+./dx build support/app/hello.dx -o hello.wasm
 ./dx size hello.wasm
 ./dx size --json < hello.wasm
 ```

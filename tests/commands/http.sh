@@ -8,7 +8,7 @@ cd "$work"
 # Receive the exit status on a separate pipe so a complete request cannot rely on EOF.
 serve() {
   local status=0
-  "$repo/dx" run "$repo/app/http.dx" "$@" >out 2>err || status=$?
+  "$repo/dx" run "$repo/support/app/http.dx" "$@" >out 2>err || status=$?
   printf '%d\n' "$status"
 }
 

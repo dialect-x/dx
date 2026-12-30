@@ -4,10 +4,10 @@
 (import frame/canvas)
 (import frame/rectangle)
 (import harbor)
-(import pilot)
+(import navigation/pilot)
 (import std/array)
 (import std/iter)
-(import voyage)
+(import navigation/voyage)
 
 (fn ink [] i32/T (rectangle/rgba 22 17 51 255))
 (fn plum [] i32/T (rectangle/rgba 45 28 76 255))
