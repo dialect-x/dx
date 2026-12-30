@@ -1,4 +1,5 @@
 (import sample)
+(import std/array)
 (import std/json)
 (import std/text)
 
@@ -20,6 +21,14 @@
 (fn rows [(name text/T) (row text/T) (count i32/T)] sample/Workload
   (new sample/Workload name (lambda [label]
     (compact label (text/format "[" (text/join (array/repeat row count) ",") "]") 1))))
+
+; Varies the keys without changing the size or shape of any row.
+(fn fields [(name text/T) (vary bool/T)] sample/Workload
+  (new sample/Workload name (lambda [label]
+    (let rows (array/init 4096 (lambda [i]
+      (let id (if vary (+ 1000 i) 1000)
+        (text/format "{\"name-" id "\":\"a\",\"value-" id "\":\"b\"}"))))
+      (compact label (text/format "[" (text/join rows ",") "]") 1)))))
 
 (fn skip [(source text/T) (rounds i32/T)] i32/T
   (match (json/try-skip-string-at source 0)
@@ -49,6 +58,8 @@
     (rows "nulls" "null" 32768)
     (rows "numbers" "123.45e-1" 16384)
     (rows "strings" "\"a\\nb\"" 16384)
+    (fields "fields" false)
+    (fields "fields-varied" true)
     (members "members" 1)
     (new sample/Workload "spaces"
       (lambda [label]
