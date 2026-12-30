@@ -158,6 +158,8 @@ Keep the same scope when comparing a proposed dependency lock.
 Check the actual replacement with `--check-component FILE` after reviewing the differences.
 
 Add `--export DEST` to [copy the selected WIT package](../../../../../docs/spec/components.md#exporting-a-wit-package) and its declared dependencies into a new directory for other WIT tools.
+For [a proposed client package](../../../../../docs/spec/components.md#previewing-a-clients-wit-dependencies), put `--candidate FILE` before `--export` and omit `--dependency`.
+Check the root and a named target separately because a target can use another package.
 For a generated target, `--export DEST --docs` checks the local contract against `wasm.dx` and adds summaries for functions and named types to the exported copy.
 Use `--wit --target NAME --check-component FILE` to [check a built replacement](../../../../../docs/spec/components.md#checking-a-replacement-component) without executing it.
 Use [`dx compose CLIENT.wasm --with PROVIDER.wasm -o linked.wasm`](../../../../../docs/spec/components.md#linking-component-files) to link it to a compiled client.

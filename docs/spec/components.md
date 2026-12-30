@@ -75,6 +75,14 @@ On a named target, use `--check-component FILE` to test an existing component an
 Preview the source with `--type-declarations`, `--import-declarations`, `--export-adapters MODULE` or `--export-stubs`.
 [Accept the lock](dependencies.md#preparing-a-candidate-lock) before writing adapters or a new contract.
 
+With a development checkout, [export the proposed package](#exporting-a-wit-package) to a new directory for another tool.
+For example, `dx deps --wit --candidate proposed.lock --export preview app` copies the root WIT and its declared dependencies.
+Add `--target viewer` before `--export` to use that world's package instead.
+A target with `(from rules)` selects the package supplied by `rules`.
+For a local generated world, add `--docs` after the directory name to check the local `wasm.dx` and include its summaries.
+The exported dependencies still come from the verified proposal.
+The [offline check](../../tests/commands/component-review.sh) compares the exported files before and after acceptance.
+
 The [WIT index](../../.claude/skills/dx/references/commands/dependencies.md#wit-package-index) reads regular `.wit` files in `DIR/wit/` with `dx deps --wit [DIR]`.
 For a directory with a library declaration, it also stages the root package's declared WIT dependencies.
 With `--target NAME`, it uses the selected world’s package and declared dependencies, including pinned snapshots.

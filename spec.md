@@ -220,7 +220,8 @@ The [v0.32.0 milestone](docs/spec/milestones.md#v0320-release-milestone) shares 
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.
 The [exchange check](tests/commands/component-sharing.sh) passes a record between interfaces, recovers it from a typed failure and rebuilds a provider from the exported WIT.
 Run it with `--rust` to link a second implementation to the same client.
-Next, export all WIT files for a proposed client dependency graph and compare them with the accepted package.
+[Export the client's proposed WIT](docs/spec/components.md#previewing-a-clients-wit-dependencies) with `dx deps --wit --candidate FILE --export DEST` or select a named world with `--target NAME` before `--export`.
+Next, catch a shared type change in a transitive dependency and rehearse the review after an offline transfer.
 
 The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.

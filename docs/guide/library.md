@@ -181,6 +181,8 @@ cmp sender/dx.lock receiver/dx.lock
 ```
 
 Here the client report prints `(wit-api-changes)` and both checks succeed.
+With a development checkout, use `dx deps --wit --candidate proposed.lock --target viewer --export viewer-wit sender` to pass the proposed client package to another tool.
+After acceptance, export to a second directory without `--candidate proposed.lock` and compare the two directories.
 An [update to another interface](../../tests/commands/component-review.sh) can leave the provider world unchanged while breaking a client that imports both.
 
 If you approve the change, install the reviewed file and compare the exported interfaces.

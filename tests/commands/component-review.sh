@@ -122,6 +122,18 @@ project --export-stubs >stubs
 grep -Fq '(export/struct record--config [(offset i64/T)])' types
 grep -Fq '"get" [] i64/T)' imports
 
+# A root export carries the dependency while a target can select it as its own package.
+"$dx" deps --workspace . --wit --candidate - --export 'client proposal' app <'candidate lock'
+"$dx" deps --wit --target viewer --candidate 'candidate lock' --export world app
+cmp app/wit/lib.wit 'client proposal/lib.wit'
+diff -r world 'client proposal/deps/0'
+grep -Fq 'offset: s64,' world/lib.wit
+wasm-tools component wit 'client proposal' >/dev/null
+reject 1 'outside the input packages' "$dx" deps --wit --candidate 'candidate lock' --export app/wit/preview app
+reject 1 'dependency cache' project --export app/_build/dx-deps/preview
+reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --export stale app
+[[ ! -e app/wit/preview && ! -e app/_build/dx-deps/preview && ! -e stale ]]
+
 # Inspection cannot fall back to the installed lock or replace files under review.
 reject 2 'Usage:' project --write-adapters view/logic
 reject 2 'Usage:' project --write-contract
@@ -137,6 +149,10 @@ test ! -e app/dx.lock
 mv hidden app/dx.lock
 "$dx" fetch --accept-lock 'candidate lock' app
 cmp 'candidate lock' app/dx.lock
+"$dx" deps --wit --export accepted app
+"$dx" deps --wit --target viewer --export installed app
+diff -r 'client proposal' accepted
+diff -r world installed
 "$dx" deps --wit app | cmp - index
 "$dx" deps --wit --compare-api package.json app | cmp - package-change
 "$dx" deps --wit --target viewer --compare-api viewer.json app | cmp - change
@@ -146,4 +162,28 @@ cmp 'candidate lock' app/dx.lock
 cmp types app/src/view/wit-type.dx
 cmp imports app/src/view/incoming.dx
 cmp exports app/src/view/adapter.dx
+
+# A generated local world adds only its own summaries to the verified export.
+mv app/wit/lib.wit app/wit/audit.wit
+mv app/lib.dx from-rules.dx
+sed '/^  (target viewer /,$d' from-rules.dx >app/lib.dx
+cat >>app/lib.dx <<'DX'
+  (target report (component "src/report/adapter.dx") (world "demo:project/report@1.0.0" (depend rules))))
+DX
+mkdir app/src/report
+cat >app/src/report/wasm.dx <<'DX'
+; Returns the number of measurements.
+(export/fn root--size [] i32/T 2)
+DX
+"$dx" deps --wit --target report --write-contract app
+"$dx" deps --wit --target report --export documented --docs app
+mv app/dx.lock hidden
+"$dx" deps --wit --candidate 'candidate lock' --target report --export preview --docs app
+diff -r preview documented
+grep -Fxq '  /// Returns the number of measurements.' preview/lib.wit
+cmp preview/audit.wit app/wit/audit.wit
+diff -r preview/deps/0 world
+printf '\n' >>app/wit/lib.wit
+reject 1 'Outdated WIT contract' "$dx" deps --wit --candidate 'candidate lock' --target report --export outdated --docs app
+[[ ! -e outdated && ! -e app/dx.lock ]]
 test ! -e blocked/calls
