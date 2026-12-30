@@ -126,7 +126,7 @@
 (test "record errors point to the declaration or field before writing any WIT"
   (let item "(export/struct queue--item [(n i32/T)])\n"
     (and
-      (rejected (text/format item item) "2:16" "Duplicate WIT record")
+      (rejected (text/format item item) "2:16" "Duplicate WIT type")
       (rejected (text/format item "(export/fn queue--item [] bool/T true)") "2:12" "already used")
       (rejected "(export/struct queue--item [(n i32/T)\n  (n bool/T)])" "2:4" "Duplicate WIT field")
       (rejected "(export/struct queue--item [\n  (n i32/T :mutable)])" "2:3" "immutable WIT field")
@@ -134,6 +134,47 @@
       (rejected "(export/struct queue--item [(x\n  unit/T)])" "2:3" "Unsupported WIT type")
       (rejected "(export/struct (queue--item T) [(x T)])" "1:1" "non-generic")
       (rejected "(export/struct queue--item [])" "1:16" "at least one WIT record field"))))
+
+(test "public enum cases choose an enum or variant and keep their wire order"
+  (let/* [
+    (types (text/format
+      "(enum rate--internal (Hidden))\n"
+      "(export/*\n  ; Decides the delivery method.\n"
+      "  (enum rate--service (case-priority) (case-ground) (case-type) :derive [equal/Eq])\n"
+      "  (struct rate--parcel [(via rate--service)]))\n"))
+    (errors (text/format
+      "(enum rate--issue (case-late) (case-retry rate--parcel) (case-code-2 (option/T i64/T)))\n"
+      "(export rate--issue)\n"))
+    (call "(export/fn rate--get [] (result/T rate--parcel rate--issue) (trap))\n")
+    (expected (text/format "package example:layout@1.0.0;\n\ninterface rate {\n"
+      "  /// Decides the delivery method.\n  enum service { priority, ground, %type }\n"
+      "  get: func() -> result<parcel, issue>;\n  record parcel { via: service }\n"
+      "  variant issue { late, retry(parcel), code-2(option<s64>) }\n}\n\nworld provider {\n  export rate;\n}\n"))]
+    (and
+      (match (generate (text/format call errors types) true) ((Ok s) (text/= s expected)) (_ false))
+      (match (generate (text/format types errors call) true) ((Ok s) (text/= s expected)) (_ false)))))
+
+(test "WIT choice cases reject malformed labels and extra payloads at their source"
+  (and
+    (rejected "(export/enum root--mode (case-a))" "1:14" "interface--enum")
+    (rejected "(export/enum (rate--mode T) (case-a T))" "1:1" "non-generic")
+    (rejected "(export/enum rate--mode :derive [equal/Eq])" "1:14" "at least one WIT case")
+    (rejected "(export/enum rate--mode\n  (Ground))" "2:4" "case-NAME")
+    (rejected "(export/enum rate--mode\n  (case-a--b))" "2:4" "WIT case name")
+    (rejected "(export/enum rate--mode (case-a)\n  (case-a bool/T))" "2:4" "Duplicate WIT case")
+    (rejected "(export/enum rate--mode\n  (case-a i32/T bool/T))" "2:3" "at most one payload")
+    (rejected "(export/enum rate--mode\n  case-a)" "2:3" "case-NAME")
+    (rejected "(export/enum rate--mode (case-a\n  unit/T))" "2:3" "Unsupported WIT type")))
+
+(test "WIT choices share a namespace with records and cannot reveal private or foreign payloads"
+  (let item "(export/enum rate--item (case-a))\n"
+    (and
+      (rejected (text/format item "(export/struct rate--item [(a i32/T)])") "2:16" "Duplicate WIT type")
+      (rejected (text/format item "(export/fn rate--item [] bool/T true)") "2:12" "already used")
+      (rejected (text/format item "(export/enum view--error (case-missing (array/T\n  rate--item)))")
+        "3:3" "same interface")
+      (rejected "(enum rate--key (case-b))\n(export/enum rate--error (case-key\n  rate--key))"
+        "3:3" "Unsupported WIT type"))))
 
 (test "an unsupported signature names the offending source position"
   (and

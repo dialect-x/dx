@@ -157,13 +157,15 @@ Keep the same scope when comparing a proposed dependency lock.
 Check the actual replacement with `--check-component FILE` after reviewing the differences.
 
 Add `--export DEST` to [copy the selected WIT package](../../../../../docs/spec/components.md#exporting-a-wit-package) and its declared dependencies into a new directory for other WIT tools.
-For a generated target, `--export DEST --docs` checks the local contract against `wasm.dx` and adds summaries for functions and records to the exported copy.
+For a generated target, `--export DEST --docs` checks the local contract against `wasm.dx` and adds summaries for functions and named types to the exported copy.
 Use `--wit --target NAME --check-component FILE` to [check a built replacement](../../../../../docs/spec/components.md#checking-a-replacement-component) without executing it.
 Use [`dx compose CLIENT.wasm --with PROVIDER.wasm -o linked.wasm`](../../../../../docs/spec/components.md#linking-component-files) to link it to a compiled client.
 When the library owns the WIT package, [preview its contract](../../../../../docs/spec/components.md#generating-wit-from-dx) with `dx deps --wit --target NAME --print-contract`.
 Add `--docs` to `--print-contract` to [share a WIT file with summaries](../../../../../docs/spec/components.md#sharing-wit-with-an-implementer) and no generation marker.
 Use `--write-contract` to generate `wit/lib.wit` from `wasm.dx` or `--check-contract` to verify the file without writing.
 Define [records](../../../../../docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
+Use `export/enum INTERFACE--NAME` with `case-NAME` constructors to [generate an enum or a variant](../../../../../docs/spec/components.md#generating-enums-and-variants).
+Keep the cases in wire order and use a record for a payload that needs several fields.
 For [several local worlds](../../../../../docs/spec/components.md#several-worlds-in-one-library), use separate entry directories and check each `wit/world-NAME.wit` with its own target.
 Component checks and builds verify the generated world when the target imports the adjacent `wasm.dx`.
 Use `--write-adapters MODULE` after `--wit --target NAME` to [write all generated modules](../../../../../docs/spec/components.md#generating-all-adapter-modules) beside the target entry and `--check-adapters MODULE` to verify them without writing.

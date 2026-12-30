@@ -93,7 +93,7 @@
       (result/is-err (wit/import-declarations graph world :prefix "../"))
       (result/is-err (wit/export-adapters graph world "logic" :prefix "a b/")))))
 
-(test "generated records share the matching dX declaration across an interface name collision"
+(fn repeated-item [(left text/T) (right text/T)] json/T
   (let/* [
     (interface (lambda [(label text/T) (index i32/T)]
       (text/format "{\"name\":\"" label "\",\"package\":0,\"types\":{\"item\":" index "},"
@@ -103,10 +103,38 @@
       "\"interface-1\":{\"interface\":{\"id\":1}},\"interface-0\":{\"interface\":{\"id\":0}}}}],"
       "\"interfaces\":[" (interface "amount" 0) "," (interface "flag" 1) "],"
       "\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"types\":["
-      "{\"name\":\"item\",\"owner\":{\"interface\":0},\"kind\":{\"record\":{\"fields\":[{\"name\":\"n\",\"type\":\"s32\"}]}}},"
-      "{\"name\":\"item\",\"owner\":{\"interface\":1},\"kind\":{\"record\":{\"fields\":[{\"name\":\"b\",\"type\":\"bool\"}]}}}]}"))
+      "{\"name\":\"item\",\"owner\":{\"interface\":0},\"kind\":" left "},"
+      "{\"name\":\"item\",\"owner\":{\"interface\":1},\"kind\":" right "}]}"))]
+    (match (json/read source) ((Ok g) g) (_ (trap)))))
+
+(test "shared enum and variant names remain distinct without requiring derives from the implementation"
+  (let/* [
+    (graph (repeated-item
+      (text/format "{\"enum\":{\"cases\":[{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"c\"},{\"name\":\"d\"},"
+        "{\"name\":\"e\"},{\"name\":\"f\"},{\"name\":\"g\"},{\"name\":\"h\"},{\"name\":\"i\"}]}}")
+      "{\"variant\":{\"cases\":[{\"name\":\"none\",\"type\":null},{\"name\":\"full\",\"type\":\"s64\"}]}}"))
+    (world "demo:fixture/guest@1.0.0")]
+    (match (array/literal _ (wit/type-declarations graph world :generated true) (wit/type-declarations graph world))
+      ((:array (Ok shared) (Ok plain))
+        (and
+          (text/contains shared "(export/type enum--item wit-implementation/amount--item)")
+          (text/contains shared "(export/type variant--item wit-implementation/flag--item)")
+          (text/contains shared "((case-i) 8)")
+          (text/contains shared "(8 (variant enum--item case-i))")
+          (! (text/contains shared "enum/values"))
+          (! (text/contains shared "hash/of"))
+          (text/contains plain "(export/enum enum--item (case-a)")
+          (text/contains plain "(export/enum variant--item (case-none) (case-full i64/T))")
+          (text/contains plain "(enum/values enum--item)")
+          (! (text/contains plain "wit-implementation"))))
+      (_ false))))
+
+(test "generated records share the matching dX declaration across an interface name collision"
+  (let/* [
     (world "demo:fixture/guest@1.0.0")
-    (graph (match (json/read source) ((Ok g) g) (_ (trap))))]
+    (graph (repeated-item
+      "{\"record\":{\"fields\":[{\"name\":\"n\",\"type\":\"s32\"}]}}"
+      "{\"record\":{\"fields\":[{\"name\":\"b\",\"type\":\"bool\"}]}}"))]
     (match (wit/adapters graph world "entry.dx" "api/wasm" :prefix "api/" :generated true)
       ((Ok (:array {first "wit-type.dx" second types} {first "entry.dx"}))
         (match (array/literal _ (wit/type-declarations graph world :prefix "api/" :generated true)

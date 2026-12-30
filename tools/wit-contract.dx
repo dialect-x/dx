@@ -23,7 +23,7 @@
     (_ name)))
 
 (struct Source [(path text/T) (text text/T) (imports (map/T text/T text/T)) (summaries (map/T i32/T text/T))
-  (records (set/T text/T)) (owner text/T)])
+  (types (set/T text/T)) (owner text/T)])
 
 (fn problem [(source Source) (form reader/Form) (message text/T)] text/T
   (reader/diagnostic (get source path) (get source text) (get form start) message))
@@ -37,12 +37,12 @@
         (_ "")))
     (_ "")))
 
-(fn record-name [(source Source) (form reader/Form)] (result/T text/T text/T)
+(fn named-reference [(source Source) (form reader/Form)] (result/T text/T text/T)
   (match (get form value)
-    ((Symbol name) :when (set/contains (get source records) name)
+    ((Symbol name) :when (set/contains (get source types) name)
       (match (text/split-once name "--")
         ((Some [owner field]) :when (text/= owner (get source owner)) (variant _ Ok (label field)))
-        (_ (raise (problem source form "WIT records must belong to the same interface")))))
+        (_ (raise (problem source form "WIT types must belong to the same interface")))))
     (_ (raise (problem source form "Unsupported WIT type in public signature")))))
 
 ; Mirrors the portable subset of the types accepted by the WIT binding generator.
@@ -73,7 +73,7 @@
         ("std/f64" "f64")
         ("std/text" "string")
         ("std/byte-array" "list<u8>")
-        (_ (try/result (record-name source form)))))))))
+        (_ (try/result (named-reference source form)))))))))
 
 (fn parameter [(source Source) (seen (set/T text/T)) (form reader/Form) (field bool/T :default false)]
   (result/T text/T text/T)
@@ -112,23 +112,63 @@
 (struct Member [(signature text/T) (summary text/T)])
 (struct Exports [(names (set/T text/T)) (groups (map/T text/T (vector/T Member)))])
 
-(fn record [(source Source) (out Exports) (form reader/Form)] (result/T unit/T text/T)
-  (match (get form value)
-    ((Group 40 (:array _ (:as {value (Symbol name)} token)
-      {value (Group _ (:array {value (Symbol "list")} :rest fields))} :rest options))
+(fn case-name [(source Source) (seen (set/T text/T)) (token reader/Form) (name text/T)] (result/T text/T text/T)
+  (match (text/split-once name "-")
+    ((Some ["case" member]) :when (wit-id/is-label member)
+      (if (set/insert seen member) (variant _ Ok (label member))
+        (raise (problem source token "Duplicate WIT case"))))
+    (_ (raise (problem source token "Expected case-NAME with a WIT case name")))))
+
+; The declaration order determines the discriminants on the component boundary.
+(fn choice [(source Source) (token reader/Form) (member text/T) (parts (array/T reader/Form))]
+  (result/T text/T text/T)
+  (let/* [
+    (n (array/length parts))
+    (cases (if (and (>= n 2)
+      (match (get (array/get parts (- n 2)) value) ((Keyword "derive") true) (_ false))
+      (match (get (array/get parts (- n 1)) value) ((Group 91 _) true) (_ false)))
+      (option/value-or (array/slice parts 0 (- n 2)) parts) parts))
+    (_ (if (> (array/length cases) 0) () (raise (problem source token "Expected at least one WIT case"))))
+    (seen ((set/create text/T)))
+    (entries (try/result (array/try-map cases (lambda [entry]
+      (match (get entry value)
+        ((Group 40 (:array (:as {value (Symbol name)} head) :rest payload))
+          (let key (try/result (case-name source seen head name))
+            (match payload
+              ((:array) (variant _ Ok key))
+              ((:array type) (variant _ Ok (text/format key "(" (try/result (value source type)) ")")))
+              (_ (raise (problem source entry "A WIT case accepts at most one payload"))))))
+        (_ (raise (problem source entry "Expected (case-NAME) or (case-NAME TYPE)"))))))))
+    (payloads (array/any cases (lambda [entry] (match (get entry value) ((Group 40 (:array _ _)) true) (_ false)))))]
+    (variant _ Ok (text/format (if payloads "variant " "enum ") (label member) " { " (text/join entries ", ") " }"))))
+
+(fn record [(source Source) (token reader/Form) (member text/T) (parts (array/T reader/Form))]
+  (result/T text/T text/T)
+  (match parts
+    ((:array {value (Group _ (:array {value (Symbol "list")} :rest fields))} :rest options)
       :when (match options ((:or (:array) (:array {value (Keyword "derive")} {value (Group 91 _)})) true) (_ false))
+      (let/* [
+        (seen ((set/create text/T)))
+        (_ (if (> (array/length fields) 0) () (raise (problem source token "Expected at least one WIT record field"))))
+        (args (try/result (array/try-map fields (lambda [field] (parameter source seen field :field true)))))]
+        (variant _ Ok (text/format "record " (label member) " { " (text/join args ", ") " }"))))
+    (_ (raise (problem source token "Expected a public WIT record with explicit fields")))))
+
+(fn named-type [(source Source) (out Exports) (form reader/Form)] (result/T unit/T text/T)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol kind)} (:as {value (Symbol name)} token) :rest parts))
       (match (text/split-once name "--")
         ((Some [prefix member]) :when (and (wit-id/is-identifier prefix) (! (text/= prefix "root")) (wit-id/is-label member))
           (let/* [
             (scope (with source {owner prefix}))
-            (seen ((set/create text/T)))
-            (_ (if (> (array/length fields) 0) () (raise (problem source token "Expected at least one WIT record field"))))
-            (args (try/result (array/try-map fields (lambda [field] (parameter scope seen field :field true)))))]
+            (signature (try/result (if (text/= kind "enum")
+              (choice scope token member parts)
+              (record scope token member parts))))]
             (variant _ Ok (map/push (get out groups) prefix
-              (new Member (text/format "record " (label member) " { " (text/join args ", ") " }")
-                (map/get-or (get source summaries) (get form start) ""))))))
-        (_ (raise (problem source token "Expected interface--record in a named WIT interface")))))
-    (_ (raise (problem source form "Expected a non-generic public WIT record with explicit fields")))))
+              (new Member signature (map/get-or (get source summaries) (get form start) ""))))))
+        (_ (raise (problem source token (if (text/= kind "enum")
+          "Expected interface--enum in a named WIT interface" "Expected interface--record in a named WIT interface"))))))
+    (_ (raise (problem source form "Expected a non-generic public WIT type")))))
 
 (fn declaration [(source Source) (out Exports) (form reader/Form)] (result/T unit/T text/T)
   (match (get form value)
@@ -139,7 +179,7 @@
         ((Some [prefix member]) :when (and (wit-id/is-identifier prefix) (wit-id/is-label member))
           (let/* [
             (scope (with source {owner prefix}))
-            (_ (if (set/contains (get source records) name) (raise (problem source token "WIT name already used by a record")) ()))
+            (_ (if (set/contains (get source types) name) (raise (problem source token "WIT name already used by a type")) ()))
             (_ (if (set/insert (get out names) name) () (raise (problem source token "Duplicate WIT function"))))
             (seen ((set/create text/T)))
             (params (try/result (array/try-map args (lambda [arg] (parameter scope seen arg)))))
@@ -152,7 +192,7 @@
         (_ (raise (problem source token "Expected interface--function or root--function")))))
     ((Group 40 (:array {value (Symbol "fn")} token :rest))
       (raise (problem source token "Expected a non-generic public function with an explicit signature")))
-    (_ (raise (problem source form "Only public functions and records can define WIT exports")))))
+    (_ (raise (problem source form "Only public functions, records and enums can define WIT exports")))))
 
 (fn write-members [(out text/Builder) (items (vector/T Member)) (prefix text/T) (docs bool/T)] unit/T
   (let ordered (array/sorted-by (array/of-vector items) (lambda [item] (get item signature)))
@@ -203,16 +243,16 @@
       (match (get form value) ((Group 40 (:array {value (Symbol "import")} :rest)) true) (_ false)))))
     (_ (try/result (array/try-for-each imports (lambda [form] (collect-import source form)))))
     (out (new Exports ((set/create text/T)) ((map/create text/T (vector/T Member)))))
-    ([records functions] (array/partition declarations (lambda [form]
-      (match (get form value) ((Group 40 (:array {value (Symbol "struct")} :rest)) true) (_ false)))))
-    ; Collect names first so both records and functions can refer to later declarations.
-    (_ (try/result (array/try-for-each records (lambda [form]
+    ([types functions] (array/partition declarations (lambda [form]
+      (match (get form value) ((Group 40 (:array {value (Symbol (:or "struct" "enum"))} :rest)) true) (_ false)))))
+    ; Collect names first so both types and functions can refer to later declarations.
+    (_ (try/result (array/try-for-each types (lambda [form]
       (match (get form value)
         ((Group 40 (:array _ (:as {value (Symbol name)} token) :rest))
-          (if (set/insert (get source records) name) (variant _ Ok ())
-            (raise (problem source token "Duplicate WIT record"))))
-        (_ (raise (problem source form "Expected a non-generic public WIT record"))))))))
-    (_ (try/result (array/try-for-each records (lambda [form] (record source out form)))))
+          (if (set/insert (get source types) name) (variant _ Ok ())
+            (raise (problem source token "Duplicate WIT type"))))
+        (_ (raise (problem source form "Expected a non-generic public WIT type"))))))))
+    (_ (try/result (array/try-for-each types (lambda [form] (named-type source out form)))))
     (_ (try/result (array/try-for-each functions (lambda [form] (declaration source out form)))))]
     (if (= (set/size (get out names)) 0)
       (raise (reader/diagnostic path text 0 "Expected at least one public WIT function"))

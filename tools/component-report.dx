@@ -907,17 +907,6 @@
         ())
       (variant _ Ok (get snapshot component)))))
 
-; Inspect the parsed generated file so indentation cannot change the identity of a record.
-; Scalar adapters can still be refreshed from saved WIT while the source is changing.
-(fn has-record [(graph json/T)] bool/T
-  (match (json/field graph "types")
-    ((Some (Array items))
-      (array/any items (lambda [item]
-        (match (json/field item "kind")
-          ((Some (Object (:array {key "record"}))) true)
-          (_ false)))))
-    (_ false)))
-
 ; The v0.24.0 generator placed its comment before the package declaration.
 ; Accept only that line swap on builds and keep the explicit formatting check byte-exact.
 (fn same-contract [(actual text/T) (generated text/T)] bool/T
@@ -941,7 +930,7 @@
             :docs true :against (variant _ Some (pair/make destination contract))))
             (variant _ Ok (new provider-report/Reply true package))))
         (_ (raise "Invalid generated WIT contract input"))))
-    ((:array (:as (:or "--check-generated" "--source-records") action) world file destination)
+    ((:array (:as (:or "--check-generated" "--source-types") action) world file destination)
       (let/* [
         (invalid "Invalid generated WIT contract input")
         ([encoded rest] (try/option (text/split-once source "\u0000") :error invalid))
@@ -950,9 +939,9 @@
         ([_ version] (try/option (text/split-once member "@") :error invalid))
         (graph (try/result (json/read encoded) :map-error text/of))
         (info (try/result (wit/index (text/format package "@" version) graph)))
-        (binding (text/= action "--source-records"))
+        (binding (text/= action "--source-types"))
         (selected (and (array/any (get info worlds) (lambda [name] (text/= name world)))
-          (or (! binding) (has-record graph))))
+          (or (! binding) (wit/has-implementation-types graph))))
         (_ (if selected
           (let generated (try/result (wit-contract/generate world file implementation))
             (if (same-contract contract generated) () (raise (text/format "Outdated WIT contract: " destination))))

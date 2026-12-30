@@ -132,7 +132,7 @@ docs/guide/installation.md checkout-portable
 docs/guide/library.md component-contract
 docs/guide/method-effects.md packed-view
 docs/guide/package-updates.md checkout-portable
-docs/spec/components.md component
+docs/spec/components.md component component-choices
 host/README.md provider
 host/solver/provider.json provider
 host/viewport-browser.json component-imports provider
@@ -189,6 +189,9 @@ tests/comment.test.dx guide-examples
 tests/component-string.c component-string
 tests/dx-test.mjs dx-test
 tests/fixtures/bound-method.dx packed-view
+tests/fixtures/choice-exchange/checkout.dx component-choices
+tests/fixtures/choice-exchange/other.wat component-choices
+tests/fixtures/choice-exchange/shipping.dx component-choices
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values

@@ -1064,11 +1064,23 @@
 
 ; The component entry needs the import frame even when no type module is requested.
 (struct Bindings [(imported (array/T wit-binding/Function)) (exported (array/T wit-binding/Function)) (incoming AbiArea)
-  (records (map/T text/T text/T))])
+  (aliases (map/T text/T text/T))])
+
+(fn implementation-kind [(item json/T)] (option/T text/T)
+  (match (field item "kind")
+    ((Object (:array {key (:as (:or "record" "enum" "variant") tag)})) (variant _ Some tag))
+    (_ (variant _ None))))
+
+; Checks whether a generated WIT file needs to share nominal types with the adjacent wasm.dx.
+; Scalar adapters can still be refreshed from saved WIT while the source is changing.
+(export/fn has-implementation-types [(graph json/T)] bool/T
+  (match (field graph "types")
+    ((Array items) (array/any items (lambda [item] (option/is-some (implementation-kind item)))))
+    (_ false)))
 
 ; Only the selected generated world's own interfaces can refer to declarations in wasm.dx.
 ; Resolve names across both sides of this world so aliases agree with generated signatures.
-(fn record-aliases [(input AdapterWorld)] (result/T (map/T text/T text/T) text/T)
+(fn implementation-aliases [(input AdapterWorld)] (result/T (map/T text/T text/T) text/T)
   (let/* [
     (doc (get input doc))
     (aliases ((map/create text/T text/T)))
@@ -1083,11 +1095,12 @@
             (array/try-for-each types (lambda [member]
               (let/* [
                 (index (get member value))
-                (record (try/result (lookup (get doc types) index)))]
-                (match (pair/make index (field record "kind"))
-                  ([(Number id) (Object (:array {key "record"}))]
-                    (let key (try/result (local-type-name doc id record "record"))
-                      (variant _ Ok (map/put aliases key (text/format prefix "--" (get member key))))))
+                (definition (try/result (lookup (get doc types) index)))]
+                (match (pair/make index (implementation-kind definition))
+                  ([(Number id) (Some tag)]
+                    (let local (try/result (local-type-name doc id definition tag))
+                      (variant _ Ok (map/put aliases (text/format tag "--" local)
+                        (text/format prefix "--" (get member key))))))
                   (_ (variant _ Ok ()))))))))
         (_ (variant _ Ok ())))))))]
     (variant _ Ok aliases)))
@@ -1096,8 +1109,8 @@
   (let exported (try/result (adapter-functions input "exports"))
     (match (adapter-functions input "imports")
       ((Ok imported)
-        (let records (if generated (try/result (record-aliases input)) ((map/create text/T text/T)))
-          (variant _ Ok (new Bindings imported exported (abi-area imported (map/create)) records))))
+        (let aliases (if generated (try/result (implementation-aliases input)) ((map/create text/T text/T)))
+          (variant _ Ok (new Bindings imported exported (abi-area imported (map/create)) aliases))))
       ; A malformed import table takes precedence over an invalid import signature.
       ((Err message)
         (do
@@ -1144,10 +1157,10 @@
       (if (> caller callee) caller callee) (get outgoing result)
       (or (get incoming payloads) (get outgoing payloads) calls returned)
       (or (get incoming strings) (get outgoing strings)) elements calls
-      (array/any exported wit-binding/startable) prefix (get b records))))
+      (array/any exported wit-binding/startable) prefix (get b aliases))))
 
 ; Generates the shared nominal types used by the world's import and export adapters.
-; @param generated Shares the record types declared by the adjacent verified wasm.dx.
+; @param generated Shares the types declared by the adjacent verified wasm.dx.
 (export/fn type-declarations [(graph json/T) (world text/T) (prefix text/T :default "")
   (generated bool/T :default false)] (result/T text/T text/T)
   (let/* [
@@ -1168,7 +1181,7 @@
 ; Omits the import module without imported functions and the type module when neither adapter uses it.
 ; @param entry names the target's entry file, which the other modules sit beside.
 ; @param prefix gives their source-relative directory with a trailing slash or the empty string at the source root.
-; @param generated Shares the record types declared by the adjacent verified wasm.dx.
+; @param generated Shares the types declared by the adjacent verified wasm.dx.
 (export/fn adapters [(graph json/T) (world text/T) (entry text/T) (implementation text/T) (prefix text/T :default "")
   (generated bool/T :default false)]
   (result/T (array/T (pair/T text/T text/T)) text/T)
@@ -1180,7 +1193,7 @@
     (_ (if (or (conflicts entry) (array/any reserved conflicts))
       (raise (text/format "The implementation module cannot be " implementation " because that file is generated")) ()))
     (_ (if (and generated (! (text/= implementation (text/format prefix "wasm"))))
-      (raise "Generated record aliases require the adjacent wasm.dx") ()))
+      (raise "Generated type aliases require the adjacent wasm.dx") ()))
     (b (try/result (component-bindings graph world implementation prefix :generated generated)))
     (exports (try/result (render-entry b world implementation prefix)))
     (functions (get b imported))

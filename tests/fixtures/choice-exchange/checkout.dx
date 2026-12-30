@@ -1,0 +1,32 @@
+(import incoming)
+(import wit-type :as w)
+(import std/i64)
+(import std/result)
+
+(fn quote [(via w/enum--service) (pieces i32/T) (cents i64/T)] (result/T i64/T w/variant--problem)
+  (incoming/rate--estimate (new w/record--parcel via pieces cents)))
+
+(fn amount [(via w/enum--service) (pieces i32/T) (cents i64/T)] i64/T
+  (match (quote via pieces cents)
+    ((Ok cost) cost)
+    ((Err _) (trap))))
+
+; Checks all three services and the three distinct rejection forms on a single component instance.
+(export/fn root--exercise [] bool/T
+  (let/* [
+    (small (i64/from-i32 17))
+    (debit (i64/literal "-4294967298"))
+    (large (i64/literal "4294967301"))]
+    (and
+      (i64/= (amount (variant _ case-ground) 2 small) (i64/from-i32 334))
+      (match (quote (variant _ case-pickup) 3 debit)
+        ((Err (case-price n)) (i64/= n debit))
+        (_ false))
+      (match (quote (variant _ case-ground) 105 debit)
+        ((Err (case-count 105)) true)
+        (_ false))
+      (match (quote (variant _ case-priority) 0 small)
+        ((Err (case-empty)) true)
+        (_ false))
+      (i64/= (amount (variant _ case-priority) 2 large) (i64/literal "8589935302"))
+      (i64/= (amount (variant _ case-pickup) 1 large) large))))

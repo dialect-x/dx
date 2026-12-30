@@ -1,0 +1,26 @@
+(import std/i64)
+(import std/result)
+
+; Chooses how the parcel will arrive.
+(export/enum rate--service (case-ground) (case-priority) (case-pickup))
+
+; Gives the service, number of pieces and price per piece.
+(export/struct rate--parcel [(via rate--service) (pieces i32/T) (cents i64/T)])
+
+; Preserves the rejected value if a limit was exceeded.
+(export/enum rate--problem (case-empty) (case-count i32/T) (case-price i64/T))
+
+(fn fee [(via rate--service)] i32/T
+  (match via ((case-ground) 300) ((case-priority) 700) ((case-pickup) 0)))
+
+; Adds one delivery fee to the total cost of up to 100 pieces.
+(export/fn rate--estimate [(item rate--parcel)] (result/T i64/T rate--problem)
+  (let/* [
+    (n (get item pieces))
+    (cost (get item cents))]
+    (match n
+      (_ :when (<= n 0) (raise (variant _ case-empty)))
+      (_ :when (> n 100) (raise (variant _ case-count n)))
+      (_ :when (or (i64/< cost (i64/from-i32 0)) (i64/> cost (i64/literal "1000000000000")))
+        (raise (variant _ case-price cost)))
+      (_ (variant _ Ok (i64/+ (i64/* (i64/from-i32 n) cost) (i64/from-i32 (fee (get item via)))))))))
