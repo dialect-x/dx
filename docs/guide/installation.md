@@ -96,7 +96,7 @@ The `-o` after the name in `dx run --example` names the report.
 With [dX v0.24.0](../../releases/v0.24.0.md) or later, use `dx example` to start from a working project.
 The command works offline before selecting a compiler.
 Choose a new directory so your edits stay separate from the installed files.
-If `dx example --list` includes `greet`, [start a command project](cli.md#start-a-command-project) to try typed arguments, test an edit and build portable Wasm.
+With dX v0.38.0 or later, [start a command project](cli.md#start-a-command-project) to try typed arguments, test an edit and build portable Wasm.
 
 ```sh
 dx example --list
@@ -538,7 +538,7 @@ Use `dx --version` in the agent's terminal to check that it can run the compiler
 
 ### Copy the skill
 
-With dX v0.37.0 or a current checkout, choose one scope for your agent.
+With dX v0.38.0 or later, choose one scope for your agent.
 Run the project command from the project root or pass its directory as the last argument.
 From a compiler checkout use `./dx` in place of `dx`.
 
@@ -552,7 +552,7 @@ For example, run `dx skill install ./demo` to add `demo/.agents/skills/dx/SKILL.
 Use `--claude` for `.claude/skills/dx/SKILL.md`.
 With `--global`, the same path starts at your home directory.
 For Copilot, `--copilot` installs `.github/skills/dx/SKILL.md` in a project and `--copilot --global` installs `~/.copilot/skills/dx/SKILL.md`.
-On v0.37.0, which predates `--copilot`, use the [plugin](#use-a-plugin) or run the command from a current checkout.
+On v0.37.0, run `dx upgrade` to get the Copilot option or use the [plugin](#use-a-plugin).
 The command only copies the bundled skill and works offline.
 It leaves an identical copy in place and refuses to overwrite an edited skill or install through linked skill directories.
 

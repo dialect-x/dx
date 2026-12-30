@@ -8,7 +8,7 @@ Use `command/combine`, `command/combine3` or `command/combine4` for two, three o
 
 ## Start a command project
 
-If `dx example --list` includes `greet`, choose a new directory called `demo` and run these commands with dX and Wasmtime on your path.
+With dX v0.38.0 or later and Wasmtime on your path, choose a new directory called `demo` and run these commands.
 The [example](../../examples/greet/lib.dx) works offline.
 For an installed agent, you can also [copy the dX skill](installation.md#install-the-dx-skill) into the resulting project with `dx skill install` from inside `demo`.
 

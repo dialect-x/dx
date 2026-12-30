@@ -52,7 +52,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.35.0 | [Prepare and accept a complete package update](https://github.com/dialect-x/dx/milestone/44) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.35.0) |
 | v0.36.0 | [Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.36.0) |
 | v0.37.0 | [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.37.0) |
-| v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Next release](#v0380-release-milestone) |
+| v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.38.0) |
+| v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Next release](#v0390-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -720,6 +721,27 @@ Start with an editable command, check an argument change before saving it and gi
   Check arguments, output, error status and completion without the original project or compiler.
 - Measure repeated checks and builds on a real application and compare default and named targets after edits.
   Repeat the installed walkthrough after upgrading from v0.37.0 on both native Linux architectures and Apple Silicon macOS without Git, Node or a native SDK.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52810055458) at `d01f9b715` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52814810095) matched the revision and all four files.
+The public compiler reproduced the command, adapter, 70 evaluator helpers and archive.
+The [installed example](../../releases/v0.38.0.md) passed the original and revised tests and ran in a separate directory with Wasmtime alone.
+
+## v0.39.0 release milestone
+
+[Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48).
+Open a project on desktop or the web, trace a call, fix a failing test and share a verified Wasm build.
+Other editors can use the same language server over stdio.
+
+- Install the VS Code extension and a standalone language server from checksummed downloads.
+  Compare native Linux amd64 and ARM64 builds and open a fresh project without any global dX installation.
+- Follow an imported function to its definition and find its callers in open and closed files.
+  Exercise aliases, same-name exports, unsaved edits, standard-library sources and external file changes.
+  Measure first and repeated searches on a real project and check the exact locations.
+- Show a failing test at its source and rerun the corrected test from the editor.
+  Require an explicit request to run project code and keep project execution disabled in untrusted folders.
+- Compare the editor's Wasm output with the same project built by the matching CLI release.
+  Check offline reuse, refusal of an invalid compiler download and recovery after an interrupted update.
 
 ## v0.5.1 release milestone
 

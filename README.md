@@ -27,9 +27,8 @@ Other editors can [start the same language server over stdio](plugins/vscode/REA
 
 ## Coding agents
 
-Run one command from your project.
-The explicit Copilot option is available in a current checkout with `./dx`.
-For installed releases, check `dx help skill` first.
+Run one command from your project with dX v0.38.0 or later.
+Use `dx upgrade` to update an older managed installation.
 
 | Agent | This project | All your projects |
 | --- | --- | --- |
@@ -100,7 +99,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.37.0.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.38.0.
+[Start a command project](releases/v0.38.0.md), test an edit and share a single Wasm file.
 [Play Dusk Ferry offline](releases/v0.37.0.md) and replay the same voyage in Wasmtime.
 [Retry a failed check](releases/v0.36.0.md) on an editable service with independent test and lint workers.
 [Preview and install a dependency update](releases/v0.35.0.md) while keeping the original files available for comparison.

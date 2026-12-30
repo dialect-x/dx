@@ -16,7 +16,7 @@ Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) w
 Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
 With dX v0.20.0 or later, [check several named buffers](docs/spec/commands.md#checking-several-named-buffers) in one `dx check --stdio` session while keeping each library's imports separate.
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
-With the current checkout, `dx check .`, `dx run .` and `dx build .` select the [only command](docs/spec/components.md#named-commands) declared by the current project's `lib.dx`.
+With dX v0.38.0 or later, `dx check .`, `dx run .` and `dx build .` select the [only command](docs/spec/components.md#named-commands) declared by the current project's `lib.dx`.
 Use `--target NAME` to choose among several commands.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
@@ -224,14 +224,16 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.38.0 milestone](docs/spec/milestones.md#v0380-release-milestone) follows a command from an empty directory to a portable Wasm build.
-Choose the only command with `dx run .` and compare `dx build .` with the named target.
-Use `dx example greet demo` to [make a project](docs/guide/cli.md#start-a-command-project) and try a tested edit before saving it.
-[Hand off the Wasm](docs/guide/cli.md#share-the-command) and verify its help, completion and error output separately.
-[Outline](bench/launch.md#building-and-running-outline) now shares a verified Wasm command across portable builds and runs.
-One-shot command and module builds protect saved `.dx` files and reserve the library's lockfile path even when the lockfile is missing.
-Next, rehearse the installed workflow after an upgrade from v0.37.0 on native Linux amd64, Linux ARM64 and Apple Silicon macOS.
-Keep the [argument declarations](docs/guide/cli.md) shared by help, completion and execution.
+The [v0.39.0 milestone](docs/spec/milestones.md#v0390-release-milestone) follows a project from a definition in the editor to a tested Wasm build.
+Try the [VS Code preview](plugins/vscode/README.md) or connect another editor to the [standalone language server](plugins/vscode/README.md#use-another-lsp-client).
+Next, check the exact caller locations and build outputs in the same project on desktop, on the web and from the CLI.
+Keep editor analysis offline and require an explicit request before executing project code.
+
+With [v0.38.0](releases/v0.38.0.md), use `dx example greet demo` to [make a project](docs/guide/cli.md#start-a-command-project) and try a tested edit before saving it.
+Choose the only command with `dx run .` and [hand off the Wasm](docs/guide/cli.md#share-the-command) from `dx build .`.
+[Outline](bench/launch.md#building-and-running-outline) shares a verified Wasm command across portable builds and runs.
+One-shot builds protect saved `.dx` files and reserve the library's lockfile path even when the lockfile is missing.
+Use `dx skill install --copilot` to install the project skill for GitHub Copilot.
 
 With [v0.37.0](releases/v0.37.0.md), run `dx` in a terminal for the REPL or use `dx --help` for a command overview.
 Use `dx upgrade` or `dx update` to refresh a managed installation.
