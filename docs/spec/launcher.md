@@ -373,14 +373,16 @@ The publisher checks the marker on fresh and saved modules before staging the gu
 Other imports redirect the request to the general runner before execution.
 The launcher keeps guest stdin separate from compiler input and applies the current environment and directory grants for each invocation.
 
-With the portable launcher, an installed `dx run FILE` can reuse a library command that imports only WASI Preview 1 functions.
+With the portable launcher, installed `dx run` and plain Wasm `dx build` commands [share a verified library command](../../bench/launch.md#building-and-running-outline) that imports only WASI Preview 1 functions.
+A direct file, a named target and `.` can share a command in the manifest directory under the same workspace grant.
 The default compiler path saves the validated module and input report together under `dx-library-run-v1`.
+Module builds, source maps, unsaved buffers and commands with additional host imports stay separate.
 The [reader](../../compiler/test-record.dx) checks the compiler identity, directory grants, entry, module bytes and every recorded input before returning a private copy.
 This includes the lockfile or its absence and files verified as part of a Git snapshot.
 A miss compiles the command again.
 The launcher validates the module and applies the current arguments, stdin and grants even on a hit.
 
-A Linux checkout with only the seed can [reuse library runs and checks](../../bench/launch.md#repeated-library-commands) with `sha256sum` and `/proc/self/fd`.
+A Linux checkout with only the seed can [reuse direct library builds, runs and checks](../../bench/launch.md#repeated-library-commands) with `sha256sum` and `/proc/self/fd`.
 It builds the reader on demand with the selected checkout compiler.
 If the cache is unavailable the launcher can still keep the compiler in a temporary directory for this invocation.
 

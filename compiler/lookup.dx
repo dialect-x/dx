@@ -2282,11 +2282,18 @@
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (let/* [
         (change (build-import names))
+        (buffer (text/= (array/get names 0) "--buffer"))
+        ; A portable build can publish a run record only for a plain library command.
+        (key (match query
+          ((Build) :when (and buffer (get entry library)) (cli/env "DX_RUN_KEY"))
+          (_ (variant _ None))))
         (locate (locations (array/get names 1) (array/get names 2) (or (option/is-some change) (option/is-none (get entry entry)))))
         (input (with entry {host (compile-host/open true)}))]
         (binary-reply entry locate (result/and-then (build-input input names) (lambda [request]
-          (batch request owner query (array/literal text/T)
-            :buffer (text/= (array/get names 0) "--buffer") :import-file change))))))
+          (if (option/is-some key)
+            (batch request owner query (array/literal text/T) :buffer true
+              :command-hosts ((vector/create emit/HostFunction)) :run-key key)
+            (batch request owner query (array/literal text/T) :buffer buffer :import-file change)))))))
     ((:or (Mapped) (MappedModule)) :when (and (get entry separate) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names

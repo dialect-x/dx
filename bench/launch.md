@@ -52,6 +52,38 @@ The first run includes recording inputs and the first checkout run builds the co
 Installed checks already reused verified input reports.
 A [library command](../docs/spec/launcher.md#library-commands) can now reuse the module while verifying its inputs on every launch.
 
+### Building and running Outline
+
+[Outline](https://github.com/dialect-x/app/tree/631061b7b80f10296dfdbdedf28783a904090569e27fa92bac81fd00a36a5dff/app/outline) reads dX source from stdin and lists the public declarations with their line numbers.
+From `app/outline`, use `dx check --workspace ../.. .`, `dx run --workspace ../.. .` and `dx build --workspace ../.. . -o FILE.wasm`.
+For a named command, replace the final `.` with `--target outline`.
+Give each installed launcher its own empty dX cache and Wasmtime cache.
+Use the default compiler and leave the native build host uninstalled.
+
+The table gives median wall times in milliseconds on Linux amd64 with a Ryzen 9 7950X3D and Wasmtime 48.0.11.
+The baseline for `.` was `7fef6b55b`.
+After three untimed rounds, rotate the four launchers through all 24 orders on the same input.
+Remove the previous Wasm before starting each build timer.
+Check the output bytes after stopping the timer.
+
+| Installed command | Warm check | Warm run | Warm build | Run then build after editing | Build then run after editing |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v0.37.0 by name | 33.3 | 44.7 | 112.2 | 282.0 | 278.5 |
+| Previous `.` | 33.4 | 44.5 | 112.4 | 281.7 | 283.6 |
+| Shared command by name | 33.6 | 44.8 | 40.3 | 212.5 | 210.8 |
+| Shared command with `.` | 33.4 | 44.3 | 40.3 | 209.8 | 209.6 |
+
+For the last two columns, change the separator in `main.dx` from `"\t"` to `"00"` through `"23"` and restore the modification time after every edit.
+Run a check before each pair and exclude it from the pair time.
+Use each order of the two commands for 12 edits.
+All four launchers produced identical Wasm for each revision and the first run printed the new separator.
+
+With `.`, building first after an edit took 140.9 ms including recording the verified inputs, up from 114.8 ms.
+The next run took 68.8 ms, down from 169.2 ms.
+Running first brought the following build down from 114.6 ms to 41.6 ms.
+An invalid edit failed all three requests and left the last good output intact.
+Changing the command path in `lib.dx` immediately selected the new entry.
+
 ### Streaming selectors
 
 Run `bench/warm-run.sh --streams 9` to include CSV column selection and JSON Lines field selection.

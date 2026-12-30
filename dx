@@ -4172,10 +4172,17 @@ reuse_wasm() {
   else reuse_file --execute
   fi
 }
+# Only a plain command can share the validated library run record.
+plain_library_command() {
+  [[ $compiler_choice == default && -z ${DX_TARGET_LIBRARY-} && -z $build_candidate &&
+     ( $mode == run || ( $format == wasm && ${#module_flags[@]} == 0 ) ) ]]
+}
 # Compile only command targets whose retained imports the plain runner can provide.
 build_target() {
   local host=$repo/lib/build-host status=0 diagnostic=3 label=$entry dir heap
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer) source=()
+  # An installed target in the manifest directory can use the same record as a direct entry.
+  if [[ -z $local_seed && -f $repo/lib/test-record.wasm ]] && plain_library_command && portable_tools; then return 1; fi
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default &&
      ( -z $workspace || -n ${DX_TARGET_LIBRARY-} ) &&
      ! -L $repo/std && -f lib.dx && ! -L lib.dx && ${entry##*/} != -* ]] && check_destination &&
@@ -4273,11 +4280,11 @@ compile_source() {
     inspection_file "$workspace" --skip-size || return 1
     if [[ -n $local_seed && -z $target_name ]]; then
       compiler=$work/dx.wasm
-      if [[ $mode == run && ${source[2]-} == --library ]]; then prepare_checkout "$compiler" --capture || return 1
+      if [[ ${source[2]-} == --library ]] && plain_library_command; then prepare_checkout "$compiler" --capture || return 1
       else prepare_checkout "$compiler" || return 1
       fi
     fi
-    if [[ $mode == run && $compiler_choice == default && ${#source[@]} == 3 && ${source[2]} == --library ]] &&
+    if [[ ${#source[@]} == 3 && ${source[2]} == --library ]] && plain_library_command &&
        library_run_key </dev/null 2>/dev/null; then
       if restore_library_run 2>/dev/null; then script_features ""; return 0; fi
       input=(--env "DX_RUN_KEY=$run_key")
@@ -4288,7 +4295,7 @@ compile_source() {
       protocol=--buffer
       [[ -f $entry && ! -L $entry ]] && mkdir -- "$work/stream" &&
         cp -- "$entry" "$work/stream/input" || return 1
-      input=(--dir "$work/stream::stream")
+      input+=(--dir "$work/stream::stream")
     fi
   fi
   "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \

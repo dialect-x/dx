@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves the second script run and check can verify their inputs without starting the compiler.
+# Verifies repeated checks, runs and library builds without starting the compiler.
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 root=$(cd -P -- "$1" && pwd)
@@ -14,6 +14,7 @@ root=$work/'local tools'
 export DX_CACHE_DIR="$work/reused results" DX_CACHE_CALLS=$work/starts
 export DX_TEST_ENGINE=$(type -P wasmtime)
 platform_digest=$(type -P openssl || :)
+platform_sum=$(type -P sha256sum || :)
 for name in awk basename bash cat chmod cmp cp cut date diff dirname env find grep gzip head ln mkdir mkfifo \
     mktemp mv od perl readlink rm sed sh shasum sort stat tail tar touch tr uname wasm-tools wc; do
   ln -s "$(type -P "$name")" "bin/$name"
@@ -103,9 +104,54 @@ invoke check '' "$changed"
 invoke run 44 reader
 invoke check '' reader
 # A directory that becomes a package must bypass a loose record.
-printf '%s\n' '(library "tools" (expose main))' > lib.dx
+printf '%s\n' '(library "tools" (expose main) (target demo (command "main.dx")))' > lib.dx
 invoke run 44 compiler compare
 invoke check '' compiler compare
+invoke run 44 reader
+# An installed run and a plain library build share bytes in either order.
+build_command() {
+  local expected=$1 trace=$2 status=0
+  shift 2
+  : >| "$DX_CACHE_CALLS"
+  "$root/dx" build "$@" -o command.wasm >| out 2>| err || status=$?
+  [[ ! -s out && $(cat "$DX_CACHE_CALLS") == "$trace" ]] || { cat err "$DX_CACHE_CALLS" >&2; exit 1; }
+  if [[ $expected == fail ]]; then
+    [[ $status == 1 ]] && grep -Fq 'value.dx:' err || exit 1
+    cmp command.wasm independent.wasm
+    return
+  fi
+  [[ $status == 0 && ! -s err && $(wasmtime run command.wasm) == "$expected" ]] || { cat err >&2; exit 1; }
+  DX_CACHE_DIR="$work/fresh" DX_CACHE_CALLS="$work/independent" \
+    "$root/dx" build --compiler "$root/lib/dx.wasm" main.dx -o independent.wasm
+  cmp command.wasm independent.wasm
+}
+build_command 44 reader main.dx
+change 46
+build_command 47 "$changed" .
+invoke run 47 reader
+build_command 47 reader --target demo
+# Module builds and unsaved revisions cannot use or replace the command record.
+: >| "$DX_CACHE_CALLS"
+"$root/dx" build --module main.dx -o module.wasm
+[[ $(cat "$DX_CACHE_CALLS") == compiler ]] || exit 1
+if cmp -s command.wasm module.wasm; then exit 1; fi
+: >| "$DX_CACHE_CALLS"
+"$root/dx" build --stdin-file main.dx -o draft.wasm <<'DX'
+(import std/cli)
+(fn main [] unit/T (cli/println 93))
+DX
+[[ $(cat "$DX_CACHE_CALLS") == compiler && $(wasmtime run draft.wasm) == 93 ]] || exit 1
+invoke run 47 reader
+# A target with optional shell checksums still shares the direct entry's record.
+if [[ -n $platform_sum && $OSTYPE == linux* ]]; then
+  ln -s "$platform_sum" "$work/bin/sha256sum"
+  build_command 47 reader .
+  rm "$work/bin/sha256sum"
+fi
+change xx
+build_command fail "$changed" main.dx
+change 43
+build_command 44 "$changed" main.dx
 invoke run 44 reader
 # A damaged package record or a same-size source edit must trigger compilation.
 printf 'corrupt' >| "$DX_CACHE_DIR"/dx-library-run-v1/*
@@ -162,4 +208,4 @@ rm "$work/bin/wasm-tools"
 change 44
 invoke run 45 "$changed" compare
 invoke run 45 reader
-echo 'Verified repeated checks and script runs without GNU checksums'
+echo 'Verified repeated checks, script runs and library builds without GNU checksums'

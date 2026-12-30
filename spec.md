@@ -228,7 +228,9 @@ The [v0.38.0 milestone](docs/spec/milestones.md#v0380-release-milestone) follows
 Choose the only command with `dx run .` and compare `dx build .` with the named target.
 Use `dx example greet demo` to [make a project](docs/guide/cli.md#start-a-command-project) and try a tested edit before saving it.
 [Hand off the Wasm](docs/guide/cli.md#share-the-command) and verify its help, completion and error output separately.
-Next, measure repeated checks and builds of a real application after an edit.
+[Outline](bench/launch.md#building-and-running-outline) now shares a verified Wasm command across portable builds and runs.
+One-shot builds protect the project's manifest and lockfile, including the path of a missing lockfile.
+Next, rehearse the installed workflow after an upgrade from v0.37.0 on native Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [argument declarations](docs/guide/cli.md) shared by help, completion and execution.
 
 With [v0.37.0](releases/v0.37.0.md), run `dx` in a terminal for the REPL or use `dx --help` for a command overview.
