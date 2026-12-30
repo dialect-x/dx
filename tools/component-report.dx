@@ -940,11 +940,22 @@
     (variant _ Ok (and (array/any (get info worlds) (lambda [name] (text/= name world)))
       (or (! binding) (wit/has-implementation-types graph))))))
 
+(fn constructor-table [(names wit-case/Names)] (result/T text/T text/T)
+  (result/map-error (json/write names) (lambda [_] "Cannot encode WIT constructor names")))
+
 ; Reads one report frame and dispatches the requested component or package operation.
 (export/fn process [(args (array/T text/T)) (source text/T)
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
+    ((:array "--generate-contract" world file (:as (:or "plain" "docs" "bindings") format))
+      (let/* [
+        (names ((map/create text/T (map/T text/T text/T))))
+        (package (try/result (wit-contract/generate world file source :docs (text/= format "docs")
+          :constructors (variant _ Some names))))
+        (output (if (text/= format "bindings")
+          (text/format (try/result (constructor-table names)) "\u0000" package) package))]
+        (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--document-contract" world file destination)
       (match (text/split-once source "\u0000")
         ((Some [contract implementation])
@@ -968,8 +979,7 @@
             (if (same-contract contract generated) () (raise (text/format "Outdated WIT contract: " destination))))
           ()))]
         (variant _ Ok (new provider-report/Reply true
-          (if (and selected binding)
-            (try/result (json/write names) :map-error (lambda [_] "Cannot encode WIT constructor names")) "")))))
+          (if (and selected binding) (try/result (constructor-table names)) "")))))
     ((:array "--compare-plan" (:as (:or "text" "json") format))
       (let/* [
         (input (iter/of-array (text/split source "\n")))
@@ -1171,13 +1181,14 @@
         ((Ok {:ready :output})
           (do
             (match args
-              ((:array (:or "--provider-build-frame" "--adapters" "--document-contract" "--import-declarations" "--export-stubs" "--export-adapters" "--type-declarations") :rest _)
+              ((:array (:or "--provider-build-frame" "--adapters" "--generate-contract" "--document-contract" "--import-declarations" "--export-stubs" "--export-adapters" "--type-declarations") :rest _)
                 (cli/print output))
               (_ (if (text/= output "") () (cli/println output))))
             (if ready () (cli/exit 1))))
         ((Err message) (fail message))))
     ((Err (InvalidUtf8 _))
       (match args
+        ((:array "--generate-contract" _ path _) (fail (text/format "Cannot read UTF-8 source from " path)))
         ((:array "--provider-variants" :rest _) (fail "The encoded data was not valid for encoding utf-8"))
         (_ (fail "Cannot read component report input"))))
     (_ (fail "Cannot read component report input"))))
@@ -1203,13 +1214,6 @@
             ((Ok bytes) (cli/write-bytes bytes))
             ((Err message) (fail message))))
           (_ (fail "Cannot read component deployment"))))
-      ((:array "--generate-contract" world path (:as (:or "plain" "docs") format))
-        (match (cli/read-stdin-text)
-          ((Ok source)
-            (match (wit-contract/generate world path source :docs (text/= format "docs"))
-              ((Ok package) (cli/print package))
-              ((Err message) (fail message))))
-          (_ (fail (text/format "Cannot read UTF-8 source from " path)))))
       ((:array "--check-composed-imports")
         (match (cli/read-stdin-bytes 2147483647)
           ((Ok bytes) (match (check-closed bytes)

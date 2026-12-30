@@ -624,6 +624,8 @@ Use the same data in the dX API and in the narrower component surface selected b
   Check that a list and an optional result retain their names and values through a real component.
 - Select public declarations from other modules in the same library and preserve the identity of referenced types across interfaces.
   Check the source positions for private, ambiguous or unsupported declarations.
+- Update the contract and bindings in one pass or check them against a proposal without writing.
+  Keep handwritten files and existing generated outputs intact if any destination fails validation.
 - Change a selected type without touching `wasm.dx`.
   Detect the stale generated contract on a cached build and recover the documented interface from a verified offline copy.
 - Use a real library with both dX and an independent implementation and compare the same client across providers.

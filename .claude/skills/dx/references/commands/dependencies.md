@@ -175,6 +175,8 @@ Use [`dx compose CLIENT.wasm --with PROVIDER.wasm -o linked.wasm`](../../../../.
 When the library owns the WIT package, [preview its contract](../../../../../docs/spec/components.md#generating-wit-from-dx) with `dx deps --wit --target NAME --print-contract`.
 Add `--docs` to `--print-contract` to [share a WIT file with summaries](../../../../../docs/spec/components.md#sharing-wit-with-an-implementer) and no generation marker.
 Use `--write-contract` to generate `wit/lib.wit` from `wasm.dx` or `--check-contract` to verify the file without writing.
+Add `--adapters` to either operation to include all bindings for the adjacent `wasm.dx` in the same pass.
+With a proposal, preview the contract with `--print-contract` or verify the active files with `--check-contract --adapters`.
 Define [records](../../../../../docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
 Use `export/type INTERFACE--NAME` to [name a portable value](../../../../../docs/spec/components.md#generating-type-aliases) or [select an existing public type](../../../../../docs/spec/components.md#selecting-a-type-from-another-module) from a module in the library.
 Give every referenced type its own name and check the contract after changing any of those modules.

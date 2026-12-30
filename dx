@@ -2553,7 +2553,7 @@ dependencies() {
   if [[ -n $candidate && $query == wit* && -z $wit_dependency ]]; then
     # The proposed graph can supply a new export directory while the original files stay in place.
     case ${1-} in
-      --api|--compare-api|--export|--check-component|--check-adapters|--import-declarations|--type-declarations|--export-adapters|--export-stubs) ;;
+      --api|--compare-api|--export|--check-contract|--print-contract|--check-component|--check-adapters|--import-declarations|--type-declarations|--export-adapters|--export-stubs) ;;
       -*) usage; exit 2 ;;
     esac
   fi
@@ -2570,7 +2570,8 @@ dependencies() {
   elif [[ $query == wit && -n $name &&
       ( ${1-} == --import-declarations || ${1-} == --export-stubs || ${1-} == --type-declarations ||
         ${1-} == --print-contract || ${1-} == --write-contract || ${1-} == --check-contract ) ]]; then
-    if [[ $1 == --print-contract && ${2-} == --docs ]]; then
+    if [[ ( $1 == --print-contract && ${2-} == --docs ) ||
+        ( ( $1 == --write-contract || $1 == --check-contract ) && ${2-} == --adapters ) ]]; then
       selection=("$1" "$2" --)
       shift 2
     else

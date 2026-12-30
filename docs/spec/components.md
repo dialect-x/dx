@@ -83,6 +83,7 @@ For example, `dx deps --wit --candidate proposed.lock --target check --check-ada
 dX checks the generated files first and stops on stale bindings.
 This combination applies to the client's own target and never writes adapters.
 Preview the source with `--type-declarations`, `--import-declarations`, `--export-adapters MODULE` or `--export-stubs`.
+For a [generated provider](#generating-wit-from-dx), the development checkout also accepts `--print-contract`, `--print-contract --docs`, `--check-contract` and `--check-contract --adapters`.
 [Accept the lock](dependencies.md#preparing-a-candidate-lock) before writing adapters or a new contract.
 
 With dX v0.32.0 or later, [export the proposed package](#exporting-a-wit-package) to a new directory for another tool.
@@ -290,6 +291,22 @@ They check the package with wasm-tools and verify that dX can generate bindings 
 Only `--write-contract` changes WIT files.
 It creates the directory when needed, prints the path of a changed file and leaves an identical file untouched.
 It refuses to replace a symlink or a file without the generated marker.
+
+In the development checkout, add `--adapters` to write or check the WIT and all required adapter modules together.
+
+```sh
+dx deps --wit --target provider --write-contract --adapters
+dx deps --wit --target provider --check-contract --adapters
+```
+
+The command finds `wasm.dx` beside the target entry, including under a nested source directory.
+It reads the selected declarations once for the contract and the constructor names in the bindings.
+It checks every destination before replacing any file, so a handwritten adapter protects the WIT and a handwritten WIT file protects the adapters.
+The writer prints the changed paths in order, starting with the contract when it changed.
+It stages each replacement beside its destination.
+Pause other writers during generation because the command replaces each file separately.
+The check leaves project files untouched and also works with a [proposed manifest or lock](#previewing-a-clients-wit-dependencies).
+
 The marker follows the package declaration so each generated file can declare the package without adding package documentation.
 The v0.24.0 generator wrote its marker on the first line.
 An ordinary check or build accepts that placement when the rest of the contract still matches exactly.

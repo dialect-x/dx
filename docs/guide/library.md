@@ -388,8 +388,8 @@ cat >>wasm.dx <<'DX'
   (span/contains window x))
 DX
 dx deps --wit --target provider --print-contract --docs
-dx deps --wit --target provider --write-contract
-dx deps --wit --target provider --write-adapters wasm
+dx deps --wit --target provider --write-contract --adapters
+dx deps --wit --target provider --check-contract --adapters
 dx build --target provider -o ../records.wasm
 dx deps --wit --target provider --check-adapters wasm --check-component ../records.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'inside({lower: -3, upper: 6}, 5)' ../records.wasm
@@ -397,6 +397,7 @@ wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'inside({lower: 
 ```
 
 The two calls return `true` and `false`.
+The `--adapters` option updates or checks the generated modules and contract from the same source declarations.
 The generated interface now has `record range { lower: s32, upper: s32 }` and `inside: func(window: range, x: s32) -> bool;`.
 The adapter passes the record straight to the existing `span/contains` function.
 The original three-argument `contains` remains available to existing clients.

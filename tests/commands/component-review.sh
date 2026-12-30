@@ -228,9 +228,13 @@ cat >app/src/report/wasm.dx <<'DX'
 ; Returns the number of measurements.
 (export/fn root--size [] i32/T 2)
 DX
-"$dx" deps --wit --target report --write-contract app
+"$dx" deps --wit --target report --write-contract --adapters app
 "$dx" deps --wit --target report --export documented --docs app
 mv app/dx.lock hidden
+"$dx" deps --wit --candidate - --target report --check-contract --adapters app <'candidate lock'
+"$dx" deps --wit --candidate 'candidate lock' --target report --print-contract --docs app | cmp - documented/lib.wit
+"$dx" deps --wit --candidate 'candidate lock' --target report --print-contract app | cmp - app/wit/lib.wit
+reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --target report --check-contract --adapters app
 "$dx" deps --wit --candidate 'candidate lock' --target report --export preview --docs app
 diff -r preview documented
 grep -Fxq '  /// Returns the number of measurements.' preview/lib.wit

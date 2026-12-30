@@ -24,7 +24,8 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] [--candidate FILE] --target NAME --export DEST --docs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --type-declarations [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--print-contract [--docs] | --write-contract | --check-contract) [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME (--print-contract [--docs] | --check-contract [--adapters]) [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --write-contract [--adapters] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --write-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --check-adapters MODULE [--check-component FILE] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --provider-variants NAME TARGET ID [--select TRIPLE PROFILE]... FILE ...'
@@ -176,6 +177,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Add --docs to print a standalone contract with summaries for functions and named types and no regeneration marker.' \
       'Targets sharing one local world use wit/lib.wit and distinct local worlds use wit/world-NAME.wit.' \
       'Use --write-contract to update the file or --check-contract to check it without writing.' \
+      'Add --adapters to either command to include the generated modules for the adjacent wasm.dx.' \
       'Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.' \
       'Use --wit --target NAME --check-adapters MODULE with optional --check-component FILE to verify the generated files and binary against the same WIT.' \
       'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
@@ -590,6 +592,7 @@ Use --wit --target NAME --print-contract to preview the WIT generated from wasm.
 Add --docs to print a standalone contract with summaries for functions and named types and no regeneration marker.
 Targets sharing one local world use wit/lib.wit and distinct local worlds use wit/world-NAME.wit.
 Use --write-contract to update the file or --check-contract to check it without writing.
+Add --adapters to either command to include the generated modules for the adjacent wasm.dx.
 Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.
 Use --wit --target NAME --check-adapters MODULE with optional --check-component FILE to verify the generated files and binary against the same WIT.
 Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.

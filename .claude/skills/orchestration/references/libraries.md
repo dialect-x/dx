@@ -120,6 +120,8 @@ Check its exported WIT and adapter locations together because the target resolve
 For [provider constructors](../../../../tests/commands/component-model.sh), give two types the same WIT case with different source spellings.
 Compare `--export-adapters MODULE` with the saved adapter and run both types through it.
 Change just one source spelling while preserving the WIT and require the adapter check to detect it.
+Pass that variant alone and in a list because the entry module and the shared memory helpers can both refer to the constructor.
+Verify that a combined write leaves every output intact when one destination is handwritten.
 Check that an independent client still uses `case-NAME`.
 
 For [shared interface types](../../../../tests/commands/component-sharing.sh), inspect the final component's WIT for unexpected imports.

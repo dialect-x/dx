@@ -353,6 +353,7 @@
         "Add --docs to print a standalone contract with summaries for functions and named types and no regeneration marker."
         "Targets sharing one local world use wit/lib.wit and distinct local worlds use wit/world-NAME.wit."
         "Use --write-contract to update the file or --check-contract to check it without writing."
+        "Add --adapters to either command to include the generated modules for the adjacent wasm.dx."
         "Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry."
         "Use --wit --target NAME --check-adapters MODULE with optional --check-component FILE to verify the generated files and binary against the same WIT."
         "Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency."

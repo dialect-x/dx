@@ -421,7 +421,18 @@ component_contract_source() {
     { cat "$wit"; printf '\0'; cat "$input"; } |
       "${compiler_runner[@]}" "$decoder" "$1" "$world" "$file" "${packages[0]}/$contract_file" >"$work/generated.wit"
   else
-    "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$input" >"$work/generated.wit"
+    local generated=$work/generated.wit
+    if [[ $contract_format == bindings ]]; then generated=$work/generated-bindings; fi
+    "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$input" >"$generated"
+    if [[ $contract_format == bindings ]]; then
+      # Take constructor spellings and WIT from the same read of the implementation.
+      local constructors
+      {
+        IFS= read -r -d '' constructors || return 1
+        printf '%s' "$constructors" >"$work/constructors"
+        cat >"$work/generated.wit"
+      } <"$generated"
+    fi
   fi
   if [[ -f $wit ]]; then mv -- "$wit" "$work/previous.wit"; fi
   mv -- "$work/generated.wit" "$wit"
@@ -464,7 +475,7 @@ component_check_contract() {
 
 # Publish only the generated file after validating its complete package and adapter bindings.
 component_contract() {
-  local action=$1 dir=$2 name=$2/$contract_file generated=$work/wit/$contract_file
+  local action=$1 dir=$2 name=$2/$contract_file generated=$work/wit/$contract_file stage
   if [[ $action == --print-contract ]]; then cat "$generated"; return; fi
   if [[ -e $name || -L $name ]]; then
     if [[ -L $name || ! -f $name || ! -r $name ]]; then
@@ -487,7 +498,7 @@ component_contract() {
   fi
   if [[ ! -d $dir ]]; then mkdir -- "$dir"; fi
   stage=$(mktemp -d -- "$dir/.dx-contract-XXXXXXXX")
-  cleanup_on_exit "$work" "$stage"
+  cleanup_on_exit "$stage" "${dx_cleanup_directories[@]}"
   cp -- "$generated" "$stage/lib.wit"
   mv -f -- "$stage/lib.wit" "$name"
   printf '%s\n' "$name"
@@ -538,6 +549,8 @@ component_adapters() {
       return 1
     fi
   done
+  # A protected adapter must prevent a contract update and a protected contract must prevent every adapter update.
+  if [[ $contract_format == bindings ]]; then component_contract "$contract_action" "${packages[0]}"; fi
   if [[ $action == --check-adapters ]]; then return "$stale"; fi
   for name in "${names[@]}"; do
     if [[ -f $stage/$name ]]; then
@@ -870,10 +883,11 @@ component_command() (
         if [[ ${selection[2]-} == --docs ]]; then contract_action=--document-contract; fi ;;
       --print-contract|--write-contract|--check-contract)
         contract_action=${selection[0]}
-        if [[ ${selection[1]-} == --docs ]]; then
-          contract_format=docs
-          selection=("$contract_action")
-        fi ;;
+        case ${selection[1]-} in
+          --docs) contract_format=docs ;;
+          --adapters) contract_format=bindings ;;
+        esac
+        selection=("$contract_action") ;;
     esac
   fi
   create_work || exit 1
@@ -1141,7 +1155,9 @@ component_command() (
     elif [[ -n $adapters ]]; then
       "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" <"$work/graph" >"$work/adapters"
       path=${root%/}/$entry
-      if [[ -n $contract_action ]]; then
+      if [[ $contract_format == bindings ]]; then
+        component_adapters "${contract_action%-contract}-adapters" "$work/adapters" "${path%/*}"
+      elif [[ -n $contract_action ]]; then
         component_contract "$contract_action" "${packages[0]}"
       else
         component_adapters "$adapters" "$work/adapters" "${path%/*}"
