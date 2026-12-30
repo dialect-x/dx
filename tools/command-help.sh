@@ -541,6 +541,7 @@ Add --verify-inventory REVIEWED to check the exact inventory before exporting or
 Building FILE.dx writes FILE.wasm, FILE.wat or FILE.bin beside the source by default.
 For Wasm and WAT, -, --stdin-file, --stdin-import and --candidate write to stdout by default.
 Use -o FILE to choose a path or -o - to send a one-shot core Wasm or WAT build to stdout.
+One-shot command and module builds leave existing .dx files intact.
 Build sessions, source maps, components and native builds require file output.
 Use --workspace DIR for local imports.
 Source maps require a source file."

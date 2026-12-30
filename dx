@@ -3500,9 +3500,11 @@ check_file() (
   fi
   exit 2
 )
-# Reserve the library's metadata even when the lockfile has yet to be created.
-reserved_library_path() {
+# A one-shot build can overwrite a saved import even when the entry is elsewhere.
+reserved_build_path() {
   local path=$1 dir=${DX_TARGET_LIBRARY:-${entry%/*}}
+  if [[ $path == *.[dD][xX] && -e $path ]]; then return 0; fi
+  # Reserve the library's metadata even when the lockfile has yet to be created.
   [[ $entry != - && -f $dir/lib.dx ]] || return 1
   if [[ $path != /* ]]; then path=$PWD/$path; fi
   [[ $path -ef $dir/lib.dx || $path -ef $dir/dx.lock ||
@@ -3534,7 +3536,7 @@ prepare_stdin() {
     requested=$dir
     if [[ $mode == build && -n $output ]]; then
       local parent=. path
-      if reserved_library_path "$output"; then
+      if reserved_build_path "$output"; then
         echo "Invalid output path: $output" >&2
         exit 2
       fi
@@ -3797,7 +3799,7 @@ case $mode in
       exit 2
     # The component publisher checks existing inputs alongside the WIT files.
     elif (( ! stdio )) && { (( ! ${#component[@]} )) || [[ ! -e $output || -n ${DX_TARGET_LIBRARY-} ]]; } &&
-        reserved_library_path "$output"; then
+        reserved_build_path "$output"; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi ;;
@@ -4214,7 +4216,7 @@ run_file() {
 }
 # The library publisher sees a private Wasm output while the linker writes the executable.
 native_destination() {
-  [[ ! -L $1 ]] && check_destination "$1" && ! reserved_library_path "$1"
+  [[ ! -L $1 ]] && check_destination "$1" && ! reserved_build_path "$1"
 }
 # Bind portable library runs to the compiler bytes, entry and both directory grants.
 library_run_key() {
@@ -4404,7 +4406,7 @@ replace_core() {
   local source=$1 destination=$2
   if [[ -L $destination || ( -e $destination && ( ! -f $destination || ! -w $destination ||
         $entry -ef $destination || $protected_seed -ef $destination || $standalone -ef $destination ) ) ]] ||
-      reserved_library_path "$destination"; then
+      reserved_build_path "$destination"; then
     echo "Invalid output path: $output" >&2
     exit 2
   fi

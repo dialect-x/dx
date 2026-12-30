@@ -80,6 +80,9 @@ outside='Expected --stdin-import inside the import root'
 reject_unread 1 "$outside" check --workspace app --stdin-import numbers/math.dx "$file"
 reject_unread 1 "$outside" build --workspace app --module --stdin-import numbers/math.dx "$file"
 reject_unread 2 'Invalid output path' build --workspace . --module --stdin-import numbers/math.dx "$file" -o numbers/math.dx
+# A different saved import must survive a draft build through a directory alias.
+reject_unread 2 'Invalid output path' build --workspace . --module --stdin-import numbers/math.dx "$file" -o alias/helper.dx
+echo '(export/fn one [] i32/T 1)' | cmp - app/helper.dx
 echo '(export/fn answer [] i32/T 41)' | cmp - numbers/math.dx
 printf %s "$module" | cmp - "$file"
 # Build the saved module against different revisions without touching the saved graph.

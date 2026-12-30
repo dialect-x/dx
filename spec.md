@@ -229,7 +229,7 @@ Choose the only command with `dx run .` and compare `dx build .` with the named 
 Use `dx example greet demo` to [make a project](docs/guide/cli.md#start-a-command-project) and try a tested edit before saving it.
 [Hand off the Wasm](docs/guide/cli.md#share-the-command) and verify its help, completion and error output separately.
 [Outline](bench/launch.md#building-and-running-outline) now shares a verified Wasm command across portable builds and runs.
-One-shot builds protect the project's manifest and lockfile, including the path of a missing lockfile.
+One-shot command and module builds protect saved `.dx` files and reserve the library's lockfile path even when the lockfile is missing.
 Next, rehearse the installed workflow after an upgrade from v0.37.0 on native Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [argument declarations](docs/guide/cli.md) shared by help, completion and execution.
 

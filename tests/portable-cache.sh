@@ -130,6 +130,16 @@ change 46
 build_command 47 "$changed" .
 invoke run 47 reader
 build_command 47 reader --target demo
+# A cached command must leave the imported source intact.
+cp value.dx original
+cp value.dx 'other file.Dx'
+for source in value.dx 'other file.Dx'; do
+  status=0
+  "$root/dx" build . -o "$source" >| out 2>| err || status=$?
+  [[ $status == 2 && ! -s out ]] || { cat err >&2; exit 1; }
+  grep -Fxq "Invalid output path: $source" err
+  cmp original "$source"
+done
 # Module builds and unsaved revisions cannot use or replace the command record.
 : >| "$DX_CACHE_CALLS"
 "$root/dx" build --module main.dx -o module.wasm

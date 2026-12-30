@@ -105,6 +105,7 @@ It compiles again if a record is missing, damaged or stale.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
 A build of `FILE.dx` writes `FILE.wasm`, `FILE.wat` or `FILE.bin` beside the source by default.
 Use `-o FILE` to choose a path or `-o -` for a one-shot command or module build that writes Wasm or WAT to stdout.
+One-shot command and module builds reject an existing `.dx` file as the destination, even if the entry never imports it.
 Build sessions, source maps, components and native builds require file output.
 Use `-o ./-` for a literal file named `-`.
 

@@ -344,6 +344,8 @@ The launcher stages a complete artifact before replacing a writable regular file
 It rejects symlink destinations, nonregular files and aliases of the entry or selected compiler.
 An existing reader keeps the previous file while a new reader opens the replacement.
 Other hard links to a replaced output retain the previous bytes.
+One-shot command and module builds refuse to overwrite an existing file with a `.dx` suffix, regardless of capitalization.
+The launcher checks before reading a source buffer or reusing a saved command.
 One-shot library builds reserve the manifest and lockfile for direct entries, named commands and `.`.
 The check follows directory aliases and protects an absent lockfile without reserving `dx.lock` in unrelated directories.
 

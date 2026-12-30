@@ -24,6 +24,7 @@ wasmtime run greet.wasm Mira
 ```
 
 The command prints `HELLO, Ada!` and the portable build prints `Hello, Mira!`.
+Use a separate output such as `greet.wasm` to keep your source files intact.
 In `demo`, the dot selects the [only command](../spec/components.md#named-commands) declared in `lib.dx`.
 If you add another, choose one explicitly with `dx run --target greet`.
 
