@@ -911,7 +911,7 @@ component_command() (
   fi
   if [[ $artifact == wit* ]]; then
     local header action=--index adapters= candidate= publish= builder= id= build_dir= index_fd=
-    local dir delivery= inventory_copy= reviewed= component_path= wit_export=
+    local dir delivery= inventory_copy= reviewed= component_path= wit_export= api_baseline=
     local -a plan=() pin=() inventories=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -945,7 +945,18 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --export ]]; then
+    if [[ ${selection[0]-} == --api ]]; then
+      action=--api
+      selection=()
+    elif [[ ${selection[0]-} == --compare-api ]]; then
+      action=--compare-api
+      api_baseline=${selection[1]}
+      if [[ -L $api_baseline || ! -f $api_baseline || ! -r $api_baseline ]]; then
+        echo "Expected a readable regular WIT API report: $api_baseline" >&2
+        exit 1
+      fi
+      selection=()
+    elif [[ ${selection[0]-} == --export ]]; then
       wit_export=${selection[1]}
       selection=()
     elif [[ ${selection[0]-} == --check-component ]]; then
@@ -1013,6 +1024,10 @@ component_command() (
         for path in ${selection[@]+"${selection[@]}"}; do component_manifest "$path"; done
       fi
       cat "$work/contract"
+      if [[ -n $api_baseline ]]; then
+        printf '\0'
+        cat -- "$api_baseline"
+      fi
     } >"$work/graph"
     if [[ -n $builder ]]; then
       component_manifest "$builder" "provider build declaration" >"$work/builder"

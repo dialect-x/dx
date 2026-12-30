@@ -1,0 +1,102 @@
+(import wit)
+(import world-report)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn parse [(s text/T)] json/T
+  (match (json/read (text/replace s "'" "\"")) ((Ok input) input) (_ (trap))))
+
+(fn selected [] text/T "test:review/selected@1.0.0")
+
+(fn source [(limit text/T) (other text/T) (padding bool/T)] json/T
+  (parse (text/format
+    "{'worlds':[{'name':'other','package':0,'imports':{},'exports':{'probe':{'function':"
+    "{'name':'probe','kind':'freestanding','params':[],'result':'" other "'}}}},"
+    "{'name':'selected','package':0,'imports':{'logger':{'interface':{'id':1}}},"
+    "'exports':{'interface-0':{'interface':{'id':0}}}}],"
+    "'packages':[{'name':'test:review@1.0.0'}],"
+    "'interfaces':[{'name':'api','package':0,'types':{'options':" (if padding "1" "0") "},"
+    "'functions':{'ping':{'name':'ping','kind':'freestanding','params':[]}}},"
+    "{'name':null,'types':{},'functions':{}}],'types':["
+    (if padding "{'name':'unused','kind':'resource'}," "")
+    "{'name':'options','owner':{'interface':0},'kind':{'record':{'fields':["
+    "{'name':'limit','type':'" limit "'}]}}}]}")))
+
+(fn api [(graph json/T)] wit/World
+  (match (wit/world-api graph (selected)) ((Ok value) value) (_ (trap))))
+
+(fn baseline [] text/T
+  (match (world-report/describe (api (source "u32" "u32" false)) true)
+    ((Ok value) value)
+    (_ (trap))))
+
+(test "the world keeps empty imports and exported types that no function mentions"
+  (let data (api (source "u32" "u32" false))
+    (match (world-report/describe data false)
+      ((Ok value) (text/= value (text/format "(wit-api \"test:review/selected@1.0.0\""
+        "\n  (import \"logger\")\n  (export \"test:review/api@1.0.0\""
+        "\n    (type \"options\" \"record options { limit: u32 }\")\n    (function \"ping\" \"()\")))")))
+      (_ false))))
+
+(test "a type change survives graph renumbering and changes limited to another world disappear"
+  (let/* [
+    (before (baseline))
+    (unrelated (api (source "u32" "string" true)))
+    (edit (api (source "string" "u32" true)))]
+    (and
+      (match (world-report/describe unrelated true) ((Ok value) (text/= value before)) (_ false))
+      (match (world-report/compare before unrelated false) ((Ok "(wit-api-changes)") true) (_ false))
+      (match (world-report/compare before edit true)
+        ((Ok value) (text/contains value (text/format
+          "\"imports\":[],\"exports\":[{\"name\":\"test:review/api@1.0.0\",\"status\":\"changed\","
+          "\"types\":[{\"name\":\"options\",\"before\":\"record options { limit: u32 }\","
+          "\"after\":\"record options { limit: string }\"}],\"functions\":[]}]}")))
+        (_ false)))))
+
+(test "adding an empty interface and removing a callable one preserve the direction and versions"
+  (let/* [
+    (current (api (source "u32" "u32" false)))
+    (other (text/format "{\"format\":\"dx-wit-api-v1\",\"world\":\"test:review/former@0.9.0\","
+      "\"imports\":{},\"exports\":{\"former\":{\"types\":{},\"functions\":{\"old\":\"()\"}}}}"))]
+    (match (world-report/compare other current false)
+      ((Ok value)
+        (and
+          (text/contains value "(before \"test:review/former@0.9.0\")")
+          (text/contains value "(after \"test:review/selected@1.0.0\")")
+          (text/contains value "(import \"logger\" added)")
+          (text/contains value "(export \"former\" removed\n    (function \"old\"\n      (before \"()\")))")
+          (text/contains value "(export \"test:review/api@1.0.0\" added")
+          (text/contains value "(function \"ping\"\n      (after \"()\"))")))
+      (_ false))))
+
+(test "world types retain named references, fixed lengths and map arguments"
+  (let/* [
+    (graph (parse (text/format
+      "{'worlds':[{'name':'selected','package':0,'imports':{"
+      "'tags':{'type':0},'buffer':{'type':1},'reason':{'type':2}},'exports':{'send':{'function':"
+      "{'name':'send','kind':'async-freestanding','params':[{'name':'body','type':1}],'result':2}}}}],"
+      "'packages':[{'name':'test:review@1.0.0'}],'interfaces':[],'types':["
+      "{'name':'tags','kind':{'map':['string','u32']}},{'name':'buffer','kind':{'fixed-length-list':[0,7]}},"
+      "{'name':'reason','kind':{'type':'error-context'}}]}")))]
+    (match (world-report/describe (api graph) false)
+      ((Ok value)
+        (and (text/contains value "(import \"$root\"")
+          (text/contains value "type tags = map<string, u32>") (text/contains value "type buffer = list<tags, 7>")
+          (text/contains value "type reason = error-context")
+          (text/contains value "(export \"$root\"\n    (function \"send\" \"async (body: buffer) -> reason\")")))
+      (_ false))))
+
+(test "a saved report must have the expected version, shape and unique keys"
+  (let/* [
+    (before (baseline))
+    (data (api (source "u32" "u32" false)))
+    (reject (lambda [(s text/T)] (result/is-err (world-report/compare s data true))))]
+    (and
+      (reject "")
+      (reject (text/format before "\u0000{}"))
+      (reject (text/replace before "dx-wit-api-v1" "dx-wit-api-v2"))
+      (reject (text/replace before "\"world\"" "\"unknown\""))
+      (reject (text/replace before "\"options\":" "\"options\":\"x\",\"options\":"))
+      (reject (text/replace before "\"ping\":\"()\"" "\"ping\":true"))
+      (reject (text/replace before (selected) "unversioned")))))

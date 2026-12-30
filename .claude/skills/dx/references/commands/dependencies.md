@@ -148,6 +148,11 @@ For an index, export or component check from a client, put `--dependency NICKNAM
 Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
+Use `--target NAME --api` to [inspect just one world](../../../../../docs/spec/components.md#comparing-a-wit-world), including public types and empty interfaces.
+Save `dx deps --json --wit --target NAME --api` to a file and pass it to `--compare-api FILE` in place of `--api` on the next revision.
+The current world can come from a proposed dependency lock.
+Check the actual replacement with `--check-component FILE` after reviewing the differences.
+
 Add `--export DEST` to [copy the selected WIT package](../../../../../docs/spec/components.md#exporting-a-wit-package) and its declared dependencies into a new directory for other WIT tools.
 For a generated target, `--export DEST --docs` checks the local contract against `wasm.dx` and adds function summaries to the exported copy.
 Use `--wit --target NAME --check-component FILE` to [check a built replacement](../../../../../docs/spec/components.md#checking-a-replacement-component) without executing it.

@@ -13,6 +13,7 @@
 (import std/wasm)
 (import wit)
 (import wit-contract)
+(import world-report)
 (import std/wit-id)
 (import std/option)
 (import std/pair)
@@ -944,6 +945,19 @@
         (before (try/result (read-plan input) :map-error (lambda [why] (text/format "First plan: " why))))
         (after (try/result (read-plan input) :map-error (lambda [why] (text/format "Second plan: " why))))
         (output (try/result (plan-change/compare before after (text/= format "json"))))]
+        (variant _ Ok (new provider-report/Reply true output))))
+    ((:array (:as (:or "--api" "--compare-api") action) (:as (:or "wit" "wit-json") format) header world)
+      (let/* [
+        ([input saved] (if (text/= action "--api") (pair/make source (variant option/T None))
+          (match (text/split-once source "\u0000")
+            ((Some [graph baseline]) (pair/make graph (variant _ Some baseline)))
+            (_ (raise "Missing saved WIT API")))))
+        ({:graph} (try/result (read-index header world input)))
+        (api (try/result (wit/world-api graph world)))
+        (structured (text/= format "wit-json"))
+        (output (try/result (match saved
+          ((Some baseline) (world-report/compare baseline api structured))
+          (_ (world-report/describe api structured)))))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array (:as (:or "--import-declarations" "--export-stubs" "--type-declarations") action) "wit" header world prefix)
       (let/* [

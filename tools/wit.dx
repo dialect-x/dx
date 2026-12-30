@@ -20,7 +20,8 @@
 
 (struct Graph [(worlds (array/T json/T)) (interfaces (array/T json/T))
   (packages (array/T json/T)) (types (array/T json/T))] :derive [json/Decode])
-(struct Scope [(graph Graph) (module text/T) (out text/Builder)])
+; Provider signatures expand referenced types while a world report lists each named definition once.
+(struct Scope [(graph Graph) (module text/T) (out text/Builder) (references bool/T)])
 
 (fn field [(item json/T) (key text/T)] json/T
   (option/value-or (json/field item key) (variant _ Null)))
@@ -134,14 +135,24 @@
     ((Array items) :when (> (array/length items) 0) (variant _ Ok items))
     (_ (raise "expected nonempty WIT tuple types"))))
 
+(fn alias-prefix [(scope Scope) (item json/T)] (result/T unit/T text/T)
+  (match (field item "name")
+    ((Null) (variant _ Ok ()))
+    (_ (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+
 (fn render [(scope Scope) (value json/T) (depth i32/T)] (result/T unit/T text/T)
   (match value
     ((String (:as (:or "bool" "char" "string" "s8" "s16" "s32" "s64" "u8" "u16" "u32" "u64" "f32" "f64") label))
       (emit scope label))
+    ((String "error-context") :when (get scope references) (emit scope "error-context"))
     ((Number _)
       (let/* [
         (_ (if (>= depth 64) (raise "WIT type nesting too deep") ()))
         (item (try/result (lookup (get (get scope graph) types) value)))
+        (_ (if (and (get scope references) (> depth 0))
+          (match (field item "name")
+            ((String _) (return (emit scope (try/result (type-name scope item)))))
+            (_ ())) ()))
         (next (+ depth 1))]
         (match (field item "kind")
           ((Object (:array {key (:as (:or "enum" "flags") tag) value body}))
@@ -155,9 +166,7 @@
                 (emit scope " }"))))
           ((Object (:array {key (:as (:or "list" "type") tag) value inner}))
             (do
-              (match (field item "name")
-                ((Null) ())
-                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (try/result (alias-prefix scope item))
               (if (text/= tag "type") (render scope inner next)
                 (do
                   (try/result (emit scope "list<"))
@@ -165,9 +174,7 @@
                   (emit scope ">")))))
           ((Object (:array {key (:as (:or "option" "result") tag) value inner}))
             (do
-              (match (field item "name")
-                ((Null) ())
-                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (try/result (alias-prefix scope item))
               (try/result (emit scope (text/format tag "<")))
               (if (text/= tag "option") (try/result (render scope inner next))
                 (do
@@ -177,9 +184,7 @@
               (emit scope ">")))
           ((Object (:array {key "tuple" value inner}))
             (do
-              (match (field item "name")
-                ((Null) ())
-                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (try/result (alias-prefix scope item))
               (try/result (emit scope "tuple<"))
               (try/result (iter/try-for-each (iter/enumerate (iter/of-array (try/result (tuple-types inner)))) (lambda [[at element]] (result/T unit/T text/T)
                 (do
@@ -188,9 +193,7 @@
               (emit scope ">")))
           ((Object (:array {key (:as (:or "stream" "future") tag) value inner}))
             (do
-              (match (field item "name")
-                ((Null) ())
-                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (try/result (alias-prefix scope item))
               (match inner
                 ((Null) (emit scope tag))
                 (_
@@ -198,6 +201,18 @@
                     (try/result (emit scope (text/format tag "<")))
                     (try/result (render scope inner next))
                     (emit scope ">"))))))
+          ((Object (:array {key (:as (:or "map" "fixed-length-list") tag) value (Array (:array first second))}))
+            :when (get scope references)
+            (do
+              (try/result (alias-prefix scope item))
+              (try/result (emit scope (if (text/= tag "map") "map<" "list<")))
+              (try/result (render scope first next))
+              (try/result (emit scope ", "))
+              (if (text/= tag "map") (try/result (render scope second next))
+                (match second
+                  ((Number length) (try/result (emit scope length)))
+                  (_ (raise "invalid WIT fixed-length list"))))
+              (emit scope ">")))
           ((String "resource") (emit scope (text/format "resource " (try/result (type-name scope item)))))
           ((Object (:array {key "handle" value (Object (:array {key (:as (:or "own" "borrow") kind) value inner}))}))
             (do
@@ -222,19 +237,22 @@
 (fn signature [(scope Scope) (item json/T)] (result/T text/T text/T)
   (do
     (try/result (emit scope (if (try/result (is-async (field item "kind"))) "async (" "(")))
-    (try/result (members scope (field item "params") 0 false))
+    (try/result (members scope (field item "params") (if (get scope references) 1 0) false))
     (try/result (emit scope ")"))
     (match (json/field item "result")
-      ((Some value) (do (try/result (emit scope " -> ")) (try/result (render scope value 0))))
+      ((Some value) (do (try/result (emit scope " -> ")) (try/result (render scope value (if (get scope references) 1 0)))))
       (_ ()))
     (variant _ Ok (text/of-builder (get scope out)))))
 
-(fn add [(graph Graph) (out (vector/T Function)) (module text/T) (item json/T)] (result/T unit/T text/T)
+(fn describe-function [(graph Graph) (module text/T) (item json/T) (references bool/T)] (result/T Function text/T)
   (let/* [
     (label (try/result (name item)))
-    (value (try/result (signature (new Scope graph module (text/builder)) item)
+    (value (try/result (signature (new Scope graph module (text/builder) references) item)
       :map-error (lambda [why] (text/format module "#" label ": " why))))]
-    (variant _ Ok (vector/push out (new Function module label value)))))
+    (variant _ Ok (new Function module label value))))
+
+(fn add [(graph Graph) (out (vector/T Function)) (module text/T) (item json/T)] (result/T unit/T text/T)
+  (variant _ Ok (vector/push out (try/result (describe-function graph module item false)))))
 
 (fn add-interface [(graph Graph) (rows (vector/T Function)) (module text/T) (item json/T)]
   (result/T unit/T text/T)
@@ -553,7 +571,36 @@
       (if (or (wit-binding/has-string value) (array/any params wit-binding/has-string)) (set area strings true) ())
       (if (> result (get area result)) (set area result result) ()))))
 
-(enum Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function))
+; Groups the declared types and callable functions of one WIT interface or the world root.
+(export/struct Interface [(types (map/T text/T text/T)) (functions (map/T text/T text/T))] :derive [json/Decode json/Encode])
+
+; Captures one WIT world independently of its graph indices, other worlds and documentation.
+(export/struct World [(format text/T) (world text/T) (imports (map/T text/T Interface)) (exports (map/T text/T Interface))]
+  :derive [json/Decode json/Encode])
+
+(fn group [(items (map/T text/T Interface)) (module text/T)] Interface
+  (match (map/get items module)
+    ((Some current) current)
+    (_ (let value (new Interface (map/create) (map/create))
+      (do (map/put items module value) value)))))
+
+(fn public-type [(graph Graph) (module text/T) (out Interface) (label text/T) (value json/T)]
+  (result/T unit/T text/T)
+  (let/* [
+    (scope (new Scope graph module (text/builder) true))
+    (_ (try/result (render scope value 0)
+      :map-error (lambda [why] (text/format module "#" label ": " why))))]
+    (variant _ Ok (map/put (get out types) label (text/of-builder (get scope out))))))
+
+(fn public-types [(graph Graph) (module text/T) (items (map/T text/T Interface)) (item json/T)]
+  (result/T unit/T text/T)
+  (let out (group items module)
+    (match (field item "types")
+      ((Object rows) (array/try-for-each rows (lambda [row]
+        (public-type graph module out (get row key) (get row value)))))
+      (_ (raise "expected WIT interface types")))))
+
+(enum Collect (Public (map/T text/T Interface)) (Interfaces (vector/T text/T)) (Functions (vector/T Function))
   (AdapterFunctions (vector/T wit-binding/Function)) (CheckTypes) (CheckStructure))
 
 ; Names stream and future operations after the first function that uses each type.
@@ -594,6 +641,9 @@
   (match out
     ((:or (Interfaces _) (CheckStructure)) (variant _ Ok ()))
     ((Functions rows) (add graph rows module item))
+    ((Public items)
+      (let item (try/result (describe-function graph module item true))
+        (variant _ Ok (map/put (get (group items module) functions) (get item name) (get item signature)))))
     ((AdapterFunctions rows) (add-adapter graph defined rows module prefix item))
     ((CheckTypes)
       (do
@@ -666,13 +716,18 @@
   (match (get entry value)
     ((Object (:array {key "function" value item}))
       (visit-function graph ((map/create text/T bool/T)) out "$root" "root" item))
-    ((Object (:array {key "type"})) (variant _ Ok ()))
+    ((Object (:array {key "type" value value}))
+      (match out
+        ((Public items) (public-type graph "$root" (group items "$root") (get entry key) value))
+        (_ (variant _ Ok ()))))
     ((Object (:array {key "interface" value ref}))
       (let/* [
         (item (try/result (lookup (get graph interfaces) (field ref "id"))))
         (module (try/result (module-name graph item (get entry key))))
         (prefix (match (field item "name") ((String value) value) (_ (get entry key))))
-        (_ (if exported (try/result (visit-exported-resources graph defined out module prefix item)) ()))]
+        (_ (match out
+          ((Public items) (try/result (public-types graph module items item)))
+          (_ (if exported (try/result (visit-exported-resources graph defined out module prefix item)) ()))))]
         (match out
           ((Interfaces names) (variant _ Ok (vector/push names module)))
           (_
@@ -818,6 +873,16 @@
     (selected (try/option (try/result (named-member doc (get doc worlds) world 0))
       :error (text/format "Expected WIT world " world)))]
     (variant _ Ok (new AdapterWorld doc selected))))
+
+; Reads every named type and function on both sides of the selected world.
+; A named type is defined once and referenced by name in signatures and nested definitions.
+(export/fn world-api [(graph json/T) (world text/T)] (result/T World text/T)
+  (let/* [
+    ({:doc :selected} (try/result (adapter-world graph world "")))
+    (api (new World "dx-wit-api-v1" world (map/create) (map/create)))
+    (_ (try/result (collect-world doc selected (variant _ Public (get api imports)))))
+    (_ (try/result (collect-world doc selected (variant _ Public (get api exports)) :side "exports")))]
+    (variant _ Ok api)))
 
 (fn adapter-functions [(input AdapterWorld) (side text/T)] (result/T (array/T wit-binding/Function) text/T)
   (let rows ((vector/create wit-binding/Function))

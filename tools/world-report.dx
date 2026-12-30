@@ -1,0 +1,99 @@
+(import wit)
+(import std/array)
+(import std/equal)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/wit-id)
+
+(fn members [(kind text/T) (items (map/T text/T text/T))] text/T
+  (text/join (array/map (map/entries items) (lambda [[label signature]]
+    (text/format "\n    (" kind " " (json/quote label) " " (json/quote signature) ")"))) ""))
+
+(fn side [(kind text/T) (items (map/T text/T wit/Interface))] text/T
+  (text/join (array/map (map/entries items) (lambda [[module item]]
+    (text/format "\n  (" kind " " (json/quote module)
+      (members "type" (get item types)) (members "function" (get item functions)) ")"))) ""))
+
+; Lists the public declarations of one selected world in deterministic name order.
+(export/fn describe [(api wit/World) (structured bool/T)] (result/T text/T text/T)
+  (if structured
+    (result/map-error (json/write api) (lambda [_] "Cannot encode WIT API"))
+    (variant _ Ok (text/format "(wit-api " (json/quote (get api world))
+      (side "import" (get api imports)) (side "export" (get api exports)) ")"))))
+
+(struct Member [(name text/T) (before (option/T text/T)) (after (option/T text/T))] :derive [json/Encode])
+
+(struct Change [(name text/T) (status text/T) (types (array/T Member)) (functions (array/T Member))] :derive [json/Encode])
+
+(struct Report [(format text/T) (before text/T) (after text/T)
+  (imports (array/T Change)) (exports (array/T Change))] :derive [json/Encode])
+
+(fn read [(source text/T)] (result/T wit/World text/T)
+  (let/* [
+    (value (try/result (json/read source) :map-error (lambda [at] (text/format "Invalid WIT API JSON at offset " at))))
+    (_ (try/result (json/check-unique value 8) :map-error (lambda [why]
+      (match why
+        ((DuplicateKey key) (text/format "Duplicate WIT API field " (json/quote key)))
+        ((DepthLimit) "WIT API exceeds eight levels")))))
+    (_ (match (json/field value "format")
+      ((Some (String "dx-wit-api-v1")) ())
+      (_ (raise "Expected a dx-wit-api-v1 report"))))
+    (world (try/result ((json/decode wit/World) value) :map-error text/of))]
+    (if (option/is-some (wit-id/parse (get world world))) (variant _ Ok world)
+      (raise "Expected a versioned WIT world in the saved API"))))
+
+(fn changed [(left (map/T text/T text/T)) (right (map/T text/T text/T))] (array/T Member)
+  (array/filter-map (map/keys (map/union left right)) (lambda [key]
+    (let/* [
+      (before (map/get left key))
+      (after (map/get right key))]
+      (if (equal/same before after) (variant option/T None)
+        (variant _ Some (new Member key before after)))))))
+
+(fn differences [(left (map/T text/T wit/Interface)) (right (map/T text/T wit/Interface))] (array/T Change)
+  (let empty (new wit/Interface (map/create) (map/create))
+    (array/filter-map (map/keys (map/union left right)) (lambda [module]
+      (let/* [
+        (a (map/get-or left module empty))
+        (b (map/get-or right module empty))
+        (types (changed (get a types) (get b types)))
+        (functions (changed (get a functions) (get b functions)))
+        (status (if (! (map/contains left module)) "added"
+          (if (! (map/contains right module)) "removed" "changed")))]
+        (if (and (text/= status "changed") (= (array/length types) 0) (= (array/length functions) 0))
+          (variant option/T None)
+          (variant _ Some (new Change module status types functions))))))))
+
+(fn detail [(side text/T) (item (option/T text/T))] text/T
+  (match item
+    ((Some signature) (text/format "\n      (" side " " (json/quote signature) ")"))
+    (_ "")))
+
+(fn describe-members [(kind text/T) (items (array/T Member))] text/T
+  (text/join (array/map items (lambda [{:name :before :after}]
+    (text/format "\n    (" kind " " (json/quote name)
+      (detail "before" before) (detail "after" after) ")"))) ""))
+
+(fn describe-side [(kind text/T) (changes (array/T Change))] text/T
+  (text/join (array/map changes (lambda [{:name :status :types :functions}]
+    (text/format "\n  (" kind " " (json/quote name) " " status
+      (describe-members "type" types) (describe-members "function" functions) ")"))) ""))
+
+; Compares a recorded world with the selected one without assuming any compatibility policy.
+(export/fn compare [(baseline text/T) (api wit/World) (structured bool/T)] (result/T text/T text/T)
+  (let/* [
+    (old (try/result (read baseline)))
+    (imports (differences (get old imports) (get api imports)))
+    (exports (differences (get old exports) (get api exports)))
+    (before (get old world))
+    (after (get api world))]
+    (if structured
+      (result/map-error (json/write (new Report "dx-wit-api-changes-v1" before after imports exports))
+        (lambda [_] "Cannot encode WIT API changes"))
+      (variant _ Ok (text/format "(wit-api-changes"
+        (if (text/= before after) ""
+          (text/format "\n  (before " (json/quote before) ")\n  (after " (json/quote after) ")"))
+        (describe-side "import" imports) (describe-side "export" exports) ")")))))

@@ -13,6 +13,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-stubs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit --dependency NICKNAME [--candidate FILE] [--target NAME] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME (--api | --compare-api FILE) [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --check-component FILE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] [--target NAME] --export DEST [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --export DEST --docs [DIR]'
@@ -132,7 +133,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
       'Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.' \
       'Add --files to verify earlier snapshots and list edits to existing files.' \
-      'Use --api to include file edits and changes to exposed dX modules and signatures.' \
+      'Use --compare-lock FILE --api to include file edits and changes to exposed dX modules and signatures.' \
       'Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.' \
       'Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison.' \
       'Use --json --package-index to check every package in the offline library graph.' \
@@ -143,6 +144,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
       'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
       'Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.' \
+      'Use --wit --target NAME --api to list the imports, exports and public types of one world.' \
+      'Use --compare-api FILE to compare that world with a saved --json --wit --target NAME --api report.' \
       'Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.' \
       'Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.' \
       'For a generated target, add --docs after DEST to verify the selected contract and include function summaries.' \
@@ -534,7 +537,7 @@ Add --print0 to --registry to write just the relative package directories, each 
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
 Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.
 Add --files to verify earlier snapshots and list edits to existing files.
-Use --api to include file edits and changes to exposed dX modules and signatures.
+Use --compare-lock FILE --api to include file edits and changes to exposed dX modules and signatures.
 Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.
 Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison.
 Use --json --package-index to check every package in the offline library graph.
@@ -546,6 +549,8 @@ Use --wit to list interfaces and worlds in DIR/wit or the package selected by --
 The --wit report lists the selected WIT package and does not require the guest source.
 Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.
 Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.
+Use --wit --target NAME --api to list the imports, exports and public types of one world.
+Use --compare-api FILE to compare that world with a saved --json --wit --target NAME --api report.
 Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.
 Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.
 For a generated target, add --docs after DEST to verify the selected contract and include function summaries.

@@ -46,10 +46,10 @@ Only the files listed in the lock can contribute WIT definitions from a pinned l
 ## Indexing a WIT package
 
 From a client, put `--dependency NICKNAME` immediately after `--wit` to select a direct dependency by its local name.
-The index, `--export` and `--check-component` then use the dependency's targets, WIT packages and declared WIT dependencies.
+The index, [API reports](#comparing-a-wit-world), `--export` and `--check-component` then use the dependency's targets, WIT packages and declared WIT dependencies.
 The client's workspace and lock still apply.
 To [review a proposed update](../guide/library.md#review-a-proposed-update), add `--candidate FILE` immediately after the nickname.
-The index, documented export and component check then use that [proposed lock](dependencies.md#preparing-a-candidate-lock) offline.
+The index, API reports, documented export and component check then use that [proposed lock](dependencies.md#preparing-a-candidate-lock) offline.
 For a generated contract, `--export DEST --docs` reads the matching `wasm.dx` from the same resolved package, including a verified Git snapshot.
 This does not expose that module to dX imports.
 The command refuses requests to update a dependency's contract or adapters.
@@ -65,6 +65,47 @@ A package with no named interfaces or worlds has two empty lists.
 The target form additionally requires the selected world to occur in the root list.
 
 Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
+
+## Comparing a WIT world
+
+Use `--api` after `--target NAME` to list the imports, exports and public types of the selected world.
+Add `--json` before `--wit` to save this report for a later comparison.
+You can review a different checkout, another implementation or a [proposed lock](../guide/library.md#review-a-proposed-update).
+
+For example, these two applications in the compiler checkout implement the same world.
+
+```sh
+dx deps --workspace . --json --wit --target chart --api app/chart > frame.json
+dx deps --workspace . --wit --target dusk --compare-api frame.json app/dusk
+```
+
+The second command prints `(wit-api-changes)`.
+The report ignores documentation, declaration order, internal graph indices and edits confined to another world.
+It preserves the order of parameters, record fields, variant cases, flags and tuple elements.
+An interface with no functions still contributes its name and public types.
+For example, changing a field of an exported record from `u32` to `string` changes the report even if no function uses the record.
+
+The `dx-wit-api-v1` JSON report records the versioned `world` and separate `imports` and `exports` objects.
+Each side maps an interface name to its `types` and `functions` by name.
+Inline interfaces use the name from the world and declarations directly in the world use `$root`.
+The [reader](../../tools/wit.dx) lists a type definition once and references it by name in other signatures.
+A reference to another interface includes the interface name and a `#` before the type name.
+
+Give `--compare-api FILE` a saved JSON report in a readable regular file relative to the calling directory.
+A symbolic link, invalid report or duplicate key stops the comparison.
+Add `--json` to get a `dx-wit-api-changes-v1` report.
+
+| Field | Meaning |
+| --- | --- |
+| `before` and `after` | Previous and current world names including versions. |
+| `imports` and `exports` | Changed interfaces in name order, each with a `name`, `status`, `types` and `functions`. |
+| `status` | `added`, `removed` or `changed`, including additions or removals of empty interfaces. |
+| `types` and `functions` | Changed names and their signatures `before` and `after`, with `null` on the missing side. |
+
+Both commands read the staged WIT without executing the implementation.
+They report differences without deciding whether a client can use the new component.
+[Check the actual component](#checking-a-replacement-component) against the required world and exercise the client.
+For the library's dX exports use the separate [source comparison](dependencies.md#comparing-public-dx-declarations).
 
 ## Exporting a WIT package
 

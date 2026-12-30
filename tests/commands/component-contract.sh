@@ -33,6 +33,45 @@ grep -F '(member "' api | sed 's/^.*(member "//;s/".*$//' | cmp - <(
 "$dx" help --library limits --search overlaps | cmp - <(
   printf '%s\n' 'limits/span/overlaps  Tests whether the two intervals have a common member.'
 )
+# The selected world remains independent of a documented dX addition and of other worlds.
+"$dx" deps --json --wit --target provider --api limits >'original api'
+"$dx" deps --workspace . --json --wit --dependency limits --target provider --api viewer | cmp - 'original api'
+contract --api | cmp - <(printf '%s\n' \
+  '(wit-api "example:limits/provider@1.0.0"' \
+  '  (export "example:limits/bounds@1.0.0"' \
+  '    (function "contains" "(lower: s32, upper: s32, x: s32) -> bool")))')
+reject 'readable regular WIT API report' "$dx" deps --wit --target provider --compare-api absent limits
+ln -s 'original api' linked-report
+reject 'readable regular WIT API report' "$dx" deps --wit --target provider --compare-api linked-report limits
+printf '%s\n' '{}' >empty-report
+reject 'Expected a dx-wit-api-v1 report' "$dx" deps --wit --target provider --compare-api empty-report limits
+(
+  mkdir -p review/wit
+  cd review
+  printf '%s\n' '(library "audit" (target api (component "wasm.dx") (world "test:review/selected@1.0.0")))' >lib.dx
+  cat >wit/api.wit <<'WIT'
+package test:review@1.0.0;
+interface api {
+  record options { limit: u32 }
+  ping: func();
+}
+world selected {
+  import offer: func(x: u32) -> bool;
+  export api;
+}
+world other { export probe: func() -> u32; }
+WIT
+  "$dx" deps --json --wit --target api --api >before
+  sed 's/probe: func() -> u32/probe: func() -> string/' wit/api.wit >next
+  mv next wit/api.wit
+  "$dx" deps --wit --target api --compare-api before | cmp - <(printf '%s\n' '(wit-api-changes)')
+  sed 's/limit: u32/limit: string/;s/offer: func(x: u32)/offer: func(x: s32)/' wit/api.wit >next
+  mv next wit/api.wit
+  "$dx" deps --json --wit --target api --compare-api before >edits
+  grep -Fq '"name":"options","before":"record options { limit: u32 }","after":"record options { limit: string }"' edits
+  grep -Fq '"name":"offer","before":"(x: u32) -> bool","after":"(x: s32) -> bool"' edits
+  if grep -Eq 'probe|ping' edits; then exit 1; fi
+)
 # The published example includes both the generated package and the bindings.
 contract --check-contract
 contract --export-stubs >preview.dx
@@ -197,6 +236,10 @@ chmod +x blocked/git
   grep -Fq '(member "limits/span/width"' catalog
   "$dx" deps --json --wit --dependency limits --candidate 'candidate lock' --target provider client >index
   grep -Fq 'example:limits/provider@1.0.0' index
+  "$dx" deps --json --wit --dependency limits --candidate 'candidate lock' --target provider --api client | cmp - '../original api'
+  "$dx" deps --wit --dependency limits --candidate - --target provider --compare-api '../original api' client <'candidate lock' |
+    cmp - <(printf '%s\n' '(wit-api-changes)')
+  reject 'candidate lock' "$dx" deps --wit --dependency limits --candidate ../sender/dx.lock --target provider --api client
   "$dx" deps --wit --dependency limits --candidate 'candidate lock' --target provider --export docs --docs client
   grep -Fxq '  /// Tests whether lower ≤ x < upper.' docs/lib.wit
   "$dx" deps --wit --dependency limits --candidate - --target provider --check-component ../other.wasm client <'candidate lock'
@@ -215,6 +258,7 @@ chmod +x blocked/git
   printf '\n// changed\n' >>"$sibling"
   reject 'candidate lock' "$dx" deps --wit --dependency limits --candidate 'candidate lock' --export damaged client
   test ! -e damaged
+  reject 'candidate lock' "$dx" deps --wit --dependency limits --candidate 'candidate lock' --target provider --compare-api '../original api' client
   cmp ../sender/dx.lock client/dx.lock
   mv original "$sibling"
   "$dx" fetch --accept-lock 'candidate lock' client >/dev/null
@@ -239,6 +283,7 @@ chmod +x blocked/git
   "$dx" deps --wit --dependency limits --target provider --export accepted --docs client
   diff -r docs accepted
   "$dx" deps --json --wit --dependency limits --target provider client | cmp - index
+  "$dx" deps --json --wit --dependency limits --target provider --api client | cmp - '../original api'
   # A valid installed lock must not mask stale candidate input.
   reject 'candidate lock' "$dx" deps --wit --dependency limits --candidate ../sender/dx.lock client
 )

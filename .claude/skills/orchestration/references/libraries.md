@@ -60,6 +60,10 @@ Pass the module name relative to the declared source root to `--write-adapters` 
 For a [nested entry](../../../../tests/commands/component-contract.sh), put different `wit-type.dx` and `wit-state.dx` files at the source root to detect imports that lose the directory prefix.
 Checking the entry as a loose file can resolve different imports.
 
+When comparing [WIT worlds](../../../../docs/spec/components.md#comparing-a-wit-world), change a field of an exported record that no function mentions.
+Check that the report identifies the record and that the original world rejects the changed component.
+Use an edit confined to another world as a control and select both worlds by name.
+
 When combining [WIT adapter passes](../../../../tools/wit.test.dx), compare the generated modules with each standalone operation on the same world.
 Put a bad function signature and a malformed world entry in one graph and check the first error from each operation.
 Separate failures can hide changes in validation order.
