@@ -537,12 +537,15 @@ From a compiler checkout use `./dx` in place of `dx`.
 
 | Agent | Just this project | All your projects |
 | --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/skills/) or [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) | `dx skill install` | `dx skill install --global` |
+| [Codex](https://developers.openai.com/codex/skills/) | `dx skill install` | `dx skill install --global` |
+| [GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference#skill-locations) | `dx skill install --copilot` | `dx skill install --copilot --global` |
 | [Claude Code](https://code.claude.com/docs/en/skills) | `dx skill install --claude` | `dx skill install --claude --global` |
 
 For example, run `dx skill install ./demo` to add `demo/.agents/skills/dx/SKILL.md` to an existing project.
 Use `--claude` for `.claude/skills/dx/SKILL.md`.
 With `--global`, the same path starts at your home directory.
+For Copilot, `--copilot` installs `.github/skills/dx/SKILL.md` in a project and `--copilot --global` installs `~/.copilot/skills/dx/SKILL.md`.
+On v0.37.0, which predates `--copilot`, use the [plugin](#use-a-plugin) or run the command from a current checkout.
 The command only copies the bundled skill and works offline.
 It leaves an identical copy in place and refuses to overwrite an edited skill or install through linked skill directories.
 

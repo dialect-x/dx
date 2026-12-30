@@ -53,6 +53,10 @@ fi
   reject_agent 2
   reject_agent 2 install --global .
   reject_agent 2 install --unknown
+  reject_agent 2 install --copilot --claude
+  reject_agent 2 install --claude --copilot
+  reject_agent 2 install --copilot --copilot
+  [[ ! -e .github && ! -e .copilot ]] || exit 1
   reject_agent 2 install --global --global
   reject_agent 1 install missing
   [[ ! -e .agents && ! -e $HOME/.agents && ! -e missing ]] || exit 1
@@ -67,12 +71,25 @@ fi
   cmp "$skill" "$HOME/.claude/skills/dx/SKILL.md"
   install_agent install --claude "$project" > local
   cmp "$skill" .claude/skills/dx/SKILL.md
+  install_agent install --copilot "$project" > copilot
+  cmp "$skill" .github/skills/dx/SKILL.md
+  [[ ! -e .copilot && ! -e $HOME/.github && ! -e $HOME/.copilot ]] || exit 1
+  install_agent install --copilot > again
+  grep -Fq 'up to date' again
+  install_agent install --global --copilot > personal
+  cmp "$skill" "$HOME/.copilot/skills/dx/SKILL.md"
+  [[ ! -e $HOME/.github ]] || exit 1
+  printf '%s\n' 'custom' >| "$HOME/.copilot/skills/dx/SKILL.md"
+  reject_agent 1 install --copilot --global
+  grep -Fxq 'custom' "$HOME/.copilot/skills/dx/SKILL.md"
   printf '%s\n' 'local edits' >| .agents/skills/dx/SKILL.md
   reject_agent 1 install
   grep -Fxq 'local edits' .agents/skills/dx/SKILL.md
   mkdir outside linked
   ln -s "$project/outside" linked/.agents
   reject_agent 1 install linked
+  ln -s "$project/outside" linked/.github
+  reject_agent 1 install --copilot linked
   [[ ! -e outside/skills ]] || exit 1
   mkdir -p nested/.agents/skills
   ln -s "$project/outside" nested/.agents/skills/dx
@@ -291,6 +308,9 @@ for part in out err status; do
 done
 for flag in -h --help; do
   cmp "$work/pages/skill$flag.out" "$work/pages/topic-skill.out"
+  help_contains "$work/pages/skill$flag.out" '--copilot --global'
+  help_contains "$work/pages/skill$flag.out" '.github/skills/dx/SKILL.md'
+  help_contains "$work/pages/skill$flag.out" '~/.copilot/skills/dx/SKILL.md'
   [[ ! -s $work/pages/skill$flag.err && $(cat "$work/pages/skill$flag.status") == 0 ]] || exit 1
 done
 help_contains "$work/pages/topic-build.out" 'build-import PATH_JSON SOURCE_JSON'

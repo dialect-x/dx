@@ -5,19 +5,20 @@ skill_usage() {
 }
 
 install_skill() (
-  local folder=.agents root target= part dir file
+  local folder=.agents root target= part dir file personal=no
   local source=$repo/plugins/dx-language/skills/dx/SKILL.md
   [[ ${1-} == install ]] || skill_usage
   shift
   while (( $# )); do
     case $1 in
-      --claude)
+      --claude|--copilot)
         [[ $folder == .agents ]] || skill_usage
-        folder=.claude ;;
+        folder=.${1#--} ;;
       --global)
         [[ -z $target ]] || skill_usage
         [[ ${HOME-} == /* ]] || { echo 'Expected an absolute HOME for --global.' >&2; exit 2; }
-        target=$HOME ;;
+        target=$HOME
+        personal=yes ;;
       -*|'') skill_usage ;;
       *)
         [[ -z $target ]] || skill_usage
@@ -25,6 +26,7 @@ install_skill() (
     esac
     shift
   done
+  if [[ $folder == .copilot && $personal == no ]]; then folder=.github; fi
   root=${target:-.}
   [[ -d $root ]] || { echo "Expected a project directory at $root" >&2; exit 1; }
   [[ -f $source && ! -L $source && -r $source ]] || { echo 'Missing bundled dX skill.' >&2; exit 1; }

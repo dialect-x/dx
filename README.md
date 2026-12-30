@@ -21,11 +21,14 @@ On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/f
 
 ## Coding agents
 
-Run one command from your project with dX v0.37.0 or later.
+Run one command from your project.
+The explicit Copilot option is available in a current checkout with `./dx`.
+For installed releases, check `dx help skill` first.
 
 | Agent | This project | All your projects |
 | --- | --- | --- |
-| Codex or GitHub Copilot | `dx skill install` | `dx skill install --global` |
+| Codex | `dx skill install` | `dx skill install --global` |
+| GitHub Copilot | `dx skill install --copilot` | `dx skill install --copilot --global` |
 | Claude Code | `dx skill install --claude` | `dx skill install --claude --global` |
 
 Start a new session and ask the agent to use the [dX skill](plugins/dx-language/skills/dx/SKILL.md) to write and run a test.

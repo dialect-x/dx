@@ -455,6 +455,8 @@ The [archive builder](../../tools/distribute.sh) uses the same file list.
 The archive also contains the [project skill](../../plugins/dx-language/skills/dx/SKILL.md) from the language plugin.
 [`dx skill install`](../guide/installation.md#copy-the-skill) copies it to `.agents/skills/dx/SKILL.md` in the chosen project or the current directory.
 Use `--global` to select the home directory or `--claude` to select `.claude` in either location.
+Use `--copilot` to select `.github` in a project or `.copilot` with `--global`.
+The two agent flags are mutually exclusive.
 The launcher requires an existing project root, rejects links below it and leaves existing skills untouched.
 
 The [published commands](../guide/installation.md#run-an-installed-example) share the loose script path.

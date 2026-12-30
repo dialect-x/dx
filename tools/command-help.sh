@@ -59,7 +59,7 @@ command_forms() {
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx example --list'
     'dx example NAME DIR'
-    'dx skill install [--claude] [--global | DIR]'
+    'dx skill install [--claude | --copilot] [--global | DIR]'
     'dx compose CLIENT.wasm --with PROVIDER.wasm [--with PROVIDER.wasm]... -o OUTPUT'
     'dx run --list-examples'
     'dx run [--compiler FILE.wasm] [GRANT ...] --example NAME [ARG ...]'
@@ -697,7 +697,9 @@ describe skill 'Install the bundled dX skill for a coding agent.' \
 'Run dx skill install in a project or give an existing project directory.
 Use --global to install for your user across projects.
 
-Codex and GitHub Copilot use .agents/skills/dx/SKILL.md.
+The default path for Codex is .agents/skills/dx/SKILL.md.
+Use --copilot for GitHub Copilot under .github/skills/dx/SKILL.md.
+With --copilot --global the path is ~/.copilot/skills/dx/SKILL.md.
 Use --claude for Claude Code under .claude/skills/dx/SKILL.md.
 Existing skills are left alone. No network access is needed.'
 describe upgrade 'Update a managed installation of dX.' \

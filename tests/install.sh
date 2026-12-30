@@ -436,6 +436,10 @@ dx skill install 'agent project'
 cmp "$repo/plugins/dx-language/skills/dx/SKILL.md" 'agent project/.agents/skills/dx/SKILL.md'
 dx skill install --claude --global
 cmp "$repo/plugins/dx-language/skills/dx/SKILL.md" "$HOME/.claude/skills/dx/SKILL.md"
+dx skill install --copilot 'agent project'
+dx skill install --copilot --global
+cmp "$repo/plugins/dx-language/skills/dx/SKILL.md" 'agent project/.github/skills/dx/SKILL.md'
+cmp "$repo/plugins/dx-language/skills/dx/SKILL.md" "$HOME/.copilot/skills/dx/SKILL.md"
 dx upgrade
 [[ $(readlink "$bin") == "$current" ]] || exit 1
 mkdir caller
