@@ -142,6 +142,7 @@ lib/test-output.wasm
 lib/test-record.wasm
 lib/test-wrapper.wasm
 lib/trace.wasm
+plugins/dx-language/skills/dx/SKILL.md
 support/vendor/frame/batch.dx
 support/vendor/frame/batch.test.dx
 support/vendor/frame/calibration.dx
@@ -219,6 +220,7 @@ tools/select.dx
 tools/selector-cache.dx
 tools/selector-command.dx
 tools/size.dx
+tools/skill.sh
 tools/source-batch.dx
 tools/stream.sh
 tools/tcp-host.h

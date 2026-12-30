@@ -20,7 +20,15 @@ On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/f
 
 ## Coding agents
 
-[Install the dX skill](docs/guide/installation.md#install-the-dx-skill) for Codex, Claude Code or GitHub Copilot CLI.
+Run one command from your project with dX v0.37.0 or a current checkout.
+
+| Agent | This project | All your projects |
+| --- | --- | --- |
+| Codex or GitHub Copilot | `dx skill install` | `dx skill install --global` |
+| Claude Code | `dx skill install --claude` | `dx skill install --claude --global` |
+
+Start a new session and ask the agent to use the [dX skill](plugins/dx-language/skills/dx/SKILL.md) to write and run a test.
+See [skill setup](docs/guide/installation.md#install-the-dx-skill) for file locations, other directories and plugin installation with earlier releases.
 
 ## Why dX
 

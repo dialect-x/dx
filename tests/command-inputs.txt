@@ -124,7 +124,7 @@ host/solver/provider.json provider
 host/viewport-browser.json component-imports provider
 host/viewport-native.json provider
 plugins/dx-language/plugin.json guide-examples
-plugins/dx-language/skills/dx/SKILL.md guide-examples
+plugins/dx-language/skills/dx/SKILL.md guide-examples offline-help
 releases/v0.15.0.md packed-view
 releases/v0.5.0.md lint
 support/check-docs.dx documentation
@@ -346,6 +346,7 @@ tools/release-example.dx checkout-portable component-contract lint packed-view
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
 tools/sexp-query.dx tree-query
+tools/skill.sh offline-help
 tools/test-report.bash completion
 tools/version.txt offline-help
 verify/array-law.dx array-law

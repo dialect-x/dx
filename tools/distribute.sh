@@ -17,6 +17,9 @@ work=$(scratch_directory distribute)
 trap 'wait; rm -rf -- "$work"' EXIT
 out=$work/dx-tools
 mkdir -p "$out"/{compiler,lib,std,tools/operation}
+skill=plugins/dx-language/skills/dx
+mkdir -p "$out/$skill"
+cp -- "$repo/$skill/SKILL.md" "$out/$skill/"
 cp -- "$1" "$out/lib/dx.wasm"
 cp -- "$repo"/{dx,install.sh,LICENSE,unicode-license.txt,AUTHORS.md} "$out/"
 cp -- "$repo"/compiler/{cache-record,test-import,test-output,test-record}.dx "$out/compiler/"
@@ -26,7 +29,7 @@ for file in "$repo"/std/*.dx; do
 done
 cp -- "${standard[@]}" "$out/std/"
 tools=(
-  fetch.sh version.txt example.sh examples.txt
+  fetch.sh version.txt example.sh examples.txt skill.sh
   host-import.dx locate.dx size.dx provider.dx provider-report.dx wit.dx wit-binding.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt

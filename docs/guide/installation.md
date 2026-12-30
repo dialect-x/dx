@@ -525,8 +525,34 @@ Install the native build host to use compile-time expressions in components.
 
 ## Install the dX skill
 
-The [dX skill](../../plugins/dx-language/skills/dx/SKILL.md) teaches a coding agent how to find library functions, preview structural edits and test changes in your project.
-It uses the dX command installed by the [quick installer](../../README.md#quick-install).
+The [dX skill](../../plugins/dx-language/skills/dx/SKILL.md) shows an agent how to find library functions, preview structural edits and test changes.
+Use `dx --version` in the agent's terminal to check that it can run the compiler.
+
+### Copy the skill
+
+With dX v0.37.0 or a current checkout, choose one scope for your agent.
+Run the project command from the project root or pass its directory as the last argument.
+From a compiler checkout use `./dx` in place of `dx`.
+
+| Agent | Just this project | All your projects |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) or [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) | `dx skill install` | `dx skill install --global` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `dx skill install --claude` | `dx skill install --claude --global` |
+
+For example, run `dx skill install ./demo` to add `demo/.agents/skills/dx/SKILL.md` to an existing project.
+Use `--claude` for `.claude/skills/dx/SKILL.md`.
+With `--global`, the same path starts at your home directory.
+The command only copies the bundled skill and works offline.
+It leaves an identical copy in place and refuses to overwrite an edited skill or install through linked skill directories.
+
+Start a new agent session and ask it to use the dX skill to write a small test and run `dx test`.
+Commit a project copy to share it with collaborators.
+After `dx upgrade`, rerun the same skill command to check your copy.
+If it differs, compare your changes with the bundled skill in a temporary project before replacing it.
+
+### Use a plugin
+
+The [language plugin](../../plugins/dx-language/plugin.json) provides the same skill and also works with older dX installations.
 Choose your client and run both commands in its row.
 
 | Client | Add the marketplace | Install the language plugin |

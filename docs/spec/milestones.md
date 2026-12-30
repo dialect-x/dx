@@ -694,7 +694,7 @@ Steer a ferry in an offline page, exchange recordings with Wasmtime and change t
 - Run the same ferry module in the browser and Wasmtime and compare every tick of both recordings.
   Exercise pause, manual takeover, save, import and rejection of a corrupted recording.
 - Build the [standalone applications](https://github.com/dialect-x/app) with an installed compiler and build dX without downloading those applications.
-- Open a terminal session with `dx`, keep piped input explicit and provide readable command help and installation diagnostics.
+- Open a terminal session with `dx`, keep piped input explicit and provide readable help, installation diagnostics and [agent skill setup](../guide/installation.md#install-the-dx-skill).
 - Ship an [editable application](../guide/installation.md#play-dusk-ferry) with its browser host, source dependencies and WIT files.
   Build the offline page and replay a recording without Node or Git after an upgrade from v0.36.0 on all three native platforms.
 

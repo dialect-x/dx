@@ -275,12 +275,21 @@ fi
 # For example, "dx search --help" searches for a literal string.
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
-    run|fmt|inspect|locate|fix) command_help help "$1"; exit ;;
+    run|fmt|inspect|locate|fix|skill) command_help help "$1"; exit ;;
     eval|check|build|select|test|deps|fetch|recover|size|example|compose) command_help direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       command_help inspection "$1"
       exit ;;
   esac
+fi
+if [[ ${1-} == skill ]]; then
+  if [[ $# == 3 && $2 == install && ( $3 == -h || $3 == --help ) ]]; then
+    command_help help skill
+  else
+    source "$repo/tools/skill.sh"
+    install_skill "${@:2}"
+  fi
+  exit
 fi
 if [[ ${1-} == example ]]; then
   source "$repo/tools/example.sh"

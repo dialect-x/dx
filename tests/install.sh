@@ -427,6 +427,11 @@ dx help --sexp std/array/map | grep -F '(member "std/array/map"'
 dx upgrade --help > upgrade-help
 grep -Fq 'dx upgrade' upgrade-help
 dx update --help | cmp - upgrade-help
+mkdir 'agent project'
+dx skill install 'agent project'
+cmp "$repo/plugins/dx-language/skills/dx/SKILL.md" 'agent project/.agents/skills/dx/SKILL.md'
+dx skill install --claude --global
+cmp "$repo/plugins/dx-language/skills/dx/SKILL.md" "$HOME/.claude/skills/dx/SKILL.md"
 dx upgrade
 [[ $(readlink "$bin") == "$current" ]] || exit 1
 mkdir caller

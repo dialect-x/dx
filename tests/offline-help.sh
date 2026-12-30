@@ -31,6 +31,53 @@ if ! $package; then
   PATH="$work/bin:$PATH" bash "$repo/tests/help-catalog.sh"
 fi
 
+# Installing agent instructions must work with no compiler, downloads or client binaries.
+(
+  export HOME="$work/agent home" DX_COMPILER=missing
+  project="$work/agent project"
+  mkdir "$HOME" "$project" "$work/skill-bin"
+  for tool in bash mkdir cat cmp; do
+    ln -s "$(type -P "$tool")" "$work/skill-bin/$tool"
+  done
+  skill=$repo/plugins/dx-language/skills/dx/SKILL.md
+  cd "$project"
+  install_agent() { PATH="$work/skill-bin" "$root/dx" skill "$@"; }
+  reject_agent() {
+    local expected=$1 status=0
+    shift
+    install_agent "$@" >| out 2>| err || status=$?
+    [[ $status == "$expected" && ! -s out && -s err ]] || exit 1
+  }
+  reject_agent 2
+  reject_agent 2 install --global .
+  reject_agent 2 install --unknown
+  reject_agent 2 install --global --global
+  reject_agent 1 install missing
+  [[ ! -e .agents && ! -e $HOME/.agents && ! -e missing ]] || exit 1
+  install_agent install > installed
+  cmp "$skill" .agents/skills/dx/SKILL.md
+  [[ ! -e $HOME/.agents && ! -e .claude ]] || exit 1
+  install_agent install "$project" > repeated
+  grep -Fq 'up to date' repeated
+  install_agent install --global > global
+  cmp "$skill" "$HOME/.agents/skills/dx/SKILL.md"
+  install_agent install --claude --global > user
+  cmp "$skill" "$HOME/.claude/skills/dx/SKILL.md"
+  install_agent install --claude "$project" > local
+  cmp "$skill" .claude/skills/dx/SKILL.md
+  printf '%s\n' 'local edits' >| .agents/skills/dx/SKILL.md
+  reject_agent 1 install
+  grep -Fxq 'local edits' .agents/skills/dx/SKILL.md
+  mkdir outside linked
+  ln -s "$project/outside" linked/.agents
+  reject_agent 1 install linked
+  [[ ! -e outside/skills ]] || exit 1
+  mkdir -p nested/.agents/skills
+  ln -s "$project/outside" nested/.agents/skills/dx
+  reject_agent 1 install nested
+  [[ ! -e outside/SKILL.md ]] || exit 1
+)
+
 # Compare complete options even when an argument continues on the next line.
 help_contains() {
   local contents
@@ -205,7 +252,7 @@ capture check check
 for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
-  for command in run fmt inspect locate fix upgrade; do
+  for command in run fmt inspect locate fix upgrade skill; do
     capture "$command$flag" "$command" "$flag"
   done
   for command in check build select test eval example compose fetch recover deps; do
@@ -238,6 +285,10 @@ for part in out err status; do
   cmp "$work/pages/update.$part" "$work/pages/upgrade.$part"
   cmp "$work/pages/update-help.$part" "$work/pages/topic-upgrade.$part"
   cmp "$work/pages/update-flag.$part" "$work/pages/topic-upgrade.$part"
+done
+for flag in -h --help; do
+  cmp "$work/pages/skill$flag.out" "$work/pages/topic-skill.out"
+  [[ ! -s $work/pages/skill$flag.err && $(cat "$work/pages/skill$flag.status") == 0 ]] || exit 1
 done
 help_contains "$work/pages/topic-build.out" 'build-import PATH_JSON SOURCE_JSON'
 shopt -u nocasematch
