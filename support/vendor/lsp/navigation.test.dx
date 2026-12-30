@@ -1,0 +1,52 @@
+(import document)
+(import navigation)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(fn span [(line i32/T)] document/Range
+  (new document/Range (new document/Position line 1) (new document/Position line 4)))
+
+(fn node [(uri text/T) (line i32/T)] navigation/Item
+  (new navigation/Item "sum" 12 (variant _ None) (variant _ None) uri (span line) (span line)
+    (variant _ Some (variant json/T String "cookie"))))
+
+(fn sites [] (array/T navigation/Site)
+  (array/literal _
+    (new navigation/Site (node "untitled:a" 4) (span 8))
+    (new navigation/Site (node "untitled:b" 4) (span 3))
+    (new navigation/Site (node "untitled:a" 1) (span 2))
+    (new navigation/Site (node "untitled:a" 4) (span 9))))
+
+(test "equal names at distinct declaration locations stay separate in both directions"
+  (and
+    (match (navigation/incoming (sites))
+      ((:array {from {uri "untitled:a" selectionRange {start {line 4}}}
+        fromRanges (:array {start {line 8}} {start {line 9}})}
+        {from {uri "untitled:b"}} {from {selectionRange {start {line 1}}}}) true)
+      (_ false))
+    (match (navigation/outgoing (sites))
+      ((:array {to {uri "untitled:a"} fromRanges (:array _ _)} {to {uri "untitled:b"}} _) true)
+      (_ false))))
+
+(test "the wire form retains hierarchy data and omits absent fields"
+  (let value (json/of (array/get (navigation/outgoing (sites)) 0))
+    (match (json/field value "to")
+      ((Some item)
+        (and
+          (option/is-none (json/field item "detail"))
+          (match ((json/decode navigation/Item) item)
+            ((Ok {data (Some (String "cookie")) name "sum"}) true)
+            (_ false))))
+      (_ false))))
+
+(test "references carry a precise declaration preference"
+  (let/* [
+    (query (new navigation/References (new document/Identifier "file:///main")
+      (new document/Position 0 3) (new navigation/Context false)))
+    (value (json/of query))]
+    (match ((json/decode navigation/References) value)
+      ((Ok {textDocument {uri uri} position {line 0 character 3} context {includeDeclaration false}})
+        (text/= uri "file:///main"))
+      (_ false))))

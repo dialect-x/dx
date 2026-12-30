@@ -1,0 +1,64 @@
+(import document)
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Pairs an LSP document URI with a half-open range.
+(export/struct Location [(uri text/T) (range document/Range)] :derive [json/Encode json/Decode])
+
+; Locates a definition or hover request within one document.
+(export/struct At [(textDocument document/Identifier) (position document/Position)] :derive [json/Encode json/Decode])
+
+; Controls whether the declaration appears among the returned references.
+(export/struct Context [(includeDeclaration bool/T)] :derive [json/Encode json/Decode])
+
+; Locates a reference search and carries the client's declaration preference.
+(export/struct References [(textDocument document/Identifier) (position document/Position) (context Context)]
+  :derive [json/Encode json/Decode])
+
+; Describes a call hierarchy item with its full extent and name selection.
+; Preserves optional tags, detail and opaque server data between requests.
+(export/struct Item [(name text/T) (kind i32/T) (tags (option/T (array/T i32/T)) :json/optional)
+  (detail (option/T text/T) :json/optional) (uri text/T) (range document/Range)
+  (selectionRange document/Range) (data (option/T json/T) :json/optional)]
+  :derive [json/Encode json/Decode])
+
+; Links the other end of a resolved call to one range in the caller.
+; Use a caller for incoming calls and a callee for outgoing calls.
+(export/struct Site [(item Item) (range document/Range)] :derive [json/Encode json/Decode])
+
+; Describes all calls from one caller into the selected item.
+(export/struct Incoming [(from Item) (fromRanges (array/T document/Range))] :derive [json/Encode json/Decode])
+
+; Describes all calls from the selected item to one callee.
+(export/struct Outgoing [(to Item) (fromRanges (array/T document/Range))] :derive [json/Encode json/Decode])
+
+(struct Group [(item Item) (ranges (vector/T document/Range))])
+
+(fn group [(sites (array/T Site))] (array/T Group)
+  (let/* [
+    (by-location ((map/create text/T Group)))
+    (ordered ((vector/create Group)))]
+    (do
+      (array/for-each sites (lambda [site]
+        (let/* [
+          (item (get site item))
+          (p (get (get item selectionRange) start))
+          (key (text/format (get item uri) ":" (get p line) ":" (get p character)))
+          (group (match (map/get by-location key)
+            ((Some existing) existing)
+            (_ (let fresh (new Group item (vector/create))
+              (do (map/put by-location key fresh) (vector/push ordered fresh) fresh)))))]
+          (vector/push (get group ranges) (get site range)))))
+      (array/of-vector ordered))))
+
+; Groups incoming call sites by caller URI and name position in first-seen order.
+(export/fn incoming [(sites (array/T Site))] (array/T Incoming)
+  (array/map (group sites) (lambda [item] (new Incoming (get item item) (array/of-vector (get item ranges))))))
+
+; Groups outgoing call sites by callee URI and name position while retaining every caller range.
+(export/fn outgoing [(sites (array/T Site))] (array/T Outgoing)
+  (array/map (group sites) (lambda [item] (new Outgoing (get item item) (array/of-vector (get item ranges))))))

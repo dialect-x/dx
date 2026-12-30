@@ -1,0 +1,137 @@
+{
+  "name": "dX",
+  "scopeName": "source.dx",
+  "patterns": [
+    {
+      "name": "comment.line.shebang.dx",
+      "match": "\\A#!.*$"
+    },
+    {
+      "name": "comment.line.semicolon.dx",
+      "match": ";.*$"
+    },
+    {
+      "name": "string.quoted.double.dx",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.dx",
+          "match": "\\\\(?:[\"\\\\/bfnrt]|u[\\da-fA-F]{4})"
+        },
+        {
+          "name": "invalid.illegal.escape.dx",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "match": "(\\()[\\s,]*((?:export/)?(?:import/)?fn)[\\s,]+(\\()?([^\\s,()\\[\\]{}\";]+)",
+      "captures": {
+        "1": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "2": {
+          "name": "storage.type.function.dx"
+        },
+        "3": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "4": {
+          "name": "entity.name.function.dx"
+        }
+      }
+    },
+    {
+      "match": "(\\()[\\s,]*((?:export/)?(?:struct(?:/opaque)?|enum(?:/opaque)?|trait|type/alias)|export/type)[\\s,]+(\\()?([^\\s,()\\[\\]{}\";]+)",
+      "captures": {
+        "1": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "2": {
+          "name": "storage.type.dx"
+        },
+        "3": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "4": {
+          "name": "entity.name.type.dx"
+        }
+      }
+    },
+    {
+      "match": "(\\()[\\s,]*(import)[\\s,]+(\\()?([^\\s,()\\[\\]{}\";]+)",
+      "captures": {
+        "1": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "2": {
+          "name": "keyword.control.import.dx"
+        },
+        "3": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "4": {
+          "name": "entity.name.namespace.dx"
+        }
+      }
+    },
+    {
+      "match": "(\\()[\\s,]*(if(?:/likely|/unlikely)?|match|do|let(?:/\\*)?|lambda|loop|recur|return|raise|try/result|try/option|new|with|get|set|variant|impl|namespace|export(?:/\\*)?|test|library|target)(?=$|[\\s,()\\[\\]{}\";])",
+      "captures": {
+        "1": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "2": {
+          "name": "keyword.control.dx"
+        }
+      }
+    },
+    {
+      "match": "(\\()[\\s,]*(\\|>|\\+|-|\\*|/|=|!=|<|>|<=|>=|!|and|or)(?=$|[\\s,()\\[\\]{}\";])",
+      "captures": {
+        "1": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "2": {
+          "name": "keyword.operator.dx"
+        }
+      }
+    },
+    {
+      "match": "(\\()[\\s,]*([^\\s,()\\[\\]{}\";:\\d][^\\s,()\\[\\]{}\";]*)(?=$|[\\s,()\\[\\]{}\";])",
+      "captures": {
+        "1": {
+          "name": "punctuation.section.parens.begin.dx"
+        },
+        "2": {
+          "name": "entity.name.function.call.dx"
+        }
+      }
+    },
+    {
+      "name": "constant.numeric.dx",
+      "match": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?(?=$|[\\s,()\\[\\]{}\";])"
+    },
+    {
+      "name": "constant.language.dx",
+      "match": "(?:true|false|null)(?=$|[\\s,()\\[\\]{}\";])"
+    },
+    {
+      "name": "constant.other.keyword.dx",
+      "match": ":[^\\s,()\\[\\]{}\";]+"
+    },
+    {
+      "name": "support.type.dx",
+      "match": "(?:[^\\s,()\\[\\]{}\";]+/)?[A-Z][^\\s,()\\[\\]{}\";]*|(?:arrayref|structref|funcref|non-null-funcref|exception|->)(?=$|[\\s,()\\[\\]{}\";])"
+    },
+    {
+      "name": "punctuation.section.brackets.dx",
+      "match": "[()\\[\\]{}]"
+    },
+    {
+      "name": "variable.other.dx",
+      "match": "[^\\s,()\\[\\]{}\";]+"
+    }
+  ]
+}

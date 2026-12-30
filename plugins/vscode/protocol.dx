@@ -1,0 +1,89 @@
+(import facts/call)
+(import lsp/document)
+(import lsp/navigation)
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/transfer)
+
+; Indexes an open LSP document without requiring a filesystem URI.
+(export/fn open [(uri text/T) (language text/T) (version i32/T) (content text/T)] document/Snapshot
+  (document/open (new document/Item uri language version content)))
+
+; Applies one complete notification or retains the caller's old snapshot on error.
+(export/fn change [(before document/Snapshot) (message text/T)] (result/T document/Snapshot text/T)
+  (let/* [
+    (raw (try/result (json/read message) :map-error (lambda [_] "expected JSON")))
+    (changes (try/result ((json/decode document/Changes) raw) :map-error (lambda [_] "invalid document change")))]
+    (result/map-error (document/update before changes) (lambda [why]
+      (match why
+        ((InvalidRange index) (text/format "invalid LSP edit at index " index))
+        ((StaleVersion) "stale LSP version")
+        ((WrongDocument) "wrong document URI"))))))
+
+; Returns the failure reason for an invalid document update.
+(export/fn failure [(reply (result/T document/Snapshot text/T))] text/T
+  (match reply ((Err reason) reason) (_ "")))
+
+; Retrieves the next revision after a successful update.
+(export/fn updated [(reply (result/T document/Snapshot text/T))] document/Snapshot
+  (match reply ((Ok next) next) (_ (trap))))
+
+; Returns the complete source after a sequence of LSP edits.
+(export/fn content [(file document/Snapshot)] text/T (get (document/item file) text))
+
+; Converts a zero-based UTF-16 position to an editor offset or returns minus one.
+(export/fn offset [(file document/Snapshot) (line i32/T) (character i32/T)] i32/T
+  (option/value-or (document/maybe-offset file (new document/Position line character)) -1))
+
+; Creates a table containing exactly the source snapshots supplied by the host.
+(export/fn sources [] (map/T text/T text/T) (map/create))
+
+; Records one file for validation of a checked call report.
+(export/fn put [(sources (map/T text/T text/T)) (file text/T) (content text/T)] unit/T
+  (map/put sources file content))
+
+; Captures the exact callee name span and the declaration it invokes.
+(struct Edge [(start i32/T) (end i32/T) (path text/T) (at i32/T)] :derive [json/Encode])
+
+(fn edge [(site call/Site)] (option/T Edge)
+  (match (get site target)
+    ((Direct declaration)
+      (let token (match (get (get site form) value)
+        ((Group _ (:array head :rest)) head)
+        (_ (get site form)))
+        (variant _ Some (new Edge (get token start) (get token end)
+          (get (get declaration file) path) (get (get declaration name) start)))))
+    (_ (variant _ None))))
+
+; Reads only direct calls whose checked report matches the supplied source revisions.
+(export/fn calls [(sources (map/T text/T text/T)) (report text/T)] (result/T text/T text/T)
+  (let data (try/result (call/try-parse sources report))
+    (result/map-error (json/write (array/filter-map (get data sites) edge))
+      (lambda [_] "cannot encode calls"))))
+
+; Groups checked calls using LSP declaration identities and source ranges.
+(export/fn hierarchy [(input text/T) (incoming bool/T)] (result/T text/T text/T)
+  (let/* [
+    (raw (try/result (json/read input) :map-error (lambda [_] "expected JSON")))
+    (sites (try/result ((json/decode (array/T navigation/Site)) raw) :map-error (lambda [_] "invalid call sites")))]
+    (result/map-error (if incoming (json/write (navigation/incoming sites)) (json/write (navigation/outgoing sites)))
+      (lambda [_] "cannot encode hierarchy"))))
+
+; Returns the reason a call report failed.
+(export/fn diagnostic [(reply (result/T text/T text/T))] text/T
+  (match reply ((Err why) why) (_ "")))
+
+; Retrieves a successful call report.
+(export/fn answer [(reply (result/T text/T text/T))] text/T
+  (match reply ((Ok value) value) (_ (trap))))
+
+(export "memory" (memory transfer/page)) ; Shares one page for protocol messages.
+(export "units" transfer/text-buffer) ; Reserves an input buffer.
+(export "copy-units" transfer/read-text) ; Copies one input page.
+(export "pack" transfer/seal-text) ; Seals the completed input.
+(export "length" transfer/unit-count) ; Counts result units.
+(export "copy-text" transfer/write-text) ; Copies one response page.

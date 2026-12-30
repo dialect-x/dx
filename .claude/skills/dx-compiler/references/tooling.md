@@ -8,3 +8,4 @@
 - [Source maps and runtime diagnostics](tooling/diagnostics.md)
 - [Test runner and codecs](tooling/testing.md)
 - [Command integration tests](tooling/commands.md)
+- [VS Code and standalone language server builds](../../../../plugins/vscode/README.md#build-from-source)

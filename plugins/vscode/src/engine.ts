@@ -1,0 +1,124 @@
+import {exchange, projectPath, type Ref} from './bridge'
+import {unpack} from './kit'
+import {protocol} from './document'
+import type {Assets, BufferInput, Details, Hit, Problem, Source, SymbolInfo, Target} from './protocol'
+
+interface Editor {
+  session(): Ref
+  standard(session: Ref, path: Ref, source: Ref): void
+  begin(session: Ref, path: Ref, source: Ref): Ref
+  supply(revision: Ref, path: Ref, found: boolean, content: Ref): void
+  prepare(revision: Ref): Ref
+  pending(revision: Ref): Ref
+  occurrences(input: Ref, name: Ref, definition: Ref): Ref
+  calls(input: Ref): Ref
+  check(input: Ref): Ref
+  symbols(content: Ref, published: boolean): Ref
+  members(revision: Ref, alias: Ref): Ref
+  details(input: Ref, offset: number): Ref
+  references(input: Ref, offset: number): Ref
+  local(input: Ref, offset: number): number
+  rename(input: Ref, offset: number, name: Ref): Ref
+  format(entry: Ref, source: Ref): Ref
+  repair(source: Ref): Ref
+  offset(source: Ref, line: number, column: number): number
+}
+
+type Read = (file: string) => Promise<Source>
+
+/** Hosts the dX compiler and LSP document adapter in the same isolated worker. */
+export function language(assets: Assets) {
+  const {api, pack, text, answer} = exchange<Editor>(assets.editor)
+  const decoder = new TextDecoder('utf-8', {fatal: true})
+  const standard = new Map<string, string>()
+  for (const [name, bytes] of unpack(assets.kit, assets.standard, false)) {
+    standard.set(name, decoder.decode(bytes))
+  }
+
+  const documents = protocol(assets.protocol, standard)
+  const session = api.session()
+  for (const [name, source] of standard) api.standard(session, pack(name), pack(source))
+
+  function symbols(source: string, published = false): SymbolInfo[] {
+    return JSON.parse(text(api.symbols(pack(source), published)))
+  }
+
+  async function prepare(input: BufferInput, read: Read) {
+    const revision = api.begin(session, pack(input.entry), pack(input.source))
+    const files = new Map([[input.entry, input.source]])
+    let remaining = 8 * 1024 * 1024 - input.source.length
+    let prepared: Ref
+    for (let attempts = 0; ; attempts++) {
+      prepared = api.prepare(revision)
+      const path = text(api.pending(revision))
+      if (!path) break
+      if (attempts >= 512) throw new Error('The dX project exceeds the 512 input limit')
+      const file = projectPath(path)
+      const reply = await read(file)
+      if ('content' in reply) {
+        remaining -= reply.content.length
+        if (remaining < 0) throw new Error('The dX project exceeds the source size limit')
+        files.set(file, reply.content)
+        api.supply(revision, pack(path), true, pack(reply.content))
+      } else {
+        api.supply(revision, pack(path), false, pack(reply.error))
+      }
+    }
+
+    function locate(location: string | null) {
+      const match = location?.match(/^(.+):(\d+):(\d+)$/)
+      if (!match) return
+      const [, path, row, column] = match
+      const content = path.startsWith('std/') ? standard.get(path) : files.get(projectPath(path))
+      if (content === undefined) return
+      const offset = api.offset(pack(content), Number(row), Number(column))
+      if (offset < 0) return
+      const target: Target = {
+        path, offset, line: Number(row) - 1,
+        character: offset - Math.max(content.lastIndexOf('\n', offset - 1), content.lastIndexOf('\r', offset - 1)) - 1
+      }
+      return {target, content}
+    }
+
+    function problem(): Problem | undefined {
+      const message = text(api.diagnostic(api.check(prepared)))
+      if (!message) return
+      const match = message.match(/^(.+?:\d+:\d+): ([\s\S]*)$/)
+      const target = match && locate(match[1])?.target
+      return target ? {message: match![2], target} : {message}
+    }
+
+    function details(at: number): Details {
+      const [info] = JSON.parse(answer(api.details(prepared, at)))
+      const found = locate(info.definition)
+      if (!found) return {type: info.type}
+      const {target, content} = found
+      const symbol = symbols(content, projectPath(target.path) !== input.entry)
+        .find(s => s.at <= target.offset && target.offset < s.to)
+      return {type: info.type, definition: info.definition, target, symbol}
+    }
+    return {
+      input, files, problem, details,
+      references: (at: number): Hit[] => JSON.parse(answer(api.references(prepared, at))),
+      occurrences: (name: string, definition: string): Hit[] =>
+        JSON.parse(answer(api.occurrences(prepared, pack(name), pack(definition)))),
+      calls: () => documents.calls(files, answer(api.calls(prepared))),
+      local: (at: number) => Boolean(api.local(prepared, at)),
+      rename: (at: number, name: string): {spans: [number, number][], replacement: string} =>
+        JSON.parse(answer(api.rename(prepared, at, pack(name)))),
+      members: (alias: string): SymbolInfo[] => JSON.parse(text(api.members(revision, pack(alias))))
+    }
+  }
+
+  return {
+    documents, prepare, standard, symbols,
+    format: (entry: string, content: string) => answer(api.format(pack(entry), pack(content))),
+    repair: (source: string) => text(api.repair(pack(source)))
+  }
+}
+
+/** Names one running editor and its incremental document store. */
+export type Language = ReturnType<typeof language>
+
+/** Represents the compiler state for one checked revision. */
+export type Prepared = Awaited<ReturnType<Language['prepare']>>

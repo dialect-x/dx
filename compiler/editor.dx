@@ -1,0 +1,173 @@
+(import adapter)
+(import editor-symbol)
+(import library)
+(import pipeline)
+(import position)
+(import rename :as edit)
+(import source)
+(import std/array)
+(import std/formatter)
+(import std/line-index)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/reader)
+(import std/result)
+(import std/text)
+(import std/transfer)
+
+; Holds shared standard sources and incremental compiler state for one open entry.
+(export/struct/opaque Session [(standard (map/T text/T text/T)) (cache source/Cache) (history pipeline/History)])
+
+; Tracks the requested sources for one immutable revision of an editor buffer.
+(export/struct/opaque Revision [(session Session) (entry text/T) (files (map/T text/T (result/T text/T text/T)))
+  (mut pending text/T) (mut graph (option/T source/Program))])
+
+; Creates a session without any filesystem access or host imports.
+(export/fn session [] Session
+  (new Session (map/create) (source/cache) (pipeline/history)))
+
+; Adds one bundled standard module before opening an entry.
+(export/fn standard [(session Session) (path text/T) (content text/T)] unit/T
+  (map/put (get session standard) path content))
+
+; Records a source or a read failure before retrying discovery.
+(export/fn supply [(revision Revision) (file text/T) (found bool/T) (content text/T)] unit/T
+  (map/put (get revision files) file (if found (variant _ Ok content) (variant _ Err content))))
+
+; Opens an unsaved buffer at a workspace-relative path.
+(export/fn begin [(session Session) (entry text/T) (content text/T)] Revision
+  (let revision (new Revision session entry (map/create) "" (variant _ None))
+    (do
+      (supply revision (source/local-path entry) true content)
+      revision)))
+
+; Returns the first unresolved project path or empty text when discovery has finished.
+(export/fn pending [(revision Revision)] text/T (get revision pending))
+
+(fn read [(revision Revision) (file text/T)] (result/T text/T text/T)
+  (if (text/starts-with file "std/")
+    (match (map/get (get (get revision session) standard) file)
+      ((Some content) (variant _ Ok content))
+      (_ (raise "unknown standard library module")))
+    (match (map/get (get revision files) file)
+      ((Some content) content)
+      (_ (do
+        (if (text/= (pending revision) "") (set revision pending file) ())
+        (raise "source not supplied"))))))
+
+(fn discover [(directory text/T) (load source/Loader)] (result/T (option/T library/Graph) text/T)
+  (match (apply load (source/local-path (path/resolve directory "lib.dx")))
+    ((Ok _)
+      (let locked (match (apply load (source/local-path (path/resolve directory "dx.lock")))
+        ((Ok value) (variant (option/T text/T) Some value))
+        (_ (variant _ None)))
+        (library/discover-root directory load locked ".")))
+    (_ (if (text/= directory ".") (variant _ Ok (variant _ None))
+      (discover (path/parent directory) load)))))
+
+; Resolves imports through the same manifest, lock and module loaders as the command.
+; Retries share parsed documents and retain a checked baseline only for complete revisions.
+(export/fn prepare [(revision Revision)] (result/T pipeline/Prepared text/T)
+  (let/* [
+    (_ (set revision pending ""))
+    (entry (get revision entry))
+    (session (get revision session))
+    (load (lambda [(file text/T)] (result/T text/T text/T) (read revision file)))
+    (project (try/result (discover (path/parent entry) load)))
+    (_ (if (text/= (pending revision) "") () (raise "waiting for project files")))
+    (owner (match project
+      ((Some graph) (match (library/module-name graph entry) ((Ok name) name) (_ "")))
+      (_ "")))
+    (input (try/result (source/load-entry entry load true (variant _ None)
+      (option/map project library/resolver) :reuse (variant _ Some (get session cache))
+      :entry-name owner :workspace-entry true) :map-error source/format-error))]
+    (do
+      (set revision graph (variant _ Some input))
+      (pipeline/prepare-edit (get session history) input "function" ""))))
+
+; Resolves the public members of an import alias against the selected library graph.
+(export/fn members [(revision Revision) (alias text/T)] text/T
+  (match (get revision graph)
+    ((Some graph)
+      (let/* [
+        (units (get graph units))
+        (entry (get (array/get units 0) body))]
+        (match (array/find-index (get entry imports) (lambda [binding] (text/= (get binding alias) alias)))
+          ((Some i)
+            (let name (get (array/get (get entry imports) i) target)
+              (match (array/find-index units (lambda [unit] (text/= (get (get unit body) owner) name)))
+                ((Some at) (editor-symbol/describe-source (get (get (array/get units at) source) text) true))
+                (_ "[]"))))
+          (_ "[]"))))
+    (_ "[]")))
+
+; Returns the type and definition for a zero-based UTF-16 cursor.
+(export/fn details [(input (result/T pipeline/Prepared text/T)) (at i32/T)] (result/T text/T text/T)
+  (adapter/query-details input (array/literal _ at)))
+
+; Checks written candidates in one pass and keeps only references to the requested definition.
+; Import aliases can change the spelling of the same function in each entry.
+(export/fn occurrences [(input (result/T pipeline/Prepared text/T)) (name text/T) (definition text/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (prepared (try/result input))
+    (graph (get prepared graph))
+    (suffix (text/format "/" name))
+    (forms (array/filter (get (get graph document) written) (lambda [form]
+      (match (get form value)
+        ((Symbol token) (or (text/= token name) (text/ends-with token suffix)))
+        (_ false)))))
+    (_ (if (= (array/length forms) 0) (return (variant _ Ok "[]")) ()))
+    (starts (array/map forms (lambda [form] (get form start))))
+    (answers (try/result (position/query-offsets graph (get prepared index) starts true :cache (get prepared positions))))
+    (hits (array/filter-indexed forms (lambda [i _]
+      (let answer (array/get answers i)
+        (and (! (text/= answer "")) (text/= (apply (get prepared locate) answer) definition))))))
+    (rows (array/map hits (lambda [form] (text/format "{\"start\":" (get form start) ",\"end\":" (get form end) "}"))))]
+    (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+
+; Lists checked call sites in the entry, including calls through immutable function aliases.
+(export/fn calls [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
+  (pipeline/calls (try/result input) false))
+
+; Checks whether the cursor resolves to a lexical binding in the entry.
+(export/fn local [(input (result/T pipeline/Prepared text/T)) (at i32/T)] bool/T
+  (match input
+    ((Ok prepared)
+      (match (pipeline/local-binders prepared (array/literal _ at))
+        ((Ok (:array binding)) (>= binding 0))
+        (_ false)))
+    (_ false)))
+
+; Reports only the validated replacement spans after checking capture in both directions.
+(export/fn rename [(input (result/T pipeline/Prepared text/T)) (at i32/T) (name text/T)] (result/T text/T text/T)
+  (let/* [
+    (before (try/result input))
+    (file (get (array/get (get (get before graph) units) 0) source))]
+    (edit/preview-prepared before (get file path) true (variant _ Offset at) name :edits true)))
+
+; Formats a complete buffer and leaves a syntax error at its original position.
+(export/fn format [(label text/T) (content text/T)] (result/T text/T text/T)
+  (result/map-error (formatter/try-format-file label content)
+    (lambda [error] (reader/diagnostic label content (get error offset) (get error message)))))
+
+; Proposes a validated delimiter repair without changing readable source.
+(export/fn repair [(content text/T)] text/T
+  (match (formatter/try-repair content) ((Ok fixed) fixed) (_ content)))
+
+; Maps compiler coordinates to editor offsets without splitting a Unicode scalar or CRLF.
+(export/fn offset [(content text/T) (line i32/T) (column i32/T)] i32/T
+  (option/value-or (line-index/maybe-offset (line-index/create content) line column) -1))
+
+(export "memory" (memory transfer/page)) ; Shares one bounded page with the host.
+(export "units" transfer/text-buffer) ; Reserves packed text for the host.
+(export "copy-units" transfer/read-text) ; Copies one input page.
+(export "pack" adapter/pack) ; Seals a well-formed UTF-16 string.
+(export "length" transfer/unit-count) ; Counts result units.
+(export "copy-text" transfer/write-text) ; Copies one output page.
+(export "symbols" editor-symbol/describe-source) ; Describes complete top-level declarations.
+(export "check" adapter/check) ; Checks a prepared revision.
+(export "references" adapter/references-offset) ; Lists references in the entry.
+(export "diagnostic" adapter/diagnostic) ; Reads a failure message.
+(export "answer" adapter/answer) ; Reads a successful reply.

@@ -1,0 +1,94 @@
+(import std/array)
+(import std/byte-array)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+; Distinguishes regular files from directories.
+(export/enum Kind (File) (Directory))
+
+; Retains the written path and half-open byte range of an entry's contents.
+; A name is metadata and does not grant access to any filesystem path.
+(export/struct Entry [(path text/T) (kind Kind) (start i32/T) (end i32/T)])
+
+; Identifies the first rejected header or byte using a zero-based offset.
+(export/struct Error [(offset i32/T) (message text/T)])
+
+(fn octal [(data byte-array/T) (at i32/T) (end i32/T) (n i32/T :default -1)
+  (done bool/T :default false)] (result/T i32/T Error)
+  (if (= at end)
+    (if (< n 0) (raise (new Error at "missing octal number")) (variant _ Ok n))
+    (let ch (byte-array/get data at)
+      (match ch
+        ((:or 0 32) (octal data (+ at 1) end n (or done (= ch 0) (>= n 0))))
+        ((:range 48 55) :when (and (! done) (<= n 268435455))
+          (octal data (+ at 1) end (+ (if (< n 0) 0 (* n 8)) (- ch 48))))
+        (_ (raise (new Error at "invalid or oversized octal number")))))))
+
+(fn checksum [(data byte-array/T) (at i32/T) (index i32/T) (sum i32/T)] i32/T
+  (if (= index 512) sum
+    (let byte (if (and (>= index 148) (< index 156)) 32 (byte-array/get data (+ at index)))
+      (checksum data at (+ index 1) (+ sum byte)))))
+
+(fn stop [(data byte-array/T) (at i32/T) (limit i32/T)] i32/T
+  (if (or (= at limit) (= (byte-array/get data at) 0)) at
+    (stop data (+ at 1) limit)))
+
+(fn field [(data byte-array/T) (at i32/T) (width i32/T)] (result/T text/T Error)
+  (result/map-error (utf8/decode-range data at (stop data at (+ at width)))
+    (lambda [offset] (new Error offset "invalid UTF-8 in tar header"))))
+
+(fn name [(data byte-array/T) (at i32/T)] (result/T text/T Error)
+  (let/* [
+    (magic (try/result (field data (+ at 257) 6)))
+    (prefix (match magic
+      ("ustar" (try/result (field data (+ at 345) 155)))
+      ("ustar " "")
+      (_ (raise (new Error at "expected a ustar header")))))
+    (leaf (try/result (field data at 100)))]
+    (if (text/= leaf "") (raise (new Error at "empty tar name"))
+      (variant _ Ok (if (text/= prefix "") leaf (text/format prefix "/" leaf))))))
+
+(fn zero [(data byte-array/T) (at i32/T) (end i32/T)] (result/T unit/T Error)
+  (if (= at end) (variant _ Ok ())
+    (if (= (byte-array/get data at) 0) (zero data (+ at 1) end)
+      (raise (new Error at "expected zero padding")))))
+
+(fn scan [(data byte-array/T) (at i32/T) (out (vector/T Entry)) (limit i32/T)]
+  (result/T (array/T Entry) Error)
+  (let/* [
+    (length (byte-array/length data))
+    (_ (if (< (- length at) 512) (raise (new Error at "truncated tar header")) ()))
+    (_ (if (!= (byte-array/get data at) 0) ()
+      (do
+        (if (or (< (- length at) 1024) (!= (i32/& length 511) 0))
+          (raise (new Error at "incomplete tar trailer")) ())
+        (try/result (zero data at length))
+        (return (variant _ Ok (array/of-vector out))))))
+    (_ (if (>= (vector/length out) limit) (raise (new Error at "entry limit exceeded")) ()))
+    (sum (try/result (octal data (+ at 148) (+ at 156))))
+    (_ (if (!= sum (checksum data at 0 0)) (raise (new Error at "incorrect tar header checksum")) ()))
+    (path (try/result (name data at)))
+    (size (try/result (octal data (+ at 124) (+ at 136))))
+    (kind (match (byte-array/get data (+ at 156))
+      ((:or 0 48) (variant Kind File))
+      (53 :when (= size 0) (variant _ Directory))
+      (_ (raise (new Error at "unsupported tar entry")))))
+    (start (+ at 512))
+    (padding (i32/& (- 0 size) 511))
+    (_ (if (> size (- (- length start) padding)) (raise (new Error start "truncated tar contents")) ()))
+    (end (+ start size))
+    (next (+ end padding))]
+    (do
+      (try/result (zero data end next))
+      (vector/push out (new Entry path kind start end))
+      (scan data next out limit))))
+
+; Indexes an uncompressed ustar buffer without copying file contents or extracting paths.
+; Accepts regular files and directories in archive order and retains duplicate paths.
+; @param limit Maximum number of entries, including directories.
+; @returns Every entry or the first error without a partial index.
+(export/fn read [(data byte-array/T) (limit i32/T)] (result/T (array/T Entry) Error)
+  (if (< limit 0) (raise (new Error 0 "negative entry limit"))
+    (scan data 0 (vector/create) limit)))

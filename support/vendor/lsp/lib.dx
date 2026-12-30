@@ -1,0 +1,2 @@
+; Provides transport-independent LSP document synchronization, references and call hierarchies.
+(library "lsp" (expose document navigation))

@@ -1,0 +1,90 @@
+import * as vscode from 'vscode'
+
+function check(value: unknown, reason: string): asserts value {
+  if (!value) throw new Error(reason)
+}
+
+async function until(test: () => boolean, message: string) {
+  for (let i = 0; i < 120; i++) {
+    if (test()) return
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  throw new Error(message)
+}
+
+/** Exercises actual VS Code provider commands in a fresh development profile. */
+export async function run() {
+  console.log('dX editor test host', typeof process === 'undefined' ? 'web' : 'node')
+  const extension = vscode.extensions.getExtension('dialect-x.dx')
+  check(extension, 'Expected the dX extension')
+  const root = vscode.workspace.workspaceFolders?.[0].uri
+  check(root, 'Expected the editor fixture folder')
+  const uri = (name: string) => vscode.Uri.joinPath(root, name)
+  const main = await vscode.workspace.openTextDocument(uri('main.dx'))
+  await vscode.window.showTextDocument(main)
+  await extension.activate()
+  check(main.languageId === 'dx', 'Missing language association')
+  const at = (text: string) => {
+    const index = main.getText().indexOf(text)
+    check(index >= 0, 'Missing editor fixture text ' + text)
+    return main.positionAt(index)
+  }
+  const execute = vscode.commands.executeCommand
+  const cursor = at('p/cost')
+  const hover = await execute<vscode.Hover[]>('vscode.executeHoverProvider', main.uri, cursor)
+  const docs = hover.flatMap(h => h.contents).map(c => typeof c === 'string' ? c : c.value).join(' ')
+  check(/Counts(?: |&nbsp;)cents/.test(docs), 'Missing imported documentation in ' + docs)
+  const definition = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', main.uri, cursor)
+  check(definition.length === 1 && definition[0].uri.path.endsWith('/price.dx') &&
+    definition[0].range.start.line === 1 && definition[0].range.start.character === 11, 'Wrong definition')
+  const references = await execute<vscode.Location[]>('vscode.executeReferenceProvider', main.uri, cursor)
+  check(references.some(ref => ref.uri.path.endsWith('/order.dx')), 'Missing unopened workspace reference')
+  check(!references.some(ref => ref.uri.path.endsWith('/other.dx')), 'Same-name declaration mixed into references')
+  const [cost] = await execute<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy', main.uri, cursor)
+  check(cost?.name === 'cost', 'Missing call hierarchy root')
+  const calls = await execute<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', cost)
+  check(calls.length === 2 && calls.some(call => call.from.name === 'amount' && call.fromRanges.length === 2) &&
+    calls.some(call => call.from.name === 'show'), 'Incorrect incoming call hierarchy')
+  const [amount] = await execute<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy', main.uri, at('amount'))
+  const outgoing = await execute<vscode.CallHierarchyOutgoingCall[]>('vscode.provideOutgoingCalls', amount)
+  check(outgoing.length === 1 && outgoing[0].to.name === 'cost' && outgoing[0].fromRanges.length === 2,
+    'Incorrect outgoing call hierarchy')
+  const result = await execute<vscode.CompletionList>('vscode.executeCompletionItemProvider', main.uri,
+    cursor.translate(0, 2), '/')
+  check(result.items.some(s => s.label === 'cost') && !result.items.some(s => s.label === 'hidden'),
+    'Completions leaked a private symbol or missed the public one')
+  const symbols = await execute<vscode.DocumentSymbol[]>('vscode.executeDocumentSymbolProvider', main.uri)
+  check(symbols.some(s => s.name === 'amount'), 'Missing outline')
+  const edit = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri, at('x i32'), 'value')
+  check(edit.get(main.uri).length === 3, 'Expected three checked replacements')
+  const format = await execute<vscode.TextEdit[]>('vscode.executeFormatDocumentProvider', main.uri,
+    {insertSpaces: true, tabSize: 2})
+  let formatted = main.getText()
+  for (const change of [...format].sort((a, b) => b.range.start.compareTo(a.range.start))) {
+    formatted = formatted.slice(0, main.offsetAt(change.range.start)) + change.newText +
+      formatted.slice(main.offsetAt(change.range.end))
+  }
+  check(formatted.includes('\n  (+ x x)'), 'Missing dX indentation')
+  const label = await vscode.workspace.openTextDocument(uri('label.dx'))
+  const trim = label.positionAt(label.getText().indexOf('text/trim') + 6)
+  const [standard] = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', label.uri, trim)
+  check(standard?.uri.scheme === 'dx-std', 'Expected a bundled standard definition')
+  const bundled = await vscode.workspace.openTextDocument(standard.uri)
+  check(bundled.getText(standard.range) === 'trim', 'Wrong standard name range')
+  const [rootCall] = await execute<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy',
+    bundled.uri, standard.range.start)
+  const cleaners = await execute<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', rootCall)
+  check(cleaners.some(call => call.from.name === 'clean' && call.from.uri.toString() === label.uri.toString()),
+    'Missing workspace caller of bundled declaration')
+  const price = await vscode.workspace.openTextDocument(uri('price.dx'))
+  const overlay = new vscode.WorkspaceEdit()
+  overlay.replace(price.uri, price.lineAt(1).range, '(export/fn cost [] bool/T true)')
+  check(await vscode.workspace.applyEdit(overlay), 'Expected the unsaved dependency edit to apply')
+  const problems = () => vscode.languages.getDiagnostics(main.uri).filter(d => d.source === 'dX')
+  await until(() => problems().some(d => d.message.includes('bool/T')), 'Missing dependent diagnostic')
+  const restore = new vscode.WorkspaceEdit()
+  restore.replace(price.uri, price.lineAt(1).range, '(export/fn cost [] i32/T 12)')
+  check(await vscode.workspace.applyEdit(restore), 'Expected corrected dependency to apply')
+  await until(() => !problems().length, 'Obsolete dependent diagnostic')
+  console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
+}

@@ -23,7 +23,9 @@ Run `./dx test support` from the checkout root.
 - [Documentation](vendor/documentation) reads signatures, Markdown and links.
 - [Frame](vendor/frame) encodes rectangles for a scene.
 - [HTML](vendor/html) renders escaped views.
+- [LSP](vendor/lsp) applies versioned document edits and groups call sites.
 - [Physics](vendor/physics) advances points under gravity.
+- [Tar](vendor/tar) indexes files and directories in release archives.
 - [Technical analysis](vendor/technical-analysis) groups market data and computes indicators.
 
 ## Sharing a vendored copy
@@ -76,7 +78,7 @@ diff -ru support/vendor "$work/vendor"
 
 For an update, edit `$work/pins/lib.dx` after the locked fetch and before staging.
 Independent package directories in one repository can use [different full commit IDs](../docs/spec/dependencies.md#resolving-dependencies).
-For example, updating `stable/graphics/frame` alone can leave the six other pins unchanged.
+For example, updating `stable/graphics/frame` alone can leave the other pins unchanged.
 Every request for the same package directory must agree on its commit, including sibling dependencies reached by path.
 
 Review the [candidate lock](../docs/spec/dependencies.md#preparing-a-candidate-lock) before changing the temporary lock.

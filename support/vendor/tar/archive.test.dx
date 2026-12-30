@@ -1,0 +1,78 @@
+(import archive)
+(import std/array)
+(import std/byte-array)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(fn put [(data byte-array/T) (at i32/T) (s text/T)] unit/T
+  (let bytes (match (utf8/encode s) ((Ok value) value) (_ (trap)))
+    (byte-array/copy data at bytes 0 (byte-array/length bytes))))
+
+(fn sample [(sum text/T :default "004316") (size text/T :default "00000000003")
+  (kind text/T :default "0")] byte-array/T
+  (let data (byte-array/repeat 0 2048)
+    (do
+      (put data 0 "hello")
+      (put data 124 size)
+      (put data 148 sum)
+      (put data 156 kind)
+      (put data 257 "ustar")
+      (put data 345 "src")
+      (put data 512 "hi\n")
+      data)))
+
+(test "a POSIX prefix qualifies the name and excludes alignment padding from the data"
+  (let data (sample)
+    (match (archive/read data 1)
+      ((Ok (:array {kind (File) path "src/hello" start at end end}))
+        (and (= at 512) (= end 515)
+          (match (utf8/decode-range data at end) ((Ok "hi\n") true) (_ false))))
+      (_ false))))
+
+(test "directories and duplicate names remain in source order"
+  (let/* [
+    (data (byte-array/repeat 0 3584))
+    (file (sample))]
+    (do
+      (put data 0 "folder/")
+      (put data 124 "00000000000")
+      (put data 148 "004077")
+      (put data 156 "5")
+      (put data 257 "ustar ")
+      (byte-array/copy data 512 file 0 1024)
+      (byte-array/copy data 1536 file 0 1024)
+      (and
+        (match (archive/read data 3)
+          ((Ok (:array {kind (Directory) path "folder/"} {path first} {path second}))
+            (text/= first second))
+          (_ false))
+        (result/is-err (archive/read data 2))))))
+
+(test "empty archives require two zero blocks and respect the entry budget"
+  (and
+    (match (archive/read (byte-array/repeat 0 1024) 0) ((Ok entries) (= (array/length entries) 0)) (_ false))
+    (result/is-err (archive/read (byte-array/repeat 0 1024) -1))
+    (result/is-err (archive/read (byte-array/repeat 0 512) 0))
+    (result/is-err (archive/read (byte-array/repeat 0 511) 0))
+    (result/is-err (archive/read (sample) 0))))
+
+(test "a bad checksum, a link and an oversized octal count reject the archive"
+  (and
+    (match (archive/read (sample "004315") 1) ((Err {message "incorrect tar header checksum"}) true) (_ false))
+    (match (archive/read (sample "004320" :kind "2") 1) ((Err {message "unsupported tar entry"}) true) (_ false))
+    (match (archive/read (sample "004430" "77777777777") 1)
+      ((Err {message "invalid or oversized octal number"}) true)
+      (_ false))))
+
+(test "truncated files and nonzero padding produce no partial index"
+  (let data (sample)
+    (and
+      (match (byte-array/slice data 0 514)
+        ((Some prefix) (match (archive/read prefix 1) ((Err {message "truncated tar contents"}) true) (_ false)))
+        (_ false))
+      (do (byte-array/set data 515 1) (result/is-err (archive/read data 1)))
+      (do
+        (byte-array/set data 515 0)
+        (byte-array/set data 1800 1)
+        (result/is-err (archive/read data 1))))))

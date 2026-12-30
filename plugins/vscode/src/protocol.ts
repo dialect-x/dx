@@ -1,0 +1,79 @@
+/** Carries one immutable editor buffer and its workspace revision. */
+export interface BufferInput {
+  uri: string
+  entry: string
+  stamp: number
+  source: string
+}
+
+/** Uses half-open UTF-16 ranges, including the name inside a declaration. */
+export interface SymbolInfo {
+  name: string
+  kind: string
+  signature: string
+  docs: string
+  start: number
+  end: number
+  at: number
+  to: number
+}
+
+/** Identifies a zero-based UTF-16 position in a loaded source. */
+export interface Target {
+  path: string
+  line: number
+  character: number
+  offset: number
+}
+
+/** Describes the compiler result at one token. */
+export interface Details {
+  definition?: string
+  type?: string
+  target?: Target
+  symbol?: SymbolInfo
+}
+
+/** Holds an entry reference and its resolved declaration. */
+export interface Hit {
+  start: number
+  end: number
+  definition: string
+}
+
+/** Links a compiler error to the input that caused it. */
+export interface Problem {
+  message: string
+  target?: Target
+}
+
+/** Supplies a verified release archive to the isolated compiler. */
+export interface ReleaseInput {
+  archive: Uint8Array<ArrayBuffer>
+  version: string
+}
+
+/** Supplies the extension's offline modules and standard library. */
+export interface Assets {
+  protocol: Uint8Array<ArrayBuffer>
+  editor: Uint8Array<ArrayBuffer>
+  kit: Uint8Array<ArrayBuffer>
+  standard: Uint8Array<ArrayBuffer>
+}
+
+/** Distinguishes a missing file from an empty source. */
+export type Source = {content: string} | {error: string}
+
+/** Carries one resolved invocation and its declaration offset. */
+export interface Edge {
+  start: number
+  end: number
+  path: string
+  at: number
+}
+
+/** Connects the protocol server to a trusted workspace or an editor's virtual filesystem. */
+export interface Files {
+  list(root: string): Promise<string[]>
+  read(root: string, path: string): Promise<Source>
+}

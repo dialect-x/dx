@@ -1,0 +1,80 @@
+import type {
+  CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, DidChangeTextDocumentParams,
+  Position, Range, TextDocumentItem
+} from 'vscode-languageserver'
+import {TextDocument} from 'vscode-languageserver-textdocument'
+import {exchange, type Ref} from './bridge'
+import type {Edge} from './protocol'
+
+interface Protocol {
+  open(uri: Ref, language: Ref, version: number, content: Ref): Ref
+  change(file: Ref, message: Ref): Ref
+  failure(reply: Ref): Ref
+  updated(reply: Ref): Ref
+  content(file: Ref): Ref
+  offset(file: Ref, line: number, character: number): number
+  sources(): Ref
+  put(sources: Ref, file: Ref, content: Ref): void
+  calls(sources: Ref, report: Ref): Ref
+  hierarchy(sites: Ref, incoming: boolean): Ref
+}
+
+/** Carries an editor snapshot and the matching index used by the protocol adapter. */
+export interface Buffer extends TextDocument {
+  snapshot: Ref
+}
+
+/** Describes a resolved call from the perspective of the current hierarchy request. */
+export interface Site {
+  item: CallHierarchyItem
+  range: Range
+}
+
+/** Adapts language-neutral versioned documents and call groups to the compiler's checked reports. */
+export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, string>) {
+  const {api, pack, text, answer} = exchange<Protocol>(bytes)
+  const packed = new Map<string, Ref>()
+  function buffer(uri: string, language: string, version: number, source: string, snapshot: Ref): Buffer {
+    return Object.assign(TextDocument.create(uri, language, version, source), {snapshot})
+  }
+
+  function open({uri, languageId, version, text}: TextDocumentItem) {
+    return buffer(uri, languageId, version, text, api.open(pack(uri), pack(languageId), version, pack(text)))
+  }
+
+  function change(before: Buffer, event: DidChangeTextDocumentParams) {
+    const reply = api.change(before.snapshot, pack(JSON.stringify(event)))
+    const error = text(api.failure(reply))
+    if (error) throw new Error(error)
+    const next = api.updated(reply)
+    return buffer(before.uri, before.languageId, event.textDocument.version, text(api.content(next)), next)
+  }
+
+  function offset(file: Buffer, position: Position) {
+    const at = api.offset(file.snapshot, position.line, position.character)
+    if (at < 0) throw new Error('Invalid dX editor position')
+    return at
+  }
+
+  function calls(files: Map<string, string>, report: string): Edge[] {
+    const sources = api.sources()
+    for (const [file, source] of files) {
+      api.put(sources, pack(file.startsWith('std/') ? './' + file : file), pack(source))
+    }
+    for (const [file, source] of standard) {
+      if (!report.includes(JSON.stringify(file))) continue
+      if (!packed.has(file)) packed.set(file, pack(source))
+      api.put(sources, pack(file), packed.get(file)!)
+    }
+    return JSON.parse(answer(api.calls(sources, pack(report))))
+  }
+
+  function incoming(sites: Site[]): CallHierarchyIncomingCall[] {
+    return JSON.parse(answer(api.hierarchy(pack(JSON.stringify(sites)), true)))
+  }
+
+  function outgoing(sites: Site[]): CallHierarchyOutgoingCall[] {
+    return JSON.parse(answer(api.hierarchy(pack(JSON.stringify(sites)), false)))
+  }
+  return {open, change, offset, calls, incoming, outgoing}
+}

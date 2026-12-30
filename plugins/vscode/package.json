@@ -1,0 +1,126 @@
+{
+  "name": "dx",
+  "displayName": "dX",
+  "publisher": "dialect-x",
+  "version": "0.1.0",
+  "description": "Edit dX with the self-hosted compiler, navigate definitions and build WebAssembly on desktop or the web.",
+  "license": "CC0-1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dialect-x/dx.git",
+    "directory": "plugins/vscode"
+  },
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Linters",
+    "Snippets"
+  ],
+  "main": "./dist/desktop.js",
+  "browser": "./dist/web.js",
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Checks the current buffer and bundled standard library only. Building and compiler downloads require trust."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "dx",
+        "aliases": [
+          "dX",
+          "dx"
+        ],
+        "extensions": [
+          ".dx"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dx",
+        "scopeName": "source.dx",
+        "path": "./syntaxes/dx.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "dx",
+        "path": "./snippets.json"
+      }
+    ],
+    "chatSkills": [
+      {
+        "path": "./skills/dx/SKILL.md"
+      }
+    ],
+    "commands": [
+      {
+        "command": "dx.installCompiler",
+        "category": "dX",
+        "title": "Install or Update Compiler",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dx.build",
+        "category": "dX",
+        "title": "Build Active File to WebAssembly",
+        "enablement": "isWorkspaceTrusted && editorLangId == dx"
+      },
+      {
+        "command": "dx.buildModule",
+        "category": "dX",
+        "title": "Build Active File as a WebAssembly Module",
+        "enablement": "isWorkspaceTrusted && editorLangId == dx"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "dx.build",
+          "when": "editorLangId == dx"
+        },
+        {
+          "command": "dx.buildModule",
+          "when": "editorLangId == dx"
+        }
+      ]
+    }
+  },
+  "files": [
+    "dist/*",
+    "skills/dx/SKILL.md",
+    "syntaxes/*",
+    "language-configuration.json",
+    "snippets.json",
+    "LICENSE",
+    "THIRD-PARTY.txt"
+  ],
+  "scripts": {
+    "build": "bash build.sh",
+    "check": "tsc --noEmit",
+    "test": "npm run check && npm run build && node --test tests/*.test.mjs",
+    "package": "npm test && vsce package --no-dependencies --out dx.vsix"
+  },
+  "devDependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "@types/node": "24.19.5",
+    "@types/vscode": "1.110.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vscode-jsonrpc": "10.0.2",
+    "vscode-languageclient": "12.0.0",
+    "vscode-languageserver": "11.0.2",
+    "vscode-languageserver-textdocument": "1.0.16",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1",
+    "vscode-uri": "3.1.0"
+  }
+}

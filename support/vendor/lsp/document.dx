@@ -1,0 +1,76 @@
+(import std/array)
+(import std/json)
+(import std/line-index)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/text-change)
+
+; Identifies a zero-based line and UTF-16 character offset.
+(export/struct Position [(line i32/T) (character i32/T)] :derive [json/Encode json/Decode])
+
+; Spans two positions in one document, excluding the end.
+(export/struct Range [(start Position) (end Position)] :derive [json/Encode json/Decode])
+
+; Names a text document without requiring a particular URI scheme.
+(export/struct Identifier [(uri text/T)] :derive [json/Encode json/Decode])
+
+; Associates a document URI with the version after a change.
+(export/struct Versioned [(uri text/T) (version i32/T)] :derive [json/Encode json/Decode])
+
+; Carries the full document sent at open time.
+(export/struct Item [(uri text/T) (languageId text/T) (version i32/T) (text text/T)]
+  :derive [json/Encode json/Decode])
+
+; Describes a full replacement or one incremental edit.
+; The range takes precedence over the deprecated rangeLength field.
+(export/struct Change [(range (option/T Range) :json/optional) (rangeLength (option/T i32/T) :json/optional) (text text/T)]
+  :derive [json/Encode json/Decode])
+
+; Represents the parameters of a textDocument/didChange notification.
+(export/struct Changes [(textDocument Versioned) (contentChanges (array/T Change))]
+  :derive [json/Encode json/Decode])
+
+; Identifies a wrong URI, an old version or the zero-based index of a rejected edit.
+(export/enum Error (WrongDocument) (StaleVersion) (InvalidRange i32/T))
+
+; Pairs a text document with a line index for the same revision.
+(export/struct/opaque Snapshot [(item Item) (lines line-index/T)])
+
+; Indexes a text document without changing its original line endings.
+(export/fn open [(item Item)] Snapshot (new Snapshot item (line-index/create (get item text))))
+
+; Returns the current version and source for this snapshot.
+(export/fn item [(snapshot Snapshot)] Item (get snapshot item))
+
+(fn point [(p Position)] line-index/Position (new line-index/Position (get p line) (get p character)))
+
+; Looks up a position on a character boundary, rejecting invalid lines and columns.
+(export/fn maybe-offset [(snapshot Snapshot) (position Position)] (option/T i32/T)
+  (line-index/maybe-utf16-offset (get snapshot lines) (point position)))
+
+; Maps an absolute UTF-16 offset to a position without bisecting a surrogate pair or CRLF.
+(export/fn maybe-position [(snapshot Snapshot) (at i32/T)] (option/T Position)
+  (if (line-index/is-editor-boundary (get (get snapshot item) text) at)
+    (let p (line-index/utf16-position (get snapshot lines) at)
+      (variant _ Some (new Position (get p line) (get p column))))
+    (variant _ None)))
+
+(fn edit [(change Change)] text-change/T
+  (match (get change range)
+    ((Some span) (variant _ Edit (point (get span start)) (point (get span end)) (get change text)))
+    (_ (variant _ Replace (get change text)))))
+
+; Applies edits in order to the matching document and returns a new indexed snapshot.
+; Versions must increase and may skip numbers.
+; A failed edit leaves the original document and index available to the caller.
+(export/fn update [(snapshot Snapshot) (changes Changes)] (result/T Snapshot Error)
+  (let/* [
+    (old (get snapshot item))
+    (id (get changes textDocument))
+    (_ (if (! (text/= (get old uri) (get id uri))) (raise (variant Error WrongDocument)) ()))
+    (_ (if (<= (get id version) (get old version)) (raise (variant Error StaleVersion)) ()))
+    (edits (array/map (get changes contentChanges) edit))
+    (source (try/result (text-change/try-apply (get old text) edits)
+      :map-error (lambda [index] (variant Error InvalidRange index))))]
+    (variant _ Ok (open (with old {version (get id version) text source})))))

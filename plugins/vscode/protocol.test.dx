@@ -1,0 +1,36 @@
+(import protocol)
+(import std/result)
+(import std/text)
+
+(test "the editor protocol applies a versioned change and rejects its replay"
+  (let/* [
+    (file (protocol/open "untitled:price" "dx" 1 "😀x"))
+    (message (text/format "{\"textDocument\":{\"uri\":\"untitled:price\",\"version\":2},"
+      "\"contentChanges\":[{\"range\":{\"start\":{\"line\":0,\"character\":2},"
+      "\"end\":{\"line\":0,\"character\":3}},\"text\":\"cost\"}]}"))
+    (reply (protocol/change file message))]
+    (and
+      (text/= (protocol/failure reply) "")
+      (= (protocol/offset file 0 1) -1)
+      (let next (protocol/updated reply)
+        (and
+          (text/= (protocol/content file) "😀x")
+          (text/= (protocol/content next) "😀cost")
+          (text/= (protocol/failure (protocol/change next message)) "stale LSP version"))))))
+
+(test "checked call edges point at the callee token and reject stale source"
+  (let/* [
+    (files (protocol/sources))
+    (source "(fn cost [] i32/T 42)\n(fn order [] i32/T (cost))\n")
+    ; Captures the report from dx calls on the original buffer.
+    (report (text/format "(calls 1 (file 0 \"order.dx\" "
+      "\"sha256:d83969f0032594e00fab355b7704c31215a59588ccd853a3d5d95c807e91138f\")"
+      " (decl 0 0 0 21 4 8) (call 0 41 47 (direct 0)))"))
+    (_ (protocol/put files "order.dx" source))
+    (reply (protocol/calls files report))]
+    (and
+      (result/is-ok reply)
+      (text/= (protocol/answer reply) "[{\"start\":42,\"end\":46,\"path\":\"order.dx\",\"at\":4}]")
+      (do
+        (protocol/put files "order.dx" (text/replace source "42" "43"))
+        (! (result/is-ok (protocol/calls files report)))))))

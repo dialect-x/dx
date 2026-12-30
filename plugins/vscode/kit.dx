@@ -1,0 +1,65 @@
+(import tar/archive)
+(import std/array)
+(import std/byte-array)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/transfer)
+(import std/vector)
+
+; Records byte ranges into an archive that the host keeps in memory.
+(export/struct/opaque Kit [(files (vector/T Entry)) (names (set/T text/T))])
+(struct Entry [(name text/T) (start i32/T) (end i32/T)])
+
+(fn keep [(path text/T) (release bool/T)] text/T
+  (if (and release (! (text/starts-with path "dx-tools/"))) ""
+    (let name (if release (text/slice-code-units path 9 (text/code-unit-length path)) path)
+      (if (and release (or (text/= name "lib/dx.wasm") (text/= name "tools/version.txt"))) name
+        (if (and (text/starts-with name "std/") (text/ends-with name ".dx")
+          (! (text/contains (text/slice-code-units name 4 (text/code-unit-length name)) "/"))
+          (! (text/contains name "\\"))) name "")))))
+
+(fn select-entry [(kit Kit) (item archive/Entry) (release bool/T)] (result/T unit/T text/T)
+  (let name (keep (get item path) release)
+    (do
+      (if (text/= name "") (return (variant _ Ok ())) ())
+      (match (get item kind) ((File) ()) (_ (raise "expected a regular file")))
+      (if (set/insert (get kit names) name) () (raise "duplicate compiler input"))
+      (vector/push (get kit files) (new Entry name (get item start) (get item end)))
+      (variant _ Ok ()))))
+
+; Selects only the compiler, version and standard modules from a verified tar stream.
+; No archive path is extracted to the filesystem.
+(export/fn inspect [(data byte-array/T) (release bool/T)] (result/T Kit text/T)
+  (let/* [
+    (files (try/result (archive/read data 8192) :map-error (lambda [error] (get error message))))
+    (kit (new Kit (vector/create) (set/create)))
+    (_ (try/result (array/try-for-each files (lambda [item] (select-entry kit item release)))))]
+    (if (and (set/contains (get kit names) "std/text.dx")
+      (or (! release) (and (set/contains (get kit names) "lib/dx.wasm")
+        (set/contains (get kit names) "tools/version.txt"))))
+      (variant _ Ok kit) (raise "incomplete dX compiler archive"))))
+
+; Describes a rejected archive or returns empty text on success.
+(export/fn error [(reply (result/T Kit text/T))] text/T
+  (match reply ((Err message) message) (_ "")))
+
+; Counts selected files in a successful inspection.
+(export/fn count [(reply (result/T Kit text/T))] i32/T
+  (match reply ((Ok kit) (vector/length (get kit files))) (_ 0)))
+
+(fn entry [(reply (result/T Kit text/T)) (index i32/T)] Entry
+  (match reply ((Ok kit) (vector/get (get kit files) index)) (_ (trap))))
+
+; Returns a selected path relative to the compiler root.
+(export/fn name [(reply (result/T Kit text/T)) (index i32/T)] text/T (get (entry reply index) name))
+; Returns the first byte of the selected file.
+(export/fn first-byte [(reply (result/T Kit text/T)) (index i32/T)] i32/T (get (entry reply index) start))
+; Returns the byte just after the selected file.
+(export/fn after-byte [(reply (result/T Kit text/T)) (index i32/T)] i32/T (get (entry reply index) end))
+
+(export "memory" (memory transfer/page)) ; Shares one transfer page.
+(export "buffer" transfer/byte-buffer) ; Allocates the archive input.
+(export "copy-input" transfer/read-bytes) ; Copies an archive page.
+(export "length" transfer/unit-count) ; Counts UTF-16 units in a response.
+(export "copy-text" transfer/write-text) ; Copies one response page.

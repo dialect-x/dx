@@ -1,5 +1,18 @@
 # Checking sessions and test execution
 
+## Overlapping editor requests
+
+When an editor caches a document across asynchronous reads, give a reviewer the read, invalidation and response paths together.
+Ask for one event order that could return a stale result and the smallest observable difference.
+Include alternate inputs such as a completion query on repaired text.
+
+Reproduce the result by blocking a later read, changing an earlier dependency and waiting for the server to acknowledge the new value before releasing the read.
+Check the obsolete value on the previous build, then require a content change error and a fresh result on the next request.
+The [worker tests](../../../../plugins/vscode/tests/runtime.test.mjs) exercise this without a timing threshold.
+
+For a packaged extension, place the test entry point inside the extracted extension and assert the actual host kind and the final test message.
+A successful wrapper exit can precede test execution.
+
 ## Unsaved tests and checked writes
 
 When testing an [unsaved dependency](../../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.

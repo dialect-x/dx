@@ -1,0 +1,2 @@
+; Reads regular files and directories from a tar archive in memory.
+(library "tar" (expose archive))

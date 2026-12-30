@@ -5,7 +5,9 @@
     "documentation": "documentation",
     "frame": "frame",
     "html": "html",
+    "lsp": "lsp",
     "physics": "physics",
+    "tar": "tar",
     "technical-analysis": "technical-analysis"
   },
   "libraries": {
@@ -83,6 +85,20 @@
       "dependencies": {},
       "directory": "stable/web/html"
     },
+    "lsp": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "470294d687911d467212d05e669dbb25d546c51f23308277fa7227d88e98c92e",
+      "digest": "3abbc6d250d4aa7c636f753adc626bf722efaf0b2fc7016d9695ba349cc96031",
+      "files": [
+        "document.dx",
+        "document.test.dx",
+        "lib.dx",
+        "navigation.dx",
+        "navigation.test.dx"
+      ],
+      "dependencies": {},
+      "directory": "incubator/protocol/lsp"
+    },
     "physics": {
       "repository": "https://github.com/dialect-x/pkg.git",
       "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
@@ -94,6 +110,18 @@
       ],
       "dependencies": {},
       "directory": "stable/simulation/physics"
+    },
+    "tar": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "470294d687911d467212d05e669dbb25d546c51f23308277fa7227d88e98c92e",
+      "digest": "da3d68ad96a99af82f50c9fdef9d021f4776e6f87c3b8285a1db46abb8af9c0a",
+      "files": [
+        "archive.dx",
+        "archive.test.dx",
+        "lib.dx"
+      ],
+      "dependencies": {},
+      "directory": "incubator/format/tar"
     },
     "technical-analysis": {
       "repository": "https://github.com/dialect-x/pkg.git",

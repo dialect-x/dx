@@ -1,0 +1,57 @@
+(import std/array)
+(import std/comment)
+(import std/declaration)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+(fn field [(s text/T) (item comment/Field)] text/T
+  (text/slice-code-units s (get item start) (get item end)))
+
+(fn documentation [(form comment/Declaration)] text/T
+  (match (get form leading)
+    ((Some block) (get block markdown))
+    (_ (match (get form tail) ((Some block) (get block markdown)) (_ "")))))
+
+(fn describe [(out (vector/T text/T)) (s text/T) (form comment/Declaration)
+  (name comment/Field) (fields (array/T comment/Field))] unit/T
+  (let/* [
+    (tag (declaration/exported-tag (field s (array/get fields 0))))
+    (signature (text/prefix-code-units (comment/compact-signature s fields) 512))]
+    (vector/push out (text/format "{\"kind\":" (json/quote tag)
+      ",\"name\":" (json/quote (field s name))
+      ",\"start\":" (get form start) ",\"end\":" (get form end)
+      ",\"at\":" (get name start) ",\"to\":" (get name end)
+      ",\"signature\":" (json/quote signature)
+      ",\"docs\":" (json/quote (documentation form)) "}"))))
+
+(fn local [(out (vector/T text/T)) (s text/T) (form comment/Declaration)] unit/T
+  (let fields (comment/fields s (get form start) :limit 4)
+    (match fields
+      ((:array head second :rest)
+        (let/* [
+          (tag (declaration/exported-tag (field s head)))
+          (name (match (comment/fields s (get second start) :limit 2)
+            ((:array first id) :when (text/= (field s first) "mut") id)
+            ((:array first :rest) first)
+            (_ second)))
+          (signature (match tag
+            ((:or "fn" "import/fn") fields)
+            ((:or "global" "type/alias" "import/global" "const")
+              (comment/fields s (get form start) :limit 3))
+            ((:or "struct" "struct/opaque" "enum" "enum/opaque" "trait" "namespace" "import" "test" "library" "target")
+              (array/literal _ head second))
+            (_ (return ()))))]
+          (describe out s form name signature)))
+      (_ ()))))
+
+; Lists declaration spans and documentation from the readable prefix of a buffer.
+; Public results use the compiler's visibility rules and omit bodies and opaque layouts.
+(export/fn describe-source [(s text/T) (public bool/T)] text/T
+  (let out ((vector/create text/T))
+    (do
+      (if public
+        (comment/for-each-public s (lambda [form name fields] (describe out s form name fields)))
+        (comment/for-each-declaration s (lambda [form] (local out s form))))
+      (text/format "[" (text/join (array/of-vector out) ",") "]"))))

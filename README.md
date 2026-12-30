@@ -19,6 +19,12 @@ On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/f
 
 ---
 
+## VS Code
+
+[Install the dX extension](plugins/vscode/README.md#install) for syntax highlighting, diagnostics, completion, go to definition and call hierarchy on desktop or the web.
+Editing works offline and the first Wasm build offers a separate compiler download.
+Other editors can [start the same language server over stdio](plugins/vscode/README.md#use-another-lsp-client).
+
 ## Coding agents
 
 Run one command from your project.
@@ -84,7 +90,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
   Run `dx help std` to browse offline or `dx help std/array/map` to inspect a function.
 - **[Structural tools](docs/guide/inspection.md#finding-and-editing-code)** for tracing references, looking up types and definitions, renaming symbols and repairing missing delimiters.
   Preview a patch and type-check it before writing.
-- **Editor support** with a [Tree-sitter grammar and highlighting queries](tree-sitter-dx) and a [resident checker](docs/guide/scripts.md#keep-a-checker-running).
+- **Editor support** with [VS Code and LSP](plugins/vscode/README.md), a [Tree-sitter grammar and highlighting queries](tree-sitter-dx) and a [resident checker](docs/guide/scripts.md#keep-a-checker-running).
   Use `dx check --stdio FILE` to inspect unsaved changes and reuse results while dependencies stay unchanged.
 - **[Tests](#writing-tests)** that run in source files or Markdown, including generated inputs and reproducible failures.
 - **[Self-hosting](docs/guide/compiler.md#bootstrap-the-standalone-compiler)** with a [compiler](compiler) and standard library written in dX.

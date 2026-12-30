@@ -1,0 +1,55 @@
+import {readFileSync, promises as fs} from 'node:fs'
+import {join} from 'node:path'
+import {parentPort} from 'node:worker_threads'
+import {createConnection, PortMessageReader, PortMessageWriter} from 'vscode-languageserver/node'
+import {URI} from 'vscode-uri'
+import {serve} from './server'
+import {inputPath, inputLimit, searchLimit, skipped} from './worker'
+import type {Files} from './protocol'
+
+function directory(root: string) {
+  const uri = URI.parse(root)
+  if (uri.scheme !== 'file' || uri.authority) throw new Error('Expected a local workspace folder')
+  return uri.fsPath
+}
+
+const files: Files = {
+  async read(root, name) {
+    try {
+      let path = directory(root)
+      for (const part of inputPath(name).split('/')) {
+        path = join(path, part)
+        const info = await fs.lstat(path)
+        if (info.isSymbolicLink()) return {error: 'cannot read a symbolic link'}
+        if (info.isFile() && info.size > inputLimit) return {error: 'source exceeds the editor size limit'}
+        if (!info.isFile() && !info.isDirectory()) return {error: 'expected a regular file'}
+      }
+      return {content: new TextDecoder('utf-8', {fatal: true}).decode(await fs.readFile(path))}
+    } catch (error) {
+      return {error: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'cannot read source'}
+    }
+  },
+  async list(root) {
+    const names: string[] = []
+    const visit = async (folder: string, prefix: string) => {
+      for (const item of await fs.readdir(folder, {withFileTypes: true})) {
+        if (item.isDirectory() && !skipped.includes(item.name)) {
+          await visit(join(folder, item.name), prefix + item.name + '/')
+        } else if (item.isFile() && item.name.endsWith('.dx')) {
+          names.push(prefix + item.name)
+          if (names.length > searchLimit) throw new Error('Open a smaller workspace to search dX callers')
+        }
+      }
+    }
+    await visit(directory(root), '')
+    return names.sort()
+  }
+}
+
+if (parentPort) {
+  serve(createConnection(new PortMessageReader(parentPort), new PortMessageWriter(parentPort)))
+} else {
+  const load = (file: string) => Uint8Array.from(readFileSync(join(__dirname, file)))
+  const assets = {editor: load('editor.wasm'), kit: load('kit.wasm'), protocol: load('protocol.wasm'), standard: load('std.tar')}
+  serve(createConnection(process.stdin, process.stdout), {files, assets})
+}

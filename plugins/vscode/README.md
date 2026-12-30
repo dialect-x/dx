@@ -1,0 +1,105 @@
+# dX for VS Code
+
+Open a `.dx` file to get syntax highlighting, snippets and compiler diagnostics.
+The extension runs its own dX language server in a worker on desktop and on the web.
+It includes the editor compiler, standard library and [Copilot skill](https://github.com/dialect-x/dx/blob/main/plugins/dx-language/skills/dx/SKILL.md).
+Editing requires no download, shell command or local Wasmtime installation.
+
+## Install
+
+Download the `dx-vscode` artifact from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml) and unzip it.
+In VS Code, run **Extensions: Install from VSIX…** and choose `dx.vsix`.
+You can also run this in a terminal.
+
+```sh
+code --install-extension dx.vsix
+```
+
+Open a trusted workspace folder to resolve imports, including unsaved dX files and library projects with `lib.dx` and `dx.lock`.
+In Restricted Mode you can edit a single buffer and use the bundled standard library.
+The extension does not fetch project dependencies.
+
+## Navigate code
+
+Open the folder containing these two files.
+Save this declaration in `price.dx`.
+
+```dx
+; Counts the price in cents.
+(export/fn cost [] i32/T 12)
+```
+
+Save the caller in `order.dx`.
+
+```dx
+(import price :as p)
+
+(export/fn total [] i32/T
+  (+ (p/cost) (p/cost)))
+```
+
+- Hover over `p/cost` to see its signature, type and documentation.
+- Use **Go to Definition** to open `price.dx` or follow a standard import into the bundled source.
+- Use **Find All References** to see checked references throughout the folder.
+  **Show Call Hierarchy** groups calls by caller or callee and retains both ranges in `total`.
+  Calls through a known immutable alias can be resolved while dynamically chosen functions remain indirect.
+- Type `p/` for public members or open the document outline to see local declarations.
+- Use **Rename Symbol** on a local binding.
+  The compiler refuses a rename that changes what a reference means.
+- Use **Format Document** for dX indentation.
+  A quick fix can insert missing delimiters when the dX reader accepts the repair.
+
+Workspace searches consider checkable `.dx` files, including unopened callers.
+They skip `.git`, `.local`, `node_modules`, `_build` and `target`.
+Open a smaller folder if a search exceeds 8,192 files.
+A file with unresolved imports or type errors can be missing from results.
+
+## Build WebAssembly
+
+Run **dX: Build Active File as a WebAssembly Module** on `order.dx`.
+For a command with `(fn main [] unit/T ...)`, use **dX: Build Active File to WebAssembly**.
+Choose a `.wasm` destination after the build succeeds.
+
+The first build asks to download the latest stable dX release from GitHub.
+You can decline and continue editing.
+If a browser blocks the download, save `dx-tools.tar.gz` from the [latest release](https://github.com/dialect-x/dx/releases/latest) and use **Choose Archive**.
+Both options read GitHub release metadata, verify the size and SHA-256 digest and run a trial build before switching versions.
+Builds run the release compiler in memory against the supplied sources and its matching standard library.
+No generated user program runs inside the editor.
+
+Use **dX: Install or Update Compiler** to update this private copy.
+The editor compiler updates with the extension and can differ from the selected release.
+The [terminal installer](https://github.com/dialect-x/dx/blob/main/docs/guide/installation.md) and `dx upgrade` manage the CLI separately.
+The Copilot skill explains how to use that CLI.
+
+## Use another LSP client
+
+The `dx-lsp` build artifact contains the same language server for other editors.
+Extract it and configure your client's language ID as `dx` and file pattern as `*.dx`.
+Run the following command with Node.js 26, substituting the absolute path to the extracted server.
+
+```sh
+node /path/to/dist/server.js --stdio
+```
+
+Keep `editor.wasm`, `protocol.wasm`, `kit.wasm` and `std.tar` beside `server.js`.
+Supply a workspace folder or root URI for project navigation.
+The server uses UTF-16 positions and supports full and incremental document changes.
+Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
+The standalone server provides language features only.
+
+## Build from source
+
+Use Bash, tar, Node.js 26 and [the dX checkout prerequisites](https://github.com/dialect-x/dx/blob/main/docs/guide/compiler.md#bootstrap-the-standalone-compiler).
+Run `tools/seed.sh` from the repository root if `lib/dx.wasm` is absent.
+Then run the following commands.
+
+```sh
+cd plugins/vscode
+npm ci --ignore-scripts
+npm run package
+```
+
+The package script builds the Wasm modules, bundles both extension hosts, runs the grammar, LSP and compiler tests and creates `dx.vsix`.
+For the real editor tests, set `CODE_BIN` to the VS Code executable inside the application, set `DX_VSIX` to the absolute path to the package and run `bash tests/editor.sh` and `bash tests/editor.sh web` with a display.
+Each test uses a temporary profile.

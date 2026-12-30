@@ -1,0 +1,63 @@
+(import document)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(fn source [] document/Snapshot
+  (document/open (new document/Item "file:///input" "demo" 3 "😀x\r\ny")))
+
+(fn at [(line i32/T) (character i32/T)] document/Position (new document/Position line character))
+
+(fn splice [(line i32/T) (start i32/T) (end i32/T) (value text/T)] document/Change
+  (new document/Change (variant _ Some (new document/Range (at line start) (at line end))) (variant _ None) value))
+
+(fn request [(changes (array/T document/Change)) (version i32/T :default 5) (uri text/T :default "file:///input")]
+  document/Changes
+  (new document/Changes (new document/Versioned uri version) changes))
+
+(test "absolute offsets and zero-based UTF-16 positions reject split characters and line endings"
+  (let file (source)
+    (and
+      (match (document/maybe-position file 5) ((Some {line 1 character 0}) true) (_ false))
+      (match (document/maybe-offset file (at 0 2)) ((Some 2) true) (_ false))
+      (match (document/maybe-position file 6) ((Some {line 1 character 1}) true) (_ false))
+      (option/is-none (document/maybe-position file -1))
+      (option/is-none (document/maybe-position file 1))
+      (option/is-none (document/maybe-position file 4))
+      (option/is-none (document/maybe-position file 7))
+      (option/is-none (document/maybe-offset file (at 0 1)))
+      (option/is-none (document/maybe-offset file (at 1 2))))))
+
+(test "a JSON notification can replace the document and then edit its new lines"
+  (let/* [
+    (raw (text/format "{\"textDocument\":{\"uri\":\"file:///input\",\"version\":8},\"contentChanges\":["
+      "{\"text\":\"a\\nb\"},{\"range\":{\"start\":{\"line\":1,\"character\":0},"
+      "\"end\":{\"line\":1,\"character\":1}},\"rangeLength\":1,\"text\":\"two\"}]}"))
+    (data (match (json/read raw) ((Ok json) json) (_ (trap))))
+    (changes (match ((json/decode document/Changes) data) ((Ok decoded) decoded) (_ (trap))))]
+    (match (document/update (source) changes)
+      ((Ok revised)
+        (match (document/item revised) ({text "a\ntwo" version 8 languageId "demo"} true) (_ false)))
+      (_ false))))
+
+(test "failure in a later range leaves the old revision usable"
+  (let/* [
+    (file (source))
+    (first (splice 1 0 1 "new"))
+    (bad (splice 0 1 2 "?"))
+    (next (request (array/literal _ first)))]
+    (and
+      (match (document/update file (request (array/literal _ first bad)))
+        ((Err (InvalidRange 1)) true) (_ false))
+      (text/= (get (document/item file) text) "😀x\r\ny")
+      (match (document/update file next)
+        ((Ok revised) (text/= (get (document/item revised) text) "😀x\r\nnew"))
+        (_ false)))))
+
+(test "a change names the current document and advances its version"
+  (let edits (array/literal _ (splice 1 0 1 ""))
+    (and
+      (match (document/update (source) (request edits :uri "file:///other")) ((Err (WrongDocument)) true) (_ false))
+      (match (document/update (source) (request edits 3)) ((Err (StaleVersion)) true) (_ false))
+      (match (document/update (source) (request edits 2)) ((Err (StaleVersion)) true) (_ false)))))

@@ -524,6 +524,13 @@ An editable library and its caller can [share one Git pin](../../.claude/skills/
 With wasm-tools, [component targets](../spec/components.md) support checks, builds and provider reports without Node.
 Install the native build host to use compile-time expressions in components.
 
+## Set up an editor
+
+The [VS Code extension](../../plugins/vscode/README.md#install) includes an offline language server, a grammar and the dX skill for GitHub Copilot.
+Use **dX: Install or Update Compiler** to change the optional compiler for editor builds.
+Use `dx upgrade` for the separate terminal command.
+Other editors can [run the server over stdio](../../plugins/vscode/README.md#use-another-lsp-client).
+
 ## Install the dX skill
 
 The [dX skill](../../plugins/dx-language/skills/dx/SKILL.md) shows an agent how to find library functions, preview structural edits and test changes.
