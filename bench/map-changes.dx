@@ -1,0 +1,58 @@
+(import sample)
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/text)
+
+(type/alias Index (map/T text/T i32/T))
+
+(fn index-range [(first i32/T) (count i32/T) (updated bool/T)] Index
+  (let items ((map/create text/T i32/T))
+    (do
+      (iter/for-each (iter/range first (+ first count)) (lambda [i]
+        (map/put items (text/format "member-" i) (if updated (+ i 1) i))))
+      items)))
+
+(struct Member [(name text/T) (before (option/T i32/T)) (after (option/T i32/T))] :derive [equal/Eq])
+
+; Models the previous report calculation with a sorted union and two lookups per key.
+(fn reference [(left Index) (right Index)] (array/T Member)
+  (array/filter-map (map/keys (map/union left right)) (lambda [key]
+    (let/* [
+      (before (map/get left key))
+      (after (map/get right key))]
+      (if (equal/same before after) (variant option/T None)
+        (variant _ Some (new Member key before after)))))))
+
+(fn collect [(left Index) (right Index)] (array/T Member)
+  (array/map (map/changes left right) (lambda [{:key :before :after}] (new Member key before after))))
+
+(fn workload [(name text/T) (rounds i32/T) (size i32/T) (start i32/T) (count i32/T)
+  (updated bool/T :default false)] sample/Workload
+  (new sample/Workload name
+    (lambda [label]
+      (let/* [
+        (left (index-range 0 size false))
+        (right (index-range start count updated))
+        (expected (reference left right))]
+        (do
+          (if (equal/same expected (collect left right)) () (trap))
+          (sample/measure-sum label rounds (array/length expected)
+            (lambda [] (array/length (collect left right)))))))))
+
+; Times change reports on overlapping and disjoint maps.
+(fn main [] unit/T
+  (sample/run "map changes" (array/literal sample/Workload
+    (workload "empty" 2048 0 0 0)
+    (workload "field" 1024 4 0 4)
+    (workload "shift-four" 1024 4 1 4)
+    (workload "same" 64 64 0 64)
+    (workload "shift" 64 64 1 64)
+    (workload "half" 32 64 32 64)
+    (workload "disjoint" 32 64 64 64)
+    (workload "updates" 64 64 0 64 true)
+    (workload "added" 64 0 0 64)
+    (workload "large" 2 1024 0 1024)
+    (workload "large-shift" 2 1024 1 1024))))

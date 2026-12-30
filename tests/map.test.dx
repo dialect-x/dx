@@ -8,6 +8,9 @@
 (import std/hash)
 (import std/vector)
 (import std/bool)
+(import std/option)
+(import std/order)
+(import std/pair)
 (import std/gen)
 
 (struct Payload [(value i32/T)])
@@ -150,9 +153,71 @@
         (= (map/size table) 5)
         (match (map/keys table) ((:array 16 48 80 96 112) true) (_ false))))))
 
-(struct Key [(id i32/T)] :derive [equal/Eq])
+(struct Key [(id i32/T)] :derive [equal/Eq order/Ord])
 (fn collide [(_ Key)] i32/T 0)
 (impl hash/Hash Key (hash collide))
+
+(test "map changes keep the left key and distinguish null values from absent entries"
+  (let/* [
+    (left ((map/create Key (Nullable Payload))))
+    (right ((map/create Key (Nullable Payload))))
+    (old (new Key 9))
+    (added (new Key 5))
+    (value (new Payload 4))
+    (_ (map/put left old (ref/nullable value)))
+    (_ (map/put left (new Key 1) (ref/null Payload)))
+    (_ (map/put left (new Key 7) (ref/nullable (new Payload 3))))
+    (_ (map/put right (new Key 7) (ref/nullable (new Payload 3))))
+    (_ (map/put right (new Key 9) (ref/null Payload)))
+    (_ (map/put right added (ref/null Payload)))
+    (items (map/changes left right))]
+    (and
+      (map/remove left old)
+      (map/remove right added)
+      (match items
+        ((:array {key {id 1} before (Some null) after (None)}
+          {key a before (None) after (Some null)}
+          {key b before (Some (non-null prior)) after (Some null)})
+          (and (ref/same a added) (ref/same b old) (ref/same prior value)))
+        (_ false)))))
+
+; Each byte chooses a key in its low five bits and a value or deletion in its high bits.
+(fn replay [(codes (array/T i32/T))]
+  (pair/T (map/T Key i32/T) (array/T (option/T i32/T)))
+  (let/* [
+    (table ((map/create Key i32/T)))
+    (slots (array/repeat (variant (option/T i32/T) None) 32))]
+    (do
+      (array/for-each codes (lambda [code]
+        (let/* [
+          (id (i32/& code 31))
+          (key (new Key id))
+          (value (i32/>>> code 5))]
+          (if (= value 0)
+            (do (map/remove table key) (array/set slots id (variant _ None)))
+            (do (map/put table key value) (array/set slots id (variant _ Some value)))))))
+      (pair/make table slots))))
+
+(test "sorted map changes agree with independent slots after colliding updates and removals" [seed]
+  (let/* [
+    (draw (gen/array (gen/integer 0 255) 96))
+    ([xs ys] (gen/sample (gen/both draw draw) seed))
+    ([a left] (replay xs))
+    ([b right] (replay ys))
+    (items (map/changes a b))
+    (ids (array/filter (array/init 32 (lambda [i] i))
+      (lambda [i] (! (equal/same (array/get left i) (array/get right i))))))]
+    (and
+      (= (array/length (map/changes a a)) 0)
+      (= (array/length items) (array/length ids))
+      (iter/all (iter/range 0 (array/length ids)) (lambda [i]
+        (let/* [
+          (id (array/get ids i))
+          ({:key :before :after} (array/get items i))]
+          (and
+            (= (get key id) id)
+            (equal/same before (array/get left id))
+            (equal/same after (array/get right id)))))))))
 
 (fn key-set [(xs (array/T i32/T))] (set/T Key)
   (let s ((set/create Key))
