@@ -191,6 +191,8 @@ expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory"
   invoke 2 help --library .consumer --dependency ui --candidate
   invoke 2 help --library .consumer --dependency ui --candidate missing --workspace .
   expect_text "$stderr" 'readable --candidate file'
+  invoke 2 help --library .consumer --dependency ui --candidate "$checks" --workspace .
+  expect_text "$stderr" 'readable lib.dx in the --candidate directory'
   invoke 2 help --library .consumer --dependency ui --candidate - --workspace .
   expect_text "$stderr" 'candidate lock'
   deps 2 "${granted[@]}" --wit --candidate
@@ -388,7 +390,7 @@ expect_text "$stderr" 'baseline dx.lock: invalid UTF-8 at byte 1'
 deps 1 "${compiler[@]}" --compare-lock "$checks/long lock" --candidate "$checks/invalid" --min-age 48h --as-of "$at" --observations "$history"
 expect_text "$stderr" 'candidate dx.lock: invalid UTF-8 at byte 1'
 deps 1 "${compiler[@]}" --compare-lock "$baseline" --candidate "$checks"
-expect_text "$stderr" 'readable --candidate file'
+expect_text "$stderr" 'readable lib.dx in the --candidate directory'
 deps 2 "${compiler[@]}" --compare-lock - --candidate -
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate - --min-age 1h --as-of "$at" --observations -
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate

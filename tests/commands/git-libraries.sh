@@ -382,10 +382,15 @@ PY
   cp lib.dx "$proposal/lib.dx"
   plan "$first"
   reject 'missing dx.lock' check --candidate "$proposal" "$entry"
+  reject 'missing dx.lock' deps --compare-lock dx.lock --candidate "$proposal"
+  cmp /dev/null ../out
+  if grep -Fq 'run dx fetch' ../err; then exit 1; fi
   ln -s "../second-$format" "$proposal/dx.lock"
   reject 'Expected a readable dx.lock' test --list --candidate "$proposal" "$page"
   rm "$proposal/dx.lock"
   cp "../second-$format" "$proposal/dx.lock"
+  check 0 deps --json --compare-lock - --candidate "$proposal" --api < dx.lock
+  cmp ../api-review ../out
   check 0 check --candidate "$proposal" "$entry"
   check 0 test --list --candidate "$proposal" "$page"
   cmp ../proposed-list ../out

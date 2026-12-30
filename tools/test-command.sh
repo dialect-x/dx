@@ -149,7 +149,7 @@ test_request() {
         unsaved=page
         input_page=1
       fi
-      readable_candidate "$test_candidate" --proposal || exit 1
+      readable_candidate "$test_candidate" || exit 1
     fi
   elif (( resident )); then
     [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage

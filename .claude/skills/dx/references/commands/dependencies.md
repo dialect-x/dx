@@ -111,6 +111,10 @@ To [leave ordinary builds on the accepted graph](../../../../../docs/spec/depend
 Compare requests and Git access offline with `dx fetch --plan --candidate DIR`.
 After reviewing the manifest, use `dx fetch --print-lock --candidate DIR` to resolve its requests relative to the project and redirect the output to a new `DIR/dx.lock`.
 
+For an [offline review](../../../../../docs/spec/dependencies.md#checking-the-proposal-offline), pass that directory after `--candidate` in the lock comparison, library help, WIT inspection, source check and test commands.
+Use the live project as the command's root.
+A proposed library with no Git pins has no lock file.
+
 To keep the project lock unchanged, use [`dx fetch --print-lock`](../../../../../docs/spec/dependencies.md#preparing-a-candidate-lock) and redirect it to a new file.
 After a successful fetch, pass this file as `--candidate FILE` immediately after `--compare-lock BASELINE`.
 Use the same candidate when recording or checking observations and take at most one of the inputs from stdin.

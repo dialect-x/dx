@@ -212,7 +212,7 @@
     (file (get state file))
     (_ (if (map/contains (get state allowed) repo) ()
       (raise (text/format owner ": Git repository not allowed by root: " repo))))
-    (stale (text/format file ": stale Git dependency '" key "', run dx fetch"))
+    (stale (text/format file ": stale Git dependency '" key "', check the revision and package directory in lib.dx"))
     (name (match (map/get edges key) ((Some value) value) (_ (raise stale))))]
     (match (map/get (get state entries) name)
       ((Some entry) :when (and (text/= repo (get entry repository)) (text/= (get pin commit) (get entry commit))
@@ -371,7 +371,7 @@
     (snapshots ((map/create text/T Snapshot)))
     (raw (match input
       ((None) :when (= (array/length pins) 0) (return (variant _ Ok (new Plan dir root snapshots))))
-      ((None) (raise (text/format file ": missing dx.lock, run dx fetch")))
+      ((None) (raise (text/format file ": missing dx.lock for the Git dependencies in lib.dx")))
       ((Some _) :when (= (array/length pins) 0)
         (raise (text/format file ": remove stale dx.lock after removing the last Git dependency")))
       ((Some text) text)))

@@ -66,6 +66,12 @@ The client can select its own WIT or use `(from NAME)` to select a dependency's 
 The proposal applies to every package reached through those declarations and the command leaves `dx.lock` untouched.
 Omit `--target NAME` for the root package and its declared WIT dependencies.
 
+In a current checkout, [a proposal directory](dependencies.md#checking-the-proposal-offline) can supply a different client manifest and lock.
+For example, `dx deps --wit --candidate ../proposal --target preview --check-adapters view/logic --check-component client.wasm` can check a target declared only in the proposal.
+The resolver and adapter generator use the same proposed declaration.
+All source paths still start in the original project.
+This also works with `--dependency NAME` to select a package by its proposed nickname.
+
 With dX v0.30.0 or later, the selectors `--dependency`, `--target` and `--candidate` can appear in any order after `--wit` and before the operation.
 For example, add `--candidate proposed.lock` to `dx deps --wit --dependency shipping --target carrier` before `--check-component provider.wasm`.
 Use each selector at most once.

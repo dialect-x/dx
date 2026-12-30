@@ -352,6 +352,26 @@ It may add verified snapshots to the project cache.
 Neither operation replaces a project file.
 An unsuccessful redirection can leave an empty output, so check the exit status before using the proposal.
 
+#### Checking the proposal offline
+
+Use `--candidate DIR` for a proposal that changes the manifest.
+Supply a lock in that directory when the proposed root pins Git packages.
+Omit the lock for a project with only editable dependencies, including a proposal that removes the final Git pin.
+A missing lock never falls back to the project's copy.
+
+For example, review the direct dependency named `billing` and the caller under the proposed graph.
+
+```sh
+dx deps --compare-lock dx.lock --candidate ../proposal --api
+dx help --library . --dependency billing --candidate ../proposal
+dx check --candidate ../proposal main.dx
+dx test --candidate ../proposal quote.test.dx
+```
+
+Use the same directory with [pin age checks](#checking-the-age-of-git-pins) or [WIT inspection](components.md#previewing-a-clients-wit-dependencies).
+The client, local dependencies, WIT packages and cache retain their original locations.
+The ordinary `dx run main.dx` still uses the accepted pair.
+
 #### Preparing a lock with the current manifest
 
 With dX v0.20.0 or later, use `dx fetch --print-lock [DIR]` to resolve and verify a proposed graph before replacing the project lock.
@@ -661,6 +681,8 @@ Use the same project root for both revisions so that relative repository names h
 
 Add `--candidate FILE` immediately after the baseline to use a [proposed lock](#preparing-a-candidate-lock) in place of the project’s `dx.lock`.
 The compiler resolves the project against those bytes and compares the same bytes with the baseline.
+In a current checkout, use [`--candidate DIR`](#checking-the-proposal-offline) to compare the baseline against the proposed manifest and lock together.
+The directory leaves stdin available for the baseline or the observation history.
 A missing or unreadable candidate, a stale declaration or a damaged snapshot fails the comparison.
 The project lock can remain at the accepted revision during the review.
 

@@ -68,6 +68,7 @@ DX
 choose_revision original
 "$dx" fetch app
 cp app/dx.lock original.lock
+cp app/lib.dx original.dx
 "$dx" deps --json --wit --dependency rules --target provider --api app >provider.json
 "$dx" deps --json --wit --target viewer --api app >viewer.json
 "$dx" deps --json --wit --api app >package.json
@@ -114,8 +115,11 @@ reject() {
   local wanted=$1 why=$2 status=0
   shift 2
   "$@" >|output 2>|error || status=$?
-  test "$status" = "$wanted"
-  grep -Fq "$why" error
+  if [[ $status != "$wanted" ]] || ! grep -Fq "$why" error; then
+    cat error >&2
+    printf 'Expected status %s and %s, got status %s.\n' "$wanted" "$why" "$status" >&2
+    exit 1
+  fi
 }
 
 # The provider exports only source, while the client also imports the changed settings.
@@ -153,6 +157,27 @@ cmp app/wit/lib.wit 'client proposal/lib.wit'
 diff -r world 'client proposal/deps/0'
 grep -Fq 'offset: s64,' world/lib.wit
 wasm-tools component wit 'client proposal' >/dev/null
+
+# A new target exists only in the proposal and must use the proposed graph for each inspection.
+mkdir 'review files'
+sed 's/(target viewer /(target preview /' app/lib.dx >'review files/lib.dx'
+cp 'candidate lock' 'review files/dx.lock'
+cp app/lib.dx updated.dx
+cp original.dx app/lib.dx
+review=(--wit --candidate 'review files')
+"$dx" deps --workspace . "${review[@]}" --compare-api package.json app | cmp - package-change
+"$dx" deps "${review[@]}" --target preview --compare-api viewer.json app | cmp - change
+"$dx" deps --json "${review[@]}" --dependency rules --target provider --api app | cmp - provider.json
+"$dx" deps "${review[@]}" --export reviewed-wit app
+diff -r 'client proposal' reviewed-wit
+reject 1 'Outdated generated module:' "$dx" deps "${review[@]}" --target preview \
+  --check-adapters view/logic --check-component client.wasm app
+reject 1 'does not satisfy WIT world' "$dx" deps "${review[@]}" --target preview --check-component client.wasm app
+"$dx" deps --wit --target viewer --check-adapters view/logic --check-component client.wasm app
+cmp original.dx app/lib.dx
+cmp original.lock app/dx.lock
+diff -r saved app/src
+cp updated.dx app/lib.dx
 reject 1 'outside the input packages' "$dx" deps --wit --candidate 'candidate lock' --export app/wit/preview app
 reject 1 'dependency cache' project --export app/_build/dx-deps/preview
 reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --export stale app

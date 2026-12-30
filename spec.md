@@ -220,7 +220,9 @@ Compare a [proposed root declaration](docs/spec/dependencies.md#keeping-the-curr
 After review, use `dx fetch --print-lock --candidate DIR` to resolve that manifest at the project root and write the output to a new `DIR/dx.lock`.
 Pass the [directory](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) to `dx check --candidate DIR main.dx` and [run the saved suites](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate DIR README.md`.
 A local-only proposal omits the lock and a Git proposal must supply its own.
-Next, compare the proposed files and public declarations, check the age of changed pins and inspect the proposed library help.
+Use that [proposal directory](docs/spec/dependencies.md#checking-the-proposal-offline) for file and public API comparisons, pin age requirements and library help.
+Inspect and [check a component target](docs/spec/components.md#previewing-a-clients-wit-dependencies) declared only in the proposal without editing the client.
+Next, send the changed snapshots and restore and unpack the same proposal without disturbing the receiving project.
 
 The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.

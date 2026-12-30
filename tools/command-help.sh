@@ -144,6 +144,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.' \
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
       'Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.' \
+      'Use --candidate DIR with --compare-lock or --wit to read a separate lib.dx and its lock from one directory.' \
       'Add --files to verify earlier snapshots and list edits to existing files.' \
       'Use --compare-lock FILE --api to include file edits and changes to exposed dX modules and signatures.' \
       'Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.' \
@@ -450,6 +451,7 @@ Use --file - to read source from stdin.\
  Use --library DIR to list modules exposed by lib.dx.\
  Add --dependency NAME for a direct dependency under its import prefix.\
  Add --candidate FILE after the dependency name to read a proposed lock or use - for stdin.\
+ Use --candidate DIR to read the proposed lib.dx and any dx.lock together.\
  Local help reads declarations without resolving imports.")
   print_command_forms "$topic" ''
   exit 0
@@ -553,6 +555,7 @@ Repeat --pin-group PACKAGE to list libraries connected by local paths in either 
 Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
 Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.
+Use --candidate DIR with --compare-lock or --wit to read a separate lib.dx and its lock from one directory.
 Add --files to verify earlier snapshots and list edits to existing files.
 Use --compare-lock FILE --api to include file edits and changes to exposed dX modules and signatures.
 Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.

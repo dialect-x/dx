@@ -110,6 +110,8 @@ For [a proposed WIT change](../../../../docs/guide/shared-types.md#review-a-chan
 Check the generated modules and the existing component separately, then compare the combined check with both results.
 The bindings can stay identical even though the old component fails the new contract.
 Use [the client review](../../../../tests/commands/component-review.sh) to confirm both checks use the same staged WIT directory when the proposal arrives on stdin.
+For a proposed manifest, give a target a name absent from the live project.
+Check its exported WIT and adapter locations together because the target resolver and adapter generator each read the manifest.
 
 For [shared interface types](../../../../tests/commands/component-sharing.sh), inspect the final component's WIT for unexpected imports.
 Pass a value returned by one interface directly to another and check its payload after an error.

@@ -546,14 +546,25 @@
         (_ (raise message)))
       (raise message))))
 
+(fn selected-inputs [(dir text/T) (load source/Loader) (candidate (option/T Candidate))]
+  (result/T (pair/T source/Loader (option/T text/T)) text/T)
+  (match candidate
+    ((Some {:manifest :lock}) (variant _ Ok (pair/make (manifest-reader dir manifest load) lock)))
+    (_ (variant _ Ok (pair/make load (try/result (lockfile (path/resolve dir "dx.lock"))))))))
+
 (fn inspect-lock [(dir text/T) (options (array/T text/T))
-  (inspect (-> (option/T text/T) (result/T text/T text/T)))] (result/T text/T text/T)
-  (match options
-    ((:array) (apply inspect (try/result (lockfile (path/resolve dir "dx.lock")))))
-    ((:array "--candidate")
-      (let input (try/result (candidate-text (cli/read-stdin-text)))
-        (result/map-error (apply inspect (variant _ Some input)) (lambda [why] (text/format "candidate lock: " why)))))
-    (_ (raise "Expected only --candidate after the dependency request."))))
+  (inspect (-> source/Loader (option/T text/T) (result/T text/T text/T)))] (result/T text/T text/T)
+  (let/* [
+    (candidate (match options
+      ((:array) (variant option/T None))
+      ((:array "--proposal") (variant _ Some (try/result (proposal 4))))
+      ((:array "--candidate")
+        (let input (try/result (candidate-text (cli/read-stdin-text)))
+          (variant _ Some (new Candidate (variant _ None) (variant _ Some input)))))
+      (_ (raise "Expected only --candidate after the dependency request."))))
+    ([load lock] (try/result (selected-inputs dir module-source candidate)))]
+    (result/map-error (apply inspect load lock)
+      (lambda [why] (if (option/is-some candidate) (text/format "candidate lock: " why) why)))))
 
 ; Supplies the catalog with source text from regular files under the workspace grant.
 ; A proposed dependency lock replaces the project lock for this request only.
@@ -562,20 +573,20 @@
   (if (text/= nickname "")
     (if (= (array/length options) 0) (help-sources dir workspace nickname module-source)
       (raise "Expected a direct dependency for --candidate."))
-    (inspect-lock dir options (lambda [lock] (help-sources dir workspace nickname module-source :locked lock)))))
+    (inspect-lock dir options (lambda [load lock] (help-sources dir workspace nickname load :locked lock)))))
 
 ; Reads the project WIT plan with the same lock selection and diagnostics as dependency inspections.
 (export/fn project-wit-input [(dir text/T) (workspace text/T) (target text/T) (options (array/T text/T))]
   (result/T text/T text/T)
-  (inspect-lock dir options (lambda [lock]
-    (let plan (try/result (project-wit dir workspace target module-source lock))
+  (inspect-lock dir options (lambda [load lock]
+    (let plan (try/result (project-wit dir workspace target load lock))
       (variant _ Ok (text/join plan "\n"))))))
 
 ; Reads WIT inputs for a dependency using the same workspace and lock as library help.
 (export/fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)
   (options (array/T text/T))] (result/T text/T text/T)
-  (inspect-lock dir options (lambda [lock]
-    (dependency-wit dir workspace nickname target docs module-source :locked lock))))
+  (inspect-lock dir options (lambda [load lock]
+    (dependency-wit dir workspace nickname target docs load :locked lock))))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
 (export/fn report [(dir text/T) (workspace text/T) (query text/T)
@@ -594,14 +605,19 @@
           :filter filter))
       ((:or "compare-lock" "compare-lock-json")
         (let/* [
-          (inputs (try/result (review-input (cli/stdin-chunks) options)))
-          (candidate (get inputs candidate))
-          (input (match candidate
-            ((Some _) candidate)
-            (_ (try/result (lockfile (path/resolve dir "dx.lock"))))))
-          (graph (try/result (library/resolve dir read input workspace) :map-error (lambda [why]
+          ; A directory supplies both files independently of the streamed baseline and history.
+          ([staged rest] (match options
+            ((:array "--proposal" "--candidate" :rest) (raise "Expected only one proposal."))
+            ((:array "--proposal" :rest tail) (pair/make (variant option/T Some (try/result (proposal 4))) tail))
+            (_ (pair/make (variant _ None) options))))
+          (inputs (try/result (review-input (cli/stdin-chunks) rest)))
+          (candidate (match (get inputs candidate)
+            ((Some lock) (variant _ Some (new Candidate (variant _ None) (variant _ Some lock))))
+            (_ staged)))
+          ([load input] (try/result (selected-inputs dir read candidate)))
+          (graph (try/result (library/resolve dir load input workspace) :map-error (lambda [why]
             (if (option/is-some candidate) (text/format "candidate lock: " why) why))))]
           (lock-change/report (get inputs baseline) input json :review (get inputs review) :history (get inputs history)
             :files (option/map (get inputs detail) (lambda [detail]
-              (new lock-change/FileReview (path/resolve dir "_build/dx-deps") workspace graph read detail))))))
+              (new lock-change/FileReview (path/resolve dir "_build/dx-deps") workspace graph load detail))))))
       (_ (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))))

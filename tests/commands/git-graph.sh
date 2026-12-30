@@ -409,6 +409,31 @@ cmp lib.dx ../live.dx
 cmp dx.lock ../original
 check 0 run "$entry"
 printf 'shared\n' | cmp - ../out
+# Piping either the baseline or the observations must leave all staged inputs separate.
+cp ../side-lock "$proposal/dx.lock"
+(
+  export PATH="$work/blocked:$PATH"
+  check 0 deps --compare-lock - --candidate "$proposal" --observe-at 2026-12-28T12:00:00Z < dx.lock
+  cp ../out ../side-history
+  check 1 deps --compare-lock dx.lock --candidate "$proposal" --min-age 2d \
+    --as-of 2026-12-30T11:59:59Z --observations - < ../side-history
+  [[ $(grep -c 'Wait until' ../err) == 3 ]] || exit 1
+  cmp /dev/null ../out
+  check 0 deps --workspace .. --json --compare-lock dx.lock --candidate "$proposal" --files \
+    --min-age 2d --as-of 2026-12-30T12:00:00Z --observations - . < ../side-history
+  cp ../out ../side-files
+  # A proposal removing the last Git dependency omits the lock even with a live one beside the caller.
+  mkdir "$proposal/unpinned"
+  printf '(library "app")\n' > "$proposal/unpinned/lib.dx"
+  check 0 deps --compare-lock dx.lock --candidate "$proposal/unpinned"
+  cp ../out ../unpinned
+  check 0 deps --compare-lock dx.lock "$proposal/unpinned"
+  cmp ../out ../unpinned
+  grep -Fq 'common' ../out
+  [[ ! -e ../blocked/called ]]
+)
+cmp dx.lock ../original
+cmp lib.dx ../live.dx
 cp "$proposal/lib.dx" lib.dx
 check 0 fetch --plan --compare ../live.dx
 cmp ../out ../proposed-plan
@@ -426,6 +451,7 @@ review_proposed_lock() (
   mv ../out ../proposed-changes
   check 0 deps --compare-lock - --candidate '../proposed lock' --observe-at 2026-12-28T12:00:00Z < ../original
   mv ../out ../proposed-history
+  cmp ../side-history ../proposed-history
   check 1 deps --compare-lock ../original --candidate '../proposed lock' --min-age 2d \
     --as-of 2026-12-30T11:59:59Z --observations ../proposed-history
   cmp /dev/null ../out
@@ -435,6 +461,7 @@ review_proposed_lock() (
   cmp ../out ../proposed-changes
   check 0 deps --workspace .. --json --compare-lock ../original --candidate '../proposed lock' --files \
     --min-age 2d --as-of 2026-12-30T12:00:00Z --observations - . < ../proposed-history
+  cmp ../side-files ../out
   python3 -I - <<'PY'
 import json
 from pathlib import Path

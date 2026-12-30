@@ -356,7 +356,8 @@ component_adapter_location() {
   local run_module location
   [[ -n $target ]] || return 0
   compiler_choice=default prepare_manifest_tool "$compiler" target-entry || { echo 'Cannot prepare target-entry.' >&2; return 1; }
-  location=$("${compiler_runner[@]}" --dir .::. "$run_module" --adapter-location "$PWD" "$target" </dev/null)
+  # Read the same declaration as the WIT resolver and keep paths relative to the client.
+  location=$("${compiler_runner[@]}" --dir "${dx_review_directory:-.}::." "$run_module" --adapter-location "$PWD" "$target" </dev/null)
   prefix=${location%$'\n'*}
   contract_file=${location##*$'\n'}
 }

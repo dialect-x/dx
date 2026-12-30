@@ -71,6 +71,12 @@ check 0 check --workspace . --candidate "$proposal" a/app/total.dx
 check 1 check --workspace . a/app/total.dx
 grep -Fq delivery ../err
 
+# Help must read the proposed dependency even when neither graph needs a lock.
+"$repo/dx" help --library a/app --dependency fees --candidate "$proposal" --workspace . --search delivery > ../catalog
+grep -Fq 'delivery' ../catalog
+"$repo/dx" help --library a/app --dependency fees --workspace . > ../live-catalog
+if grep -Fq delivery ../live-catalog; then exit 1; fi
+
 # The nearest library owns both fences and each worker receives the same proposed files.
 check 0 test --workspace . --find-library --list --candidate "$proposal" "$page"
 grep -Fq "$page:3:" ../out
