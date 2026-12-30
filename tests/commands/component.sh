@@ -231,6 +231,9 @@ def targets(directory, wit, world, component):
     matches(r"component host", run(2, "run", *flags))
     for extra in (("--format", "native"), ("--format", "wat"), ("--source-map",)):
         matches(r"Component targets", run(2, "build", *flags, *extra))
+    # An absent lockfile has no inode for the component publisher to compare.
+    matches(r"Invalid output path", hit(2, "build", *flags, "-o", app / "dx.lock"))
+    assert not (app / "dx.lock").exists()
     for path in (manifest, source, contract):
         alias = app / "alias.wasm"
         os.link(path, alias)

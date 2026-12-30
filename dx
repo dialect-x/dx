@@ -3795,7 +3795,9 @@ case $mode in
     elif [[ $entry -ef $output || -d $output || $protected_seed -ef $output || $standalone -ef $output ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
-    elif (( ! stdio )) && reserved_library_path "$output"; then
+    # The component publisher checks existing inputs alongside the WIT files.
+    elif (( ! stdio )) && { (( ! ${#component[@]} )) || [[ ! -e $output || -n ${DX_TARGET_LIBRARY-} ]]; } &&
+        reserved_library_path "$output"; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi ;;
@@ -4181,8 +4183,8 @@ plain_library_command() {
 build_target() {
   local host=$repo/lib/build-host status=0 diagnostic=3 label=$entry dir heap
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer) source=()
-  # An installed target in the manifest directory can use the same record as a direct entry.
-  if [[ -z $local_seed && -f $repo/lib/test-record.wasm ]] && plain_library_command && portable_tools; then return 1; fi
+  # A target in the manifest directory can use the same record as a direct entry.
+  if [[ -n $local_seed || -f $repo/lib/test-record.wasm ]] && plain_library_command && portable_tools; then return 1; fi
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default &&
      ( -z $workspace || -n ${DX_TARGET_LIBRARY-} ) &&
      ! -L $repo/std && -f lib.dx && ! -L lib.dx && ${entry##*/} != -* ]] && check_destination &&
@@ -4220,15 +4222,20 @@ library_run_key() {
   local -a sum=(portable_digest)
   [[ $cache == /* && $cache != */../* && ! -L $cache && ! -L $repo/std &&
      -f $entry && ! -L $entry && ! -L ${entry%/*}/lib.dx ]] || return 1
-  if can_cache_tool; then sum=(sha256sum); fi
-  if [[ -n $local_seed ]]; then
-    # The verified checkout record already includes the digest of the private compiler.
-    [[ ${snapshot%% *} =~ ^[0-9a-f]{64}$ && -d /proc/self/fd ]] && can_cache_tool || return 1
-    key=$(printf '%s\0' dx-library-run-v1 "$dir" "$entry" "$repo" "${snapshot%% *}" | sha256sum) || return 1
-  else
-    [[ -f $script_reader && ! -L $script_reader ]] || return 1
+  if [[ -z $local_seed && ( ! -f $script_reader || -L $script_reader ) ]]; then return 1; fi
+  # Direct checkout entries already hold a private compiler and its verified digest.
+  if [[ -z $local_seed || -n $target_name ]]; then
     cp -- "$compiler" "$work/selected.wasm" || return 1
     compiler=$work/selected.wasm
+  fi
+  if can_cache_tool; then sum=(sha256sum); fi
+  if [[ -n $local_seed ]]; then
+    [[ -d /proc/self/fd ]] && can_cache_tool || return 1
+    # Target planning selected the compiler before the entry path was available.
+    if [[ -n $target_name ]]; then snapshot=$(sha256sum <"$compiler") || return 1; fi
+    [[ ${snapshot%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
+    key=$(printf '%s\0' dx-library-run-v1 "$dir" "$entry" "$repo" "${snapshot%% *}" | sha256sum) || return 1
+  else
     key=$(set -o pipefail; {
       printf '%s\0' dx-library-run-v1 "$dir" "$entry" "$repo" && cat "$compiler"
     } | "${sum[@]}") || return 1

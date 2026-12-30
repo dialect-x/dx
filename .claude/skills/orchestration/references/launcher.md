@@ -167,6 +167,10 @@ Compare the published generation before and after each rejected import.
 
 ## Paths and grants
 
+When changing one-shot output checks, run [`deps`](../../../../tests/commands/deps.sh) and [`component`](../../../../tests/commands/component.sh) together.
+Check both a hard link to the manifest and a missing lockfile.
+The launcher and the component publisher can reject the same destination with different exit statuses.
+
 For a [manifest proposal](../../../../tests/commands/manifest-review.sh), put different working dependencies at the paths relative to the project and to the proposal.
 Keep the same proposal path, change its dependency twice and repeat the second review with a fresh cache.
 Check the ordinary result after each review.

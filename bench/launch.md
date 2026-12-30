@@ -84,6 +84,14 @@ Running first brought the following build down from 114.6 ms to 41.6 ms.
 An invalid edit failed all three requests and left the last good output intact.
 Changing the command path in `lib.dx` immediately selected the new entry.
 
+For a Linux checkout with only the v0.37.0 seed, repeat the comparison with `main.dx` and `.` on both revisions.
+Against `ff4ebe0a2`, the median of 24 warm runs with `.` fell from 136.0 to 74.3 ms and the median build fell from 133.8 to 70.9 ms.
+Direct runs took 50.4 and 50.8 ms and direct builds took 47.3 and 47.2 ms.
+After an edit, the first run with `.` took 199.8 ms including input verification, up from 161.9 ms.
+The median time to run and then build across six edits fell from 298.9 to 271.0 ms.
+When the manifest selected a different entry, only `.` followed the change.
+The direct invocation kept using `main.dx`.
+
 ### Streaming selectors
 
 Run `bench/warm-run.sh --streams 9` to include CSV column selection and JSON Lines field selection.

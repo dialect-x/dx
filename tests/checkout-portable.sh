@@ -242,7 +242,7 @@ SH
     type -P sha256sum >/dev/null || exit 0
     mkdir 'seed project'
     cd 'seed project'
-    printf '%s\n' '(library "answers" (expose client))' >lib.dx
+    printf '%s\n' '(library "answers" (expose client) (target answer (command "client.dx")))' >lib.dx
     printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (value/answer)))' >client.dx
     printf '%s\n' '(export/fn answer [] i32/T 42)' >value.dx
     "$dx" check client.dx
@@ -256,12 +256,18 @@ SH
     WASMTIME_C_API=$work/missing-sdk expect_status 2 "$dx" run --read-dir . client.dx 2>grant.err
     grep -Fxq 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' grant.err
     [[ $(<"$DX_PROOF_READERS") == $'check\nrun\nrun\nrun' ]] || exit 1
+    # The target resolver must keep the selected compiler available for the same proof.
+    : >| "$DX_PROOF_READERS"
+    "$dx" build . -o chosen.wasm
+    cmp client.wasm chosen.wasm
+    expect 42 "$dx" run --target answer
+    [[ $(<"$DX_PROOF_READERS") == $'run\nrun' ]] || { cat "$DX_PROOF_READERS" >&2; exit 1; }
     cp -p value.dx saved
     printf '%s\n' '(export/fn answer [] i32/T 43)' >|value.dx
     touch -r saved value.dx
     "$dx" check client.dx
     : >| "$DX_PROOF_READERS"
-    "$dx" build client.dx -o client.wasm
+    "$dx" build --target answer -o client.wasm
     expect 43 wasmtime run client.wasm
     expect 43 "$dx" run client.dx
     [[ $(<"$DX_PROOF_READERS") == $'run\ncompiler\nrun' ]] || exit 1
