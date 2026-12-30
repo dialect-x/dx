@@ -4,14 +4,14 @@
 (import std/i64)
 (import std/text)
 
-(struct Offer [(seller text/T) (cents i64/T)])
+(struct Offer [(seller text/T) (cost price/Price)])
 
 ; Prints the first seller with a positive price, keeping the caller's own record.
 (fn main [] unit/T
   (let offers (array/literal Offer
-    (new Offer "Closed" (i64/from-i32 0))
-    (new Offer "Market Hall" (price/listed))
-    (new Offer "East Pier" (i64/from-i32 42)))
-    (match (price/first-valid offers (lambda [offer] (get offer cents)))
+    (new Offer "Closed" (new price/Price (i64/from-i32 0)))
+    (new Offer "Market Hall" (new price/Price (price/listed)))
+    (new Offer "East Pier" (new price/Price (i64/from-i32 42))))
+    (match (price/first-valid offers (lambda [offer] (get (get offer cost) amount)))
       ((Some offer) (cli/println (get offer seller)))
       (_ (cli/println "No offer")))))

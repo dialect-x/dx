@@ -38,10 +38,10 @@
             (do
               (memory/store-byte wit-types/abi-memory 0 1)
               (match case-value
-                ((case-unavailable)
+                ((Unavailable)
                   (do
                     (memory/store-byte wit-types/abi-memory 8 0)))
-                ((case-bad case-value)
+                ((Bad case-value)
                   (do
                     (memory/store-byte wit-types/abi-memory 8 1)
                     (memory/store-i64 wit-types/abi-memory 16 (get case-value amount))))))))

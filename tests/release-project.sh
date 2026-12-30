@@ -94,6 +94,7 @@ if "$portable"; then
     bash "$tests/commands/component-contract.sh" "$bundle/dx" --installed
     bash "$tests/commands/component-records.sh" "$bundle/dx"
     bash "$tests/commands/component-choices.sh" "$bundle/dx"
+    bash "$tests/commands/component-model.sh" "$bundle/dx"
     bash "$tests/commands/component-review.sh" "$bundle/dx"
     check_custom_build "$bundle/lib/dx.wasm"
     check_portable_example

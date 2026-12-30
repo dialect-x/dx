@@ -11,12 +11,10 @@
 
 ; Accepts positive prices and reports the submitted value on failure.
 (export/fn sale--quote [(item types--price)] (result/T types--price types--problem)
-  (if (price/valid (get item amount))
-    (variant _ Ok item)
-    (raise (variant _ case-bad item))))
+  (price/quote item))
 
 ; Stores a price in cents.
-(export/struct types--price [(amount i64/T)])
+(export/type types--price price/Price)
 
 ; Explains a rejected price.
-(export/enum types--problem (case-unavailable) (case-bad types--price))
+(export/type types--problem price/Problem)

@@ -16,14 +16,29 @@ dx run --workspace . offers/choose.dx
 ```
 
 The program prints `Market Hall`.
-It passes a function that reads the cents from its own `Offer` record to [`price/first-valid`](../../app/market/price.dx).
+It passes [`price/first-valid`](../../app/market/price.dx) a function that reads the cents from its own `Offer` record.
 The function skips the closed seller with a zero price and returns the first positive offer.
 The caller keeps the seller's name without putting it in the component contract.
 
 ## Use the same price in two interfaces
 
-The [component entry points](../../app/market/wasm.dx) declare `types--price` once.
-The `read--get` function returns it and `sale--quote` accepts it.
+In the development checkout the [price module](../../app/market/price.dx) owns both `Price` and the `Problem` returned for a bad quote.
+The buyer keeps a `price/Price` inside each offer.
+The [component entry points](../../app/market/wasm.dx) select those same types for the Wasm contract.
+
+```dx
+; Stores a price in cents.
+(export/type types--price price/Price)
+
+; Explains a rejected price.
+(export/type types--problem price/Problem)
+```
+
+A dX caller can match `(Bad item)` from `price/quote`.
+The [component client](../../app/basket/logic.dx) still matches `(case-bad item)` and needs only the WIT package.
+The v0.33.0 example declared both types in `wasm.dx` and published the same WIT.
+
+The `read--get` function returns a `types--price` and `sale--quote` accepts one.
 The `sale--price` function also uses the name `price`, so the [generated WIT](../../app/market/wit/lib.wit) uses a local alias in `sale`.
 
 ```wit

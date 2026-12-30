@@ -194,7 +194,10 @@ Check that the [offline review](components.md#previewing-a-clients-wit-dependenc
 Restore the original pin and run the same binary with the dX provider, keeping the original lock unchanged.
 
 The [market review](../guide/shared-types.md#review-a-change-to-the-price) starts with a component built by the installed seed.
-After the upgrade, run that client with the new dX implementation and change a shared price from `s64` to `u64` in the transitive WIT package.
+Build the previous provider and save its WIT and API report before upgrading.
+Run one client against both providers and check each component against the other version’s contract.
+Sharing `Price` and `Problem` with the dX library must preserve the WIT and API report byte for byte.
+Then change a shared price from `s64` to `u64` in the transitive WIT package.
 [Send the proposed manifest and lock](dependencies.md#sending-a-manifest-with-its-lock) with just the changed snapshot and verify both clients export the same WIT.
 The existing adapters still match because the storage is identical.
 Check that the component fails at `amount` and both clients keep their original manifests, locks and component.

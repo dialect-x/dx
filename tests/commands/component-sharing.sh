@@ -23,6 +23,9 @@ grep -Fxq '  use types.{price};' market/wit/lib.wit
 shop --export shared --docs
 grep -Fxq '  /// Stores a price in cents.' shared/lib.wit
 shop --check-adapters wasm
+shop --export-adapters wasm | cmp - market/adapter.dx
+grep -Fq '((Bad case-value)' market/adapter.dx
+grep -Fq '(case-bad record--price)' basket/wit-type.dx
 shop --write-adapters wasm
 grep -Fxq '(export/type record--price wit-implementation/types--price)' market/wit-type.dx
 (cd market; "$dx" build --target shop -o ../provider.wasm)

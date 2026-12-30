@@ -1,12 +1,25 @@
 (import std/array)
 (import std/i64)
 (import std/option)
+(import std/result)
+
+; Stores a price in cents.
+(export/struct Price [(amount i64/T)])
+
+; Explains a rejected price.
+(export/enum Problem (Unavailable) (Bad Price))
 
 ; Returns the listed price in cents.
 (export/fn listed [] i64/T (i64/literal "4294967338"))
 
 ; Checks whether the price can be quoted.
 (export/fn valid [(cents i64/T)] bool/T (i64/> cents (i64/from-i32 0)))
+
+; Returns a positive price or the rejected price in the error.
+(export/fn quote [(item Price)] (result/T Price Problem)
+  (if (valid (get item amount))
+    (variant _ Ok item)
+    (raise (variant _ Bad item))))
 
 ; Returns the first offer whose price in cents is positive.
 (export/fn (first-valid T) [(offers (array/T T)) (cents (-> T i64/T))] (option/T T)
@@ -17,3 +30,15 @@
     (match (first-valid offers (lambda [amount] (i64/from-i32 amount)))
       ((Some 42) true)
       (_ false))))
+
+(test "a quote retains the submitted amount on either path"
+  (let/* [
+    (price (new Price (i64/literal "4294967338")))
+    (rejected (new Price (i64/literal "-4294967298")))]
+    (and
+      (match (quote price)
+        ((Ok item) (i64/= (get item amount) (get price amount)))
+        (_ false))
+      (match (quote rejected)
+        ((Err (Bad item)) (i64/= (get item amount) (get rejected amount)))
+        (_ false)))))

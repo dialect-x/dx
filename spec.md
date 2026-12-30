@@ -219,7 +219,8 @@ The [v0.34.0 milestone](docs/spec/milestones.md#v0340-release-milestone) lets a 
 Use `export/type` in `wasm.dx` to [name a portable value](docs/spec/components.md#generating-type-aliases) and share that type across interfaces.
 [Select a type](docs/spec/components.md#selecting-a-type-from-another-module) from the same library and check its definition after an edit or a transfer.
 Use [the constructors already in the library](docs/spec/components.md#generating-enums-and-variants) in a provider and keep WIT case names stable for clients.
-Next, compare the same client with two independent implementations of a library that uses records and variants together.
+The [market](docs/guide/shared-types.md) shares its dX price and error declarations while an existing client runs with the previous provider, the new one and a Rust implementation.
+Next, generate and check the contract and its adapters together from a single reading of the model.
 
 [Review an update](releases/v0.33.0.md) to a working project with the [v0.33.0 release](https://github.com/dialect-x/dx/releases/tag/v0.33.0).
 Keep the proposed `lib.dx` and its optional `dx.lock` in a [separate directory](docs/spec/dependencies.md#keeping-the-current-project-usable).

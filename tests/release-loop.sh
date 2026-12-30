@@ -716,6 +716,12 @@ prepare_market_review() (
   (cd basket; dx build --target check -o ../client.wasm)
   dx deps --wit --target check --check-component client.wasm basket
   cp client.wasm original.wasm
+  # Keep the installed implementation and its published shape for the next compiler.
+  dx example market previous
+  dx deps --json --wit --target shop --api previous/market >shop.json
+  (cd previous/market; dx build --target shop -o ../../old.wasm)
+  dx compose client.wasm --with old.wasm -o old-linked.wasm
+  expect true wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'verify()' old-linked.wasm
 )
 
 # Change the signedness of a shared field without changing its storage in dX.
@@ -726,8 +732,18 @@ check_market_review() (
   expect 'Market Hall' dx run --workspace demo demo/offers/choose.dx
   dx deps --wit --target shop --check-contract demo/market
   (cd demo/market; dx build --target shop -o ../../market.wasm)
+  cmp previous/market/wit/lib.wit demo/market/wit/lib.wit
+  dx deps --json --wit --target shop --api demo/market | cmp - shop.json
+  grep -Fq '(export/type types--price price/Price)' demo/market/wasm.dx
+  grep -Fq '(export/type types--problem price/Problem)' demo/market/wasm.dx
+  dx deps --wit --target shop --check-adapters wasm --check-component old.wasm demo/market
+  dx deps --wit --target shop --check-adapters wasm --check-component market.wasm previous/market
+  dx test demo/market/price.dx
   dx compose client.wasm --with market.wasm -o linked.wasm
   expect true wasmtime run -W "$features" --invoke 'verify()' linked.wasm
+
+  cmp client.wasm original.wasm
+  echo 'Verified the same client and WIT before and after sharing the dX price and error types'
 
   sed 's/amount: s64/amount: u64/' registry/market/wit/lib.wit >unsigned.wit
   mv unsigned.wit registry/market/wit/lib.wit
