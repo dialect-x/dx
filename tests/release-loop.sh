@@ -686,6 +686,90 @@ check_shipping_client() (
   test ! -e blocked/calls
 )
 
+# Pin a package whose C header is independent of its dX API.
+prepare_shared_source() (
+  local pin
+  mkdir "$work/shared source"
+  cd "$work/shared source"
+  mkdir -p registry/tools/kit/share app
+  git init --quiet --template= registry
+  printf '%s\n' '(library "kit" (expose fee))' >registry/tools/kit/lib.dx
+  printf '%s\n' '(export/fn base [] i32/T 37) ; Returns the base fee.' >registry/tools/kit/fee.dx
+  printf '#define EXTRA 5\r\n' >registry/tools/kit/share/value.h
+  git -C registry add tools
+  git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm original
+  pin=$(git -C registry rev-parse HEAD)
+  printf '(library "app" (depend rates (git "../registry" "%s" "tools/kit")))\n' "$pin" >app/lib.dx
+  printf '%s\n' '(import rates/fee)' '(test "base fee" (= (fee/base) 37))' >app/fee.test.dx
+  printf '%s\n' '(import rates/fee)' '(import std/cli)' '(import std/text)' \
+    '(fn main [] unit/T (cli/println (text/format "#define BASE " (fee/base))))' >app/generate.dx
+  dx fetch app
+  dx test app/fee.test.dx
+  cp app/dx.lock original.lock
+  printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' >empty.lock
+  dx deps --compare-lock empty.lock --observe-at 2026-01-01T00:00:00Z app >history
+)
+
+# Review an inventory extension at the same commit and a subsequent header-only edit.
+check_shared_source() (
+  local old pin
+  cd "$work/shared source"
+  dx fetch --print-lock app >first.lock
+  cmp app/dx.lock original.lock
+  if grep -Fq '"share/value.h"' original.lock; then
+    cmp first.lock original.lock
+  else
+    dx deps --json --compare-lock original.lock --candidate first.lock --files app >addition
+    grep -Fq '"added":["share/value.h"],"removed":[],"modified":[]' addition
+    expect_status 1 dx deps --compare-lock original.lock --candidate first.lock --min-age 2d \
+      --as-of 2026-01-04T00:00:00Z --observations history app >missing 2>reason
+    cmp /dev/null missing
+    grep -Fq 'has no observation' reason
+    dx deps --compare-lock original.lock --candidate first.lock --observe-at 2026-01-02T00:00:00Z app >>history
+    dx deps --json --compare-lock original.lock --candidate first.lock --files --min-age 2d \
+      --as-of 2026-01-04T00:00:00Z --observations history app | cmp - addition
+    cmp app/dx.lock original.lock
+    dx fetch --accept-lock first.lock app
+  fi
+  cmp app/dx.lock first.lock
+  dx fetch --locked --unpack rates initial app
+  cmp registry/tools/kit/share/value.h initial/share/value.h
+  old=$(git -C registry rev-parse HEAD)
+  printf '#define EXTRA 6\r\n' >|registry/tools/kit/share/value.h
+  git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qam update
+  pin=$(git -C registry rev-parse HEAD)
+  sed "s/$old/$pin/" app/lib.dx >updated
+  mv updated app/lib.dx
+  dx fetch --print-lock app >next.lock
+  mv registry unavailable
+  block_review_git
+  dx deps --json --compare-lock first.lock --candidate next.lock --files app >edit
+  grep -Fq '"added":[],"removed":[],"modified":["share/value.h"]' edit
+  dx test --candidate next.lock app/fee.test.dx
+  cmp app/dx.lock first.lock
+  dx fetch --accept-lock next.lock app
+  dx fetch --locked --export snapshots app
+  mkdir receiver
+  cp app/{lib.dx,dx.lock,fee.test.dx,generate.dx} receiver/
+  dx fetch --locked --from snapshots receiver
+  dx test receiver/fee.test.dx
+  expect "kit $pin" dx fetch --locked --unpack rates tool receiver
+  cmp unavailable/tools/kit/share/value.h tool/share/value.h
+  printf '#define EXTRA 5\r\n' | cmp - initial/share/value.h
+  cmp receiver/dx.lock next.lock
+  dx run receiver/generate.dx >base.h
+  printf '#define BASE 37\n' | cmp - base.h
+  if [[ ${1-} == --native ]]; then
+    printf '%s\n' '#include "base.h"' '#include "value.h"' \
+      'int main(void) { return (BASE + EXTRA == 43) ? 0 : 1; }' >quote.c
+    "${CC:-cc}" -std=c11 -Iinitial/share quote.c -o before
+    expect_status 1 ./before
+    "${CC:-cc}" -std=c11 -Itool/share quote.c -o quote
+    ./quote
+  fi
+  [[ ! -e blocked/calls ]] || exit 1
+)
+
 # Use only files supplied by the installed launcher, including the C host.
 check_extension_example() (
   mkdir "$work/extension project"

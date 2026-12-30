@@ -132,6 +132,7 @@ check_seed_upgrade() (
   work=$HOME/before prepare_interface_review
   work=$HOME/before prepare_record_review
   work=$HOME/before prepare_shipping_client
+  work=$HOME/before prepare_shared_source
   bash "$repo/tests/deployment.sh" prepare "$HOME/before/deployment"
   # Keep the source path and cache fixed while the managed compiler changes.
   work=$HOME/before release_example "$repo/docs/guide/method-effects.md" dx > order.dx
@@ -151,6 +152,7 @@ check_seed_upgrade() (
   work=$HOME/before check_interface_review
   work=$HOME/before check_record_review
   work=$HOME/before check_shipping_client
+  work=$HOME/before check_shared_source "${1-}"
   bash "$repo/tests/commands/component-contract.sh" "$bin" --installed "$HOME/before/outside.wasm"
   work=$HOME/before check_package_transfer
   bash "$repo/tests/deployment.sh" transfer "$HOME/before/deployment"
