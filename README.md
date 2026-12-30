@@ -104,8 +104,9 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.29.0.
-[Pass nested records between components](releases/v0.29.0.md) and check an existing client before accepting a new dependency.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.30.0.
+[Handle typed failures](releases/v0.30.0.md) with one client and interchangeable dX, WebAssembly and C providers.
+[Exchange nested records](releases/v0.29.0.md) and check an existing client before accepting a new dependency.
 [Review a proposed library update](releases/v0.27.0.md) and run the client's tests before replacing its lock.
 [Choose what to export](releases/v0.26.0.md) for dX callers and share a documented WIT package with another implementer.
 Declarations are private by default.

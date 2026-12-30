@@ -216,15 +216,16 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
+The [v0.31.0 milestone](docs/spec/milestones.md#v0310-release-milestone) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.
 A file change affects its reviewed inventory even when the public declarations stay the same.
 Use [`dx fetch --locked --unpack NICKNAME DEST`](docs/spec/dependencies.md#unpacking-one-dependency) to copy just one direct dependency offline.
 [Build a native host](docs/guide/typed-errors.md#serve-the-same-client-from-c) from the pinned WIT generator and the five runtime files in the same snapshot.
 [Review added files at the same commit](docs/spec/dependencies.md#reviewing-new-files-at-the-same-commit) with `dx fetch --print-lock` while keeping the accepted lock in place.
 The [installed upgrade](docs/spec/self-checks.md#release-checks) checks the new digest's waiting period, a header edit and an offline build with the accepted header.
-Next, use one pinned source package for native builds on different targets.
+Next, restore a package and its sibling dependencies in the original layout for an offline host build.
 
-The [v0.30.0 milestone](docs/spec/milestones.md#v0300-release-milestone) exchanges typed errors between component implementations.
+The [v0.30.0 release](releases/v0.30.0.md) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.
 The [exchange check](tests/commands/component-choices.sh) runs one client with dX and WebAssembly providers and rejects a change in case order.
 Run [`dx example shipping demo`](docs/guide/typed-errors.md) to try the same client with a native C provider.

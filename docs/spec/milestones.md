@@ -44,7 +44,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.27.0 | [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.27.0) |
 | v0.28.0 | [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.28.0) |
 | v0.29.0 | [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.29.0) |
-| v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Next release](#v0300-release-milestone) |
+| v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.30.0) |
+| v0.31.0 | [Build native hosts from pinned source packages](https://github.com/dialect-x/dx/milestone/40) | [Next release](#v0310-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -550,6 +551,23 @@ The [release example](../../releases/v0.30.0.md) runs the same requests twice an
 - Review a proposed dependency update [offline](components.md#previewing-a-clients-wit-dependencies).
   Report incompatible cases, reject the changed provider and rerun the original client with its lock intact.
 - Check the packaged example and an [installed upgrade](self-checks.md#release-checks) from v0.29.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52677979634) passed on Linux amd64, Linux ARM64 and Apple Silicon macOS at `6992bfd32`.
+The [release](https://github.com/dialect-x/dx/actions/runs/52683167645) reused those native checks after confirming the same commit and comparing all four files with the newly built package.
+Both download routes served the verified bytes and the public compiler reproduced the archive.
+
+## v0.31.0 release milestone
+
+[Build native hosts from pinned source packages](https://github.com/dialect-x/dx/milestone/40) without a registry checkout.
+Use the same verified sources on each machine.
+
+- Include portable [shared files](dependencies.md#sharing-source-files-with-other-tools) in the lock without running a build script.
+  Keep imported data and WIT selection explicit and detect a header edit that leaves the dX API unchanged.
+- [Review additions at an unchanged pin](dependencies.md#reviewing-new-files-at-the-same-commit) after verifying all earlier paths and their digest.
+  Require a fresh [observation](dependencies.md#checking-the-age-of-git-pins) for the expanded package and preserve the old lock until acceptance.
+- [Unpack a direct dependency](dependencies.md#unpacking-one-dependency) or its sibling packages offline.
+  Preserve paths, fail before publication on an incomplete graph and build a native host and guest from a pinned registry example.
+- Exercise the [installed upgrade](self-checks.md#release-checks) from v0.30.0, restore in a clean project and verify native builds on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 
