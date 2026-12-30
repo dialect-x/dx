@@ -1541,20 +1541,23 @@ check_service_example() (
   dx example service "$work/service"
   cd "$work/service"
   dx test > results
-  grep -Fxq '25 passed, 0 failed, 0 file errors' results
+  grep -Fxq '29 passed, 0 failed, 0 file errors' results
+  grep -Fq 'a failed check keeps the same delivery for a successful retry' results
   grep -Fq 'an old identifier cannot acknowledge or cancel an identical new delivery' results
   grep -Fq 'a delayed cancellation cannot remove a later subscription with the same label' results
   grep -Fq 'RPC echo preserves Unicode and exact numeric identifiers' results
   printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["first 🌱"],"id":1}' |
     expect '{"jsonrpc":"2.0","id":1,"result":["first 🌱"]}' dx run jsonrpc.dx
   dx build change.dx -o client.wasm
+  dx build check-change.dx -o worker.wasm
   dx build change-feed.dx -o server.wasm
   echo 'Verified the editable service, its in-memory tests and a request over standard streams'
 )
 
 # Exercise the installed clients against native listeners on all three hosts.
 check_service_package() (
-  local pid= port address other startup error busy=98
+  local pid= port address other startup error busy=98 tool
+  tool=$(type -P dx)
   if [[ $OSTYPE == darwin* ]]; then busy=48; fi
   dx example service "$work/native service"
   cd "$work/native service"
@@ -1585,6 +1588,8 @@ check_service_package() (
       dx build --allow-listen "$address" "$name.dx" --format native -o service
       if [[ $name == change-feed ]]; then
         dx build --allow-connect "$address" change.dx --format native -o change
+        dx build --allow-connect "$address" --allow-run "$tool" --env HOME --env PATH --env DX_CACHE_DIR \
+          check-change.dx --format native -o check-change
       fi
       ./service "$port" --count "$count" --timeout 15000 > "$startup" 2> "$error" &
       pid=$!
@@ -1645,7 +1650,7 @@ check_service_package() (
   )
   echo 'Verified a native HTTP service, per-port client grants and a bounded listener'
 
-  start_service change-feed 16
+  start_service change-feed 28
   export CC=false WASMTIME_C_API="$PWD/missing-sdk"
   local native=(./change --port "$port") script=(dx run --allow-connect "$address" change.dx --port "$port")
   refused() {
@@ -1676,8 +1681,34 @@ check_service_package() (
   expect null "${native[@]}" next test
   expect '{"id":"/lint/2","label":"src/λ.dx"}' "${script[@]}" next lint
   expect acknowledged "${native[@]}" ack /lint/2
-  finish_service
   echo 'Verified full queues, retry, guarded cancellation and rejoining through native and installed clients'
+
+  # The operator chooses a fixed suite and a label cannot supply a path or an extra argument.
+  expect queued "${native[@]}" publish 'absent file --help'
+  local run=(dx run --allow-connect "$address")
+  expect_status 1 "${run[@]}" check-change.dx -p "$port" lint -- /bin/sleep 3 >| out 2>| err
+  [[ ! -s out ]] || exit 1
+  printf '/lint/3: requires --allow-run /bin/sleep\n' | cmp - err
+  expect_status 1 "${run[@]}" --allow-run /bin/sleep check-change.dx -p "$port" -j 50 lint -- /bin/sleep 3 >| out 2>| err
+  [[ ! -s out ]] || exit 1
+  printf '/lint/3: command timed out\n' | cmp - err
+
+  printf '%s\n' '(test "edited" false)' > job.test.dx
+  local check=(./check-change -p "$port" test -- "$tool" test job.test.dx)
+  expect_status 1 "${check[@]}" >| out 2>| err
+  grep -Fqx '0 passed, 1 failed, 0 file errors' out
+  grep -Fqx '/test/3: command exited with status 1' err
+  refused 3 'blocked by /lint, /test' publish later
+  printf '%s\n' '(test "edited" true)' >| job.test.dx
+  expect $'ok job.test.dx · edited\n1 passed, 0 failed, 0 file errors' "${check[@]}"
+  expect null "${native[@]}" next test
+  expect_status 3 "${check[@]}" >| out 2>| err
+  [[ ! -s out && ! -s err ]] || exit 1
+  expect '' "${run[@]}" --allow-run "$tool" --env HOME --env PATH --env DX_CACHE_DIR \
+    check-change.dx -p "$port" lint -- "$tool" fmt --check job.test.dx
+  expect null "${native[@]}" next lint
+  finish_service
+  echo 'Verified a timed-out check, a failed test and an acknowledged retry after editing the suite'
 )
 
 check_tcp_script() (

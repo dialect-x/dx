@@ -1,0 +1,57 @@
+(import shared/change-client :as changes)
+(import shared/change-command :as options)
+(import std/cli)
+(import std/command)
+(import std/process)
+(import std/result)
+(import std/text)
+
+(struct Job [(program text/T) (args (array/T text/T))])
+
+(fn describe [(program text/T) (error process/Error)] text/T
+  (match error
+    ((Denied) (text/format "requires --allow-run " program))
+    ((InvalidArgument) "invalid child arguments")
+    ((TooLarge) "child arguments too large")
+    ((TimeLimit) "command timed out")
+    ((OutputLimit) "command exceeded 1048576 bytes on one stream")
+    ((Host n) (text/format "cannot run command, host error " n))))
+
+; The feed never supplies arguments, input or a program path.
+(fn execute [(job Job) (ms i32/T)] (result/T unit/T text/T)
+  (let/* [
+    (program (get job program))
+    (streams (try/result (process/capture-with-timeout program (get job args)
+      (byte-array/literal) 1048576 1048576 ms)
+      :map-error (lambda [error] (describe program error))))]
+    (do
+      (cli/write-bytes (get streams stdout))
+      (cli/write-stderr-bytes (get streams stderr))
+      (match (get streams status)
+        ((Exited 0) (variant _ Ok ()))
+        ((Exited code) (raise (text/format "command exited with status " code)))
+        ((Signaled signal) (raise (text/format "command stopped by signal " signal)))))))
+
+(fn fail [(message text/T) (status i32/T :default 1)] unit/T
+  (do (cli/eprintln message) (cli/exit status)))
+
+(fn check [(send changes/Send) (budget i32/T) (worker changes/Worker) (job Job)] unit/T
+  (match (changes/work-once worker send (lambda [_ _] (execute job budget)))
+    ((Ok (None)) (cli/exit 3))
+    ((Ok (Some _)) ())
+    ((Err (Poll why)) (fail why))
+    ((Err (Failed id why)) (fail (text/format id ": " why)))
+    ((Err (Unconfirmed id why)) (fail (text/format id ": command succeeded but acknowledgement failed: " why) 4))))
+
+; Runs a trusted command for one delivery and leaves failed work pending.
+(fn main [] unit/T
+  (cli/parse-as "check-change" "Run a fixed command once for the pending delivery."
+    (command/combine4
+      (options/connection)
+      (command/integer-or "job-timeout" 10000 "j" "MS" :min 1 :help "Child lifetime in milliseconds.")
+      (options/worker)
+      (command/combine
+        (command/required "program" "Absolute path to a trusted executable.")
+        (command/rest "args" "Fixed arguments for the executable.")
+        (lambda [program args] (new Job program args)))
+      check)))

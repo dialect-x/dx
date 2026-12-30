@@ -2,6 +2,7 @@
 ; Publishes changes and controls one delivery at a time without retrying a request.
 
 (import std/http)
+(import std/option)
 (import std/result)
 (import std/text)
 (import std/utf8)
@@ -100,3 +101,25 @@
         (match (get reply status)
           (204 (variant _ Ok (variant _ Joined)))
           (_ (unexpected reply)))))))
+
+; Distinguishes a failed poll, a failed job and a completed job whose acknowledgement was not confirmed.
+(export/enum (WorkError E) (Poll text/T) (Failed text/T E) (Unconfirmed text/T text/T))
+
+; Calls handle once for a pending delivery and acknowledges only that ID after success.
+; Returns None for an empty queue and the acknowledged ID otherwise.
+; @param handle Receives the delivery ID and file label.
+(export/fn (work-once E) [(worker Worker) (send Send) (handle (-> text/T text/T (result/T unit/T E)))]
+  (result/T (option/T text/T) (WorkError E))
+  (match (try/result (call (variant _ Next worker) send) :map-error (variant/fn WorkError Poll))
+    ((Empty) (variant _ Ok (variant _ None)))
+    ((Absent) (raise (variant _ Poll "worker is not subscribed")))
+    ((Delivery id label)
+      (do
+        (try/result (handle id label) :map-error (lambda [why] (variant _ Failed id why)))
+        (match (call (variant _ Ack id) send)
+          ((Ok (Acknowledged)) (variant _ Ok (variant _ Some id)))
+          ((Ok (Stale)) (raise (variant _ Unconfirmed id "stale delivery")))
+          ((Ok (Absent)) (raise (variant _ Unconfirmed id "worker is not subscribed")))
+          ((Err why) (raise (variant _ Unconfirmed id why)))
+          (_ (trap)))))
+    (_ (trap))))

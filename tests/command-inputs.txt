@@ -11,6 +11,7 @@ app/change-client.test.dx packaging
 app/change-feed.dx packaging
 app/change-feed.test.dx packaging
 app/change.dx packaging
+app/check-change.dx packaging
 app/check-config.dx codec json-directory
 app/check-directory.dx json-directory
 app/checkout/adapter.dx component-choices packaging
@@ -112,6 +113,7 @@ app/shapes/src/server/wit-type.dx component-records packaging
 app/shapes/wit/client.wit component-records packaging
 app/shapes/wit/lib.wit component-records packaging
 app/shared/change-client.dx packaging
+app/shared/change-command.dx packaging
 app/shared/change-feed.dx packaging
 app/shared/csv-input.dx formats csv-json packaging
 app/shared/http-client.dx packaging

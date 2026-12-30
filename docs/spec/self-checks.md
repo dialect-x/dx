@@ -174,9 +174,11 @@ All three release hosts pass `--native` to compile the copied host and verify a 
 The [project check](../../tests/release-loop.sh) starts a native HTTP server and waits for that process to report its bound loopback port.
 The installed client needs a matching connect grant for both requests.
 The check also reuses that port and waits for the idle listener to time out.
-The [change feed](../guide/rpc.md#relay-file-changes-to-local-workers) then receives sixteen requests from script and native clients.
+The [change feed](../guide/rpc.md#relay-file-changes-to-local-workers) then receives 28 requests from script and native clients.
 A slow subscriber blocks both queues until its delivery is cancelled.
 An earlier identifier cannot affect a later delivery with the same label.
+The [worker](../guide/rpc.md#run-a-check-before-acknowledging) tries a denied program, a timed-out child and a failing suite.
+The same suite passes after an edit and the separate lint worker confirms its own copy.
 The managed upgrade runs the copied tests and compares a JSON-RPC reply over standard streams.
 Before the switch the installed compiler builds a client against a handwritten WIT interface and generates a separate provider from dX.
 The upgraded compiler must build that provider without changing its WIT and link it to the earlier client.

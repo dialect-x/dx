@@ -10,6 +10,7 @@ app/change-client.test.dx
 app/change-feed.dx
 app/change-feed.test.dx
 app/change.dx
+app/check-change.dx
 app/checkout/adapter.dx
 app/checkout/cli/run.wit
 app/checkout/incoming.dx
@@ -65,6 +66,7 @@ app/shapes/src/server/wit-type.dx
 app/shapes/wit/client.wit
 app/shapes/wit/lib.wit
 app/shared/change-client.dx
+app/shared/change-command.dx
 app/shared/change-feed.dx
 app/shared/csv-input.dx
 app/shared/http-client.dx

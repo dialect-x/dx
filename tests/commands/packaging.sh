@@ -75,7 +75,7 @@ while IFS= read -r name; do
   cmp "example $name.wasm" "source $name.wasm"
 done < examples
 "$repo/dx" example service 'local service'
-for source in change change-feed http http-server jsonrpc request serve; do
+for source in change change-feed check-change http http-server jsonrpc request serve; do
   "$repo/dx" build "local service/$source.dx" -o "service $source.wasm"
 done
 reject_example() {

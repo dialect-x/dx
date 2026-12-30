@@ -33,6 +33,15 @@ The [typed client](../../app/shared/change-client.dx) requires a matching delive
 It [validates delivery and queue headers](../../app/change-client.test.dx) and leaves publication retries to the caller.
 The [installed example](../guide/rpc.md#relay-file-changes-to-local-workers) handles the same responses as the native client.
 
+[Run one check](../guide/rpc.md#run-a-check-before-acknowledging) with `work-once` and a callback that receives the delivery ID and label.
+The client polls once and skips the callback on an empty queue.
+A callback failure leaves the delivery pending.
+After success the client acknowledges only that ID.
+If the acknowledgement fails, the result preserves the completed ID in `Unconfirmed` and the caller can inspect the queue.
+The client never retries automatically.
+Two concurrent readers can run the same job.
+The [worker command](../../app/check-change.dx) uses a [bounded child](launcher.md#timed-process-capture) and supplies only operator-selected arguments with empty stdin.
+
 [`std/broadcast`](../../.claude/skills/dx/references/standard-library/channels.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
 A full queue rejects the event for all subscribers so a retry cannot duplicate a partial delivery.
 The [model tests](../../tests/broadcast.test.dx) compare reader histories against independent cursors on an append-only log.

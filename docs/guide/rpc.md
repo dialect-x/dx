@@ -214,3 +214,61 @@ Read the queue again before deciding whether to retry.
 
 For the script client, replace `./worker` with `dx run --allow-connect 127.0.0.1:9000 change.dx`.
 The [HTTP protocol](../../app/README.md#relay-file-changes-to-local-workers) also works with other clients.
+
+### Run a check before acknowledging
+
+Reuse the `server` and `worker` from the previous example.
+The [check command](../../app/check-change.dx) reads one delivery, runs a fixed program and acknowledges that delivery only after a successful exit and both output writes.
+An empty queue skips the command.
+Use one consumer per subscription because reading a delivery leaves it available to other readers.
+
+In the first terminal, start a fresh server in `relay` and wait for the listening message.
+
+```sh
+./server 9000 --count 7 --timeout 30000
+```
+
+Run this block in the second terminal in `relay` with an absolute path to `dx` on `PATH`.
+Use an editable copy without an existing `receipt.test.dx`.
+The operator chooses the executable, its arguments and the environment.
+The feed label never becomes a path, an argument or input to the child.
+Use only trusted checkouts and programs because [children have host access](../../.claude/skills/dx/references/commands/processes.md#child-processes).
+
+```sh
+tool=$(command -v dx)
+run_check() {
+  queue=$1
+  shift
+  dx run --allow-connect 127.0.0.1:9000 --allow-run "$tool" --env PATH --env HOME \
+    check-change.dx --port 9000 --job-timeout 10000 "$queue" -- "$tool" "$@"
+}
+printf '%s\n' '(test "total" (= (+ 2 3) 4))' > receipt.test.dx
+./worker --port 9000 publish receipt.test.dx
+run_check test test receipt.test.dx || test "$?" = 1
+./worker --port 9000 next test
+# {"id":"/test/1","label":"receipt.test.dx"}
+printf '%s\n' '(test "total" (= (+ 2 3) 5))' >| receipt.test.dx
+run_check test test receipt.test.dx
+run_check lint fmt --check receipt.test.dx
+```
+
+The first check reports a failing test.
+The same delivery remains pending while you fix it.
+The test and formatting checks then acknowledge their own copies.
+
+The HTTP timeout applies to each exchange.
+The [child deadline](../../.claude/skills/dx/references/commands/processes.md#limiting-a-childs-lifetime) defaults to 10 seconds.
+Each output stream can hold up to 1 MiB.
+Exceeding the time or byte limit discards both streams and leaves the delivery pending.
+
+| Exit | Result |
+| ---: | --- |
+| 0 | The command succeeded and the server confirmed the acknowledgement. |
+| 1 | Polling, execution or output failed before acknowledgement. |
+| 2 | The arguments were invalid. |
+| 3 | The queue was empty. |
+| 4 | The command succeeded but acknowledgement was unconfirmed. |
+
+On exit 4, inspect `next` before doing more work.
+If the original ID is still pending, acknowledge it with `ack` after verifying the result.
+A new ID belongs to another delivery, even when its label is identical.

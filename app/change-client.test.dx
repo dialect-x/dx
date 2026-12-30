@@ -107,3 +107,75 @@
       (match (publish (answer 503 (array/literal _ wrong) body) "x") ((Err _) true) (_ false))
       (match (publish (answer 503 (array/literal _ blocked blocked) body) "x") ((Err _) true) (_ false))
       (match (publish (answer 200 (array/literal _) body) "x") ((Err "unexpected HTTP status 200") true) (_ false)))))
+
+(fn unexpected-job [(_ text/T) (_ text/T)] (result/T unit/T i32/T) (trap))
+
+(test "an empty or missing subscription never starts a job"
+  (let/* [
+    (send (connect (feed/create)))
+    (lint (variant client/Worker Lint))]
+    (and
+      (match (client/work-once lint send unexpected-job) ((Ok (None)) true) (_ false))
+      (match (publish send "first") ((Ok (Queued)) true) (_ false))
+      (match (client/call (variant _ Cancel "/lint/1") send) ((Ok (Cancelled)) true) (_ false))
+      (match (client/work-once lint send unexpected-job) ((Err (Poll "worker is not subscribed")) true) (_ false))
+      (match (client/work-once lint (answer 200 (array/literal _) (byte-array/literal 97)) unexpected-job)
+        ((Err (Poll _)) true)
+        (_ false)))))
+
+(test "a failed check keeps the same delivery for a successful retry"
+  (let/* [
+    (send (connect (feed/create)))
+    (lint (variant client/Worker Lint))
+    (calls (array/literal i32/T 0))
+    (check (lambda [(id text/T) (label text/T)] (result/T unit/T i32/T)
+      (do
+        (if (and (text/= id "/lint/1") (text/= label "src/λ.dx")) () (trap))
+        (array/set calls 0 (+ (array/get calls 0) 1))
+        (if (= (array/get calls 0) 1) (variant _ Err 17) (variant _ Ok ())))))]
+    (and
+      (match (publish send "src/λ.dx") ((Ok (Queued)) true) (_ false))
+      (match (client/work-once lint send check) ((Err (Failed "/lint/1" 17)) true) (_ false))
+      (match (publish send "second") ((Ok (Blocked "/lint, /test")) true) (_ false))
+      (match (client/work-once lint send check) ((Ok (Some "/lint/1")) true) (_ false))
+      (= (array/get calls 0) 2)
+      (match (next send lint) ((Ok (Empty)) true) (_ false))
+      (match (next send (variant _ Test)) ((Ok (Delivery "/test/1" "src/λ.dx")) true) (_ false)))))
+
+(test "a concurrent replacement keeps its ID when an earlier check finishes"
+  (let/* [
+    (send (connect (feed/create)))
+    (lint (variant client/Worker Lint))
+    (replace (lambda [(id text/T) (label text/T)] (result/T unit/T text/T)
+      (do
+        (try/result (client/call (variant _ Ack id) send))
+        (try/result (client/call (variant _ Cancel "/test/1") send))
+        (try/result (publish send label))
+        (variant _ Ok ()))))]
+    (and
+      (match (publish send "same") ((Ok (Queued)) true) (_ false))
+      (match (client/work-once lint send replace)
+        ((Err (Unconfirmed "/lint/1" "stale delivery")) true)
+        (_ false))
+      (match (next send lint) ((Ok (Delivery "/lint/2" "same")) true) (_ false)))))
+
+(test "losing an acknowledgement reply never repeats the check or its acknowledgement"
+  (let/* [
+    (send (connect (feed/create)))
+    (calls (array/literal i32/T 0 0))
+    (lose (lambda [(method text/T) (path text/T) (body byte-array/T) (fields (array/T http/Header))]
+      (result/T http/Response text/T)
+      (let response (try/result (send method path body fields))
+        (if (text/= method "POST")
+          (do (array/set calls 1 (+ (array/get calls 1) 1)) (raise "lost reply"))
+          (variant _ Ok response)))))
+    (check (lambda [(_ text/T) (_ text/T)] (result/T unit/T i32/T)
+      (do (array/set calls 0 (+ (array/get calls 0) 1)) (variant _ Ok ()))))]
+    (and
+      (match (publish send "test.dx") ((Ok (Queued)) true) (_ false))
+      (match (client/work-once (variant _ Test) lose check)
+        ((Err (Unconfirmed "/test/1" "lost reply")) true)
+        (_ false))
+      (= (array/get calls 0) 1)
+      (= (array/get calls 1) 1)
+      (match (next send (variant _ Test)) ((Ok (Empty)) true) (_ false)))))
