@@ -195,6 +195,13 @@ expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory"
   expect_text "$stderr" 'candidate lock'
   deps 2 "${granted[@]}" --wit --candidate
   deps 2 "${granted[@]}" --wit --candidate - --candidate -
+  deps 2 "${granted[@]}" --wit --candidate - --target viewer --candidate -
+  deps 2 "${granted[@]}" --wit --target viewer --candidate - --target viewer
+  deps 2 "${granted[@]}" --wit --dependency ui --target viewer --dependency ui
+  deps 2 "${granted[@]}" --wit --target viewer --candidate
+  deps 2 "${granted[@]}" --wit --target viewer --candidate --api
+  deps 2 "${granted[@]}" --wit --target - --candidate -
+  deps 2 "${granted[@]}" --wit --candidate - --dependency -
   deps 1 "${granted[@]}" --wit --candidate - .consumer
   expect_text "$stderr" 'candidate lock:'
   deps 2 "${granted[@]}" --wit --dependency ui --candidate - --candidate -

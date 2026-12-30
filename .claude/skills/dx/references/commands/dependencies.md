@@ -112,6 +112,7 @@ After a successful fetch, pass this file as `--candidate FILE` immediately after
 Use the same candidate when recording or checking observations and take at most one of the inputs from stdin.
 To [review both interfaces](../../../../../docs/guide/library.md#review-a-proposed-update), pass `--candidate FILE` after `--dependency NAME` in `dx help --library DIR` and `dx deps --wit`.
 The WIT index, exported package and component check all use the proposed lock offline.
+On the development checkout, `dx deps --wit` accepts `--candidate`, `--target` and `--dependency` once each in any order before the operation.
 To [check the client's own world](../../../../../docs/spec/components.md#previewing-a-clients-wit-dependencies), use `dx deps --wit --candidate FILE --target NAME` with `--compare-api BASELINE`, `--check-adapters MODULE` or `--check-component FILE`.
 Use the same client directory and keep its old lock until the checks pass.
 Use `-` for stdin.
@@ -145,7 +146,7 @@ Use [`(wit (depend NAME))`](../../../../../docs/spec/components.md#declaring-wit
 
 ## WIT package index
 
-For an index, export or component check from a client, put `--dependency NICKNAME` immediately after `--wit` to use the direct dependency's targets with the client's lock.
+For an index, export or component check from a client, add `--dependency NICKNAME` after `--wit` to use the direct dependency's targets with the client's lock.
 
 Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.

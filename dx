@@ -2369,15 +2369,20 @@ dependencies() {
     query=deps-json
     shift
   fi
-  local wit_dependency=
+  local wit_dependency= name=
   if [[ $mode == deps && ${1-} == --wit ]]; then
     query=wit${query#deps}
     shift
-    if [[ ${1-} == --dependency ]]; then
-      [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-      wit_dependency=$2
+    # Resolve the package, world and proposed lock before dispatching a WIT operation.
+    while [[ ${1-} == --dependency || ${1-} == --target || ${1-} == --candidate ]]; do
+      [[ -n ${2-} && ( $2 != -* || ( $1 == --candidate && $2 == - ) ) ]] || { usage; exit 2; }
+      case $1 in
+        --dependency) [[ -z $wit_dependency ]] || { usage; exit 2; }; wit_dependency=$2 ;;
+        --target) [[ -z $name ]] || { usage; exit 2; }; name=$2 ;;
+        --candidate) [[ -z $candidate ]] || { usage; exit 2; }; candidate=$2 ;;
+      esac
       shift 2
-    fi
+    done
   elif [[ $mode == deps && ${1-} == --compare-lock ]]; then
     [[ -n ${2-} && ( $2 == - || $2 != -* ) ]] || { usage; exit 2; }
     query=compare-lock${query#deps}
@@ -2385,14 +2390,14 @@ dependencies() {
     shift 2
     if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
   fi
-  if [[ ${1-} == --candidate && ( -n $baseline || $query == wit* || -n $dx_help_reader ) ]]; then
+  if [[ ${1-} == --candidate && ( -n $baseline || -n $dx_help_reader ) ]]; then
     [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
     candidate=$2
     shift 2
-    if ! readable_candidate "$candidate"; then
-      if [[ -n $dx_help_reader ]]; then exit 2; fi
-      exit 1
-    fi
+  fi
+  if [[ -n $candidate ]] && ! readable_candidate "$candidate"; then
+    [[ -z $dx_help_reader ]] || exit 2
+    exit 1
   fi
   if [[ -n $baseline ]]; then
     if [[ ${1-} == --files || ${1-} == --api ]]; then
@@ -2448,7 +2453,7 @@ dependencies() {
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   fi
   if [[ -n $local_seed ]]; then
-    if [[ $query == wit* && ${1-} != --target && ${1-} != --provider-dependency ]]; then
+    if [[ $query == wit* && -z $name && ${1-} != --provider-dependency ]]; then
       compiler=$local_seed
     elif apple_tools; then
       stream_work || exit 1
@@ -2484,7 +2489,6 @@ dependencies() {
     pinned_provider "$compiler" "$workspace" "${request[@]}" "${#picks[@]}" ${picks[@]+"${picks[@]}"} "$@"
     exit
   fi
-  local name=
   if [[ ${1-} == --target ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     name=$2

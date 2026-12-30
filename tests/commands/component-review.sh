@@ -99,7 +99,10 @@ reject() {
 
 # The provider exports only source, while the client also imports the changed settings.
 "$dx" deps --json --wit --dependency rules --candidate 'candidate lock' --target provider --api app | cmp - provider.json
+"$dx" deps --json --wit --dependency rules --target provider --candidate 'candidate lock' --api app | cmp - provider.json
+"$dx" deps --json --wit --candidate - --target provider --dependency rules --api app <'candidate lock' | cmp - provider.json
 "$dx" deps --wit --candidate - --target viewer --compare-api viewer.json app <'candidate lock' >change
+"$dx" deps --wit --target viewer --candidate 'candidate lock' --compare-api viewer.json app | cmp - change
 cmp change <(printf '%s\n' '(wit-api-changes' \
   '  (import "demo:review/settings@1.0.0" changed' \
   '    (type "config"' \
@@ -122,6 +125,7 @@ grep -Fq '"get" [] i64/T)' imports
 # Inspection cannot fall back to the installed lock or replace files under review.
 reject 2 'Usage:' project --write-adapters view/logic
 reject 2 'Usage:' project --write-contract
+reject 2 'Usage:' "$dx" deps --wit --target viewer --candidate 'candidate lock' --write-adapters view/logic app
 reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --target viewer --api app
 reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --api app
 cmp original.lock app/dx.lock

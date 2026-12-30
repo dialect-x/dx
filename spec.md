@@ -222,6 +222,7 @@ The [exchange check](tests/commands/component-choices.sh) runs one client with d
 Run [`dx example shipping demo`](docs/guide/typed-errors.md) to try the same client with a native C provider.
 The [upgrade check](docs/spec/self-checks.md#release-checks) widens an error payload in a proposed lock.
 It verifies that the client rejects the changed contract offline and runs the original binary with a replacement provider.
+On the development checkout, `dx deps --wit` accepts `--dependency`, `--candidate` and `--target` [in any order](docs/spec/components.md#previewing-a-clients-wit-dependencies) before the operation.
 Next, check the packaged example and the installed upgrade on all three native hosts.
 
 The [v0.29.0 milestone](docs/spec/milestones.md#v0290-release-milestone) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.

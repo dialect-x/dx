@@ -49,10 +49,10 @@ Only the files listed in the lock can contribute WIT definitions from a pinned l
 
 ## Indexing a WIT package
 
-From a client, put `--dependency NICKNAME` immediately after `--wit` to select a direct dependency by its local name.
+From a client, add `--dependency NICKNAME` after `--wit` to select a direct dependency by its local name.
 The index, [API reports](#comparing-a-wit-world), `--export` and `--check-component` then use the dependency's targets, WIT packages and declared WIT dependencies.
 The client's workspace and lock still apply.
-To [review a proposed update](../guide/library.md#review-a-proposed-update), add `--candidate FILE` immediately after the nickname.
+To [review a proposed update](../guide/library.md#review-a-proposed-update), add `--candidate FILE` after the nickname.
 The index, API reports, documented export and component check then use that [proposed lock](dependencies.md#preparing-a-candidate-lock) offline.
 For a generated contract, `--export DEST --docs` reads the matching `wasm.dx` from the same resolved package, including a verified Git snapshot.
 This does not expose that module to dX imports.
@@ -65,6 +65,10 @@ Use `-` for a lock on stdin.
 The client can select its own WIT or use `(from NAME)` to select a dependency's WIT.
 The proposal applies to every package reached through those declarations and the command leaves `dx.lock` untouched.
 Omit `--target NAME` for the root package and its declared WIT dependencies.
+
+On the development checkout, the selectors `--dependency`, `--target` and `--candidate` can appear in any order after `--wit` and before the operation.
+For example, add `--candidate proposed.lock` to `dx deps --wit --dependency shipping --target carrier` before `--check-component provider.wasm`.
+Use each selector at most once.
 
 Use the index, `--api` or `--compare-api FILE` to [compare signatures](../guide/library.md#review-a-proposed-update).
 On a named target, use `--check-component FILE` to test an existing component and `--check-adapters MODULE` to check the generated dX files.

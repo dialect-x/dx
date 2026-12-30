@@ -666,7 +666,7 @@ check_shipping_client() (
   expect_status 1 proposal --check-component client.wasm >rejected 2>mismatch
   cmp /dev/null rejected
   grep -Fq 'does not satisfy WIT world example:checkout/report@1.0.0' mismatch
-  dx deps --wit --dependency shipping --candidate proposal.lock --target carrier --check-component changed.wasm checkout
+  dx deps --wit --dependency shipping --target carrier --candidate proposal.lock --check-component changed.wasm checkout
   expect_status 1 dx compose client.wasm --with changed.wasm -o bad.wasm >failed 2>conflict
   grep -Fq 'example:shipping/rate' conflict
   grep -Fq 'type mismatch in variant case `count`' conflict
