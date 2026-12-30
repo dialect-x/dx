@@ -6,6 +6,73 @@ Use [typed argument declarations](../../.claude/skills/dx/references/commands/cl
 Choose [command/parse](../../.claude/skills/dx/references/commands/supplied-arguments.md) to test a parser with an argument array and `cli/parse-as` to read process arguments.
 Use `command/combine`, `command/combine3` or `command/combine4` for two, three or four inputs.
 
+## Start a command project
+
+If `dx example --list` includes `greet`, choose a new directory called `demo` and run these commands with dX and Wasmtime on your path.
+The [example](../../examples/greet/lib.dx) works offline.
+For an installed agent, you can also [copy the dX skill](installation.md#install-the-dx-skill) into the resulting project with `dx skill install` from inside `demo`.
+
+```sh
+dx example greet demo
+cd demo
+dx check .
+dx run . --help
+dx run . -l Ada
+dx test
+dx build . -o greet.wasm
+wasmtime run greet.wasm Mira
+```
+
+The command prints `HELLO, Ada!` and the portable build prints `Hello, Mira!`.
+In `demo`, the dot selects the [only command](../spec/components.md#named-commands) declared in `lib.dx`.
+If you add another, choose one explicitly with `dx run --target greet`.
+
+The [entry point](../../examples/greet/main.dx) handles the terminal.
+The [parser](../../examples/greet/greeting.dx) takes a flag and an optional name.
+Its [four tests](../../examples/greet/greeting.test.dx) supply arguments directly, so they can check the default greeting, the flag, a name starting with a dash and an unknown option.
+
+### Try a change before saving
+
+Stay in `demo`.
+This first change would break the greeting for `-l Ada`.
+
+```sh
+dx select --check --as-module --test greeting.test.dx --write \
+  '(replace (exact "HELLO") "hello" :expect 1)' greeting.dx
+```
+
+The [checked edit](inspection.md#test-a-module-before-saving-it) reports the failed test, exits with status 2 and leaves `greeting.dx` unchanged.
+Try renaming the long option while keeping the short one.
+
+```sh
+dx select --check --as-module --test greeting.test.dx --write \
+  '(replace (exact "loud") "shout" :expect 1)' greeting.dx
+dx run . --shout Ada
+```
+
+The tests pass and the command prints `HELLO, Ada!`.
+Run `dx run . --help` to see `-l, --shout`.
+The [completion protocol](../../.claude/skills/dx/references/commands/completion.md) picks up the new name from the same declaration.
+
+### Share the command
+
+Rebuild after the rename.
+The recipient needs Wasmtime and the new `greet.wasm` file.
+
+```sh
+mkdir ../delivery
+dx build . -o ../delivery/greet.wasm
+cd ../delivery
+wasmtime run greet.wasm --shout Mira
+```
+
+The command prints `HELLO, Mira!` in a directory without dX source files.
+Run `wasmtime run greet.wasm --help` to see the same options.
+The old `--loud` spelling now reports an unknown option and exits with status 2.
+
+## Start with one file
+
+For the remaining examples, run commands from the compiler checkout.
 Save this as `hello.dx`.
 The handler receives a boolean and a string.
 The default name appears in help automatically.

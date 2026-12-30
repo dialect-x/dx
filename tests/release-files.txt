@@ -46,6 +46,10 @@ examples/dusk/wit/lib.wit
 examples/extension-host.c
 examples/extension.dx
 examples/extension.test.dx
+examples/greet/greeting.dx
+examples/greet/greeting.test.dx
+examples/greet/lib.dx
+examples/greet/main.dx
 examples/http-server.dx
 examples/http-server.test.dx
 examples/http.dx

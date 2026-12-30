@@ -1,0 +1,12 @@
+(import std/command)
+(import std/text)
+
+(fn message [(loud bool/T) (name text/T)] text/T
+  (text/format (if loud "HELLO" "Hello") ", " name "!"))
+
+; Parses a name and a flag to build the greeting.
+(export/fn arguments [] (command/Parser text/T)
+  (command/combine
+    (command/flag "loud" "l" "Capitalize the greeting.")
+    (command/optional-or "name" "world" "Who to greet.")
+    message))

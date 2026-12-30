@@ -1,5 +1,5 @@
 # Shares the inventory between the launcher and the archive builder.
-# Commands and projects start in examples and workspaces preserve the checkout layout.
+# Packages start at their manifest and workspaces preserve the checkout layout.
 example_inventory() {
   local LC_ALL=C action=$1 requested=${2-} dest=${3-} name kind previous= file part
   local base strip= target seen=' '
@@ -12,7 +12,7 @@ example_inventory() {
     name=${row[0]}
     previous=$name
     kind=${row[1]}
-    if [[ $kind != project && $kind != workspace && ( $kind != command || ${row[2]} != "$name.dx" ) ]]; then
+    if [[ $kind != project && $kind != package && $kind != workspace && ( $kind != command || ${row[2]} != "$name.dx" ) ]]; then
       echo "Invalid example entry for $name" >&2
       return 1
     fi
@@ -26,8 +26,11 @@ example_inventory() {
         fi ;;
       copy|install)
         if [[ $action == copy && $name != "$requested" ]]; then continue; fi
-        base=examples/
-        if [[ $kind == workspace ]]; then base=; fi
+        case $kind in
+          package) base=examples/$name/ ;;
+          workspace) base= ;;
+          *) base=examples/ ;;
+        esac
         if [[ $action == copy ]]; then strip=$base; fi
         for file in "${row[@]:2}"; do files+=("$base$file"); done ;;
     esac

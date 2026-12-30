@@ -173,6 +173,7 @@ check_seed_upgrade() (
   run_projects after "$next"
   work=$HOME/after check_filter_examples
   work=$HOME/after check_service_example
+  work=$HOME/after check_greet_example
   work=$HOME/after check_dusk_example
   work=$HOME/after WASMTIME_C_API=$sdk check_extension_example "${1-}"
   work=$HOME/before check_interval_provider

@@ -1,0 +1,22 @@
+(import greeting)
+(import std/command)
+(import std/text)
+
+(fn greets [(words (array/T text/T)) (expected text/T)] bool/T
+  (match (command/parse "greet" "" (greeting/arguments) words)
+    ((Ok (Run value)) (text/= value expected))
+    (_ false)))
+
+(test "greet the world by default"
+  (greets (array/literal text/T) "Hello, world!"))
+
+(test "keep the name unchanged in a loud greeting"
+  (greets (array/literal _ "-l" "Ada") "HELLO, Ada!"))
+
+(test "accept a name beginning with a dash after --"
+  (greets (array/literal _ "--" "-h") "Hello, -h!"))
+
+(test "reject an unknown option"
+  (match (command/parse "greet" "" (greeting/arguments) (array/literal _ "--absent"))
+    ((Err _) true)
+    (_ false)))

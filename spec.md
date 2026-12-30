@@ -226,7 +226,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 The [v0.38.0 milestone](docs/spec/milestones.md#v0380-release-milestone) follows a command from an empty directory to a portable Wasm build.
 Choose the only command with `dx run .` and compare `dx build .` with the named target.
-Next, copy an editable command from an installed toolchain and test a change before saving it.
+Use `dx example greet demo` to [make a project](docs/guide/cli.md#start-a-command-project) and try a tested edit before saving it.
+[Hand off the Wasm](docs/guide/cli.md#share-the-command) and verify its help, completion and error output separately.
+Next, measure repeated checks and builds of a real application after an edit.
 Keep the [argument declarations](docs/guide/cli.md) shared by help, completion and execution.
 
 With [v0.37.0](releases/v0.37.0.md), run `dx` in a terminal for the REPL or use `dx --help` for a command overview.

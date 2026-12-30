@@ -96,6 +96,7 @@ The `-o` after the name in `dx run --example` names the report.
 With [dX v0.24.0](../../releases/v0.24.0.md) or later, use `dx example` to start from a working project.
 The command works offline before selecting a compiler.
 Choose a new directory so your edits stay separate from the installed files.
+If `dx example --list` includes `greet`, [start a command project](cli.md#start-a-command-project) to try typed arguments, test an edit and build portable Wasm.
 
 ```sh
 dx example --list

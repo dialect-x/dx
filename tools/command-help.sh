@@ -567,6 +567,8 @@ Give the path relative to the import root and use test again to run the saved su
 describe example 'Copy an installed example into a new directory.' \
 'Use --list to include projects that need a separate host.
 Try dx example extension edit to copy the guest, its tests and the C host into edit.
+Use dx example greet demo for a first command with typed arguments and tests.
+In demo, run dx test and dx run . -l Ada.
 Use dx example service relay to copy a local change feed, its clients and tests.
 Use dx example dusk harbor to copy a game, both pilots and the offline browser host.
 In harbor, run dx test or follow examples/dusk/play.md to play.

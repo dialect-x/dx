@@ -103,8 +103,9 @@ help_contains() {
   PATH=$index/bin DX_COMPILER=missing "$index/dx" run --list-examples > "$work/examples"
   printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - "$work/examples"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" example --list > "$work/projects"
-  printf '%s\n' csv-columns csv-json dusk extension frame json-csv json-patch limits market service shapes shipping | cmp - "$work/projects"
+  printf '%s\n' csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping | cmp - "$work/projects"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" help example > "$work/example-help"
+  grep -Fq 'dx example greet demo' "$work/example-help"
   grep -Fq 'dx example service relay' "$work/example-help"
   grep -Fq 'dx example dusk harbor' "$work/example-help"
   # Every listed file must be usable before the destination appears.

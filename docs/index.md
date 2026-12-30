@@ -25,7 +25,7 @@ Run the commands from the repository root unless a guide specifies a different d
 | Task | Starting point | More examples |
 | --- | --- | --- |
 | Set up dX | [Install the tools](guide/installation.md) | [Install the agent skill](guide/installation.md#install-the-dx-skill) · [Native build tools](guide/scripts.md#native-build-tools) |
-| Write a command | [Run scripts](guide/scripts.md) | [Declare a CLI](guide/cli.md) · [Update files](guide/cli.md#read-and-update-files) |
+| Write a command | [Start a command project](guide/cli.md#start-a-command-project) · [Run scripts](guide/scripts.md) | [Declare a CLI](guide/cli.md) · [Update files](guide/cli.md#read-and-update-files) |
 | Check host calls | [Preview and confirm an order](guide/method-effects.md) | [Generic methods](spec/methods.md) · [Inspect the effects](guide/method-effects.md#inspect-a-call-and-its-permissions) |
 | Work with data | [Filter streams](guide/filters.md) | [JSON Lines and CSV](guide/filters.md#stream-json-lines-and-csv) · [Build a session report offline](guide/session-report.md) · [Typed tables](guide/inspection.md#typed-tables-and-reports) |
 | Play Dusk Ferry | [Copy and test the application](guide/installation.md#play-dusk-ferry) | [Build the page and replay a voyage](../examples/dusk/play.md) · [Browse the applications](https://github.com/dialect-x/app) |

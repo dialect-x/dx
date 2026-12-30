@@ -434,6 +434,8 @@ Its median repeats stayed within one millisecond of the previous build for all t
 The [example inventory](../../tools/examples.txt) lists a name, a kind and source paths on each line.
 A `command` row starts with `NAME.dx` and a `project` row can include a host in another language.
 Both kinds take paths relative to `examples/`.
+A `package` row lists files relative to `examples/NAME/` and copies them to the root of the new project.
+Use `dx example greet demo` to [test, edit and build a command](../guide/cli.md#start-a-command-project) in `demo` without a network connection.
 A `workspace` row lists checkout paths under `examples/`, `support/vendor/` and `host/`.
 Both installation and workspace copies preserve those paths so relative dependencies resolve in either location.
 Use `dx example frame player` to copy just the [browser host](../../host/README.md#offline-scene-player) or `dx example dusk harbor` for the [game](../../examples/dusk/play.md) and its dependencies.

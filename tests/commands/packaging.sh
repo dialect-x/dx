@@ -66,7 +66,7 @@ cmp portable.wasm roundtrip.wasm
 # Resolve each packaged name at the toolchain root while keeping output in this project.
 "$repo/dx" run --list-examples > examples
 printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - examples
-"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json dusk extension frame json-csv json-patch limits market service shapes shipping)
+"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping)
 while IFS= read -r name; do
   "$repo/dx" build --example "$name" -o "example $name.wasm"
   "$repo/dx" example "$name" "source $name"
@@ -74,6 +74,17 @@ while IFS= read -r name; do
   "$repo/dx" build "source $name/$name.dx" -o "source $name.wasm"
   cmp "example $name.wasm" "source $name.wasm"
 done < examples
+"$repo/dx" example greet 'first project'
+for file in greeting.dx greeting.test.dx lib.dx main.dx; do
+  cmp "$repo/examples/greet/$file" "first project/$file"
+done
+(
+  cd 'first project'
+  "$repo/dx" check .
+  "$repo/dx" run . -l Ada | cmp - <(printf 'HELLO, Ada!\n')
+  "$repo/dx" build . -o greet.wasm
+  wasmtime run greet.wasm --dx-complete --lo | cmp - <(printf '%s\0' --loud)
+)
 "$repo/dx" example service 'local service'
 for source in change change-feed check-change http http-server jsonrpc request serve; do
   "$repo/dx" build "local service/$source.dx" -o "service $source.wasm"
@@ -131,6 +142,7 @@ reject_example run --example frame
 reject_example run --example dusk
 reject_example build --example dusk -o missing
 reject_example run --example extension
+reject_example run --example greet
 reject_example run --example limits
 reject_example run --example market
 reject_example run --example service

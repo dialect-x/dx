@@ -1,0 +1,6 @@
+(import greeting)
+(import std/cli)
+
+; Prints a greeting or handles help and argument errors.
+(fn main [] unit/T
+  (cli/println (cli/parse-as "greet" "Greet someone." (greeting/arguments))))

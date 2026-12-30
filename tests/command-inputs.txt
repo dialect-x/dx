@@ -46,6 +46,10 @@ examples/dusk/wit/lib.wit dusk packaging
 examples/extension-host.c extension packaging
 examples/extension.dx extension packaging
 examples/extension.test.dx extension packaging
+examples/greet/greeting.dx packaging
+examples/greet/greeting.test.dx packaging
+examples/greet/lib.dx packaging
+examples/greet/main.dx packaging
 examples/http-server.dx packaging
 examples/http-server.test.dx packaging
 examples/http.dx http packaging

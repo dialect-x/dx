@@ -1,0 +1,3 @@
+; Declares the command for this project.
+(library "greet"
+  (target greet (command "main.dx")))

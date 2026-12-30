@@ -1535,6 +1535,39 @@ DX
   cmp documented.wasm revised.wasm
 )
 
+# Follow the first command guide with the upgraded launcher and check both edit outcomes.
+check_greet_example() (
+  local guide=$repo/docs/guide/cli.md i
+  mkdir "$work/first command"
+  cd "$work/first command"
+  for i in 1 2 3 4; do release_example "$guide" sh "$i" > "step-$i"; done
+  bash -euCo pipefail step-1 > first.out
+  grep -Fxq 'HELLO, Ada!' first.out
+  grep -Fxq '4 passed, 0 failed, 0 file errors' first.out
+  grep -Fxq 'Hello, Mira!' first.out
+  cd demo
+  cp greeting.dx original
+  expect_status 2 bash -euCo pipefail ../step-2 > rejected.out 2> rejected.err
+  grep -Fq 'FAIL keep the name unchanged in a loud greeting' rejected.err
+  cmp original greeting.dx
+  bash -euCo pipefail ../step-3 > changed.out
+  grep -Fxq 'HELLO, Ada!' changed.out
+  dx run . --help > changed.help
+  grep -Fq -- '-l, --shout' changed.help
+  dx run . --dx-complete --sh > changed.options
+  printf '%s\0' --shout | cmp - changed.options
+  expect_status 2 dx run . --loud Ada > old.out 2> old.err
+  grep -Fq "unknown option '--loud'" old.err
+  bash -euCo pipefail ../step-4 | cmp - <(printf 'HELLO, Mira!\n')
+  cd ../delivery
+  wasmtime run greet.wasm --help | cmp - ../demo/changed.help
+  wasmtime run greet.wasm --dx-complete --sh | cmp - ../demo/changed.options
+  expect_status 2 wasmtime run greet.wasm --loud Ada > old.out 2> old.err
+  cmp old.out ../demo/old.out
+  cmp old.err ../demo/old.err
+  echo 'Verified the editable command, checked changes and rebuilt Wasm'
+)
+
 # Build the copied page and exchange pilot recordings with the installed tools.
 check_dusk_example() (
   local i file payload
