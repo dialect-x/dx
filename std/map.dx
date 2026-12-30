@@ -325,6 +325,55 @@
     (if (= (size right) 0) (copy-for-merge left)
       (copy-matches left right ((create K V)) false))))
 
+; Records a changed mapping with None on the missing side of an addition or removal.
+(export/struct (Change K V) [(key K) (before (option/T V)) (after (option/T V))])
+
+; The first pass reports removals and replacements and counts entries still to add.
+; The second pass can stop as soon as it finds all those additions.
+(fn (scan-changes (K equal/Eq) (V equal/Eq)) [(buckets (array/T (Chain K V))) (i i32/T)
+  (chain (Chain K V)) (remaining i32/T) (other (array/T (Chain K V)))
+  (adding bool/T) (missing i32/T) (out (vector/T (Change K V)))] i32/T
+  (if (or (= remaining 0) (and adding (= missing 0))) missing
+    (match chain
+      (null (scan-changes buckets (+ i 1) (array/get buckets i) remaining other adding missing out))
+      ((non-null entry)
+        (let/* [
+          (code (get entry code))
+          (key (get entry key))
+          (value (get entry value))
+          (next (match (find-entry (array/get other (slot other code)) key code)
+            (null :when adding
+              (do
+                (vector/push out (new Change key (variant _ None) (variant _ Some value)))
+                (- missing 1)))
+            (null
+              (do
+                (vector/push out (new Change key (variant _ Some value) (variant _ None)))
+                missing))
+            ((non-null _) :when adding missing)
+            ((non-null found)
+              (do
+                (if (equal/same value (get found value)) ()
+                  (vector/push out (new Change key (variant _ Some value) (variant _ Some (get found value)))))
+                (- missing 1)))))]
+          (scan-changes buckets i (get entry next) (- remaining 1) other adding next out))))))
+
+; Reports additions, removals and unequal replacements in ascending key order.
+; Keeps the original key for replacements and shares referenced keys and values with the inputs.
+; The result owns its array slots.
+; Leave both maps unchanged during comparison.
+(export/fn (changes (K order/Ord) (V equal/Eq)) [(before (T K V)) (after (T K V))] (array/T (Change K V))
+  (let/* [
+    (out ((vector/create (Change K V))))
+    (left (get before buckets))
+    (right (get after buckets))
+    (added (scan-changes left 0 (ref/null (Entry K V)) (size before) right false (size after) out))
+    (_ (scan-changes right 0 (ref/null (Entry K V)) (size after) left true added out))
+    (items (array/of-vector out))]
+    (do
+      (array/sort-with items (lambda [a b] (order/compare (get a key) (get b key))))
+      items)))
+
 ; Returns the first occupied bucket in the scan or its exclusive end.
 (fn (first-bucket K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)] i32/T
   (if (= i end) i

@@ -46,24 +46,15 @@
         (map/put entries repo (new Grant (set/contains explicit repo) (set/values commits)))))
       entries)))
 
-(fn (changes (Item equal/Eq) Change) [(left (map/T text/T Item)) (right (map/T text/T Item))
-  (build (-> text/T (option/T Item) (option/T Item) Change))] (array/T Change)
-  (array/filter-map (map/keys (map/union left right)) (lambda [key]
-    (let/* [
-      (before (map/get left key))
-      (after (map/get right key))]
-      (if (equal/same before after) (variant option/T None)
-        (variant _ Some (build key before after)))))))
-
 ; Compares the two root fetch plans without opening any dependency or lockfile.
 ; Resolves relative declarations as if the baseline occupied the current manifest's location.
 (export/fn report [(baseline text/T) (current manifest/T) (directory text/T)] (result/T text/T text/T)
   (let/* [
     (previous (try/result (manifest/read baseline :directory directory)
       :map-error (lambda [why] (text/format "baseline lib.dx: " why))))
-    (declarations (changes (sources previous) (sources current)
-      (lambda [name left right] (new Dependency name left right))))
-    (access (changes (grants previous) (grants current)
-      (lambda [repo left right] (new Repository repo left right))))
+    (declarations (array/map (map/changes (sources previous) (sources current))
+      (lambda [{:key :before :after}] (new Dependency key before after))))
+    (access (array/map (map/changes (grants previous) (grants current))
+      (lambda [{:key :before :after}] (new Repository key before after))))
     (report (new Report "dx-fetch-plan-changes-v1" (get previous name) (get current name) declarations access))]
     (result/map-error (json/write report) (lambda [_] "Cannot encode fetch plan comparison"))))

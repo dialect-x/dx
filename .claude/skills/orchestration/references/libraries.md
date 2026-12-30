@@ -116,6 +116,10 @@ Keep the prototype and typedef consistent while varying the signedness and width
 Include a target where two distinct C types cover the same range.
 Pass a value above 2³² whose low bits would be a valid small input and check the result through the guest.
 
+For a [signature comparison](../../../../tools/world-report.test.dx), use different types at positions that can change places.
+Reverse just those positions and check the exact before and after signatures.
+A symmetric tuple can hide a reversal even when the whole signature matches the expected text.
+
 For C output pointers, put a two-parameter byte span between two outputs and reject a position inside the span.
 Use unequal values of the same type and swap only the output arguments to verify the guest detects the change.
 Check a status code separately and include a call that leaves one output untouched.

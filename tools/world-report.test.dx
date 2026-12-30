@@ -70,6 +70,28 @@
           (text/contains value "(function \"ping\"\n      (after \"()\"))")))
       (_ false))))
 
+(test "a WIT report orders changed members and keeps the positions in a tuple result"
+  (let/* [
+    (before (text/replace (text/format
+      "{'format':'dx-wit-api-v1','world':'test:review/selected@1.0.0','imports':{},"
+      "'exports':{'$root':{'types':{},'functions':{'removed':'()','keep':'()',"
+      "'read':'() -> tuple<s32, list<u8>, f64>'}}}}") "'" "\""))
+    (current (api (parse (text/format
+      "{'worlds':[{'name':'selected','package':0,'imports':{},'exports':{"
+      "'read':{'function':{'name':'read','kind':'freestanding','params':[],'result':1}},"
+      "'keep':{'function':{'name':'keep','kind':'freestanding','params':[]}},"
+      "'added':{'function':{'name':'added','kind':'freestanding','params':[]}}}}],"
+      "'packages':[{'name':'test:review@1.0.0'}],'interfaces':[],"
+      "'types':[{'kind':{'list':'u8'}},{'kind':{'tuple':{'types':['f64',0,'s32']}}}]}"))))]
+    (match (world-report/compare before current false)
+      ((Ok value) (text/= value (text/format
+        "(wit-api-changes\n  (export \"$root\" changed"
+        "\n    (function \"added\"\n      (after \"()\"))"
+        "\n    (function \"read\"\n      (before \"() -> tuple<s32, list<u8>, f64>\")"
+        "\n      (after \"() -> tuple<f64, list<u8>, s32>\"))"
+        "\n    (function \"removed\"\n      (before \"()\"))))")))
+      (_ false))))
+
 (test "world types retain named references, fixed lengths and map arguments"
   (let/* [
     (graph (parse (text/format

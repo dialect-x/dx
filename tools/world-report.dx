@@ -1,6 +1,5 @@
 (import wit)
 (import std/array)
-(import std/equal)
 (import std/json)
 (import std/map)
 (import std/option)
@@ -63,8 +62,8 @@
 
 (fn check-body [(key text/T) (item wit/Interface)] (result/T unit/T text/T)
   (if (and (interface-key key)
-    (array/all (map/keys (get item types)) wit-id/is-label)
-    (array/all (map/keys (get item functions)) wit-id/is-function-name))
+    (array/all (map/keys-unsorted (get item types)) wit-id/is-label)
+    (array/all (map/keys-unsorted (get item functions)) wit-id/is-function-name))
     (variant _ Ok ())
     (raise (text/format "Invalid WIT interface or member name in " (json/quote key)))))
 
@@ -80,12 +79,7 @@
       (raise "Expected a versioned WIT world in the saved API"))))
 
 (fn changed [(left (map/T text/T text/T)) (right (map/T text/T text/T))] (array/T Member)
-  (array/filter-map (map/keys (map/union left right)) (lambda [key]
-    (let/* [
-      (before (map/get left key))
-      (after (map/get right key))]
-      (if (equal/same before after) (variant option/T None)
-        (variant _ Some (new Member key before after)))))))
+  (array/map (map/changes left right) (lambda [{:key :before :after}] (new Member key before after))))
 
 (fn membership [(before bool/T) (after bool/T)] text/T
   (if (! before) "added" (if (! after) "removed" "changed")))

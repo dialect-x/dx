@@ -364,6 +364,18 @@ For example, run `./dx run --allow-clock bench/map-clone.dx workspace` to copy 4
 Run `./dx run --allow-clock bench/map-clone.dx sources workspace` to copy paths to source text first.
 Earlier allocations can change the time for the same input, so compare both the full run and the isolated case with the same initial heap.
 
+## Map changes
+
+Run `./dx run --allow-clock bench/map-changes.dx` to measure [map/changes](../std/map.dx) when building a sorted report.
+The [driver](map-changes.dx) checks the names and optional values against a sorted union with a lookup on both sides.
+For a baseline on an older checkout, copy the driver there and use `(reference left right)` as the body of `collect`.
+
+The `field`, `same` and `large` cases compare equal contents in distinct maps with four, 64 and 1,024 entries.
+Each `shift` case removes one key and adds one.
+The `updates` case replaces every value without changing the keys.
+The `half` and `disjoint` cases vary how many keys the maps share.
+Use `empty` and `added` to check reports that start with no entries.
+
 ## Map intersections
 
 Run `./dx run --allow-clock bench/map-intersection.dx` to measure [intersections](../std/map.dx) in both argument orders.
