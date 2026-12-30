@@ -47,6 +47,6 @@ bundle=(node_modules/.bin/esbuild --bundle --target=es2022 --minify --legal-comm
   run=(wasmtime run -W gc=y,function-references=y,tail-call=y)
   "${run[@]}" --dir std::. "$job/bundle.wasm" "${standard[@]}" > "$stage/std.tar"
   mv "$stage/std.tar" plugins/vscode/dist/std.tar
-  "${run[@]}" --dir plugins/vscode::. "$job/bundle.wasm" --server > "$stage/dx-lsp.tar.gz"
+  "${run[@]}" --dir plugins/vscode::. --dir std::std "$job/bundle.wasm" --server "${standard[@]}" > "$stage/dx-lsp.tar.gz"
   mv "$stage/dx-lsp.tar.gz" plugins/vscode/
 )

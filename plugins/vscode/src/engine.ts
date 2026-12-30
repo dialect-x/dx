@@ -1,7 +1,7 @@
 import {exchange, projectPath, type Ref} from './bridge'
 import {unpack} from './kit'
 import {protocol} from './document'
-import type {Assets, BufferInput, Details, Hit, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
+import type {Assets, BufferInput, Details, Hit, Installed, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
 
 interface Editor {
   session(): Ref
@@ -29,11 +29,12 @@ interface Editor {
 type Read = (file: string) => Promise<Source>
 
 /** Hosts the dX compiler and LSP document adapter in the same isolated worker. */
-export function language(assets: Assets) {
+export function language(assets: Assets | Installed) {
   const {api, pack, text, answer} = exchange<Editor>(assets.editor)
   const decoder = new TextDecoder('utf-8', {fatal: true})
   const standard = new Map<string, string>()
-  for (const [name, bytes] of unpack(assets.kit, assets.standard, false)) {
+  const sources = 'kit' in assets ? unpack(assets.kit, assets.standard, false) : assets.standard
+  for (const [name, bytes] of sources) {
     standard.set(name, decoder.decode(bytes))
   }
 

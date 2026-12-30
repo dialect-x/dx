@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
-import {test} from 'node:test'
+import {after, test} from 'node:test'
 import {pathToFileURL} from 'node:url'
 import {createMessageConnection, StreamMessageReader, StreamMessageWriter} from 'vscode-jsonrpc/node'
+
+// Start the actual distribution unless a caller supplies an already extracted copy.
+async function extract() {
+  const job = await mkdtemp(join(tmpdir(), 'dx server-'))
+  after(() => rm(job, {recursive: true, force: true}))
+  execFileSync('tar', ['-xzf', 'dx-lsp.tar.gz', '-C', job])
+  return join(job, 'dx-lsp', 'dist', 'server.js')
+}
+
+const binary = process.env.DX_LSP ?? await extract()
+const standard = name => pathToFileURL(join(dirname(binary), '..', 'std', name)).href
 
 async function server(t, inputs) {
   const root = await mkdtemp(join(tmpdir(), 'dx lsp-'))
@@ -15,7 +26,7 @@ async function server(t, inputs) {
     await mkdir(dirname(join(root, name)), {recursive: true})
     await writeFile(join(root, name), source, {flag: 'wx'})
   }
-  const proc = spawn(process.execPath, [process.env.DX_LSP ?? 'dist/server.js', '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
+  const proc = spawn(process.execPath, [binary, '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
   const exit = once(proc, 'exit')
   const rpc = createMessageConnection(new StreamMessageReader(proc.stdout), new StreamMessageWriter(proc.stdin))
   const request = (method, params) => rpc.sendRequest(method, params)
@@ -177,7 +188,7 @@ test('references include the defining module without searching other generated f
   assert.deepEqual(new Set(before), new Set(after))
 })
 
-test('standard references agree at the imported call and the virtual definition', {timeout: 15000}, async t => {
+test('standard references agree at the imported call and the installed definition', {timeout: 15000}, async t => {
   const file = 'first.dx'
   const {open, request, at, notify} = await server(t, {
     [file]: '(import std/text)\n(fn first [(s text/T)] text/T (text/slice-code-units s 0 1))'
@@ -185,11 +196,13 @@ test('standard references agree at the imported call and the virtual definition'
   await open(file)
   const cursor = at(file, 1, 38)
   const target = await request('textDocument/definition', cursor)
-  assert.equal(target.uri, 'dx-std:/std/text.dx')
+  assert.equal(target.uri, standard('text.dx'))
   const refs = point => request('textDocument/references', {...point, context: {includeDeclaration: false}})
   const before = await refs(cursor)
   assert.ok(before.some(hit => hit.uri === target.uri))
-  const text = await request('dx/standard', {path: 'std/text.dx'})
+  const text = await readFile(new URL(target.uri), 'utf8')
+  if (process.platform !== 'win32') assert.equal((await stat(new URL(target.uri))).mode & 0o222, 0)
+  assert.equal(text, await request('dx/standard', {path: 'std/text.dx'}))
   const textDocument = {uri: target.uri}
   await notify('textDocument/didOpen', {textDocument: {...textDocument, version: 1, languageId: 'dx', text}})
   const after = await refs({textDocument, position: target.range.start})
@@ -268,7 +281,7 @@ test('completion respects visibility even while typing and links to bundled stan
   assert.deepEqual(items.map(item => item.label), ['total'])
   await change(file, 2, {text: '(import std/text)\n(fn f [(s text/T)] text/T (text/trim s))'})
   const target = await request('textDocument/definition', at(file, 1, 30))
-  assert.equal(target.uri, 'dx-std:/std/text.dx')
+  assert.equal(target.uri, standard('text.dx'))
   assert.ok(target.range.start.line > 0)
   const [trim] = await request('textDocument/prepareCallHierarchy', at(file, 1, 30))
   assert.equal(trim.uri, target.uri)
@@ -276,13 +289,13 @@ test('completion respects visibility even while typing and links to bundled stan
   assert.deepEqual(callers.map(call => call.from.name), ['f'])
 })
 
-test('a virtual standard declaration leads back to workspace callers', {timeout: 15000}, async t => {
+test('an installed standard declaration leads back to workspace callers', {timeout: 15000}, async t => {
   const {notify, request, uri} = await server(t, {
     'user.dx': '(import std/text)\n(fn clean [(s text/T)] text/T (text/trim s))',
     'other.dx': '(fn trim [] i32/T 0)\n(fn f [] i32/T (trim))'
   })
-  const textDocument = {uri: 'dx-std:/std/text.dx'}
-  const text = await request('dx/standard', {path: new URL(textDocument.uri).pathname.slice(1)})
+  const textDocument = {uri: standard('text.dx')}
+  const text = await readFile(new URL(textDocument.uri), 'utf8')
   assert.match(text, /\(export\/fn trim /)
   assert.equal(await request('dx/standard', {path: 'user.dx'}), '')
   await notify('textDocument/didOpen', {textDocument: {...textDocument, version: 1, languageId: 'dx', text}})

@@ -96,6 +96,26 @@
             (match (utf8/decode-range out 512 515) ((Ok "hi\n") true) (_ false))))
         (_ false)))))
 
+(test "read-only archives remove write access from every entry and preserve the default"
+  (let/* [
+    (files (array/literal _ (input "one" 7) (input "two")))
+    (modes (lambda [(out byte-array/T) (mode text/T)]
+      (match (utf8/decode-range out 100 107)
+        ((Ok first) (and (text/= first mode)
+          (match (utf8/decode-range out 1124 1131)
+            ((Ok second) (text/= second mode))
+            (_ false))))
+        (_ false))))]
+    (match (archive/write files 2560 :read-only true)
+      ((Ok out)
+        (and
+          (modes out "0000444")
+          (result/is-ok (archive/read out 2))
+          (match (archive/write files 2560)
+            ((Ok next) (modes next "0000644"))
+            (_ false))))
+      (_ false))))
+
 (test "the writer budgets empty, aligned and padded file contents"
   (let/* [
     (empty (array/literal archive/Input))

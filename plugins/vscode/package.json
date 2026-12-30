@@ -2,7 +2,7 @@
   "name": "dx",
   "displayName": "dX",
   "publisher": "dialect-x",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Navigate dX code, run tests and build WebAssembly on desktop or the web.",
   "license": "CC0-1.0",
   "repository": {
@@ -116,7 +116,7 @@
   "scripts": {
     "build": "bash build.sh",
     "check": "tsc --noEmit",
-    "test": "npm run check && npm run build && bash tests/run.sh",
+    "test": "npm run check && npm run build && node --test tests/*.test.mjs",
     "package": "npm test && bash package.sh"
   },
   "devDependencies": {

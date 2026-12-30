@@ -530,7 +530,7 @@ The [VS Code extension](../../plugins/vscode/README.md#install) includes an offl
 In a trusted folder, [run named tests](../../plugins/vscode/README.md#run-tests) from Test Explorer or build WebAssembly from the Command Palette.
 Use **dX: Install or Update Compiler** to change the optional compiler for both commands.
 Use `dx upgrade` for the separate terminal command.
-Other editors can [run the server over stdio](../../plugins/vscode/README.md#use-another-lsp-client).
+Other editors can [run the server over stdio](../../plugins/vscode/README.md#use-another-lsp-client), including [Neovim with its built-in LSP client](../../plugins/vscode/README.md#connect-neovim).
 
 ## Install the dX skill
 

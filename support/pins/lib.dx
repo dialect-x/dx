@@ -13,6 +13,6 @@
   (depend physics
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/simulation/physics"))
   (depend tar
-    (git "https://github.com/dialect-x/pkg.git" "d526276c212f60c2b3ee85e17c3625382748d50f414f894ffc6c1c37aac685e2" "incubator/format/tar"))
+    (git "https://github.com/dialect-x/pkg.git" "2402df4501529c2f922852a21f270ba9a35469f8d3f3930d52210fe78266fb83" "incubator/format/tar"))
   (depend technical-analysis
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/finance/technical-analysis")))

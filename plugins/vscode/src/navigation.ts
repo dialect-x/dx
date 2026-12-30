@@ -1,5 +1,4 @@
 import type {TextDocument} from 'vscode-languageserver-textdocument'
-import {URI, Utils} from 'vscode-uri'
 import {SymbolKind, type CallHierarchyItem, type CallHierarchyIncomingCall, type CallHierarchyOutgoingCall,
   type CancellationToken, type Location,
   type Position, type Range} from 'vscode-languageserver'
@@ -51,12 +50,12 @@ export async function references(project: Project, file: Buffer, at: number, inc
   if (!symbol || !definition) {
     add(file, current.references(at))
   } else {
-    // A virtual standard file is checked as a loose entry and imported by its full standard path.
+    // A bundled standard file is checked as a loose entry and imported by its full standard path.
     const owner = declaration.uri
-    const standard = owner.startsWith('dx-std:') ? URI.parse(owner) : undefined
+    const standard = project.standardPath(owner)
     const suffix = definition.slice(target.path.length)
-    const local = standard ? Utils.basename(standard) + suffix : definition
-    const imported = standard ? standard.path.slice(1) + suffix : definition
+    const local = standard ? standard.slice('std/'.length) + suffix : definition
+    const imported = standard ? standard + suffix : definition
     for await (const candidate of project.candidates(file, symbol.name, token, owner, callable(symbol))) {
       try {
         const key = candidate.uri === owner ? local : imported

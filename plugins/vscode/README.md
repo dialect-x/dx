@@ -105,7 +105,7 @@ The Copilot skill explains how to use that CLI.
 ## Use another LSP client
 
 Download `dx-lsp.tar.gz` from the same [build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml).
-Extract it and configure your client's language ID as `dx` and file pattern as `*.dx`.
+Extract it into a fresh directory and configure your client's language ID as `dx` and file pattern as `*.dx`.
 Use Node.js 26 to start the server and substitute the absolute path in your client settings.
 
 ```sh
@@ -113,17 +113,36 @@ tar -xzf dx-lsp.tar.gz
 node /path/to/dx-lsp/dist/server.js --stdio
 ```
 
-Keep `editor.wasm`, `protocol.wasm`, `kit.wasm` and `std.tar` beside `server.js`.
+Keep the extracted `dist/` and `std/` directories together.
+Definitions in the bundled standard library point to ordinary files under `dx-lsp/std/`.
+Keep those files in the same language-server session as the project to find their callers.
 Supply a workspace folder or root URI for project navigation.
 The server uses UTF-16 positions and supports full and incremental document changes.
-Definitions in the bundled standard library have virtual URIs such as `dx-std:/std/text.dx`.
-To open one, send the custom request `dx/standard` with `{"path":"std/text.dx"}` and show the returned source text in a read-only document with that URI.
-The request reads only bundled modules and returns an empty string for unknown paths.
 Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.
 The server returns an empty list for malformed test declarations and rejects requests for stale versions.
 The standalone server does not compile or execute tests.
+
+### Connect Neovim
+
+In [Neovim](https://neovim.io/doc/user/lsp/) 0.11 or later, add this to `init.lua` and replace the path.
+Start Neovim in your project directory so it uses one workspace for the project and imported definitions.
+
+```lua
+vim.filetype.add({ extension = { dx = "dx" } })
+vim.lsp.config("dx", {
+  cmd = { "node", "/path/to/dx-lsp/dist/server.js", "--stdio" },
+  filetypes = { "dx" },
+  root_dir = vim.fn.getcwd(),
+})
+vim.lsp.enable("dx")
+```
+
+Open `order.dx` from the example and move the cursor to `p/cost`.
+Use `:lua vim.lsp.buf.definition()` to jump to the declaration.
+Use `:lua vim.lsp.buf.references()` to find both calls and the declaration.
+Use `:lua vim.lsp.buf.incoming_calls()` to see the two call sites in `total`.
 
 ## Build from source
 

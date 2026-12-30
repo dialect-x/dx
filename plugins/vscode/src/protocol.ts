@@ -67,6 +67,9 @@ export interface Assets {
   standard: Uint8Array<ArrayBuffer>
 }
 
+/** Supplies the sources that a standalone editor can open directly from disk. */
+export type Installed = Pick<Assets, 'editor' | 'protocol'> & {standard: Map<string, Uint8Array<ArrayBuffer>>}
+
 /** Distinguishes a missing file from an empty source. */
 export type Source = {content: string} | {error: string}
 

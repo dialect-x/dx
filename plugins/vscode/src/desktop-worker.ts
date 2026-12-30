@@ -1,4 +1,4 @@
-import {readFileSync, promises as fs} from 'node:fs'
+import {readFileSync, readdirSync, promises as fs} from 'node:fs'
 import {join} from 'node:path'
 import {parentPort} from 'node:worker_threads'
 import {createConnection, PortMessageReader, PortMessageWriter} from 'vscode-languageserver/node'
@@ -50,6 +50,12 @@ if (parentPort) {
   serve(createConnection(new PortMessageReader(parentPort), new PortMessageWriter(parentPort)))
 } else {
   const load = (file: string) => Uint8Array.from(readFileSync(join(__dirname, file)))
-  const assets = {editor: load('editor.wasm'), kit: load('kit.wasm'), protocol: load('protocol.wasm'), standard: load('std.tar')}
-  serve(createConnection(process.stdin, process.stdout), {files, assets})
+  const root = URI.file(join(__dirname, '..'))
+  const standard = new Map<string, Uint8Array<ArrayBuffer>>()
+  for (const file of readdirSync(join(root.fsPath, 'std'), {withFileTypes: true})) {
+    if (file.isFile() && file.name.endsWith('.dx')) standard.set('std/' + file.name, load('../std/' + file.name))
+  }
+  if (!standard.has('std/text.dx')) throw new Error('Extract the complete dx-lsp archive, including std/')
+  const assets = {editor: load('editor.wasm'), protocol: load('protocol.wasm'), standard}
+  serve(createConnection(process.stdin, process.stdout), {files, assets, root})
 }

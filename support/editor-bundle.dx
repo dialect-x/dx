@@ -6,22 +6,25 @@
 (import std/result)
 (import std/text)
 
-(fn file [(name text/T) (prefix text/T) (limit i32/T)] (result/T archive/Input text/T)
-  (match (cli/read-file-bytes name limit :follow false)
+(fn file [(name text/T) (prefix text/T) (limit i32/T) (directory i32/T :default 3)] (result/T archive/Input text/T)
+  (match (cli/read-file-bytes-at directory name limit :follow false)
     ((Ok data) (variant _ Ok (new archive/Input (text/format prefix name) data)))
     (_ (raise (text/format "Cannot read " name)))))
 
-(fn source [(name text/T)] (result/T archive/Input text/T)
+(fn source [(name text/T) (standalone bool/T)] (result/T archive/Input text/T)
   (if (or (! (text/ends-with name ".dx")) (text/contains name "/") (text/contains name "\\"))
     (raise (text/format "Expected a standard module name, got " name))
-    (file name "std/" 2097152)))
+    (if standalone (file name "dx-lsp/std/" 2097152 :directory 4) (file name "std/" 2097152))))
 
-(fn server [] (result/T byte-array/T text/T)
+; Reads server files from the first directory grant and the standard sources from the second.
+(fn server [(modules (array/T text/T))] (result/T byte-array/T text/T)
   (let/* [
     (names (array/literal _ "LICENSE" "README.md" "THIRD-PARTY.txt"
-      "dist/editor.wasm" "dist/kit.wasm" "dist/protocol.wasm" "dist/server.js" "dist/std.tar"))
+      "dist/editor.wasm" "dist/protocol.wasm" "dist/server.js"))
     (entries (try/result (array/try-map names (lambda [name] (file name "dx-lsp/" 33554432)))))
-    (data (try/result (archive/write entries 67108864)))]
+    (standard (try/result (array/try-map modules (lambda [name] (source name true)))))
+    (files (try/result (result/of-option (array/concat (array/literal _ entries standard)) "Too many server files")))
+    (data (try/result (archive/write files 67108864 :read-only true)))]
     (result/map-error (gzip/encode data 67108864) (lambda [_] "Cannot compress language server"))))
 
 ; Packages the standard modules or the standalone server without host metadata.
@@ -29,8 +32,9 @@
   (let/* [
     (names (cli/args))
     (out (match names
-      ((:array "--server") (server))
-      (_ (result/and-then (array/try-map names source) (lambda [files] (archive/write files 33554432))))))]
+      ((:array "--server" :rest modules) (server modules))
+      (_ (result/and-then (array/try-map names (lambda [name] (source name false)))
+        (lambda [files] (archive/write files 33554432))))))]
     (match out
       ((Ok bytes) (cli/write-bytes bytes))
       ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

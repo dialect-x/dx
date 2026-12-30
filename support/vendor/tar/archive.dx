@@ -123,7 +123,7 @@
       (byte-array/set out (+ at (- width 1)) (+ 48 (i32/& value 7)))
       (digits out at (- width 1) (i32/>>> value 3))) ()))
 
-(fn emit [(out byte-array/T) (at i32/T) (item Header)] i32/T
+(fn emit [(out byte-array/T) (at i32/T) (item Header) (mode i32/T)] i32/T
   (let/* [
     (bytes (get item path))
     (prefix (get item prefix))
@@ -133,7 +133,7 @@
     (do
       (byte-array/copy out at bytes leaf (- (byte-array/length bytes) leaf))
       (byte-array/copy out (+ at 345) bytes 0 prefix)
-      (digits out (+ at 100) 7 420)
+      (digits out (+ at 100) 7 mode)
       (digits out (+ at 108) 7 0)
       (digits out (+ at 116) 7 0)
       (digits out (+ at 124) 11 size)
@@ -147,11 +147,12 @@
       (+ (+ start size) (i32/& (- 0 size) 511)))))
 
 ; Writes a deterministic ustar archive of regular files in the supplied order.
-; Uses mode 0644 with zero timestamps and owner IDs and finishes with two zero blocks.
+; Uses zero timestamps and owner IDs and finishes with two zero blocks.
 ; Rejects duplicate names, absolute paths and empty or relative dot components.
 ; @param limit Maximum total bytes including headers, padding and trailer.
+; @param read-only Writes mode 0444 for every file when true and 0644 otherwise.
 ; @returns The complete byte array or an error before allocating the output.
-(export/fn write [(files (array/T Input)) (limit i32/T)] (result/T byte-array/T text/T)
+(export/fn write [(files (array/T Input)) (limit i32/T) (read-only bool/T :default false)] (result/T byte-array/T text/T)
   (let/* [
     (_ (if (< limit 1024) (raise "tar output exceeds byte limit") ()))
     (seen ((set/create text/T)))
@@ -167,5 +168,6 @@
           (vector/push headers item)
           (variant _ Ok (+ used (+ extra size)))))))))
     (out (byte-array/create length))
-    (_ (array/fold (array/of-vector headers) 0 (lambda [at item] (emit out at item))))]
+    (mode (if read-only 292 420))
+    (_ (array/fold (array/of-vector headers) 0 (lambda [at item] (emit out at item mode))))]
     (variant _ Ok out)))

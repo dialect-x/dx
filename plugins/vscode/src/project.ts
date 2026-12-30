@@ -38,9 +38,18 @@ export class Project {
   private indexUnits = 0
   private readonly outlines = new Map<string, Outline>()
   private outlineUnits = 0
+  private readonly modules = new Map<string, string>()
   private revision = 0
 
-  constructor(readonly engine: Language, private readonly files: Files, public trusted: boolean) {}
+  constructor(readonly engine: Language, private readonly files: Files, public trusted: boolean,
+      private readonly standardRoot = URI.from({scheme: 'dx-std', path: '/'})) {
+    for (const path of engine.standard.keys()) this.modules.set(Utils.joinPath(standardRoot, path).toString(), path)
+  }
+
+  /** Recognizes only installed standard sources, even when the server lives inside a workspace. */
+  standardPath(uri: string) {
+    return this.modules.get(uri)
+  }
 
   /** Invalidates open inputs that used a changed or previously missing dependency. */
   invalidate(changed?: string) {
@@ -82,7 +91,7 @@ export class Project {
 
   /** Selects the innermost granted workspace folder. */
   root(uri: string) {
-    if (!this.trusted) return
+    if (!this.trusted || this.standardPath(uri)) return
     const path = URI.parse(uri)
     let best: URI | undefined
     for (const root of this.roots.values()) {
@@ -93,7 +102,7 @@ export class Project {
 
   /** Maps a compiler path to a project URI or to the bundled standard library. */
   target(document: Buffer, path: string) {
-    if (path.startsWith('std/')) return URI.from({scheme: 'dx-std', path: '/' + projectPath(path)}).toString()
+    if (path.startsWith('std/')) return Utils.joinPath(this.standardRoot, projectPath(path)).toString()
     const root = this.root(document.uri)
     return root ? Utils.joinPath(root, projectPath(path)).toString() : document.uri
   }
@@ -121,7 +130,8 @@ export class Project {
     if (open) return open
     const name = URI.parse(uri)
     const root = this.root(uri)
-    const source = name.scheme === 'dx-std' ? {content: this.engine.standard.get(name.path.slice(1))} :
+    const module = this.standardPath(uri)
+    const source = module ? {content: this.engine.standard.get(module)} :
       await this.read(root, entry(name, root))
     if ('content' in source && source.content !== undefined && (!containing || source.content.includes(containing))) {
       return this.buffer({uri, text: source.content, languageId: 'dx', version: 0})
@@ -258,13 +268,13 @@ export class Project {
   async *candidates(document: Buffer, name: string, token: CancellationToken, owner: string, qualified = true) {
     const check = this.checkpoint(token)
     const root = this.root(document.uri)
-    const standard = owner.startsWith('dx-std:')
+    const standard = this.standardPath(owner)
     const roots = standard && this.trusted ? [...this.roots.values()] : root ? [root] : []
     // An explicit definition can live in a fetched package or in the bundled standard library.
     const uris = new Set([document.uri, owner])
     if (root || (standard && this.trusted)) {
       for (const uri of this.open.keys()) {
-        if (standard ? !uri.startsWith('dx-std:') : this.root(uri) === root) uris.add(uri)
+        if (standard ? !this.standardPath(uri) : this.root(uri) === root) uris.add(uri)
       }
     }
     for await (const paths of this.batches(uris, roots, check)) {

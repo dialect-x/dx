@@ -9,7 +9,7 @@ import {language} from './engine'
 import {compiler} from './kit'
 import {hierarchy, location, prepareCalls, range, references, word} from './navigation'
 import {Project} from './project'
-import type {Assets, Files, Problem, ReleaseInput, SymbolInfo} from './protocol'
+import type {Assets, Files, Installed, Problem, ReleaseInput, SymbolInfo} from './protocol'
 
 function kind(tag: string) {
   switch (tag) {
@@ -63,9 +63,9 @@ function message(error: unknown) {
 }
 
 /** Serves LSP requests over a worker transport or a standalone stdio connection. */
-export function serve(connection: Connection, local?: {assets: Assets, files: Files}) {
+export function serve(connection: Connection, local?: {assets: Installed, files: Files, root: URI}) {
   let project: Project
-  let assets: Assets
+  let kit: Assets['kit']
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const cancel = (uri: string) => {
     clearTimeout(timers.get(uri))
@@ -73,12 +73,13 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
   }
 
   connection.onInitialize((params): InitializeResult => {
-    assets = local?.assets ?? params.initializationOptions?.assets
+    const assets: Assets | Installed = local?.assets ?? params.initializationOptions?.assets
+    if ('kit' in assets) kit = assets.kit
     const files: Files = local?.files ?? {
       list: root => connection.sendRequest('dx/list', {root}),
       read: (root, path) => connection.sendRequest('dx/read', {root, path})
     }
-    project = new Project(language(assets), files, !!local || params.initializationOptions?.trusted === true)
+    project = new Project(language(assets), files, !!local || params.initializationOptions?.trusted === true, local?.root)
     const roots = params.workspaceFolders?.map(folder => folder.uri) ?? (params.rootUri ? [params.rootUri] : [])
     for (const uri of roots) project.roots.set(uri, URI.parse(uri))
     return {
@@ -101,7 +102,7 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
     for (const file of files) {
       const {uri} = file
       cancel(uri)
-      if (uri.startsWith('dx-std:')) continue
+      if (project.standardPath(uri)) continue
       const revision = project.version(uri)
       timers.set(uri, setTimeout(async () => {
         timers.delete(uri)
@@ -269,7 +270,7 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
     }
     connection.onRequest('dx/verify', async ({archive, version}: ReleaseInput) => {
       requireTrust()
-      const run = await compiler(assets.kit, archive, version)
+      const run = await compiler(kit, archive, version)
       run('main.dx', new Map([['main.dx', '(fn main [] unit/T ())']]), 'build')
       return true
     })
@@ -278,14 +279,14 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
         requireTrust()
         if (file.version !== request.documentVersion) throw modified()
         const current = await project.prepare(file)
-        const run = await compiler(assets.kit, request.archive, request.version)
+        const run = await compiler(kit, request.archive, request.version)
         return run(current.input.entry, current.files, 'tests')
       }))
     connection.onRequest('dx/build', (request: ReleaseInput & {uri: string, asModule: boolean}, token) =>
       revision(request.uri, token, async file => {
         requireTrust()
         const current = await project.prepare(file)
-        const run = await compiler(assets.kit, request.archive, request.version)
+        const run = await compiler(kit, request.archive, request.version)
         return run(current.input.entry, current.files, request.asModule ? 'module' : 'build')
       }))
   }
