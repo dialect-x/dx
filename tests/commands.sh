@@ -66,12 +66,18 @@ select_script() {
   return 1
 }
 
-# Only an explicitly mapped entry point may select its own mixed-runner group.
+# Let a mapped application select the browser test that builds it.
+# Other mixed groups still need a mapping for their own entry point.
 select_entry() {
   local scope name kind script rest
-  [[ $1 == tests/*.mjs && ! -L $repo/$1 ]] || return 1
+  [[ ! -L $repo/$1 ]] || return 1
   while read -r scope name kind script rest; do
-    [[ $scope == all && $name == "$2" && $script == "$1" && ( $kind == node || $kind == wasi ) ]] || continue
+    [[ $scope == all && $name == "$2" ]] || continue
+    if [[ $1 == app/* ]]; then
+      [[ $kind == node && $script == --test && $rest == *.test.mjs && -f $repo/$rest && ! -L $repo/$rest ]] || continue
+    else
+      [[ $1 == tests/*.mjs && $script == "$1" && ( $kind == node || $kind == wasi ) ]] || continue
+    fi
     mixed=true
     names+=("$name")
     return 0
@@ -97,7 +103,7 @@ select_consumer_changes() {
     if (( next < ${#previous[@]} )) && [[ $group == "${previous[next]}" ]]; then
       next=$((next + 1))
     else
-      select_script "$group" || return 1
+      select_script "$group" || select_entry "$3" "$group" || return 1
       if "$shrinking"; then
         removed_groups+=("$group")
       else
@@ -106,6 +112,21 @@ select_consumer_changes() {
     fi
   done
   (( next == ${#previous[@]} ))
+}
+
+# Keep new library boundaries and linked directories on the full integration path.
+application_input() {
+  local path=$1 dir
+  [[ ! -L $repo/app ]] || return 1
+  if [[ $path =~ ^app/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
+    [[ $path != app/shared/* || ! -L $repo/app/shared ]]
+    return
+  fi
+  [[ $path =~ ^app/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*(\.test)?\.dx|wit/[a-z0-9][a-z0-9-]*\.wit)$ ]] || return 1
+  dir=app/${BASH_REMATCH[1]}
+  [[ ! -L $repo/$dir && -f $repo/$dir/lib.dx && ! -L $repo/$dir/lib.dx &&
+     ( $path != "$dir"/wit/* || ! -L $repo/$dir/wit ) ]] &&
+    git -C "$repo" cat-file -e "$changed:$dir/lib.dx" 2>/dev/null
 }
 
 # A removed consumer must appear among the additions to another input.
@@ -143,9 +164,8 @@ select_inventory_changes() {
     else
       read -r input consumers <<< "$row"
       [[ $input == tests/fixtures/* || $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ ||
-         $input =~ ^verify/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ||
-         ( $input =~ ^app/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ &&
-           ! -L $repo/app && ( $input != app/shared/* || ! -L $repo/app/shared ) ) ]] || return 1
+         $input =~ ^verify/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]] ||
+        application_input "$input" || return 1
       [[ $input != *..* && -n $consumers ]] || return 1
       key=$input
       if [[ $keys == *" $key "* ]]; then
@@ -155,7 +175,7 @@ select_inventory_changes() {
       fi
     fi
     [[ -f $repo/$input && ! -L $repo/$input ]] || return 1
-    select_consumer_changes "$previous" "$consumers" || return 1
+    select_consumer_changes "$previous" "$consumers" "$input" || return 1
     added=$((added + 1))
     keys+="$key "
   done < "$repo/$file"

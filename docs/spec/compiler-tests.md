@@ -44,7 +44,7 @@ Custom page sizes and wide arithmetic run on both architectures.
 Add `--native` to check native builds and the expected stack switching diagnostic.
 Use [`bash tests/commands/descriptors.sh --check`](../../tests/commands/descriptors.sh) for exact reference and custom descriptor validation with `wasm-tools`.
 The full `descriptors` group also checks linking, execution and diagnostics with Node.
-Run `tests/commands.sh script-runner` to check that each listed application includes all shell groups that use its literal path.
+Run `tests/commands.sh script-runner` to check that each listed application includes all shell groups and browser tests that use its literal path.
 Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.
 The command runner includes staged, unstaged and untracked paths.
@@ -56,6 +56,9 @@ Use a unique name and a regular file directly under `tests/commands/`, as in `al
 The optional flag can be `--compiler`, `--native` or `--check`.
 Adding a fixture under `tests/fixtures/` or a shell helper directly under `tests/commands/` to the input inventory selects `script-runner` and every newly listed consumer.
 The same applies to `.dx` and `.test.dx` files directly under `app/`, `app/shared/` and `verify/`.
+An application library with a `lib.dx` in the base revision can also register files directly under `app/NAME/` and contracts under `app/NAME/wit/`.
+List every consumer, including any browser group registered with `node --test`.
+A new library or a linked directory still needs integration.
 For example, when extracting a shared JSON reader, include the groups that run every application importing it.
 You can insert consumers into an existing mapping for any of these inputs.
 If the file itself changes, the runner selects all its consumers.

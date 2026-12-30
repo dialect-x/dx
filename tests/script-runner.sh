@@ -8,17 +8,25 @@ trap 'rm -rf -- "$work"' EXIT
 # Check the real inventory before exercising selection in a disposable repository.
 entries=" "
 registered=" "
+browser=" "
 app_names=()
 app_scripts=()
 while read -r scope name kind script flag; do
   if [[ $scope == all && ( $kind == node || $kind == wasi ) ]]; then
     entries+="$script=$name "
   fi
-  [[ $kind == script ]] || continue
-  [[ $scope == all && -f $repo/$script && ( -z $flag || $flag == --native || $flag == --exports || $flag == --check || $flag == --compiler ) ]] || {
-    echo "Invalid script group $name" >&2
-    exit 1
-  }
+  if [[ $scope == all && $kind == node && $script == --test && $flag == *.test.mjs ]]; then
+    [[ -f $repo/$flag && ! -L $repo/$flag ]] || exit 1
+    browser+="$name "
+    script=$flag
+  elif [[ $kind == script ]]; then
+    [[ $scope == all && -f $repo/$script && ( -z $flag || $flag == --native || $flag == --exports || $flag == --check || $flag == --compiler ) ]] || {
+      echo "Invalid script group $name" >&2
+      exit 1
+    }
+    registered+="$name "
+  else continue
+  fi
   # Read each script once and retain only possible application consumers.
   source_text=$(<"$repo/$script")
   # This script creates its application files in the disposable repository below.
@@ -26,7 +34,6 @@ while read -r scope name kind script flag; do
     app_names+=("$name")
     app_scripts+=("$source_text")
   fi
-  registered+="$name "
 done < "$repo/tests/command-groups.txt"
 
 # Match literal path bytes without changing the locale for the runner checks below.
@@ -47,7 +54,8 @@ while read -r path consumers; do
   if [[ $path == app/* ]]; then check_consumers "$path" "$consumers"; fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
-    [[ $registered == *" $group "* || ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
+    [[ $registered == *" $group "* || ( $path == app/* && $browser == *" $group "* ) ||
+       ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
   done
 done < "$repo/tests/command-inputs.txt"
 # Keep every invocation independent of a caller using a temporary index or object directory.
@@ -74,7 +82,7 @@ export PATH="$work/bin:$PATH" calls="$work/calls" DX_COMPILER=stale.wasm
 : > 'candidate compiler.wasm'
 cd 'sample suite/tests'
 cat > command-groups.txt <<'GROUPS'
-all before node before.mjs
+all before node --test tests/view.test.mjs
 all first script tests/first.sh --native
 all second script tests/second.sh
 all bad script tests/bad.sh
@@ -358,6 +366,9 @@ check_change_discovery() (
   : >tests/commands/common.sh
   printf '%s\n' 'tests/commands/common.sh first second' >>tests/command-inputs.txt
   : >tests/after.mjs
+  : >tests/view.test.mjs
+  mkdir -p app/scene
+  : >app/scene/lib.dx
   printf '%s\n' 'tests/after.mjs after' >>tests/command-inputs.txt
   : >one.dx
   mkdir tests/wasm/cli-sample
@@ -397,6 +408,26 @@ check_change_discovery() (
   grep -Fq 'tests/shared.mjs' ../shared-reason
   rm tests/shared.mjs
   git restore tests/first.sh tests/after.mjs
+  # An existing application can add a WIT pilot and share the manifest with a browser scene.
+  mkdir app/scene/wit
+  : >app/scene/pilot.test.dx
+  : >app/scene/wit/lib.wit
+  printf '%s\n' 'app/scene/lib.dx second before' 'app/scene/pilot.test.dx second' \
+    'app/scene/wit/lib.wit second' >> tests/command-inputs.txt
+  bash "$runner" --list --changed | cmp - <(printf 'script-runner\nsecond\nbefore\n')
+  echo edited >>app/scene/lib.dx
+  bash "$runner" --list --changed | cmp - <(printf 'second\nbefore\nscript-runner\n')
+  status=0
+  calls="$work/scene-entry" bash "$runner" --compiler "$candidate" --changed || status=$?
+  [[ $status == 39 ]] || exit 1
+  printf '%s\n' "$PWD/tests/commands.mjs" --compiler "$candidate" second before script-runner | cmp - ../scene-entry
+  git restore app/scene/lib.dx
+  mv app/scene/wit ../other-wit
+  ln -s "$work/other-wit" app/scene/wit
+  bash "$runner" --list --changed 2>../linked-wit | cmp - ../portable
+  grep -Fq 'Changed command mapping' ../linked-wit
+  rm app/scene/wit app/scene/pilot.test.dx
+  git restore tests/command-inputs.txt
   # New scripts and fixture mappings can land together without running unrelated groups.
   mkdir -p tests/commands
   printf '%s\n' 'echo "added $*"' >tests/commands/added.sh
