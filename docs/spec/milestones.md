@@ -47,7 +47,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.30.0) |
 | v0.31.0 | [Build native hosts from pinned source packages](https://github.com/dialect-x/dx/milestone/40) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.31.0) |
 | v0.32.0 | [Share types across replaceable component interfaces](https://github.com/dialect-x/dx/milestone/41) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.32.0) |
-| v0.33.0 | [Review a package update without interrupting the active project](https://github.com/dialect-x/dx/milestone/42) | [Next release](#v0330-release-milestone) |
+| v0.33.0 | [Review a package update without interrupting the active project](https://github.com/dialect-x/dx/milestone/42) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.33.0) |
+| v0.34.0 | [Reuse dX library types in a replaceable Wasm interface](https://github.com/dialect-x/dx/milestone/43) | [Next release](#v0340-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -608,6 +609,25 @@ Ordinary commands should keep building and testing the accepted graph throughout
   Send just the missing snapshots to a second project, restore them offline and unpack a proposed package.
 - Show rejection and explicit acceptance with a real registry consumer and a packaged example.
   Run the [installed upgrade](self-checks.md#release-checks) from v0.32.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52706940563) at `3a48f9b9f` passed on all three native platforms.
+Each upgrade tested the active and proposed projects and matched the accepted build to the preview.
+The [release](https://github.com/dialect-x/dx/actions/runs/52712497440) verified the same revision and all four candidate files before reusing the results.
+Both public download routes matched and the public compiler reproduced the toolchain archive.
+
+## v0.34.0 release milestone
+
+[Reuse dX library types in a replaceable Wasm interface](https://github.com/dialect-x/dx/milestone/43).
+Use the same data in the dX API and in the narrower component surface selected by `wasm.dx`.
+
+- Generate named [WIT types](components.md#generating-wit-from-dx) for portable aliases.
+  Check that a list and an optional result retain their names and values through a real component.
+- Select public declarations from other modules in the same library and preserve the identity of referenced types across interfaces.
+  Check the source positions for private, ambiguous or unsupported declarations.
+- Change a selected type without touching `wasm.dx`.
+  Detect the stale generated contract on a cached build and recover the documented interface from a verified offline copy.
+- Use a real library with both dX and an independent implementation and compare the same client across providers.
+  Run the [installed upgrade](self-checks.md#release-checks) from v0.33.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

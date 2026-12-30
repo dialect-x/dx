@@ -215,33 +215,18 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.33.0 milestone](docs/spec/milestones.md#v0330-release-milestone) keeps the accepted project usable during a package review.
-Compare a [proposed root declaration](docs/spec/dependencies.md#keeping-the-current-project-usable) with `dx fetch --plan --candidate DIR` before approving its Git requests.
-After review, use `dx fetch --print-lock --candidate DIR` to resolve that manifest at the project root and write the output to a new `DIR/dx.lock`.
-Pass the [directory](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) to `dx check --candidate DIR main.dx` and [run the saved suites](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate DIR README.md`.
-A local-only proposal omits the lock and a Git proposal must supply its own.
-Use that [proposal directory](docs/spec/dependencies.md#checking-the-proposal-offline) for file and public API comparisons, pin age requirements and library help.
-Inspect and [check a component target](docs/spec/components.md#previewing-a-clients-wit-dependencies) declared only in the proposal without editing the client.
-[Send only the changed snapshots](docs/spec/dependencies.md#sending-a-manifest-with-its-lock) beside that pair.
-Use the same directory after `--candidate` to restore the proposal and unpack one package or its siblings offline.
-Preview the entire graph with `dx deps --json --candidate DIR`, including changes to editable dependencies.
-Use `dx build --candidate DIR main.dx -o preview.wasm` to [compile a separate caller](docs/spec/commands.md#building-a-caller-before-accepting-a-lock) against that graph.
-Follow the [shop upgrade](docs/guide/package-updates.md) to preview `7 CHF` while the same caller still prints `5 CHF` and compare both builds after acceptance.
-List or [run the saved suites together](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --jobs 2 --candidate DIR quote.test.dx README.md`.
-Try the [v0.33.0 examples](releases/v0.33.0.md) to change the market price and check a new YAML error case.
-Next, verify the [installed upgrade](docs/spec/self-checks.md#release-checks) on all three native hosts.
+The [v0.34.0 milestone](docs/spec/milestones.md#v0340-release-milestone) lets a library choose which dX types to share with a replaceable Wasm implementation.
+Next, use `export/type` in `wasm.dx` to give a portable value a WIT name and keep that name through a component build.
 
-The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
-[Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.
-Try [`dx example market demo`](docs/guide/shared-types.md) to select offers with the richer source API and share prices through the component contract.
-The [exchange check](tests/commands/component-sharing.sh) passes a record between interfaces, recovers it from a typed failure and rebuilds a provider from the exported WIT.
-Run it with `--rust` to link a second implementation to the same client.
-[Export the client's proposed WIT](docs/spec/components.md#previewing-a-clients-wit-dependencies) with `dx deps --wit --candidate FILE --export DEST` or select a named world with `--target NAME` before `--export`.
-[Transfer a proposed lock](docs/spec/dependencies.md#transferring-a-proposed-lock) between projects with `--candidate FILE` on the locked plan, export and restore commands.
-Each project can keep its accepted lock in place while the reviewer inspects the proposed WIT offline.
-The [upgrade check](docs/spec/self-checks.md#release-checks) transfers one changed snapshot and rejects a signedness change in the actual component even when its dX bindings match.
-Use [`--check-adapters MODULE --check-component FILE`](docs/spec/components.md#previewing-a-clients-wit-dependencies) together to read a proposal once and validate both against one copy of the WIT.
-The [release example](releases/v0.32.0.md) catches a change in a transitive package without modifying the original client.
+[Review an update](releases/v0.33.0.md) to a working project with the [v0.33.0 release](https://github.com/dialect-x/dx/releases/tag/v0.33.0).
+Keep the proposed `lib.dx` and its optional `dx.lock` in a [separate directory](docs/spec/dependencies.md#keeping-the-current-project-usable).
+Use `dx fetch --plan --candidate DIR` before resolving any new Git requests and `dx fetch --print-lock --candidate DIR` to write a new lock after approval.
+[Check a caller](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) and [run its tests and examples together](docs/spec/tests.md#testing-a-proposed-lock) with the same `--candidate DIR`.
+The [shop upgrade](docs/guide/package-updates.md) builds a preview while the original caller keeps working and sends only the missing files to a second project.
+When [upgrading from v0.32.0](docs/guide/installation.md#upgrading-from-v0320), keep existing locks and update the launcher and compiler together.
+
+In [v0.32.0](releases/v0.32.0.md), several interfaces in a component can [share a type](docs/spec/components.md#sharing-a-type-between-generated-interfaces).
+Try [the market example](docs/guide/shared-types.md) to compare a source library and two implementations of its component.
 When [upgrading from v0.31.0](docs/guide/installation.md#upgrading-from-v0310), keep existing locks and compare the component as well as its bindings.
 
 When [upgrading from v0.30.0](docs/guide/installation.md#upgrading-from-v0300), review [new shared files](docs/spec/dependencies.md#reviewing-new-files-at-the-same-commit) before accepting a lock with a changed digest.
