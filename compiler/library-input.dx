@@ -229,9 +229,6 @@
     (provider (try/result (manifest/read source :directory workspace)))]
     (variant _ Ok (array/literal text/T (get provider name) owner))))
 
-(fn has-provider-pin [(root manifest/T) (nickname text/T)] bool/T
-  (array/any (get root git) (lambda [pin] (text/= (get pin nickname) nickname))))
-
 (fn provider-lock [(root manifest/T) (dir text/T) (workspace text/T)] (result/T lock/Plan text/T)
   (lock/resolve dir root (try/result (lockfile (path/join dir "dx.lock"))) (lambda [file]
     (result/map-error (cli/read-file-text file :follow false) read-error)) workspace))
@@ -270,7 +267,7 @@
 (export/fn provider-index-lines [(dir text/T) (nickname text/T) (workspace text/T) (target text/T :default "")]
   (result/T (array/T text/T) text/T)
   (let root (try/result (provider-root dir workspace))
-    (if (has-provider-pin root nickname)
+    (if (manifest/has-pin root nickname)
       (let/* [
         (graph (try/result (report-graph dir workspace read-local)))
         (base (pinned-directory (library/root-manifest graph) dir nickname))
@@ -296,12 +293,12 @@
   (result/T (array/T text/T) text/T)
   (let/* [
     (root (try/result (provider-root dir workspace)))
-    (plan (if (array/any nicknames (lambda [name] (has-provider-pin root name)))
+    (plan (if (array/any nicknames (lambda [name] (manifest/has-pin root name)))
       (variant option/T Some (try/result (provider-lock root dir workspace)))
       (variant option/T None)))
     (frames (try/result (array/try-map nicknames (lambda [nickname] (result/T (array/T text/T) text/T)
       (match plan
-        ((Some locked) :when (has-provider-pin root nickname)
+        ((Some locked) :when (manifest/has-pin root nickname)
           (let/* [
             (owner (pinned-provider locked nickname))
             (rows (try/result (locked-provider-rows owner nickname)))
@@ -336,7 +333,7 @@
   (let/* [
     (editable (if (text/= nickname "") (variant (option/T text/T) None)
       (let data (try/result (provider-root dir workspace))
-        (if (has-provider-pin data nickname) (variant _ None)
+        (if (manifest/has-pin data nickname) (variant _ None)
           (variant _ Some (array/get (try/result (editable-provider data dir nickname workspace)) 1))))))
     (graph (try/result (report-graph (option/value-or editable dir) workspace read-local)))
     (packages (library/packages graph))
@@ -437,15 +434,6 @@
       (variant _ Ok (new ModuleSource path source))))))
     (result/map-error (json/write (new Pages name modules)) (lambda [_] "Cannot encode library sources."))))
 
-(fn direct-package [(graph library/Graph) (dir text/T) (nickname text/T)] (result/T library/Package text/T)
-  (let/* [
-    (edge (try/option (array/find (get (library/root-manifest graph) dependencies)
-      (lambda [dep] (text/= nickname (get dep nickname))))
-      :error (text/format "Expected a direct dependency named " nickname ".")))
-    (base (path/resolve dir (get edge directory)))]
-    (result/of-option (array/find (library/packages graph) (lambda [item] (text/= (get item directory) base)))
-      (text/format "Cannot resolve dependency " nickname "."))))
-
 (fn wit-target [(data manifest/T) (nickname text/T) (name text/T)]
   (result/T (pair/T manifest/Target manifest/World) text/T)
   (let/* [
@@ -474,7 +462,7 @@
   (load source/Loader) (locked (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (graph (try/result (library/resolve dir load locked workspace)))
-    (package (try/result (direct-package graph dir nickname)))
+    (package (try/result (library/direct-package graph nickname)))
     (base (get package directory))
     (data (get package manifest))
     (_ (if (text/= name "")
@@ -507,7 +495,7 @@
       (pages (get data name) data (lambda [name] (apply load (path/resolve base (module/source-path name))))))
     (let/* [
       (graph (try/result (library/resolve dir load locked workspace)))
-      (owner (try/result (direct-package graph dir nickname)))
+      (owner (try/result (library/direct-package graph nickname)))
       (resolver (library/resolver graph))]
       (pages nickname (get owner manifest) (lambda [name]
         (let id (text/format (get owner name) "/" name)

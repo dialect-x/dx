@@ -282,6 +282,10 @@
   (let doc (try/result (reader/read input) :map-error (lambda [error] (reader/format-error "manifest" input error)))
     (from-document input doc origin directory)))
 
+; Checks whether the declaring library pins this nickname directly to Git.
+(export/fn has-pin [(data T) (nickname text/T)] bool/T
+  (array/any (get data git) (lambda [pin] (text/= (get pin nickname) nickname))))
+
 ; Resolves a pinned package's path dependencies within its repository and revision.
 (export/fn pinned-dependencies [(data T) (repo text/T) (commit text/T) (directory text/T)] (result/T (array/T Pin) text/T)
   (let local (try/result (array/try-map (get data dependencies) (lambda [edge] (result/T Pin text/T)

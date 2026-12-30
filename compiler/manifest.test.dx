@@ -21,6 +21,12 @@
         "{\"name\":\"app\",\"git\":{},\"allowed\":[],\"paths\":[{\"nickname\":\"x\",\"directory\":\"../lib\"}],\"dataFiles\":[]}"))
     (_ false)))
 
+(test "only a direct Git nickname is a pin"
+  (match (manifest/read (text/format "(library \"app\" (depend x (path \"../draft\"))"
+    " (depend y (git \"../repo\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))"))
+    ((Ok data) (and (manifest/has-pin data "y") (! (manifest/has-pin data "x")) (! (manifest/has-pin data "repo"))))
+    (_ false)))
+
 (test "Git package directories normalize inside the pinned tree"
   (let/* [
     (start "(library \"app\" (depend client (git \"../repo\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"")

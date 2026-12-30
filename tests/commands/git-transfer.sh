@@ -72,6 +72,43 @@ check 2 fetch --locked --plan . --since-lock dx.lock
 check 2 fetch --locked . "$second"
 check 1 fetch --workspace . --locked --export ../refused . "$second"
 
+# Unpack by direct nickname into the requested directory without exposing cache keys.
+check 0 fetch --workspace .. --locked --unpack r '../one package' "$second"
+printf 'reader %s\n' "$revision" | cmp - ../out
+diff -r '../one package' ../delta/*
+echo changed > '../one package/api.dx'
+for path in ../delta/*; do diff -r "$path" "$second/$cache/${path##*/}"; done
+check 1 fetch --locked --unpack r '../one package'
+grep -Fq 'Expected a new snapshot directory' ../err
+grep -Fxq changed '../one package/api.dx'
+ln -s 'missing destination' ../link
+check 1 fetch --locked --unpack r ../link
+[[ -L ../link && ! -e '../missing destination' ]] || exit 1
+check 2 fetch --unpack r ../refused
+check 2 fetch --locked --unpack
+check 2 fetch --locked --unpack r
+check 2 fetch --locked --unpack r ../refused . "$second"
+check 2 fetch --locked --unpack r ../refused --plan
+check 2 fetch --locked --unpack r ../refused --since-lock dx.lock
+check 2 fetch --locked --plan --unpack r ../refused
+check 2 fetch --locked --unpack r --export
+for name in reader data shared; do
+  check 1 fetch --locked --unpack "$name" ../refused
+  grep -Fqx "Expected a direct Git dependency named $name." ../err
+  [[ ! -s ../out && ! -e ../refused ]] || exit 1
+done
+mkdir draft
+printf '%s\n' '(library "draft")' > draft/lib.dx
+sed 's/(library "app"/(library "app" (depend local (path "draft"))/' lib.dx > ../with-draft
+cp lib.dx ../saved-manifest
+mv ../with-draft lib.dx
+check 1 fetch --locked --unpack local ../refused
+grep -Fqx 'Expected a direct Git dependency named local.' ../err
+mv ../saved-manifest lib.dx
+cmp dx.lock ../base
+cmp "$second/dx.lock" ../later
+[[ ! -s ../out && ! -e ../refused && ! -e ../blocked/called ]] || exit 1
+
 # A clean receiver has only the original export and the newer packages.
 mkdir ../copy '../original files' ../empty
 cp "$second"/{dx.lock,lib.dx} ../copy/
@@ -122,6 +159,10 @@ reject() {
   check 1 fetch --locked --export ../refused . "$second"
   grep -Fq "$1" ../err
   [[ ! -s ../out && ! -e ../refused ]]
+  # A single dependency export still verifies the other packages and their grants.
+  check 1 fetch --locked --unpack r ../refused "$second"
+  grep -Fq "$1" ../err
+  [[ ! -s ../out && ! -e ../refused ]] || exit 1
   if compgen -G '../.dx-export-*'; then exit 1; fi
 }
 echo broken > "$second/$cache/$shared_dir/share/fruit.json"

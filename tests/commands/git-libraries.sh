@@ -153,6 +153,11 @@ PY
   # Only the lock inventory can contribute an implementation to the offline index.
   mkdir "$cached/host/unlisted"
   sed 's/"default"/"unlisted"/' "$cached/host/default/provider.json" > "$cached/host/unlisted/provider.json"
+  check 0 fetch --locked --unpack n "../unpacked-$format"
+  printf 'messages %s\n' "$first" | cmp - ../out
+  diff -r "../saved-$format/$digest" "../unpacked-$format"
+  printf '#define VALUE 42\r\n' | cmp - "../unpacked-$format/share/include/greeting.h"
+  cmp ../original dx.lock
   index=(deps --json --wit --provider-dependency n)
   check 0 "${index[@]}"
   python3 -I - "$cached" <<'PY'

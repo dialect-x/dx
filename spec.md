@@ -218,7 +218,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.
 A file change affects its reviewed inventory even when the public declarations stay the same.
-Next, unpack one direct dependency offline and build a native host from its verified source files.
+Use [`dx fetch --locked --unpack NICKNAME DEST`](docs/spec/dependencies.md#unpacking-one-dependency) to copy just one direct dependency offline.
+Next, build a native host from a verified copy of a generator and its runtime.
 
 The [v0.30.0 milestone](docs/spec/milestones.md#v0300-release-milestone) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.

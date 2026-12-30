@@ -25,12 +25,23 @@
 ; Associates each resolved library with its bound manifest and verified snapshot when it is pinned.
 (export/struct Package [(name text/T) (directory text/T) (manifest manifest/T) (snapshot (option/T lock/Snapshot))])
 
+(fn package-info [(graph Graph) (owner T)] Package
+  (let directory (get owner directory)
+    (new Package (get (get owner manifest) name) directory (get owner manifest) (snapshot graph directory))))
+
 ; Returns each package in library name order.
 (export/fn packages [(graph Graph)] (array/T Package)
   (array/map (map/keys (get graph names)) (lambda [name]
-    (let owner (lookup (get graph names) name)
-      (let directory (get owner directory)
-        (new Package name directory (get owner manifest) (snapshot graph directory)))))))
+    (package-info graph (lookup (get graph names) name)))))
+
+; Looks up one direct dependency by its nickname in the root manifest.
+(export/fn direct-package [(graph Graph) (nickname text/T)] (result/T Package text/T)
+  (let/* [
+    (edge (try/option (array/find (get (root-manifest graph) dependencies)
+      (lambda [dep] (text/= nickname (get dep nickname))))
+      :error (text/format "Expected a direct dependency named " nickname ".")))
+    (base (path/resolve (get (get graph root) directory) (get edge directory)))]
+    (variant _ Ok (package-info graph (lookup (get graph directories) base)))))
 
 ; Returns the root manifest with resolved Git dependency directories.
 (export/fn root-manifest [(graph Graph)] manifest/T

@@ -97,6 +97,7 @@ fetch_export() (
   else
     options+=(--plan)
   fi
+  if [[ -n $unpack ]]; then options+=(--unpack "$unpack"); fi
   if [[ -n $input_flag ]]; then options+=("$input_flag"); fi
   grants+=(--dir "$root::project")
   # Keep the original single-project export protocol for older compilers.

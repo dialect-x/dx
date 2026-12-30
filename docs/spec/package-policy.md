@@ -20,6 +20,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | [Propose a new lock](dependencies.md#preparing-a-candidate-lock) | `dx fetch --print-lock DIR` | Installs verified snapshots and prints the proposed lock while keeping the project lock intact. |
 | [Accept a reviewed lock](dependencies.md#accepting-a-reviewed-lock) | `dx fetch --accept-lock FILE [DIR]` | Rechecks local snapshots offline and installs the reviewed bytes. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
+| [Unpack one package](dependencies.md#unpacking-one-dependency) | `dx fetch --locked --unpack NICKNAME DEST DIR` | Copies one direct Git dependency after verifying the graph offline. |
 | [Export reviewed packages](dependencies.md#exporting-reviewed-snapshots) | `dx fetch --locked --export SNAPSHOTS DIR` | Writes a new directory containing just the locked inventories. |
 | [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |
@@ -236,6 +237,11 @@ Never merge nominal identities solely because two files have matching contents.
 [Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#inputs-to-the-build-script) distinguish the machine running the builder from the target.
 Cargo's [links field](https://doc.rust-lang.org/cargo/reference/build-scripts.html#the-links-manifest-key) also prevents competing providers of the same linked native library.
 [Python's platform tags](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/) distinguish glibc and musl and specify minimum compatible versions.
+
+On the development checkout, [`share/`](dependencies.md#sharing-source-files-with-other-tools) lets a single source pin supply a generator, its C headers and its portable C implementation.
+[Unpack the package](dependencies.md#unpacking-one-dependency) before explicitly invoking the generator or compiling a host.
+The snapshot holds the same source bytes across platforms.
+A compiled library still needs a target-specific selection.
 
 dX already separates [runtime requirements and grants](providers.md) from the [artifact triple and profile](providers.md#locating-published-artifacts).
 A Linux process can request a Wasm component for a different runtime.

@@ -297,7 +297,7 @@ Files ending in `.wit` still require a declared WIT directory.
 Putting a file in `share/` neither exposes a dX namespace nor runs a build step.
 Keep [target-specific builds](providers.md#publishing-artifacts-for-a-pinned-dependency) separate.
 
-Use [`--compare-lock FILE --files`](#finding-modified-files) to review a changed header and [`--locked --export`](#exporting-reviewed-snapshots) to send the files offline.
+Use [`--compare-lock FILE --files`](#finding-modified-files) to review a changed header and [`--locked --unpack`](#unpacking-one-dependency) to give another tool a copy.
 If an older lock omitted shared files already present in that commit, a new fetch will report a digest mismatch.
 Keep the accepted lock and generate a proposal with `dx fetch --print-lock` in a clean copy without the old lock.
 Review the added paths and digest before [accepting the proposal](#accepting-a-reviewed-lock).
@@ -384,6 +384,32 @@ Each entry gives its file count, original byte count and whether the export incl
 The `transfer` totals count only included snapshots.
 An [earlier lock](#skipping-snapshots-the-receiver-already-has) can reduce these totals to zero.
 Counts exclude directory metadata and the projects' own files.
+
+### Unpacking one dependency
+
+On a development checkout, run `dx fetch --locked --unpack NICKNAME DEST [DIR]` to copy one direct Git dependency into a new directory.
+Use its nickname in the root `lib.dx`, even if the library has a different name.
+The project needs its accepted lock and verified snapshots.
+The command works offline and prints the selected library's name and commit after publication.
+
+For example, if `client/lib.dx` pins a package as `bindings`, extract its [shared files](#sharing-source-files-with-other-tools) and its generator together.
+
+```sh
+dx fetch --locked --unpack bindings ./tool client
+ls tool/lib.dx tool/share
+```
+
+The destination is relative to your working directory unless it is absolute.
+Choose a new name under an existing parent.
+The command checks the entire graph, including the root's grants, before writing the selected package to a staging directory beside the destination.
+It copies only the inventory recorded by the lock and preserves each package-relative path.
+It leaves an existing file, directory or symbolic link untouched.
+Editing the result leaves the original snapshot and lock unchanged.
+
+An editable path, a transitive dependency or a library name without a matching direct Git nickname cannot select a package.
+The extracted `lib.dx` retains its original dependency declarations.
+For a package with dependencies, the copy alone may be insufficient for a build.
+Use [snapshot export](#exporting-reviewed-snapshots) and [offline restore](#restoring-snapshots-without-git) to transfer a complete project's dependencies.
 
 ### Exporting reviewed snapshots
 

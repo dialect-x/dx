@@ -205,11 +205,25 @@
   (array/try-for-each (get (get item plan) copies) (lambda [snapshot]
     (restore/stage (get (get snapshot entry) digest) (get item cache) snapshot))))
 
+; Grant three is the empty output directory and grant four contains the project.
+(fn unpack [(dir text/T) (nickname text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (graph (try/result (verified (new Project dir dir 4))))
+    (_ (if (manifest/has-pin (library/root-manifest graph) nickname) ()
+      (raise (text/format "Expected a direct Git dependency named " nickname "."))))
+    (package (try/result (library/direct-package graph nickname)))
+    (snapshot (match (get package snapshot) ((Some verified) verified) (_ (trap))))
+    (_ (try/result (restore/stage "." (path/resolve dir "_build/dx-deps") snapshot)))]
+    (variant _ Ok (array/literal text/T "done" (text/format (get package name) " " (get (get snapshot entry) commit))))))
+
 ; Checks each locked graph independently before writing the first copy of each selected snapshot.
 ; A preview uses only the project grants and needs no staging area.
 (export/fn export-snapshots [(dir text/T) (options (array/T text/T) :default (array/literal _))]
   (result/T (array/T text/T) text/T)
   (let/* [
+    (_ (match options
+      ((:array "--unpack" nickname) (return (unpack dir nickname)))
+      (_ ())))
     ([preview flags] (match options ((:array "--plan" :rest more) (pair/make true more)) (_ (pair/make false options))))
     ([since-lock rest] (match flags ((:array "--since-lock" :rest more) (pair/make true more)) (_ (pair/make false flags))))
     (inputs (try/result (projects dir rest (if preview 3 4))))
