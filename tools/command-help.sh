@@ -475,7 +475,8 @@ describe compose 'Link a client component with provider files without running th
 Match imports by exact name, instantiate each file once and reject unresolved imports.'
 describe example 'Copy an installed example into a new directory.' \
 'Use --list to include projects that need a separate host.
-Try dx example extension edit to copy the guest, its tests and the C host into edit.'
+Try dx example extension edit to copy the guest, its tests and the C host into edit.
+Use dx example service relay to copy a local change feed, its clients and tests.'
 describe run 'Run a script, build target or Wasm command.' \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.

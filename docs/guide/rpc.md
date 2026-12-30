@@ -152,3 +152,61 @@ To call the same [JSON-RPC handler](../../app/shared/rpc.dx) over HTTP, start th
 curl --json '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' http://127.0.0.1:9000/rpc
 # {"jsonrpc":"2.0","id":1,"result":["hello"]}
 ```
+
+## Relay file changes to local workers
+
+Use `dx example service` with a current checkout to copy an editable change feed, client and tests.
+Start in a new directory with the checkout on `PATH`.
+Only trusted local clients should have access to this port.
+The feed stores labels in memory and never opens the named files.
+
+```sh
+dx example service relay
+cd relay
+dx test
+dx build --allow-listen 127.0.0.1:9000 change-feed.dx --format native -o server
+dx build --allow-connect 127.0.0.1:9000 change.dx --format native -o worker
+```
+
+Run the [server](../../app/change-feed.dx) with a budget of eleven connections.
+Prepare the second terminal in `relay` first.
+
+```sh
+./server 9000 --count 11 --timeout 30000
+```
+
+After `listening on 127.0.0.1:9000` appears, run these commands in the second terminal.
+Each worker has one slot.
+Reading a delivery leaves it queued until that worker acknowledges it or cancels the subscription.
+
+```sh
+change() { ./worker --port 9000 "$@"; }
+change publish src/first.dx
+change next lint
+# {"id":"/lint/1","label":"src/first.dx"}
+change ack /lint/1
+change publish src/second.dx || test "$?" = 3
+# blocked by /test
+change next test
+# {"id":"/test/1","label":"src/first.dx"}
+change cancel /test/1
+change publish src/second.dx
+change next lint
+# {"id":"/lint/2","label":"src/second.dx"}
+change ack /lint/2
+change join test
+change next test
+# null
+```
+
+The [client](../../app/change.dx) exits with status 3 and lists the full queues on stderr when a publication would overwrite a delivery.
+No worker receives the rejected label.
+The publisher can retry after the blocking worker accepts or cancels its delivery.
+Joining subscribes to future changes and preserves any pending delivery on an existing subscription.
+`next` returns one JSON object or `null` for an empty queue.
+Use the returned `id` for `ack` or `cancel` and discard old IDs on server restart.
+A timeout after sending a request leaves the outcome uncertain.
+Read the queue again before deciding whether to retry.
+
+For the script client, replace `./worker` with `dx run --allow-connect 127.0.0.1:9000 change.dx`.
+The [HTTP protocol](../../app/README.md#relay-file-changes-to-local-workers) also works with other clients.

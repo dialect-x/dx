@@ -1,0 +1,63 @@
+(import shared/change-client :as changes)
+(import shared/http-client :as client)
+(import std/cli)
+(import std/command)
+(import std/json)
+(import std/text)
+
+(struct Connection [(port i32/T) (timeout i32/T)])
+
+(fn stop [(message text/T) (status i32/T :default 1)] unit/T
+  (do (cli/eprintln message) (cli/exit status)))
+
+; A path can contain quotes, tabs and line breaks.
+(fn show [(id text/T) (label text/T)] unit/T
+  (let fields (array/literal json/Member
+    (new json/Member "id" (variant json/T String id))
+    (new json/Member "label" (variant json/T String label)))
+    (match (json/write (variant json/T Object fields))
+      ((Ok line) (cli/println line))
+      (_ (stop "cannot encode delivery")))))
+
+(fn run [(connection Connection) (action changes/Action)] unit/T
+  (match (changes/call action (lambda [method path body fields]
+    (client/send (get connection port) method path body fields (get connection timeout))))
+    ((Ok (Queued)) (cli/println "queued"))
+    ((Ok (Delivery id label)) (show id label))
+    ((Ok (Empty)) (cli/println "null"))
+    ((Ok (Acknowledged)) (cli/println "acknowledged"))
+    ((Ok (Cancelled)) (cli/println "cancelled"))
+    ((Ok (Joined)) (cli/println "joined"))
+    ((Ok (Blocked routes)) (stop (text/format "blocked by " routes) 3))
+    ((Ok (Unavailable)) (stop "feed unavailable"))
+    ((Ok (Stale)) (stop "stale delivery"))
+    ((Ok (Absent)) (stop "worker is not subscribed"))
+    ((Err message) (stop message))))
+
+(fn worker [] (command/Parser changes/Worker)
+  (command/required-choice "worker"
+    (array/literal changes/Worker (variant _ Lint) (variant _ Test))
+    (lambda [name] (match name ((Lint) "lint") ((Test) "test")))
+    "Worker queue to use."))
+
+(fn route [(name text/T) (summary text/T) (parser (command/Parser changes/Action))]
+  (command/Route Connection unit/T)
+  (command/subcommand name summary parser run))
+
+; Sends one change feed operation to a local server.
+(fn main [] unit/T
+  (let id (command/required "id" "Change-Id from next, such as /lint/1.")
+    (cli/run-with "change" "Publish file labels and manage individual deliveries."
+      (command/combine
+        (command/required-integer-option "port" "p" "PORT" :min 1 :max 65535 :help "Loopback server port.")
+        (command/integer-or "timeout" 1000 "t" "MS" :min 1 :max 30000 :help "Total exchange deadline.")
+        (lambda [port timeout] (new Connection port timeout)))
+      (array/literal _
+        (route "publish" "Offer one label to every subscriber."
+          (command/map (command/required "label" "File label to publish.") (variant/fn changes/Action Publish)))
+        (route "next" "Read the pending delivery as JSON or print null."
+          (command/map (worker) (variant/fn changes/Action Next)))
+        (route "ack" "Acknowledge a delivery." (command/map id (variant/fn changes/Action Ack)))
+        (route "cancel" "Leave the feed only if this delivery is still pending."
+          (command/map id (variant/fn changes/Action Cancel)))
+        (route "join" "Subscribe to future changes." (command/map (worker) (variant/fn changes/Action Join)))))))

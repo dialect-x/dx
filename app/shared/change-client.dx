@@ -1,0 +1,102 @@
+; @module
+; Publishes changes and controls one delivery at a time without retrying a request.
+
+(import std/http)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Identifies a worker with its own one-slot queue.
+(export/enum Worker (Lint) (Test))
+
+; Requires a delivery identifier for both acknowledgement and cancellation.
+(export/enum Action (Publish text/T) (Next Worker) (Ack text/T) (Cancel text/T) (Join Worker))
+
+; Separates a full queue from an unavailable feed and a stale delivery from a missing subscription.
+(export/enum Reply (Queued) (Delivery text/T text/T) (Empty) (Acknowledged) (Cancelled) (Joined)
+  (Blocked text/T) (Unavailable) (Stale) (Absent))
+
+; Sends a method, a worker or publication path, a body and optional HTTP fields.
+(export/type Send (-> text/T text/T byte-array/T (array/T http/Header) (result/T http/Response text/T)))
+
+(fn route [(worker Worker)] text/T
+  (match worker ((Lint) "/lint") ((Test) "/test")))
+
+; Reject an invalid identifier before it can select a route or become a header.
+(fn destination [(id text/T)] (result/T text/T text/T)
+  (let invalid "expected /lint/N or /test/N with a positive delivery number"
+    (do
+      (if (> (text/code-unit-length id) 16) (raise invalid) ())
+      (match (text/split id "/")
+        ((:array "" worker digits) :when (or (text/= worker "lint") (text/= worker "test"))
+          (match (text/parse-i32 digits)
+            ((Some n) :when (and (> n 0) (text/= digits (text/of-i32 n)))
+              (variant _ Ok (text/format "/" worker)))
+            (_ (raise invalid))))
+        (_ (raise invalid))))))
+
+(fn valid-size [(body byte-array/T)] bool/T
+  (and (> (byte-array/length body) 0) (<= (byte-array/length body) 1024)))
+
+(fn delivery [(worker Worker) (response http/Response)] (result/T Reply text/T)
+  (let/* [
+    (id (match (http/header-values response "Change-Id")
+      ((:array id) id)
+      (_ (raise "expected one Change-Id"))))
+    (target (try/result (destination id)))
+    (_ (if (text/= target (route worker)) () (raise "delivery belongs to another worker")))
+    (body (get response body))]
+    (if (valid-size body)
+      (match (utf8/decode body)
+        ((Ok label) (variant _ Ok (variant _ Delivery id label)))
+        (_ (raise "invalid UTF-8 label")))
+      (raise "invalid delivery size"))))
+
+(fn blocked [(response http/Response)] (result/T Reply text/T)
+  (match (http/header-values response "Change-Blocked-By")
+    ((:array) (variant _ Ok (variant _ Unavailable)))
+    ((:array (:as (:or "/lint" "/test" "/lint, /test") routes))
+      (variant _ Ok (variant _ Blocked routes)))
+    (_ (raise "invalid Change-Blocked-By"))))
+
+(fn unexpected [(reply http/Response)] (result/T Reply text/T)
+  (raise (text/format "unexpected HTTP status " (get reply status))))
+
+(fn confirm [(send Send) (id text/T) (cancel bool/T)] (result/T Reply text/T)
+  (let/* [
+    (path (try/result (destination id)))
+    (fields (array/literal _ (new http/Header "Change-Id" id)))
+    (reply (try/result (send (if cancel "DELETE" "POST") path (byte-array/literal) fields)))]
+    (match (get reply status)
+      (204 (variant _ Ok (if cancel (variant Reply Cancelled) (variant Reply Acknowledged))))
+      (404 (variant _ Ok (variant _ Absent)))
+      (409 (variant _ Ok (variant _ Stale)))
+      (_ (unexpected reply)))))
+
+; Sends one operation and validates the worker and delivery before returning the reply.
+; A rejected label stays with the publisher and a lost reply never triggers an automatic retry.
+(export/fn call [(action Action) (send Send)] (result/T Reply text/T)
+  (match action
+    ((Publish label)
+      (let/* [
+        (body (try/result (utf8/encode label) :map-error (lambda [_] "invalid UTF-8 label")))
+        (_ (if (valid-size body) () (raise "expected a label of 1 to 1024 UTF-8 bytes")))
+        (reply (try/result (send "POST" "/changes" body (array/literal _))))]
+        (match (get reply status)
+          (202 (variant _ Ok (variant _ Queued)))
+          (503 (blocked reply))
+          (_ (unexpected reply)))))
+    ((Next worker)
+      (let reply (try/result (send "GET" (route worker) (byte-array/literal) (array/literal _)))
+        (match (get reply status)
+          (200 (delivery worker reply))
+          (204 (variant _ Ok (variant _ Empty)))
+          (404 (variant _ Ok (variant _ Absent)))
+          (_ (unexpected reply)))))
+    ((Ack id) (confirm send id false))
+    ((Cancel id) (confirm send id true))
+    ((Join worker)
+      (let reply (try/result (send "PUT" (route worker) (byte-array/literal) (array/literal _)))
+        (match (get reply status)
+          (204 (variant _ Ok (variant _ Joined)))
+          (_ (unexpected reply)))))))

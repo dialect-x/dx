@@ -1536,15 +1536,29 @@ DX
 )
 
 # The installed server owns its loopback port before the first client can use it.
-# Exercise the installed client against a native listener on all three hosts.
+# Check the editable project after upgrading a managed installation on any host.
+check_service_example() (
+  dx example service "$work/service"
+  cd "$work/service"
+  dx test > results
+  grep -Fxq '25 passed, 0 failed, 0 file errors' results
+  grep -Fq 'an old identifier cannot acknowledge or cancel an identical new delivery' results
+  grep -Fq 'a delayed cancellation cannot remove a later subscription with the same label' results
+  grep -Fq 'RPC echo preserves Unicode and exact numeric identifiers' results
+  printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["first 🌱"],"id":1}' |
+    expect '{"jsonrpc":"2.0","id":1,"result":["first 🌱"]}' dx run jsonrpc.dx
+  dx build change.dx -o client.wasm
+  dx build change-feed.dx -o server.wasm
+  echo 'Verified the editable service, its in-memory tests and a request over standard streams'
+)
+
+# Exercise the installed clients against native listeners on all three hosts.
 check_service_package() (
-  local app=${BASH_SOURCE[0]%/*}/../app pid= port address other attempt startup error ready end status busy=98
+  local pid= port address other startup error busy=98
   if [[ $OSTYPE == darwin* ]]; then busy=48; fi
-  mkdir -p "$work/native service/shared"
+  dx example service "$work/native service"
   cd "$work/native service"
   export DX_CACHE_DIR=$PWD/cache
-  cp "$app"/{http-server,serve,request}.dx .
-  cp "$app/shared"/{http-client,http-route,json-http,rpc}.dx shared/
 
   stop_service() {
     if [[ -n $pid ]]; then
@@ -1560,59 +1574,110 @@ check_service_package() (
   trap 'exit 1' HUP INT TERM
 
   # Wait for this child to announce the bound port before sending anything to it.
-  for attempt in {1..8}; do
-    port=$((49152 + RANDOM % 16384))
-    address=127.0.0.1:$port
-    other=127.0.0.1:$((port - 1))
-    startup=started-$attempt
-    error=error-$attempt
-    dx build --allow-listen "$address" http-server.dx --format native -o service
-    ./service "$port" --count 2 --timeout 15000 > "$startup" 2> "$error" &
-    pid=$!
-    end=$((SECONDS + 15))
-    while kill -0 "$pid" 2>/dev/null; do
-      if [[ -s $startup ]] && IFS= read -r ready < "$startup"; then
-        [[ $ready == "listening on $address" ]] || exit 1
-        break 2
+  start_service() {
+    local name=$1 count=$2 attempt ready status end
+    for attempt in {1..8}; do
+      port=$((49152 + RANDOM % 16384))
+      address=127.0.0.1:$port
+      other=127.0.0.1:$((port - 1))
+      startup=$name-started-$attempt
+      error=$name-error-$attempt
+      dx build --allow-listen "$address" "$name.dx" --format native -o service
+      if [[ $name == change-feed ]]; then
+        dx build --allow-connect "$address" change.dx --format native -o change
       fi
-      if (( SECONDS >= end )); then echo 'Service did not announce its port.' >&2; exit 1; fi
+      ./service "$port" --count "$count" --timeout 15000 > "$startup" 2> "$error" &
+      pid=$!
+      end=$((SECONDS + 15))
+      while kill -0 "$pid" 2>/dev/null; do
+        if [[ -s $startup ]] && IFS= read -r ready < "$startup"; then
+          [[ $ready == "listening on $address" ]] || exit 1
+          return 0
+        fi
+        if (( SECONDS >= end )); then echo 'Service did not announce its port.' >&2; exit 1; fi
+        sleep 0.05
+      done
+      status=0
+      wait "$pid" || status=$?
+      pid=
+      if [[ $status != 1 || -s $startup || $(<"$error") != "TCP error $busy" ]]; then
+        cat "$error" >&2
+        exit 1
+      fi
+    done
+    echo 'No free service port in eight attempts.' >&2
+    exit 1
+  }
+
+  finish_service() {
+    local end
+    end=$((SECONDS + 5))
+    while kill -0 "$pid" 2>/dev/null; do
+      if (( SECONDS >= end )); then echo 'Service stayed open after the last request.' >&2; exit 1; fi
       sleep 0.05
     done
-    status=0
-    wait "$pid" || status=$?
+    wait "$pid"
     pid=
-    if [[ $status != 1 || -s $startup || $(<"$error") != "TCP error $busy" ]]; then
-      cat "$error" >&2
-      exit 1
-    fi
-  done
-  [[ -n $pid ]] || exit 1
+    [[ ! -s $error ]] || exit 1
+    printf 'listening on %s\n' "$address" | cmp - "$startup"
+  }
 
-  # Run the clients without the compiler or SDK used to link the server.
-  export CC=false WASMTIME_C_API="$PWD/missing-sdk"
-  expect_status 1 dx run --allow-connect "$other" request.dx "$port" blocked --http > out 2> err
-  [[ ! -s out ]] || exit 1
-  printf 'requires --allow-connect %s\n' "$address" | cmp - err
-  expect 'first 🌱' dx run --allow-connect "$address" request.dx "$port" 'first 🌱' --http
-  expect_status 1 dx run --allow-listen "$address" request.dx "$port" blocked --http >| out 2>| err
-  [[ ! -s out ]] || exit 1
-  printf 'requires --allow-connect %s\n' "$address" | cmp - err
-  expect second dx run --read-dir . --allow-connect "$address" request.dx "$port" second --http
-  end=$((SECONDS + 5))
-  while kill -0 "$pid" 2>/dev/null; do
-    if (( SECONDS >= end )); then echo 'Service stayed open after two requests.' >&2; exit 1; fi
-    sleep 0.05
-  done
-  wait "$pid"
-  pid=
-  [[ ! -s $error ]] || exit 1
-  printf 'listening on %s\n' "$address" | cmp - "$startup"
-
-  # A fresh listener can bind the same port and must stop at its own deadline.
-  expect_status 1 dx run --allow-listen "$address" serve.dx "$port" --timeout 25 >| out 2>| err
-  printf 'listening on %s\n' "$address" | cmp - out
-  printf 'listener timed out\n' | cmp - err
+  start_service http-server 2
+  (
+    # Run the clients without the compiler or SDK used to link the server.
+    export CC=false WASMTIME_C_API="$PWD/missing-sdk"
+    expect_status 1 dx run --allow-connect "$other" request.dx "$port" blocked --http > out 2> err
+    [[ ! -s out ]] || exit 1
+    printf 'requires --allow-connect %s\n' "$address" | cmp - err
+    expect 'first 🌱' dx run --allow-connect "$address" request.dx "$port" 'first 🌱' --http
+    expect_status 1 dx run --allow-listen "$address" request.dx "$port" blocked --http >| out 2>| err
+    [[ ! -s out ]] || exit 1
+    printf 'requires --allow-connect %s\n' "$address" | cmp - err
+    expect second dx run --read-dir . --allow-connect "$address" request.dx "$port" second --http
+  )
+  finish_service
+  (
+    export CC=false WASMTIME_C_API="$PWD/missing-sdk"
+    # A fresh listener can bind the same port and must stop at its own deadline.
+    expect_status 1 dx run --allow-listen "$address" serve.dx "$port" --timeout 25 >| out 2>| err
+    printf 'listening on %s\n' "$address" | cmp - out
+    printf 'listener timed out\n' | cmp - err
+  )
   echo 'Verified a native HTTP service, per-port client grants and a bounded listener'
+
+  start_service change-feed 16
+  export CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  local native=(./change --port "$port") script=(dx run --allow-connect "$address" change.dx --port "$port")
+  refused() {
+    local status=$1 message=$2
+    shift 2
+    expect_status "$status" "${native[@]}" "$@" >| out 2>| err
+    [[ ! -s out ]] || exit 1
+    printf '%s\n' "$message" | cmp - err
+  }
+  # Only complete, authorized requests can spend a slot.
+  refused 1 'expected /lint/N or /test/N with a positive delivery number' cancel /lint/01
+  expect_status 1 dx run change.dx --port "$port" next lint >| out 2>| err
+  [[ ! -s out ]] || exit 1
+  printf 'requires --allow-connect %s\n' "$address" | cmp - err
+  expect queued "${script[@]}" publish 'src/λ.dx'
+  refused 3 'blocked by /lint, /test' publish another
+  expect '{"id":"/lint/1","label":"src/λ.dx"}' "${native[@]}" next lint
+  expect '{"id":"/lint/1","label":"src/λ.dx"}' "${script[@]}" next lint
+  expect acknowledged "${native[@]}" ack /lint/1
+  refused 3 'blocked by /test' publish 'src/λ.dx'
+  expect '{"id":"/test/1","label":"src/λ.dx"}' "${native[@]}" next test
+  expect cancelled "${native[@]}" cancel /test/1
+  expect queued "${native[@]}" publish 'src/λ.dx'
+  expect '{"id":"/lint/2","label":"src/λ.dx"}' "${native[@]}" next lint
+  refused 1 'stale delivery' ack /lint/1
+  refused 1 'stale delivery' cancel /lint/1
+  expect joined "${native[@]}" join test
+  expect null "${native[@]}" next test
+  expect '{"id":"/lint/2","label":"src/λ.dx"}' "${script[@]}" next lint
+  expect acknowledged "${native[@]}" ack /lint/2
+  finish_service
+  echo 'Verified full queues, retry, guarded cancellation and rejoining through native and installed clients'
 )
 
 check_tcp_script() (

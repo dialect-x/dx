@@ -1,0 +1,109 @@
+(import shared/change-client :as client)
+(import shared/change-feed :as feed)
+(import std/array)
+(import std/http)
+(import std/result)
+(import std/text)
+
+(fn connect [(state feed/T)] client/Send
+  (lambda [method path body fields] (result/T http/Response text/T)
+    (let wire (try/result (feed/handle state (new http/Request method path fields body)))
+      (result/map-error (http/read-response method wire) (lambda [_] "bad response")))))
+
+(fn publish [(send client/Send) (label text/T)] (result/T client/Reply text/T)
+  (client/call (variant _ Publish label) send))
+
+(fn next [(send client/Send) (worker client/Worker)] (result/T client/Reply text/T)
+  (client/call (variant _ Next worker) send))
+
+(test "one slow worker blocks publication until that delivery is cancelled"
+  (let/* [
+    (send (connect (feed/create)))
+    (lint (variant client/Worker Lint))
+    (test-worker (variant client/Worker Test))]
+    (and
+      (match (next send lint) ((Ok (Empty)) true) (_ false))
+      (match (publish send "a") ((Ok (Queued)) true) (_ false))
+      (match (publish send "b") ((Ok (Blocked "/lint, /test")) true) (_ false))
+      (match (next send lint) ((Ok (Delivery "/lint/1" "a")) true) (_ false))
+      (match (client/call (variant _ Ack "/lint/1") send) ((Ok (Acknowledged)) true) (_ false))
+      (match (publish send "b") ((Ok (Blocked "/test")) true) (_ false))
+      (match (next send lint) ((Ok (Empty)) true) (_ false))
+      (match (next send test-worker) ((Ok (Delivery "/test/1" "a")) true) (_ false))
+      (match (client/call (variant _ Cancel "/test/1") send) ((Ok (Cancelled)) true) (_ false))
+      (match (next send test-worker) ((Ok (Absent)) true) (_ false))
+      (match (publish send "b") ((Ok (Queued)) true) (_ false))
+      (match (client/call (variant _ Join test-worker) send) ((Ok (Joined)) true) (_ false))
+      (match (next send test-worker) ((Ok (Empty)) true) (_ false))
+      (match (next send lint) ((Ok (Delivery "/lint/2" "b")) true) (_ false)))))
+
+(test "an old identifier cannot acknowledge or cancel an identical new delivery"
+  (let/* [
+    (send (connect (feed/create)))
+    (lint (variant client/Worker Lint))
+    (label "src/λ.dx")]
+    (and
+      (match (publish send label) ((Ok (Queued)) true) (_ false))
+      (match (client/call (variant _ Cancel "/test/1") send) ((Ok (Cancelled)) true) (_ false))
+      (match (client/call (variant _ Ack "/lint/1") send) ((Ok (Acknowledged)) true) (_ false))
+      (match (publish send label) ((Ok (Queued)) true) (_ false))
+      (match (client/call (variant _ Ack "/lint/1") send) ((Ok (Stale)) true) (_ false))
+      (match (client/call (variant _ Cancel "/lint/1") send) ((Ok (Stale)) true) (_ false))
+      (match (next send lint) ((Ok (Delivery "/lint/2" "src/λ.dx")) true) (_ false))
+      (match (next send lint) ((Ok (Delivery "/lint/2" "src/λ.dx")) true) (_ false)))))
+
+(fn never [(_ text/T) (_ text/T) (_ byte-array/T) (_ (array/T http/Header))]
+  (result/T http/Response text/T)
+  (trap))
+
+(test "unsafe or incomplete confirmation fields never reach the transport"
+  (array/all (array/literal text/T "" "/lint" "/lint/" "/lint/0" "/lint/01" "/lint/-1" "/test/+1" "/test/1/2"
+    "/lint/2147483648" "/lint/1\r\nX: 1" "/changes/1" "//1" "/Test/1")
+    (lambda [id]
+      (and
+        (match (client/call (variant _ Cancel id) never) ((Err _) true) (_ false))
+        (match (client/call (variant _ Ack id) never) ((Err _) true) (_ false))))))
+
+(test "publication checks the encoded length before sending"
+  (let limit (text/repeat "🙂" 256)
+    (and
+      (match (publish never "") ((Err _) true) (_ false))
+      (match (publish never (text/format limit "x")) ((Err _) true) (_ false))
+      (match (publish (connect (feed/create)) limit) ((Ok (Queued)) true) (_ false)))))
+
+(fn answer [(status i32/T) (headers (array/T http/Header)) (body byte-array/T)] client/Send
+  (lambda [_ _ _ _] (variant (result/T http/Response text/T) Ok (new http/Response status headers body))))
+
+(fn from-lint [(headers (array/T http/Header)) (body byte-array/T)] bool/T
+  (match (next (answer 200 headers body) (variant _ Lint))
+    ((Err _) true)
+    (_ false)))
+
+(test "a delivery needs one matching identifier and a nonempty UTF-8 label"
+  (let/* [
+    (id (new http/Header "Change-Id" "/lint/2147483647"))
+    (one (array/literal _ id))
+    (label (byte-array/literal 65))]
+    (and
+      (from-lint (array/literal _) label)
+      (from-lint (array/literal _ id id) label)
+      (from-lint (array/literal _ (new http/Header "change-id" "/test/1")) label)
+      (from-lint (array/literal _ (new http/Header "Change-Id" "/lint/01")) label)
+      (from-lint one (byte-array/literal))
+      (from-lint one (byte-array/literal 255))
+      (from-lint one (byte-array/repeat 0 1025))
+      (match (next (answer 200 one label) (variant _ Lint))
+        ((Ok (Delivery "/lint/2147483647" "A")) true)
+        (_ false)))))
+
+(test "only known worker paths can be reported as a full queue"
+  (let/* [
+    (blocked (new http/Header "Change-Blocked-By" "/lint"))
+    (wrong (new http/Header "Change-Blocked-By" "/lint, /other"))
+    (body (byte-array/literal))]
+    (and
+      (match (publish (answer 503 (array/literal _) body) "x") ((Ok (Unavailable)) true) (_ false))
+      (match (publish (answer 503 (array/literal _ blocked) body) "x") ((Ok (Blocked "/lint")) true) (_ false))
+      (match (publish (answer 503 (array/literal _ wrong) body) "x") ((Err _) true) (_ false))
+      (match (publish (answer 503 (array/literal _ blocked blocked) body) "x") ((Err _) true) (_ false))
+      (match (publish (answer 200 (array/literal _) body) "x") ((Err "unexpected HTTP status 200") true) (_ false)))))

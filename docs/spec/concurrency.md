@@ -29,6 +29,9 @@ A worker sends its current `Change-Id` with POST to acknowledge the change or DE
 A supervisor can cancel unconditionally by omitting that header on DELETE.
 The [handler tests](../../app/change-feed.test.dx) cover lost replies, stale acknowledgements and rejoining without replay.
 The [listener checks](../../tests/listener.mjs) drive the same state across independent HTTP connections.
+The [typed client](../../app/shared/change-client.dx) requires a matching delivery ID even for cancellation.
+It [validates delivery and queue headers](../../app/change-client.test.dx) and leaves publication retries to the caller.
+The [installed example](../guide/rpc.md#relay-file-changes-to-local-workers) handles the same responses as the native client.
 
 [`std/broadcast`](../../.claude/skills/dx/references/standard-library/channels.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
 A full queue rejects the event for all subscribers so a retry cannot duplicate a partial delivery.

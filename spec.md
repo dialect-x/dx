@@ -25,6 +25,7 @@ On Linux amd64, a checkout can [run these examples](docs/spec/tests.md#unsaved-n
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
 The same hosts support [loopback clients and servers](docs/spec/network.md#loopback-tcp) with independent grants for each direction.
 Use [`http/exchange`](.claude/skills/dx/references/standard-library/http.md#http-responses) with a loopback client or an in-memory transport to handle a single HTTP request and response.
+Copy the [change feed](docs/guide/rpc.md#relay-file-changes-to-local-workers) with `dx example service relay` to try acknowledged deliveries and cancellation.
 On ARM64, native builds and [provider composition](docs/spec/providers.md#composing-a-guest) require v0.15.0 or a current checkout.
 With that SDK, v0.16.0 and later can [run, capture and measure child processes](docs/guide/cli.md#run-a-child-process) on Linux ARM64 and Apple Silicon macOS.
 Run `bash tools/build-host.sh` on either ARM64 system to [reuse the embedded runner](docs/guide/scripts.md#native-build-tools) across invocations.

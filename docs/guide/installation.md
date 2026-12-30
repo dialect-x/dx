@@ -113,6 +113,9 @@ With dX v0.30.0 or later, `dx example shipping demo` copies a [shipping client, 
 
 With dX v0.32.0 or later, use `dx example market demo` to [share one price between two interfaces](shared-types.md).
 
+With a current checkout, use `dx example service relay` to [publish a file change and acknowledge it from a worker](rpc.md#relay-file-changes-to-local-workers).
+Run `dx test` in `relay` to check the client, queues and HTTP router without opening a port.
+
 To modify a filter, run `dx example csv-json reports` from the parent directory.
 It copies `csv-json.dx` and its two shared modules into `reports`.
 Run the edited version with `dx run reports/csv-json.dx`.

@@ -7,6 +7,10 @@ app/basket/wit-type.dx component-sharing packaging
 app/basket/wit/lib.wit component-sharing packaging
 app/batch-plan.dx batch-plan
 app/batch-plan.test.dx batch-plan
+app/change-client.test.dx packaging
+app/change-feed.dx packaging
+app/change-feed.test.dx packaging
+app/change.dx packaging
 app/check-config.dx codec json-directory
 app/check-directory.dx json-directory
 app/checkout/adapter.dx component-choices packaging
@@ -31,11 +35,15 @@ app/extension.dx extension packaging
 app/extension.test.dx extension packaging
 app/file-summary.dx directory
 app/format-json.dx json-directory formats
+app/http-server.dx packaging
+app/http-server.test.dx packaging
+app/http.dx http packaging
 app/inflate.dx compression
 app/json-csv.dx formats csv-json locate size packaging
 app/json-field.dx formats
 app/json-patch.dx formats json-directory packaging
 app/json-total.dx formats
+app/jsonrpc.dx selector-rpc formats packaging
 app/label/lib.dx component-string
 app/label/label.dx component-string
 app/latest-event.dx codec
@@ -88,12 +96,14 @@ app/query.dx codec
 app/read-integers.dx lines
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
+app/request.dx packaging
 app/rust-market/Cargo.lock component-sharing packaging
 app/rust-market/Cargo.toml component-sharing packaging
 app/rust-market/src/lib.rs component-sharing packaging
 app/rust-shapes/Cargo.lock component-records packaging
 app/rust-shapes/Cargo.toml component-records packaging
 app/rust-shapes/src/lib.rs component-records packaging
+app/serve.dx packaging
 app/shapes/lib.dx component-records packaging
 app/shapes/other.wat component-records packaging
 app/shapes/src/server/adapter.dx component-records packaging
@@ -101,11 +111,17 @@ app/shapes/src/server/wasm.dx component-records packaging
 app/shapes/src/server/wit-type.dx component-records packaging
 app/shapes/wit/client.wit component-records packaging
 app/shapes/wit/lib.wit component-records packaging
+app/shared/change-client.dx packaging
+app/shared/change-feed.dx packaging
 app/shared/csv-input.dx formats csv-json packaging
+app/shared/http-client.dx packaging
+app/shared/http-route.dx http packaging
 app/shared/input.dx formats csv-json locate size json-directory packaging
 app/shared/json-file.dx json-directory formats
+app/shared/json-http.dx http packaging
 app/shared/json-input.dx formats csv-json locate size json-directory packaging
 app/shared/json-update.dx json-directory formats
+app/shared/rpc.dx selector-rpc http formats packaging
 app/shipping/adapter.dx component-choices packaging
 app/shipping/lib.dx component-choices packaging
 app/shipping/native/provider.c component-choices packaging

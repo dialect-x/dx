@@ -310,6 +310,7 @@ If time has already expired when the worker reports back, the timeout wins.
 ## Relay file changes to local workers
 
 The [change feed](change-feed.dx) lets a file watcher notify a linter and a test runner over loopback HTTP.
+Use the [dX client](../docs/guide/rpc.md#relay-file-changes-to-local-workers) to read a delivery as JSON and acknowledge it by ID or follow the HTTP examples below.
 Each worker starts with its own one-slot [subscription](../.claude/skills/dx/references/standard-library/channels.md#broadcasting-events).
 Use it with trusted local clients because anyone who can reach the port can read, acknowledge or cancel either subscription.
 
