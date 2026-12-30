@@ -71,6 +71,19 @@ check 0 check --workspace . --candidate "$proposal" a/app/total.dx
 check 1 check --workspace . a/app/total.dx
 grep -Fq delivery ../err
 
+# Both edges named fees belong to the proposed graph even though neither project uses Git.
+check 0 deps --workspace . --json a/app
+cp ../out ../current-graph
+check 0 deps --workspace . --json --candidate "$proposal" a/app
+grep -Fq '"manifest":"../bridge/lib.dx"' ../out
+grep -Fq '"fees":"bridge"' ../out
+grep -Fq '"fees":"original"' ../out
+cp ../out ../new-graph
+check 0 deps --workspace . --candidate "$proposal" a/app
+grep -Fq '(depend "fees" "bridge")' ../out
+check 0 deps --workspace . --json a/app
+cmp ../out ../current-graph
+
 # Help must read the proposed dependency even when neither graph needs a lock.
 "$repo/dx" help --library a/app --dependency fees --candidate "$proposal" --workspace . --search delivery > ../catalog
 grep -Fq 'delivery' ../catalog
@@ -90,5 +103,13 @@ grep -Fq delivery ../err
 printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' > "$proposal/dx.lock"
 check 1 test --workspace . --candidate "$proposal" "$suite"
 grep -Fq 'remove stale dx.lock' ../err
+check 1 deps --workspace . --json --candidate "$proposal" a/app
+grep -Fq 'remove stale dx.lock' ../err
+cmp /dev/null ../out
 cmp a/app/lib.dx ../accepted
 [[ ! -e a/app/dx.lock ]]
+
+# Applying only the new manifest must yield the identical graph.
+cp "$proposal/lib.dx" a/app/lib.dx
+check 0 deps --workspace . --json a/app
+cmp ../out ../new-graph

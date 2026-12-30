@@ -354,6 +354,12 @@ for file in "$baseline" "$history"; do
 done
 candidate="$checks/candidate lock"
 cp "$baseline" "$candidate"
+deps 2 "${compiler[@]}" --candidate
+deps 2 "${compiler[@]}" --candidate "$candidate" --candidate -
+deps 2 "${compiler[@]}" --candidate "$candidate" --target viewer
+deps 2 "${compiler[@]}" --json --candidate "$candidate" --package-index
+deps 2 "${compiler[@]}" --candidate "$candidate" --registry
+deps 2 "${compiler[@]}" --print0 --candidate "$candidate"
 invoke 2 check "${compiler[@]}" --candidate "$candidate"
 invoke 2 check "${compiler[@]}" --candidate "$candidate" -
 invoke 2 check "${compiler[@]}" --candidate "$candidate" --stdio lib.dx

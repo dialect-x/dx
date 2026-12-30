@@ -9,6 +9,7 @@ command_forms() {
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) --candidate FILE [--since-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--unpack | --unpack-tree) NICKNAME DEST [--candidate FILE] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] [--candidate DIR|FILE|-] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | [--files | --api] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
@@ -145,7 +146,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.' \
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
       'Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.' \
-      'Use --candidate DIR with --compare-lock or --wit to read a separate lib.dx and its lock from one directory.' \
+      'Use --candidate DIR for the graph, --compare-lock or --wit to read a separate lib.dx and its lock.' \
       'Add --files to verify earlier snapshots and list edits to existing files.' \
       'Use --compare-lock FILE --api to include file edits and changes to exposed dX modules and signatures.' \
       'Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.' \
@@ -556,7 +557,7 @@ Repeat --pin-group PACKAGE to list libraries connected by local paths in either 
 Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
 Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.
-Use --candidate DIR with --compare-lock or --wit to read a separate lib.dx and its lock from one directory.
+Use --candidate DIR for the graph, --compare-lock or --wit to read a separate lib.dx and its lock.
 Add --files to verify earlier snapshots and list edits to existing files.
 Use --compare-lock FILE --api to include file edits and changes to exposed dX modules and signatures.
 Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.

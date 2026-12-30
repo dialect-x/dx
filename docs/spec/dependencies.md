@@ -359,9 +359,14 @@ Supply a lock in that directory when the proposed root pins Git packages.
 Omit the lock for a project with only editable dependencies, including a proposal that removes the final Git pin.
 A missing lock never falls back to the project's copy.
 
+Use `dx deps --candidate DIR` to see all proposed libraries, including editable paths that a Git lock comparison cannot show.
+Add `--json` before `--candidate` for the same [graph format](#resolving-dependencies) as an ordinary request.
+Pass a lock file or `-` in place of the directory to keep the current manifest and preview only the new pins.
+
 For example, review the direct dependency named `billing` and the caller under the proposed graph.
 
 ```sh
+dx deps --json --candidate ../proposal
 dx deps --compare-lock dx.lock --candidate ../proposal --api
 dx help --library . --dependency billing --candidate ../proposal
 dx check --candidate ../proposal main.dx

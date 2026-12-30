@@ -1665,7 +1665,10 @@
     ((:array "--compare") :when (match query ((FetchPlan) true) (_ false))
       (batch entry owner query (array/literal text/T) :compare-plan true))
     ((:array "--manifest-root" root :rest options)
-      :when (match query ((:or (CompareLock) (CompareLockJson)) true) (_ false))
+      :when (match query
+        ((:or (CompareLock) (CompareLockJson)) true)
+        ((:or (Deps) (DepsJson)) (match options ((:array (:or "--candidate" "--proposal")) true) (_ false)))
+        (_ false))
       (batch entry owner query (array/literal text/T) :manifest-root root :review-options options))
     ; The launcher supplies a physical root for WIT path comparison only.
     ((:array "--manifest-root" root :rest arguments)

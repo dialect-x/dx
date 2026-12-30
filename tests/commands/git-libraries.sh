@@ -343,6 +343,11 @@ PY
   check 0 fetch --print-lock
   mv ../out "../second-$format"
   check 0 check --candidate "../second-$format" "$entry"
+  check 0 deps --json --candidate "../second-$format"
+  grep -Fq "$second" ../out
+  cp ../out ../proposed-graph
+  check 0 deps --json --candidate - < "../second-$format"
+  cmp ../out ../proposed-graph
   check 0 fetch --locked --unpack n "../next preview-$format" --candidate - < "../second-$format"
   printf 'messages %s\n' "$second" | cmp - ../out
   printf '#define VALUE 43\r\n' | cmp - "../next preview-$format/share/include/greeting.h"
@@ -382,6 +387,8 @@ PY
   cp lib.dx "$proposal/lib.dx"
   plan "$first"
   reject 'missing dx.lock' check --candidate "$proposal" "$entry"
+  reject 'missing dx.lock' deps --candidate "$proposal"
+  cmp /dev/null ../out
   reject 'missing dx.lock' deps --compare-lock dx.lock --candidate "$proposal"
   cmp /dev/null ../out
   if grep -Fq 'run dx fetch' ../err; then exit 1; fi
@@ -389,6 +396,10 @@ PY
   reject 'Expected a readable dx.lock' test --list --candidate "$proposal" "$page"
   rm "$proposal/dx.lock"
   cp "../second-$format" "$proposal/dx.lock"
+  check 0 deps --json --candidate "$proposal"
+  cmp ../out ../proposed-graph
+  check 0 deps
+  grep -Fq "$first" ../out
   check 0 deps --json --compare-lock - --candidate "$proposal" --api < dx.lock
   cmp ../api-review ../out
   check 0 check --candidate "$proposal" "$entry"
@@ -419,6 +430,8 @@ PY
   check 1 test --jobs 1 "$page"
   cmp ../out ../page-out
   cmp ../err ../page-error
+  check 0 deps --json
+  cmp ../out ../proposed-graph
   check 0 deps --json --compare-lock ../original --api
   cmp ../api-review ../out
   reject 'candidate lock: dx.lock: stale Git dependency' test --list --candidate "../candidate-$format" app.test.dx

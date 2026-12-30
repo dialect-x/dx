@@ -552,7 +552,7 @@
     ((Some {:manifest :lock}) (variant _ Ok (pair/make (manifest-reader dir manifest load) lock)))
     (_ (variant _ Ok (pair/make load (try/result (lockfile (path/resolve dir "dx.lock"))))))))
 
-(fn inspect-lock [(dir text/T) (options (array/T text/T))
+(fn inspect-lock [(dir text/T) (read-source source/Loader) (options (array/T text/T))
   (inspect (-> source/Loader (option/T text/T) (result/T text/T text/T)))] (result/T text/T text/T)
   (let/* [
     (candidate (match options
@@ -562,7 +562,7 @@
         (let input (try/result (candidate-text (cli/read-stdin-text)))
           (variant _ Some (new Candidate (variant _ None) (variant _ Some input)))))
       (_ (raise "Expected only --candidate after the dependency request."))))
-    ([load lock] (try/result (selected-inputs dir module-source candidate)))]
+    ([load lock] (try/result (selected-inputs dir read-source candidate)))]
     (result/map-error (apply inspect load lock)
       (lambda [why] (if (option/is-some candidate) (text/format "candidate lock: " why) why)))))
 
@@ -573,19 +573,19 @@
   (if (text/= nickname "")
     (if (= (array/length options) 0) (help-sources dir workspace nickname module-source)
       (raise "Expected a direct dependency for --candidate."))
-    (inspect-lock dir options (lambda [load lock] (help-sources dir workspace nickname load :locked lock)))))
+    (inspect-lock dir module-source options (lambda [load lock] (help-sources dir workspace nickname load :locked lock)))))
 
 ; Reads the project WIT plan with the same lock selection and diagnostics as dependency inspections.
 (export/fn project-wit-input [(dir text/T) (workspace text/T) (target text/T) (options (array/T text/T))]
   (result/T text/T text/T)
-  (inspect-lock dir options (lambda [load lock]
+  (inspect-lock dir module-source options (lambda [load lock]
     (let plan (try/result (project-wit dir workspace target load lock))
       (variant _ Ok (text/join plan "\n"))))))
 
 ; Reads WIT inputs for a dependency using the same workspace and lock as library help.
 (export/fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)
   (options (array/T text/T))] (result/T text/T text/T)
-  (inspect-lock dir options (lambda [load lock]
+  (inspect-lock dir module-source options (lambda [load lock]
     (dependency-wit dir workspace nickname target docs load :locked lock))))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
@@ -620,4 +620,5 @@
           (lock-change/report (get inputs baseline) input json :review (get inputs review) :history (get inputs history)
             :files (option/map (get inputs detail) (lambda [detail]
               (new lock-change/FileReview (path/resolve dir "_build/dx-deps") workspace graph load detail))))))
-      (_ (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))))
+      (_ (inspect-lock dir read options (lambda [load lock]
+        (variant _ Ok (library/report (try/result (library/resolve dir load lock workspace)) json))))))))

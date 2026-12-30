@@ -113,6 +113,7 @@ After reviewing the manifest, use `dx fetch --print-lock --candidate DIR` to res
 
 For an [offline review](../../../../../docs/spec/dependencies.md#checking-the-proposal-offline), pass that directory after `--candidate` in the lock comparison, library help, WIT inspection, source check and test commands.
 Use the live project as the command's root.
+Compare `dx deps --json` with `dx deps --json --candidate DIR` to see editable edges as well as pinned dependencies.
 A proposed library with no Git pins has no lock file.
 
 To keep the project lock unchanged, use [`dx fetch --print-lock`](../../../../../docs/spec/dependencies.md#preparing-a-candidate-lock) and redirect it to a new file.

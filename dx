@@ -2443,10 +2443,11 @@ dependencies() {
     shift 2
     if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
   fi
-  if [[ ${1-} == --candidate && ( -n $baseline || -n $dx_help_reader ) ]]; then
+  if [[ ${1-} == --candidate && ( -n $baseline || $query == deps || $query == deps-json ) ]]; then
     [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
     candidate=$2
     shift 2
+    if [[ -z $baseline && ( $# -gt 1 || ${1-} == -* ) ]]; then usage; exit 2; fi
   fi
   if [[ -n $candidate && ( $query == fetch-plan || $query == fetch-print-lock ) ]]; then
     readable_manifest "$candidate" || exit 1
@@ -2796,9 +2797,9 @@ dependencies() {
     exit
   fi
   # Pass only the selected bytes and check every read before starting the comparison.
-  if [[ -n $candidate || -n $observations ]]; then
+  if [[ -n $candidate ]]; then report_options=("${inspection[@]}" ${report_options[@]+"${report_options[@]}"}); fi
+  if [[ -n $baseline && ( -n $candidate || -n $observations ) ]]; then
     [[ -n $work ]] || create_work
-    if [[ -n $candidate ]]; then report_options=("${inspection[@]}" ${report_options[@]+"${report_options[@]}"}); fi
     {
       cat "$baseline" || exit $?
       if [[ ${inspection[0]-} == --candidate ]]; then
