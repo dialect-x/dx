@@ -102,7 +102,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.27.0.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.28.0.
+[Compare public dX declarations and WIT contracts](releases/v0.28.0.md) separately and test a README against the proposed lock.
 [Review a proposed library update](releases/v0.27.0.md) and run the client's tests before replacing its lock.
 [Choose what to export](releases/v0.26.0.md) for dX callers and share a documented WIT package with another implementer.
 Declarations are private by default.

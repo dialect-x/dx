@@ -216,14 +216,15 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.28.0 milestone](docs/spec/milestones.md#v0280-release-milestone) compares changes to a library’s public dX declarations and WIT contract independently.
+The [v0.29.0 milestone](docs/spec/milestones.md#v0290-release-milestone) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
+Start with a public struct in `wasm.dx` and let an adapter share its type with the implementation.
+Use two implementations of the same record layout from one compiled client.
+
+With [v0.28.0](releases/v0.28.0.md), review changes to a library’s two public interfaces independently.
 Use [`dx deps --compare-lock dx.lock --candidate proposed.lock --api`](docs/spec/dependencies.md#comparing-public-dx-declarations) to see changes to the exposed dX declarations alongside the file edits.
 Save the [whole WIT package](docs/spec/components.md#comparing-a-wit-package) with `dx deps --json --wit --api` or add `--target NAME` before `--api` for [one world](docs/spec/components.md#comparing-a-wit-world).
 Use `--compare-api FILE` in place of `--api` on another implementation or a proposed lock.
-The [installed upgrade check](docs/spec/self-checks.md#release-checks) takes a v0.27.0 client through a [dX addition followed by a WIT addition](docs/guide/library.md#expose-the-operation-to-wasm) offline.
-The new provider still serves the old client and the old provider fails the extended contract.
 Run the [examples in a saved README](docs/spec/tests.md#testing-a-proposed-lock) against the proposal with `dx test --candidate proposed.lock README.md`.
-Next, rehearse the combined workflow on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 With [v0.27.0](releases/v0.27.0.md), inspect a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) before accepting it.
 Put `--candidate FILE` after the dependency name in `dx help --library DIR` and `dx deps --wit` to inspect both interfaces offline.

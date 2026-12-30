@@ -42,7 +42,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.25.0 | [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.25.0) |
 | v0.26.0 | [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.26.0) |
 | v0.27.0 | [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.27.0) |
-| v0.28.0 | [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) | [Next release](#v0280-release-milestone) |
+| v0.28.0 | [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.28.0) |
+| v0.29.0 | [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) | [Next release](#v0290-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -512,6 +513,23 @@ The [release example](../../releases/v0.28.0.md) offers a new operation to dX ca
 - Run a saved [README](tests.md#testing-a-proposed-lock) against the proposal and compare listings, examples and failure positions with the accepted lock.
 - Match the review before and after [accepting the proposal](dependencies.md#accepting-a-reviewed-lock) offline.
   Upgrade a v0.27.0 project on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52652474073) passed on all three native hosts at `320e8b77d`.
+The [release](https://github.com/dialect-x/dx/actions/runs/52654622037) published the same four files from that commit.
+The public compiler reproduced the archive byte for byte.
+
+## v0.29.0 release milestone
+
+[Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) while keeping the [dX API](../guide/library.md) independent.
+
+- Generate [WIT](components.md#generating-wit-from-dx) from documented public structs and functions in `wasm.dx`.
+  Include nested fields and reject references to private types.
+- Share each record with its implementation and generate independent types for a client.
+  Exercise [several worlds](components.md#several-worlds-in-one-library) and interfaces with identically named records.
+- Link one compiled client to a dX provider and an independent implementation.
+  Check [aligned fields](components.md#record-results) across repeated calls, reject an incompatible field and preserve working files on failure.
+- Review the [WIT changes](components.md#comparing-a-wit-package) from a pinned client before and after accepting the proposed lock.
+  Run the earlier client through an [installed upgrade](self-checks.md#release-checks) from v0.28.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 
