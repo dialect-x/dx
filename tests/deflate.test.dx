@@ -132,6 +132,37 @@
       ((Err (Incomplete)) (truncated data (+ end 1)))
       (_ false))))
 
+(test "DEFLATE leaves the following stream unread after a one-bit dynamic end code"
+  ; A fifteen-bit tree ends with four short literals and a one-bit marker at bit 191.
+  (let data (bytes "05e0819224499224c97e1bb1a87964f5ecbdf7ff7f83d02e0300")
+    (and
+      (match (raw/decode-prefix data 0 26 4)
+        ((Ok {next 24 data (:bytes 65 66 67 65)}) true)
+        (_ false))
+      (match (raw/decode-range data 0 23 1)
+        ((Err (Incomplete)) true) (_ false)))))
+
+(test "DEFLATE follows distinct long prefixes after seven-bit and eight-bit literals"
+  ; Five eight-bit prefixes remain after the short codes and each has two nine-bit leaves.
+  (let data (bytes "05c0098e24400cc3b0b7514ef5ecbdfbffd72c3e5fdfbefff8f9ebf79fbfff80ff")
+    (and
+      (match (raw/decode data 17)
+        ((Ok (:bytes 70 71 72 73 74 75 76 77 78 79 80 65 65 65 65 65 65)) true)
+        (_ false))
+      (truncated data 0))))
+
+(test "DEFLATE distinguishes an empty distance tree from a missing or unused bit"
+  ; Each length ends on a byte boundary before the distance.
+  (and
+    (match (raw/decode (bytes "0dc0010900000080a06dfe3f55c0") 9)
+      ((Err (InvalidSymbol)) true) (_ false))
+    (match (raw/decode (bytes "0dc0010100000080906dfe9f2ac0") 9)
+      ((Err (Incomplete)) true) (_ false))
+    (match (raw/decode (bytes "0dc0010100000080906dfe9f2ac001") 9)
+      ((Err (InvalidSymbol)) true) (_ false))
+    (match (raw/decode (bytes "0dc0010100000080906dfe9f2ac002") 9)
+      ((Ok (:bytes 65 65 65 65 65 65 65 65 65)) true) (_ false))))
+
 (test "DEFLATE carries a fifteen-bit code through three bytes and stops at the final bit"
   ; The first literal starts at bit 175 and the end code spans bits 193 through 207.
   (let data (bytes "05e001822449922449be0d9058d43cb27af6feff9b83ff1ffeff")

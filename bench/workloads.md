@@ -300,6 +300,8 @@ The [sample helper](sample.dx) reports the median in milliseconds over 15 batche
 
 The two large fixed blocks contain only eight-bit or only nine-bit literals.
 The dynamic blocks produce 4,096 bytes using individual literals or overlapping matches.
+`dynamic-literal` uses only one-bit codes.
+`dynamic-boundary` alternates seven, eight, nine and eight bits per four literals to exercise both the prefix table and the longer codes.
 Compare those cases separately to distinguish work per symbol from work per block.
 
 ## UTF-8 encoding
