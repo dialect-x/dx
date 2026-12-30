@@ -442,14 +442,19 @@ DX
   mv limits offline
 )
 
-# Compare each proposal from the same client before and after accepting it offline.
-check_interface_review() (
-  local change old=original provider='../old provider/original.wasm'
-  cd "$work/interface review"
+# Log any attempt to contact the registry after the proposals have been prepared.
+block_review_git() {
   mkdir blocked
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' >blocked/git
   chmod +x blocked/git
   export PATH="$PWD/blocked:$PATH"
+}
+
+# Compare each proposal from the same client before and after accepting it offline.
+check_interface_review() (
+  local change old=original provider='../old provider/original.wasm'
+  cd "$work/interface review"
+  block_review_git
   dx deps --json --wit --dependency limits --api viewer >package.json
   dx deps --json --wit --dependency limits --target provider --api viewer >original.json
   dx deps --wit --dependency limits --target provider --check-component "$provider" viewer
@@ -559,10 +564,7 @@ check_record_review() (
   dx fetch --print-lock distance >proposed.lock
   cmp original.lock distance/dx.lock
   mv shapes offline
-  mkdir blocked
-  printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' >blocked/git
-  chmod +x blocked/git
-  export PATH="$PWD/blocked:$PATH"
+  block_review_git
 
   dx deps --compare-lock distance/dx.lock --candidate proposed.lock --api distance >dx-report
   grep -Fxq '    (api)))' dx-report
@@ -599,6 +601,88 @@ check_record_review() (
   (cd distance; dx build --target distance -o ../rebuilt.wasm)
   dx compose rebuilt.wasm --with original.wasm -o third.wasm
   expect 1 wasmtime run -W "$features" --invoke 'distance()' third.wasm
+  test ! -e blocked/calls
+)
+
+# Use the previous release to pin the WIT and build a client without any dX provider sources.
+prepare_shipping_client() (
+  local pin
+  mkdir "$work/shipping review"
+  cd "$work/shipping review"
+  mkdir shipping checkout
+  cp -R "$repo/app/shipping/"{lib.dx,wit} shipping/
+  cp -R "$repo/app/checkout/"{report.dx,cli,wit} checkout/
+  git init --quiet --template= shipping
+  git -C shipping add lib.dx wit
+  git -C shipping -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm published
+  pin=$(git -C shipping rev-parse HEAD)
+  sed "s|(path \"\\.\\./shipping\")|(git \"../shipping\" \"$pin\")|" "$repo/app/checkout/lib.dx" >checkout/lib.dx
+  dx fetch checkout
+  cp checkout/dx.lock original.lock
+  cp checkout/lib.dx original.dx
+  dx deps --json --wit --target report --api checkout >client.json
+  dx deps --wit --target report --write-adapters report checkout
+  (cd checkout; dx build --target report -o ../client.wasm)
+  cp client.wasm original.wasm
+  wasm-tools component embed --world carrier shipping/wit "$repo/app/shipping/other.wat" -o core.wasm
+  wasm-tools component new core.wasm -o first.wasm
+  dx compose client.wasm --with first.wasm -o first-linked.wasm
+  expect true wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'exercise()' first-linked.wasm
+)
+
+# Check the previous client against a replacement and a proposed change to a nested error.
+check_shipping_client() (
+  local pin features=gc=y,function-references=y,tail-call=y
+  cd "$work/shipping review"
+  cp "$repo/app/shipping/wasm.dx" shipping/
+  dx deps --wit --target carrier --check-contract shipping
+  dx deps --wit --target carrier --write-adapters wasm shipping
+  (cd shipping; dx build --target carrier -o ../second.wasm)
+  # Widen one case while another already requires an eight-byte payload.
+  sed -e 's/(case-count i32\/T)/(case-count i64\/T)/' \
+    -e 's/case-count n/case-count (i64\/from-i32 n)/' "$repo/app/shipping/wasm.dx" >|shipping/wasm.dx
+  dx deps --wit --target carrier --write-contract shipping
+  dx deps --wit --target carrier --write-adapters wasm shipping
+  (cd shipping; dx build --target carrier -o ../changed.wasm)
+  git -C shipping add wit
+  git -C shipping -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm changed
+  pin=$(git -C shipping rev-parse HEAD)
+  sed "s|(path \"\\.\\./shipping\")|(git \"../shipping\" \"$pin\")|" "$repo/app/checkout/lib.dx" >|checkout/lib.dx
+  dx fetch --print-lock checkout >proposal.lock
+  mv shipping offline
+  block_review_git
+  proposal() {
+    dx deps --wit --candidate proposal.lock --target report "$@" checkout
+  }
+  proposal --compare-api client.json >report
+  cmp report <(printf '%s\n' '(wit-api-changes' \
+    '  (import "example:shipping/rate@1.0.0" changed' \
+    '    (type "problem"' \
+    '      (before "variant problem { empty, count(s32), price(s64) }")' \
+    '      (after "variant problem { empty, count(s64), price(s64) }"))))')
+  expect_status 1 proposal --check-adapters report >out 2>stale
+  cmp /dev/null out
+  grep -Fq '/wit-type.dx' stale
+  expect_status 1 proposal --check-component client.wasm >rejected 2>mismatch
+  cmp /dev/null rejected
+  grep -Fq 'does not satisfy WIT world example:checkout/report@1.0.0' mismatch
+  dx deps --wit --dependency shipping --candidate proposal.lock --target carrier --check-component changed.wasm checkout
+  expect_status 1 dx compose client.wasm --with changed.wasm -o bad.wasm >failed 2>conflict
+  grep -Fq 'example:shipping/rate' conflict
+  grep -Fq 'type mismatch in variant case `count`' conflict
+  cmp /dev/null failed
+  test ! -e bad.wasm
+  cmp original.lock checkout/dx.lock
+  # Keep the accepted pin and use the new dX implementation without rebuilding the client.
+  cp original.dx checkout/lib.dx
+  dx deps --wit --target report --check-adapters report checkout
+  dx deps --wit --target report --check-component client.wasm checkout
+  dx deps --wit --dependency shipping --target carrier --check-component second.wasm checkout
+  dx compose client.wasm --with second.wasm -o second-linked.wasm
+  expect true wasmtime run -W "$features" --invoke 'exercise()' second-linked.wasm
+  wasmtime run -W "$features" second-linked.wasm
+  cmp original.wasm client.wasm
+  cmp original.lock checkout/dx.lock
   test ! -e blocked/calls
 )
 

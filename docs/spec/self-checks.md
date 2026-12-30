@@ -168,7 +168,12 @@ The earlier provider must fail the extended world and the [client's own world](c
 Check its existing components and adapters with Git blocked, compare all four reports across acceptance and link the original client to the new dX provider.
 Expect `3` from that pair and `1` from the rebuilt client with the original provider.
 
-The shipping example changes a price without changing either package's declarations.
+The [shipping client](../guide/typed-errors.md) starts with WIT from a Git pin and a WebAssembly provider.
+After the upgrade, a proposed update widens one case of a variant without changing the storage required for the largest payload.
+Check that the [offline review](components.md#previewing-a-clients-wit-dependencies) names the changed type, the generated bindings are stale and the old client rejects the changed component.
+Restore the original pin and run the same binary with the dX provider, keeping the original lock unchanged.
+
+The [package update example](../guide/package-updates.md) changes a price without changing either package's declarations.
 A saved price assertion must still fail against the proposal.
 A missing baseline snapshot must fail without printing a partial comparison.
 
