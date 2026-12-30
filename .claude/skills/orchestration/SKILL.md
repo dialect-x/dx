@@ -44,7 +44,8 @@ Search the selected reference for the affected command or data type and include 
 | Native WIT bindings | [Package roots, retained methods and resource lifetimes](references/libraries.md#wit-interfaces) |
 | Provider transfer | [Inventory selection and delivery checks](references/launcher.md#reviewing-provider-transfers) |
 | Launcher | [Bash, macOS and native runners](references/launcher.md) or [paths and grants](references/launcher.md#paths-and-grants) |
-| Sessions or test execution | [Unsaved input and caches](references/sessions.md), [overlapping editor requests](references/sessions.md#overlapping-editor-requests) or [timeouts](references/sessions.md#timeouts-and-shutdown) |
+| Editor or language server | [Overlapping requests](references/sessions.md#overlapping-editor-requests) and [checking the installed clients](references/sessions.md#installed-editor-clients) |
+| Sessions or test execution | [Unsaved input and caches](references/sessions.md) or [timeouts](references/sessions.md#timeouts-and-shutdown) |
 | Performance | [Paired comparisons, compiler costs and command timings](references/performance.md) |
 | Release | [Milestone, downloads and upgrades](references/releases.md) or [runner availability](references/releases.md#hosted-jobs-and-runner-availability) |
 

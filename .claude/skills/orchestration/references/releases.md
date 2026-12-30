@@ -111,7 +111,8 @@ Keep all emission groups in one job.
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
 
 When comparing a candidate and final tag, confirm that both runs used the same commit.
-Verify each `compiler` artifact against its own digest, then compare the four files inside.
+Verify each `compiler` artifact against its own digest, then compare every member with the local package.
+Expect four files through v0.38.0 and eight from v0.39.0 with the [editor downloads](../../../../docs/spec/self-checks.md#editor-downloads).
 GitHub's ZIP timestamps can differ across runs even when all release files match.
 
 When changing a group's [platform selection](../../../../tests/command-groups.txt), compare the Bash and Node lists on both a supported and an excluded host.
@@ -122,6 +123,7 @@ For reused results, match its run ID to the numbered candidate, check all native
 A skipped matrix can appear as one unexpanded job, so count the individual suites on the candidate run.
 When changing the [GitHub check](../../../../.github/checked-candidate.sh), run the [offline fixture](../../../../.github/test-checked-candidate.sh) with the workflow matrix.
 Reject a changed download even when its archive has a valid digest.
+For changes to the file list, exercise both sides of the version boundary and check the [saved digest columns](../../../../docs/spec/organization.md#publishing-a-milestone) used for installed upgrades.
 
 For a cancelled job, [check the runner assignment and steps](../../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
 The general macOS capacity warning can appear on successful jobs too.

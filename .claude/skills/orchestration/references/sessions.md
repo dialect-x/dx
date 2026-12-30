@@ -10,8 +10,17 @@ Reproduce the result by blocking a later read, changing an earlier dependency an
 Check the obsolete value on the previous build, then require a content change error and a fresh result on the next request.
 The [worker tests](../../../../plugins/vscode/tests/runtime.test.mjs) exercise this without a timing threshold.
 
+## Installed editor clients
+
 For a packaged extension, place the test entry point inside the extracted extension and assert the actual host kind and the final test message.
 A successful wrapper exit can precede test execution.
+When changing workers, check cancellation during startup and exercise a real nested worker in the web host.
+Keep its script URL alive through disposal because the host can load it after construction.
+
+For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), open the extracted server with [a second client](../../../../plugins/vscode/README.md#connect-neovim) outside VS Code.
+Jump from a project call into the bundled standard library and find the original caller from there.
+Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.
+Wait for the client to send an unsaved change before checking the refreshed workspace symbols.
 
 ## Unsaved tests and checked writes
 
