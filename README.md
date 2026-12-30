@@ -105,7 +105,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.34.0.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.35.0.
 [Preview and install a dependency update](releases/v0.35.0.md) while keeping the original files available for comparison.
 [Use a dX record in Wasm](releases/v0.34.0.md) and swap the provider without recompiling the client.
 [Review a package update](releases/v0.33.0.md) while the active project continues using its original dependencies.

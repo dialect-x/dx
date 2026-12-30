@@ -49,7 +49,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.32.0 | [Share types across replaceable component interfaces](https://github.com/dialect-x/dx/milestone/41) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.32.0) |
 | v0.33.0 | [Review a package update without interrupting the active project](https://github.com/dialect-x/dx/milestone/42) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.33.0) |
 | v0.34.0 | [Reuse dX library types in a replaceable Wasm interface](https://github.com/dialect-x/dx/milestone/43) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.34.0) |
-| v0.35.0 | [Prepare and accept a complete package update](https://github.com/dialect-x/dx/milestone/44) | [Next release](#v0350-release-milestone) |
+| v0.35.0 | [Prepare and accept a complete package update](https://github.com/dialect-x/dx/milestone/44) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.35.0) |
+| v0.36.0 | [Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45) | [Next release](#v0360-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -650,6 +651,26 @@ Choose new revisions, review the proposed graph and install the approved files w
   Preserve local edits and restore the original manifest if installing or removing the lock fails.
 - Send the proposal and missing snapshots to another project without Git and reproduce the reviewed command and component builds after acceptance.
   Check the [installed upgrade](self-checks.md#release-checks) from v0.34.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52728435664) at `eccaaa281` passed on all three platforms.
+The Apple Silicon job needed a second request for a runner.
+Each upgrade reproduced the selected revisions and both preview builds after offline acceptance.
+The [release](https://github.com/dialect-x/dx/actions/runs/52733360892) verified the same revision and all four candidate files before reusing the results.
+Both public download routes matched and the public compiler reproduced the toolchain archive.
+
+## v0.36.0 release milestone
+
+[Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45).
+Copy one editable service, check it in memory and serve clients with a fixed number of connections and a deadline for each exchange.
+
+- Enforce independent TCP connect and listen grants on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+  Exercise native executables and installed scripts with the [same loopback protocol](network.md#loopback-tcp).
+- Use a typed HTTP client that separates invalid requests, transport failures and malformed responses.
+  Verify in-memory exchanges and check unused imports on a standalone command.
+- Handle partial messages and disconnects without retrying a completed operation.
+  Exercise [a slow subscriber](concurrency.md), retry the publication after a guarded cancellation and reject stale acknowledgements.
+- Copy the editable project and run its tests after [upgrading from v0.35.0](self-checks.md#release-checks) without Node.
+  Verify the installed server and client and reuse the port after shutdown on all three native runners.
 
 ## v0.5.1 release milestone
 

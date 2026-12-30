@@ -215,7 +215,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.35.0 milestone](docs/spec/milestones.md#v0350-release-milestone) takes a package update from selected revisions to a working installation.
+The [v0.36.0 milestone](docs/spec/milestones.md#v0360-release-milestone) brings a bounded loopback service and client to every native host.
+Next, run the same [HTTP and JSON-RPC servers](docs/guide/rpc.md#connect-over-tcp) on Linux amd64, Linux ARM64 and Apple Silicon macOS with separate connect and listen grants.
+
+[Update a project](releases/v0.35.0.md) while the current build remains usable in [v0.35.0](https://github.com/dialect-x/dx/releases/tag/v0.35.0).
 Use `dx fetch --prepare-update DIR --pin NAME COMMIT` to [propose a revision](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) while the project keeps its working manifest and lock.
 Review `dx fetch --plan --candidate DIR` before running `dx fetch --resolve-update DIR`.
 Compare the result with `dx deps --compare-lock --candidate DIR --api` and [check the age of each new pin](docs/spec/dependencies.md#checking-the-age-of-git-pins) against your own observations.
@@ -223,14 +226,9 @@ Use `dx build --candidate DIR --target NAME -o NEW` to [preview a component](doc
 After testing the caller, pause project access and use `dx fetch --accept-update DIR` to install both files offline.
 In [the shop example](docs/guide/package-updates.md#send-only-new-snapshots), a second project needs only the changed rates snapshot to reproduce both previews after acceptance.
 When [upgrading from v0.34.0](docs/guide/installation.md#upgrading-from-v0340), start from a new update directory and keep its baseline intact.
-[Try the timetable](releases/v0.35.0.md) with a local Git repository and generated WIT.
-Next, check the [installed upgrade](docs/spec/self-checks.md#release-checks) from v0.34.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
-[Share a library's types](releases/v0.34.0.md) with a replaceable Wasm component in [v0.34.0](https://github.com/dialect-x/dx/releases/tag/v0.34.0).
-Use `export/type` in `wasm.dx` to [select public data](docs/spec/components.md#selecting-a-type-from-another-module) and choose a WIT name.
-Keep [the library's constructors](docs/spec/components.md#generating-enums-and-variants) inside dX while the WIT contract stays stable for clients.
-Use [`--check-contract --adapters`](docs/spec/components.md#generating-wit-from-dx) to verify both outputs.
-The [market example](docs/guide/shared-types.md) uses the same client with the previous provider, a dX library and a Rust implementation.
+[Select the library types](docs/spec/components.md#selecting-a-type-from-another-module) that belong in a replaceable Wasm component in [v0.34.0](releases/v0.34.0.md).
+Use `export/type` in `wasm.dx` to share a dX record, enum or variant while keeping its WIT spelling stable.
 When [upgrading from v0.33.0](docs/guide/installation.md#upgrading-from-v0330), check both generated outputs after changing the model.
 
 In [v0.33.0](releases/v0.33.0.md), [review a package update](docs/guide/package-updates.md) in a separate directory.
