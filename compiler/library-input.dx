@@ -1,3 +1,4 @@
+(import contract-source)
 (import git-tree)
 (import library)
 (import lock)
@@ -481,7 +482,7 @@
 
 ; Resolves the selected package from the client's graph without opening a second lock.
 ; The first three lines identify the world, generated contract and source label.
-; A blank line ends the WIT path list before the optional implementation text.
+; A blank line ends the WIT path list before the optional implementation and its selected module sources.
 (export/fn dependency-wit [(dir text/T) (workspace text/T) (nickname text/T) (name text/T) (docs bool/T)
   (load source/Loader) (locked (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
@@ -501,9 +502,13 @@
       (raise "Generate a contract only for the selected library’s own wit/ directory.")))
     (contract (try/result (contract-name data target directory)))
     (file (path/resolve (path/parent (get target entry)) "wasm.dx"))
-    (source (try/result (apply (get (library/resolver graph) read) (get package name)
-      (path/resolve base file) load) :map-error (lambda [why] (text/format nickname "/" file ": " why))))]
-    (variant _ Ok (text/format (get world id) "\n" contract "\n" file "\n" inputs source))))
+    (resolver (library/resolver graph))
+    (fetch (lambda [(relative text/T)]
+      (apply (get resolver read) (get package name) (path/resolve base relative) load)))
+    (label (text/format nickname "/" file))
+    (source (try/result (apply fetch file) :map-error (lambda [why] (text/format label ": " why))))
+    (frame (try/result (contract-source/frame data nickname label source fetch)))]
+    (variant _ Ok (text/format (get world id) "\n" contract "\n" file "\n" inputs frame))))
 
 ; Reads the root library alone or follows one direct nickname through the caller's resolved graph.
 ; A locked module comes from the same verified snapshot used by imports.
@@ -545,6 +550,14 @@
             (_ (raise (text/format file ": cannot read module")))))
         (_ (raise message)))
       (raise message))))
+
+; Reads explicitly selected types under the original project grant even with a proposed manifest.
+(export/fn contract-input [(directory text/T) (file text/T) (proposed bool/T)] (result/T text/T text/T)
+  (let/* [
+    (input (try/result (if proposed (candidate-manifest 4) (module-source "lib.dx"))))
+    (data (try/result (manifest/read input :directory directory)))
+    (source (try/result (cli/read-stdin-text) :map-error (lambda [why] (text/format file ": " (read-error why)))))]
+    (contract-source/frame data directory file source module-source)))
 
 (fn selected-inputs [(dir text/T) (load source/Loader) (candidate (option/T Candidate))]
   (result/T (pair/T source/Loader (option/T text/T)) text/T)

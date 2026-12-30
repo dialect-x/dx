@@ -362,20 +362,24 @@ component_adapter_location() {
   contract_file=${location##*$'\n'}
 }
 
+# Keep module paths relative to the project even when the proposed manifest lives elsewhere.
+component_local_sources() {
+  local run_module mode=active
+  local -a grants=(--dir .::.)
+  if [[ -n $dx_review_directory ]]; then
+    grants+=(--dir "$dx_review_directory::proposal")
+    mode=proposal
+  fi
+  compiler_choice=default prepare_manifest_tool "$compiler" target-entry || { echo 'Cannot prepare target-entry.' >&2; return 1; }
+  "${compiler_runner[@]}" "${grants[@]}" "$run_module" --contract-input "$PWD" "$1" "$mode" <"$1"
+}
+
 # Read the implementation next to the entry without executing package code.
 component_contract_source() {
   local file=${root%/}/$entry wit=$work/wit/$contract_file
   file=${file%/*}/wasm.dx
   if [[ $1 == --document-contract ]] && { [[ ! -f $wit ]] || ! component_generated_contract "$wit"; }; then
     echo "Expected a generated WIT contract: ${packages[0]}/$contract_file" >&2
-    return 1
-  fi
-  local input=$file
-  if [[ -n ${contract_snapshot-} ]]; then
-    input=$contract_snapshot
-    file=$dependency_label
-  elif [[ -L $file || ! -f $file || ! -r $file || $(cd -P -- "${file%/*}" && pwd -P) != "${file%/*}" ]]; then
-    echo "Expected a readable wasm.dx beside the component entry: $file" >&2
     return 1
   fi
   if [[ $1 == --check-generated || $1 == --source-types ]]; then
@@ -386,7 +390,30 @@ component_contract_source() {
     else
       prepare_component_reader component-report "$compiler" || return 1
     fi
-    { cat "$work/generated.json"; printf '\0'; cat "$wit"; printf '\0'; cat "$file"; } |
+  fi
+  local input=$file
+  if [[ -n ${contract_snapshot-} ]]; then
+    input=$contract_snapshot
+    file=$dependency_label
+  elif [[ -L $file || ! -f $file || ! -r $file || $(cd -P -- "${file%/*}" && pwd -P) != "${file%/*}" ]]; then
+    echo "Expected a readable wasm.dx beside the component entry: $file" >&2
+    return 1
+  # Only an alias can select another module, including a type/alias inside an export group.
+  elif ! file_excludes $'export/type\ntype/alias' "$file"; then
+    # A sibling in the same package can use ordinary dX aliases from its own dependencies.
+    if [[ $1 == --check-generated || $1 == --source-types ]]; then
+      local -a files=("$work"/wit/*.wit)
+      if (( ${#files[@]} > 1 )); then
+        local selected
+        selected=$("${compiler_runner[@]}" "$run_module" --select-generated "$world" "$1" <"$work/generated.json") || return 1
+        [[ $selected == selected ]] || return 0
+      fi
+    fi
+    input=$work/contract-input
+    component_local_sources "$file" >"$input" || return 1
+  fi
+  if [[ $1 == --check-generated || $1 == --source-types ]]; then
+    { cat "$work/generated.json"; printf '\0'; cat "$wit"; printf '\0'; cat "$input"; } |
       "${compiler_runner[@]}" "$run_module" "$1" "$world" "$file" "${packages[0]}/$contract_file"
     return
   fi
@@ -394,7 +421,7 @@ component_contract_source() {
     { cat "$wit"; printf '\0'; cat "$input"; } |
       "${compiler_runner[@]}" "$decoder" "$1" "$world" "$file" "${packages[0]}/$contract_file" >"$work/generated.wit"
   else
-    "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$file" >"$work/generated.wit"
+    "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$input" >"$work/generated.wit"
   fi
   if [[ -f $wit ]]; then mv -- "$wit" "$work/previous.wit"; fi
   mv -- "$work/generated.wit" "$wit"

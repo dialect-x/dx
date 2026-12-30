@@ -918,30 +918,38 @@
           (_ false)))
       (_ false))))
 
+(fn uses-implementation [(world text/T) (encoded text/T) (binding bool/T)] (result/T bool/T text/T)
+  (let/* [
+    (invalid "Invalid generated WIT contract input")
+    ([package member] (try/option (text/split-once world "/") :error invalid))
+    ([_ version] (try/option (text/split-once member "@") :error invalid))
+    (graph (try/result (json/read encoded) :map-error text/of))
+    (info (try/result (wit/index (text/format package "@" version) graph)))]
+    (variant _ Ok (and (array/any (get info worlds) (lambda [name] (text/= name world)))
+      (or (! binding) (wit/has-implementation-types graph))))))
+
 ; Reads one report frame and dispatches the requested component or package operation.
 (export/fn process [(args (array/T text/T)) (source text/T)
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
     ((:array "--document-contract" world file destination)
-      (match (text/split source "\u0000")
-        ((:array contract implementation)
+      (match (text/split-once source "\u0000")
+        ((Some [contract implementation])
           (let package (try/result (wit-contract/generate world file implementation
             :docs true :against (variant _ Some (pair/make destination contract))))
             (variant _ Ok (new provider-report/Reply true package))))
         (_ (raise "Invalid generated WIT contract input"))))
+    ((:array "--select-generated" world (:as (:or "--check-generated" "--source-types") action))
+      (let selected (try/result (uses-implementation world source (text/= action "--source-types")))
+        (variant _ Ok (new provider-report/Reply true (if selected "selected" "")))))
     ((:array (:as (:or "--check-generated" "--source-types") action) world file destination)
       (let/* [
         (invalid "Invalid generated WIT contract input")
         ([encoded rest] (try/option (text/split-once source "\u0000") :error invalid))
         ([contract implementation] (try/option (text/split-once rest "\u0000") :error invalid))
-        ([package member] (try/option (text/split-once world "/") :error invalid))
-        ([_ version] (try/option (text/split-once member "@") :error invalid))
-        (graph (try/result (json/read encoded) :map-error text/of))
-        (info (try/result (wit/index (text/format package "@" version) graph)))
         (binding (text/= action "--source-types"))
-        (selected (and (array/any (get info worlds) (lambda [name] (text/= name world)))
-          (or (! binding) (wit/has-implementation-types graph))))
+        (selected (try/result (uses-implementation world encoded binding)))
         (_ (if selected
           (let generated (try/result (wit-contract/generate world file implementation))
             (if (same-contract contract generated) () (raise (text/format "Outdated WIT contract: " destination))))

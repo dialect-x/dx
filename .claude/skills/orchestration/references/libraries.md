@@ -73,6 +73,10 @@ Pass the module name relative to the declared source root to `--write-adapters` 
 For a [nested entry](../../../../tests/commands/component-contract.sh), put different `wit-type.dx` and `wit-state.dx` files at the source root to detect imports that lose the directory prefix.
 Checking the entry as a loose file can resolve different imports.
 
+When [selecting a dX type across modules](../../../../tests/commands/component-model.sh), give two records identical names and fields.
+Switch the declaring module's import and verify the WIT `use` and provider alias both change while the returned value stays the same.
+Then change a selected record unused by any function and check the cached build against the saved contract.
+
 When [sharing a new type with its implementation](../../../../tests/commands/component-choices.sh), build a world with only the new kind of declaration.
 A record alongside an enum can enable the right alias by accident.
 Run the generated adapter in both directions without adding derives to the user’s type.

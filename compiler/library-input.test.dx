@@ -175,6 +175,40 @@
     ("kit/src/wasm.dx" (variant _ Ok "; Draws.\n(export/fn root--draw [] unit/T ())\n"))
     (_ (raise file))))
 
+(fn using-implementation [(source text/T)] (result/T text/T text/T)
+  (library-input/dependency-wit "app" "/repo" "render" "render" true (lambda [file]
+    (match file
+      ("kit/src/wasm.dx" (variant _ Ok source))
+      ("kit/src/model/point.dx" (variant _ Ok "(export/struct Point [(x i32/T)])"))
+      (_ (dependency-files file))))))
+
+(test "a documented contract loads each explicitly selected module only once at its source root"
+  (let input (text/format
+    "(import model/point :as p)\n(import model/hidden :as hidden)\n"
+    "(type/alias Secret hidden/Key)\n"
+    "(export/type bounds--point p/Point)\n"
+    "(export/* (type/alias bounds--line p/Line))\n"
+    "(export/type bounds--count i32/T)")
+    (match (using-implementation input)
+      ((Ok reply) (text/ends-with reply (text/format input "\u0000"
+        "[{\"name\":\"model/point\",\"file\":\"render/src/model/point.dx\","
+        "\"source\":\"(export/struct Point [(x i32/T)])\"}]")))
+      (_ false))))
+
+(test "a dependency nickname cannot select a same-named local file for a component alias"
+  (match (using-implementation "(import color/palette)\n(export/type draw--tone palette/Tone)")
+    ((Err why) (and (text/starts-with why "render/src/wasm.dx:2:25:") (text/contains why "from this library")))
+    (_ false)))
+
+(test "a component source cannot supply its own extra module frame"
+  (result/is-err (using-implementation "; Comment.\u0000[]")))
+
+(test "an explicitly exported alias requires a readable module at the selected path"
+  (let input "(import model/absent)\n(type/alias bounds--box absent/Box)\n(export bounds--box)"
+    (match (using-implementation input)
+      ((Err why) (text/contains why "render/src/model/absent.dx:"))
+      (_ false))))
+
 (test "a client can inspect a direct dependency world and its own WIT dependencies"
   (and
     (match (library-input/dependency-wit "app" "/repo" "render" "render" true dependency-files)

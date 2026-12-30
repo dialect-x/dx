@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Checks the independent model and WIT names of two records with the same layout.
+set -euCo pipefail
+unset CDPATH
+repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+dx=${1:-$repo/dx}
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx model XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd -P -- "$work"
+features=gc=y,function-references=y,tail-call=y
+mkdir -p kit/src/model kit/src/server
+cd kit
+cat >lib.dx <<'DX'
+(library "swap"
+  (source "src")
+  (expose model/scene)
+  (target view (component "src/server/adapter.dx")
+    (world "example:swap/view@1.0.0")))
+DX
+for side in left right; do
+  cat >"src/model/$side.dx" <<'DX'
+; Locates a box along the horizontal axis.
+(export/struct Box [(x i32/T)])
+
+; Defines a type for dX callers alone.
+(export/struct Hidden [(value bool/T)])
+DX
+done
+cat >src/server/wasm.dx <<'DX'
+(import model/left :as west)
+(import model/right :as east)
+(import model/scene)
+
+; Declares the left edge of a panel.
+(export/type left--box west/Box)
+
+; Declares the right edge of a panel.
+(export/type right--box east/Box)
+
+; Uses one of the two panel models.
+(export/type drawing--holder scene/Holder)
+
+; Preserves the panel supplied by the caller.
+(export/fn drawing--echo [(item drawing--holder)] drawing--holder item)
+DX
+cp src/server/wasm.dx ../implementation
+wit() {
+  "$dx" deps --wit --target view "$@"
+}
+reject() {
+  local message=$1
+  shift
+  if "$@" >|out 2>|err; then exit 1; fi
+  grep -Fq "$message" err || { cat err >&2; exit 1; }
+}
+
+# Change the owner through a module alias without touching the selected wrapper.
+for side in left right; do
+  printf '(import model/%s :as m)\n; Stores the panel.\n(export/struct Holder [(part m/Box)])\n' "$side" >|src/model/scene.dx
+  if [[ $side == right ]]; then
+    reject 'Outdated WIT contract' wit --check-contract
+    reject 'Outdated WIT contract' wit --export ../stale --docs
+    test ! -e ../stale
+    reject 'expects swap/model/right/Box, got swap/model/left/Box' "$dx" build --target view -o cached.wasm
+    cmp ../left.wasm cached.wasm
+    cmp ../left.wit wit/lib.wit
+  fi
+  wit --write-contract
+  wit --check-contract
+  cp wit/lib.wit "../$side.wit"
+  grep -Fxq "  use $side.{box};" wit/lib.wit
+  if grep -Fiq 'hidden' wit/lib.wit; then exit 1; fi
+  wit --write-adapters server/wasm
+  wit --check-adapters server/wasm
+  grep -Fq " wit-implementation/$side--box)" src/server/wit-type.dx
+  "$dx" build --target view -o cached.wasm
+  "$dx" build --target view -o "../$side.wasm"
+  cmp cached.wasm "../$side.wasm"
+  wit --check-component "../$side.wasm"
+  wasmtime run -W "$features" --invoke 'echo({part: {x: 42}})' "../$side.wasm" | cmp - <(printf '{part: {x: 42}}\n')
+done
+cmp ../implementation src/server/wasm.dx
+sed 's/use left\./use right./' ../left.wit | cmp - ../right.wit
+wit --export ../documented --docs
+grep -Fxq '  /// Uses one of the two panel models.' ../documented/lib.wit
+
+# The left box remains in the interface even though the active function uses only the right one.
+cp src/model/left.dx original.dx
+sed 's/(x i32\/T)/(x i64\/T)/' original.dx >|src/model/left.dx
+reject 'Outdated WIT contract' wit --check-contract
+reject 'Outdated WIT contract' "$dx" build --target view -o cached.wasm
+cmp ../right.wasm cached.wasm
+cmp ../right.wit wit/lib.wit
+mv original.dx src/model/left.dx
+sed 's/^(export\/type \(.*\))$/(export\/* (type\/alias \1))/' ../implementation >|src/server/wasm.dx
+wit --check-contract
+"$dx" build --target view -o cached.wasm
+cmp ../right.wasm cached.wasm
+cp ../implementation src/server/wasm.dx
+
+# A proposed target still resolves the same source root under the live project.
+mkdir -p ../proposal/src/model
+sed 's/(target view /(target preview /' lib.dx >../proposal/lib.dx
+printf '%s\n' '(export/struct Box [(x i64/T)])' >../proposal/src/model/right.dx
+"$dx" deps --wit --candidate ../proposal --target preview --check-adapters server/wasm --check-component cached.wasm
+wit --check-contract
+
+# Replacing an input with a link must fail before a cached component or generated file is published.
+mv src/model/right.dx saved.dx
+ln -s ../../saved.dx src/model/right.dx
+reject 'expected a regular module file' wit --write-contract
+cmp ../right.wit wit/lib.wit
+rm src/model/right.dx
+mv saved.dx src/model/right.dx
+mv src/model src/real
+ln -s real src/model
+reject 'expected a regular module file' wit --check-contract
+rm src/model
+mv src/real src/model
+
+# A hand-written world sharing a package with a generated provider owns no provider aliases.
+(
+  mkdir -p ../owner/base ../owner/child/wit
+  cd ../owner
+  printf '(library "base" (expose item))\n' >base/lib.dx
+  printf '; Describes the width of an item.\n(export/struct Width [(size i32/T)])\n' >base/item.dx
+  cd child
+  cat >lib.dx <<'DX'
+(library "peer"
+  (depend data (path "../base"))
+  (target watch (component "entry.dx") (world "example:peer/watch@1.0.0")))
+DX
+  cat >wit/lib.wit <<'WIT'
+package example:peer@1.0.0;
+// Generated by dX from wasm.dx.
+
+interface peer {
+  record size { x: s32 }
+}
+
+world provider {
+  export peer;
+}
+WIT
+  printf 'world watch { export size: func() -> s32; }\n' >wit/watch.wit
+  cat >wasm.dx <<'DX'
+(import data/item)
+; Shares a type with dX callers alone.
+(export/type Width item/Width)
+; Reports the screen width.
+(export/fn root--size [] i32/T 47)
+DX
+  "$dx" deps --workspace .. --wit --target watch --write-adapters wasm
+  "$dx" build --workspace .. --target watch -o screen.wasm
+  wasmtime run -W "$features" --invoke 'size()' screen.wasm | cmp - <(printf '47\n')
+  sed 's|peer/watch@|peer/provider@|' lib.dx >provider.dx
+  mv provider.dx lib.dx
+  reject 'A WIT alias must select a type from this library' "$dx" deps --workspace .. --wit --target watch --write-adapters wasm
+  reject 'A WIT alias must select a type from this library' "$dx" check --workspace .. --target watch
+)
+
+# A dependency export reads the same files through its own verified package.
+git init --quiet --template= .
+git add lib.dx src wit
+git -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm models
+pin=$(git rev-parse HEAD)
+cd ..
+mkdir app receiver blocked
+printf '(library "app" (depend panels (git "../kit" "%s")))\n' "$pin" >app/lib.dx
+"$dx" fetch app
+"$dx" fetch --locked --export files app
+cp app/lib.dx app/dx.lock receiver/
+mv kit moved
+printf '%s\n' '#!/bin/sh' 'echo Git >> "${0%/*}/calls"' 'exit 42' >blocked/git
+chmod +x blocked/git
+export PATH="$PWD/blocked:$PATH"
+"$dx" fetch --locked --from files receiver
+mv files original
+"$dx" deps --wit --dependency panels --target view --export offline --docs receiver
+cmp documented/lib.wit offline/lib.wit
+cmp app/dx.lock receiver/dx.lock
+test ! -e blocked/calls
+echo 'Verified a changed record owner and the documented WIT on an offline receiver.'

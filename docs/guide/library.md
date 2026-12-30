@@ -369,6 +369,42 @@ Here only the provider belongs to the library's own targets, so the generator wr
 If `lib.dx` selects [several local worlds](../spec/components.md#several-worlds-in-one-library), give each its own entry directory and generate `wit/world-NAME.wit` for each world.
 When another project already owns the WIT contract, start with its files and run only the [binding generator](../spec/components.md#generating-all-adapter-modules).
 
+## Pass an existing dX record to Wasm
+
+The development checkout can [select a record from another module](../spec/components.md#selecting-a-type-from-another-module) with `export/type` in `wasm.dx`.
+Use the type from `span.dx` directly when the two interfaces should share the same fields.
+Start in an empty directory for this variation.
+
+```sh
+dx example limits records
+cd records/limits
+cat >>wasm.dx <<'DX'
+
+; Keeps the lower bound inclusive and the upper bound exclusive.
+(export/type bounds--range span/Range)
+
+; Checks a point against the whole interval.
+(export/fn bounds--inside [(window bounds--range) (x i32/T)] bool/T
+  (span/contains window x))
+DX
+dx deps --wit --target provider --print-contract --docs
+dx deps --wit --target provider --write-contract
+dx deps --wit --target provider --write-adapters wasm
+dx build --target provider -o ../records.wasm
+dx deps --wit --target provider --check-adapters wasm --check-component ../records.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'inside({lower: -3, upper: 6}, 5)' ../records.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'inside({lower: -3, upper: 6}, 6)' ../records.wasm
+```
+
+The two calls return `true` and `false`.
+The generated interface now has `record range { lower: s32, upper: s32 }` and `inside: func(window: range, x: s32) -> bool;`.
+The adapter passes the record straight to the existing `span/contains` function.
+The original three-argument `contains` remains available to existing clients.
+
+Run `dx help --library . --search overlaps` to see the dX operation that stays out of the component.
+Adding a field to `span/Range` would now change the WIT contract.
+If the public data should evolve separately, [define the component record](../spec/components.md#generating-records) in `wasm.dx` and convert it at the boundary.
+
 ## Replace the implementation
 
 A second implementation can share the same WIT package without using dX.

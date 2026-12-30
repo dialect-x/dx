@@ -176,6 +176,8 @@ When the library owns the WIT package, [preview its contract](../../../../../doc
 Add `--docs` to `--print-contract` to [share a WIT file with summaries](../../../../../docs/spec/components.md#sharing-wit-with-an-implementer) and no generation marker.
 Use `--write-contract` to generate `wit/lib.wit` from `wasm.dx` or `--check-contract` to verify the file without writing.
 Define [records](../../../../../docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
+Use `export/type INTERFACE--NAME` to [name a portable value](../../../../../docs/spec/components.md#generating-type-aliases) or [select an existing public type](../../../../../docs/spec/components.md#selecting-a-type-from-another-module) from a module in the library.
+Give every referenced type its own name and check the contract after changing any of those modules.
 Use `export/enum INTERFACE--NAME` with `case-NAME` constructors to [generate an enum or a variant](../../../../../docs/spec/components.md#generating-enums-and-variants).
 Keep the cases in wire order and use a record for a payload that needs several fields.
 To [share a type between generated interfaces](../../../../../docs/spec/components.md#sharing-a-type-between-generated-interfaces), write its full `INTERFACE--NAME` in each signature and avoid cycles between owners.

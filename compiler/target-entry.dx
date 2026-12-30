@@ -5,6 +5,10 @@
 ; Prints a local target plan or defers file errors and package WIT paths to the workspace reader.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "--contract-input" directory file (:as (:or "active" "proposal") mode))
+      (match (library-input/contract-input directory file (text/= mode "proposal"))
+        ((Ok frame) (cli/print frame))
+        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
     ((:array "--adapter-location" directory name)
       (match (cli/read-file-text "lib.dx")
         ((Ok input)

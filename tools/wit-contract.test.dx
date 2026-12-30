@@ -1,4 +1,6 @@
 (import wit-contract)
+(import std/json)
+(import std/pair)
 (import std/result)
 (import std/text)
 
@@ -285,6 +287,83 @@
     (rejected "(type/alias data--item i32/T)\n(export/type data--entry\n  data--item)" "3:3" "Unsupported WIT type")
     (rejected "(export/type a--x i32/T)\n(export/struct a--x [(n i32/T)])" "2:16" "Duplicate WIT type")
     (rejected "(export/type a--x i32/T)\n(export/fn a--x [] i32/T 0)" "2:12" "already used")))
+
+(fn with-modules [(implementation text/T) (imports text/T)] (result/T text/T text/T)
+  (generate (text/format implementation "\u0000[" imports "]") true))
+
+(fn part [(name text/T) (source text/T)] text/T
+  (text/format "{\"name\":\"" name "\",\"file\":\"src/" name ".dx\",\"source\":" (json/quote source) "}"))
+
+(test "selected records keep the identities resolved at their declarations across identical layouts"
+  (let/* [
+    (body (text/format "(import model/left :as west)\n(import model/right :as east)\n(import model/scene)\n"
+      "(export/type left--box west/Box)\n(export/type right--box east/Box)\n"
+      "; Wraps a box.\n(export/type drawing--holder scene/Holder)\n"
+      "(export/fn drawing--echo [(item drawing--holder)] drawing--holder item)"))
+    (box "(export/struct Box [(x i32/T)])\n(export/struct Hidden [(x i32/T)])")
+    (render (lambda [(side text/T)]
+      (with-modules body (text/format (part "model/left" box) "," (part "model/right" box) ","
+        (part "model/scene" (text/format "(import model/" side " :as m)\n"
+          "(export/struct Holder [(part m/Box)])"))))))]
+    (match (pair/make (render "left") (render "right"))
+      ([(Ok left) (Ok right)]
+        (and
+          (text/contains left "  use left.{box};")
+          (text/contains left "  /// Wraps a box.\n  record holder { part: box }")
+          (! (text/contains left "Hidden"))
+          (text/= (text/replace left "use left." "use right.") right)))
+      (_ false))))
+
+(test "a record uses its own module's imports and forwards references through a container"
+  (let/* [
+    (body (text/format "(import model :as data)\n"
+      "(export/type bounds--area data/Area)\n"
+      "(export/type types--edge data/Edge)\n"
+      "(export/fn bounds--first [(all data/Area)] types--edge (trap))"))
+    (input (part "model" (text/format "(import other/text)\n(import std/array :as items)\n"
+      "(export/struct Area [(edges (items/T Edge))])\n"
+      "(export/struct Edge [(x i32/T)])\n"
+      "(export/fn helper [] unit/T ())")))]
+    (match (with-modules body input)
+      ((Ok wit)
+        (and
+          (text/contains wit "  use types.{edge};")
+          (text/contains wit "  record area { edges: list<edge> }")
+          (text/contains wit "  first: func(all: area) -> edge;")
+          (! (text/contains wit "helper"))))
+      (_ false))))
+
+(test "only explicit unambiguous portable declarations can be selected"
+  (let/* [
+    (body "(import model)\n(export/type geo--box model/Box)\n(export/fn geo--get [] geo--box (trap))")
+    (bad (lambda [(input text/T) (start text/T) (why text/T)]
+      (match (with-modules body (part "model" input))
+        ((Err message) (and (text/starts-with message start) (text/contains message why)))
+        (_ false))))]
+    (and
+      (bad "(struct Box [(x i32/T)])" "wasm.dx:2:23:" "public non-generic")
+      (bad "(export/struct (Box A) [(x A)])" "wasm.dx:2:23:" "public non-generic")
+      (bad "(export/struct/opaque Box [(x i32/T)])" "src/model.dx:1:" "opaque type")
+      (bad "(export/struct Box [(mut x i32/T)])" "src/model.dx:1:21:" "immutable")
+      (bad "(export/struct Box [(x Edge)])\n(export/struct Edge [(n i32/T)])"
+        "src/model.dx:1:24:" "explicitly selected")
+      (match (with-modules (text/format body "\n(export/type geo--other model/Box)") (part "model" "(export/struct Box [(x i32/T)])"))
+        ((Err message) (text/contains message "already selected by geo--box"))
+        (_ false)))))
+
+(test "an implementation without an alias cannot supply extra source frames"
+  (let input "(export/fn root--get [] i32/T 1)"
+    (and (result/is-err (with-modules input ""))
+      (result/is-err (with-modules input (part "other" "(export/struct Box [(x i32/T)])"))))))
+
+(test "a selected cyclic reference points into the declaring module"
+  (let source (text/format "(import model)\n"
+    "(export/type a--x model/Box)\n(export/type b--y model/Area)\n"
+    "(export/fn a--get [] a--x (trap))")
+    (match (with-modules source (part "model"
+      "(export/struct Box [(area Area)])\n(export/struct Area [(box Box)])"))
+      ((Err message) (text/starts-with message "src/model.dx:1:27: WIT interface cycle: a uses b"))
+      (_ false))))
 
 (test "an unsupported signature names the offending source position"
   (and

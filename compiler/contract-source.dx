@@ -1,0 +1,67 @@
+(import manifest)
+(import module)
+(import source)
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/path)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+
+(struct Input [(name text/T) (file text/T) (source text/T)] :derive [json/Encode])
+
+(fn selected-import [(scope module/T) (imports (map/T text/T text/T)) (form reader/Form)]
+  (option/T (pair/T reader/Form text/T))
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "type/alias")} {value (Symbol _)} (:as {value (Symbol name)} token)))
+      :when (module/published scope form)
+      (let/* [
+        ([prefix _] (try/option (text/split-once name "/")))
+        (path (try/option (map/get imports prefix)))]
+        (if (text/starts-with path "std/") (variant _ None) (variant _ Some (pair/make token path)))))
+    (_ (variant _ None))))
+
+; Only direct aliases in wasm.dx select additional files from its own library.
+; Keep dependencies and standard modules out of the local source lookup.
+(fn requested [(data manifest/T) (file text/T) (text text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (forms (try/result (reader/read-roots text)
+      :map-error (lambda [why] (reader/format-error file text why))))
+    (parsed (try/result (module/collect "wasm" forms)
+      :map-error (lambda [why] (module/format-error file text why))))
+    (scope (get parsed entry))
+    (imports ((map/create text/T text/T)))
+    (selected ((set/create text/T)))
+    (_ (array/for-each (get scope imports) (lambda [binding]
+      (if (or (get binding inline) (module/mapped (get binding target))) ()
+        (map/put imports (get binding alias) (get binding target))))))
+    (items (array/filter-map (get scope declarations) (lambda [form] (selected-import scope imports form))))
+    (_ (try/result (array/try-for-each items (lambda [[token path]] (result/T unit/T text/T)
+      (let first (array/get (text/split path "/") 0)
+        (if (or (text/= first "std")
+          (array/any (get data dependencies) (lambda [d] (text/= (get d nickname) first)))
+          (array/any (get data git) (lambda [pin] (text/= (get pin nickname) first))))
+          (raise (reader/diagnostic file text (get token start) "A WIT alias must select a type from this library"))
+          (do (set/insert selected path) (variant _ Ok ()))))))))]
+    (variant _ Ok (set/values selected))))
+
+; Appends the selected source modules to the implementation for the component reader.
+; The caller supplies the same local or locked loader that read the implementation.
+(export/fn frame [(data manifest/T) (directory text/T) (file text/T) (text text/T) (load source/Loader)]
+  (result/T text/T text/T)
+  (let/* [
+    (_ (if (text/contains text "\u0000") (raise (text/format file ": unexpected NUL in WIT source")) ()))
+    (names (try/result (requested data file text)))
+    (_ (if (= (array/length names) 0) (return (variant _ Ok text)) ()))
+    (items (try/result (array/try-map names (lambda [name] (result/T Input text/T)
+      (let/* [
+        (path (path/resolve (get data source) (module/source-path name)))
+        (label (path/resolve directory path))
+        (input (try/result (apply load path) :map-error (lambda [why] (text/format label ": " why))))]
+        (variant _ Ok (new Input name label input)))))))
+    (bundle (try/result (json/write items) :map-error (lambda [_] "Cannot encode WIT module sources")))]
+    (variant _ Ok (text/format text "\u0000" bundle))))

@@ -4,6 +4,7 @@ all component-contract script tests/commands/component-contract.sh
 all component-records script tests/commands/component-records.sh
 all component-choices script tests/commands/component-choices.sh
 all component-sharing script tests/commands/component-sharing.sh
+all component-model script tests/commands/component-model.sh
 all component-review script tests/commands/component-review.sh
 all provider script tests/commands/provider.sh
 all frame-page node --test host/gpu/web/frame.test.mjs
