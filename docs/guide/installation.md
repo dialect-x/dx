@@ -527,7 +527,8 @@ Install the native build host to use compile-time expressions in components.
 ## Set up an editor
 
 The [VS Code extension](../../plugins/vscode/README.md#install) includes an offline language server, a grammar and the dX skill for GitHub Copilot.
-Use **dX: Install or Update Compiler** to change the optional compiler for editor builds.
+In a trusted folder, [run named tests](../../plugins/vscode/README.md#run-tests) from Test Explorer or build WebAssembly from the Command Palette.
+Use **dX: Install or Update Compiler** to change the optional compiler for both commands.
 Use `dx upgrade` for the separate terminal command.
 Other editors can [run the server over stdio](../../plugins/vscode/README.md#use-another-lsp-client).
 

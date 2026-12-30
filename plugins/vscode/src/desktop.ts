@@ -9,5 +9,16 @@ export function activate(context: vscode.ExtensionContext) {
     const worker = new Worker(vscode.Uri.joinPath(dist, 'server.js').fsPath, {execArgv: []})
     context.subscriptions.push(new vscode.Disposable(() => { void worker.terminate() }))
     return {reader: new PortMessageReader(worker), writer: new PortMessageWriter(worker)}
-  }, options))
+  }, options), async dist => {
+    const worker = new Worker(vscode.Uri.joinPath(dist, 'desktop-test.js').fsPath, {execArgv: []})
+    return {
+      start(program, send, fail) {
+        worker.on('message', send)
+        worker.once('error', fail)
+        worker.once('exit', code => fail(new Error('dX test worker exited with code ' + code)))
+        worker.postMessage(program)
+      },
+      dispose() { void worker.terminate() }
+    }
+  })
 }

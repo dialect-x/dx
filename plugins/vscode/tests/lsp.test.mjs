@@ -61,6 +61,21 @@ async function server(t, inputs) {
   return {at, change, diagnostics, id, notify, open, request, uri}
 }
 
+test('stdio lists named test ranges in the current buffer without compiling or running it', async t => {
+  const path = 'example.test.dx'
+  const text = '(import missing)\r\n(test "unicode🙂" (trap))\n(test "next" true)'
+  const {open, change, request, uri} = await server(t, {[path]: text})
+  const list = version => request('dx/testList', {uri: uri(path), version})
+  await open(path)
+  const listed = await list(1)
+  assert.deepEqual(listed.map(({name, start, end}) => [name, text.slice(start, end)]),
+    [['dx.test:unicode🙂', '(trap)'], ['dx.test:next', 'true']])
+  await change(path, 2, {text: '(test "unfinished"'})
+  await assert.rejects(list(1), {code: -32801})
+  assert.deepEqual(await list(2), [])
+  await assert.rejects(request('dx/testModule', {uri: uri(path), documentVersion: 2}), {code: -32601})
+})
+
 test('stdio references and both call directions follow the declaration through aliases', {timeout: 15000}, async t => {
   const source = {
     'lib.dx': '(library "shop" (source "src"))',

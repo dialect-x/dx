@@ -50,6 +50,56 @@ async function client(t, options = {}) {
   return rpc
 }
 
+async function runTests(bytes, selected) {
+  const worker = new Worker(new URL('../dist/desktop-test.js', import.meta.url))
+  try {
+    return await new Promise((resolve, reject) => {
+      const events = []
+      worker.once('error', reject)
+      worker.once('exit', code => reject(new Error('Early test worker exit ' + code)))
+      worker.on('message', event => {
+        events.push(event)
+        if (event.type === 'done' || event.type === 'error') resolve(events)
+      })
+      worker.postMessage({bytes, selected})
+    })
+  } finally {
+    await worker.terminate()
+  }
+}
+
+test('the released compiler runs only selected pure cases and reports the first failing seed', {timeout: 10000}, async t => {
+  const rpc = await client(t)
+  const uri = 'file:///project/example.test.dx'
+  const text = '(import number)\r\n(test "simple🙂" (= (number/count) 42))\n' +
+    '(test "no" false)\n(test "seed" [seed] (!= seed 7))\n(test "trap" (trap))'
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, version: 1, languageId: 'dx', text}})
+  const listed = await rpc.sendRequest('dx/testList', {uri, version: 1})
+  assert.deepEqual(listed.map(c => text.slice(c.start, c.end)), ['(= (number/count) 42)', 'false', '(!= seed 7)', '(trap)'])
+  const fixture = await archive(t)
+  const request = {uri, documentVersion: 1, version: fixture.release.tag_name, archive: fixture.bytes}
+  const bytes = await rpc.sendRequest('dx/testModule', request)
+  const events = await runTests(bytes, [listed[2], listed[0], listed[3], listed[1]])
+  assert.equal(events.at(-1).type, 'done', events.at(-1).message)
+  assert.deepEqual(events.filter(e => e.type === 'started').map(e => e.index), [0, 1, 2, 3])
+  const results = events.filter(e => e.type === 'result')
+  assert.match(results[0].error, /seed 7/)
+  assert.equal(results[1].error, undefined)
+  assert.match(results[2].error, /unreachable|trap/)
+  assert.match(results[3].error, /false/)
+  assert.deepEqual((await runTests(bytes, [listed[0]])).map(e => e.type), ['started', 'result', 'done'])
+  const mismatch = await runTests(bytes, [listed[0], {...listed[1], end: 1}])
+  assert.deepEqual(mismatch.map(e => e.type), ['error'])
+  assert.match(mismatch[0].message, /differ/)
+  await rpc.sendNotification('textDocument/didChange', {textDocument: {uri, version: 2},
+    contentChanges: [{text: '(import/fn tick "clock" "now" [] i32/T) (test "system" (= (tick) 42))'}]})
+  await assert.rejects(rpc.sendRequest('dx/testModule', request), {code: -32801})
+  const system = await rpc.sendRequest('dx/testModule', {...request, documentVersion: 2})
+  const blocked = await runTests(system, await rpc.sendRequest('dx/testList', {uri, version: 2}))
+  assert.deepEqual(blocked.map(e => e.type), ['error'])
+  assert.match(blocked[0].message, /host imports/)
+})
+
 // Bundle the browser-facing command module against a test host with in-memory workspace storage.
 async function host(t, rpc, fixture) {
   const commands = new Map()
@@ -310,6 +360,11 @@ test('a restricted workspace uses only the active buffer and bundled sources', {
     position: {line: 1, character: 17}})
   assert.equal(await query(), null)
   assert.deepEqual(await rpc.sendRequest('workspace/symbol', {query: 'cost'}), [])
+  for (const method of ['dx/testModule', 'dx/verify', 'dx/build']) {
+    await assert.rejects(rpc.sendRequest(method, {
+      uri: main, documentVersion: 1, version: 'v1.2.3', archive: new Uint8Array()
+    }), /Trust this workspace/)
+  }
   assert.equal(reads, 0)
   await rpc.sendNotification('dx/trust')
   assert.equal((await query()).uri, price)

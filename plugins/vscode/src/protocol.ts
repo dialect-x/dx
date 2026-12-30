@@ -40,6 +40,13 @@ export interface Hit {
   end: number
 }
 
+/** Identifies a named test by its compiler export and half-open expression offsets. */
+export interface TestCase {
+  name: string
+  start: number
+  end: number
+}
+
 /** Links a compiler error to the input that caused it. */
 export interface Problem {
   message: string

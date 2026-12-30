@@ -5,6 +5,8 @@
 (import position)
 (import rename :as edit)
 (import source)
+(import suite)
+(import test-case)
 (import std/array)
 (import std/formatter)
 (import std/line-index)
@@ -173,6 +175,16 @@
     (before (try/result input))
     (file (get (array/get (get (get before graph) units) 0) source))]
     (edit/preview-prepared before (get file path) true (variant _ Offset at) name :edits true)))
+
+; Lists the entry's named tests and expression offsets without resolving imports or running code.
+; Invalid or incomplete declarations yield an empty list until the next edit.
+(export/fn test-list [(content text/T)] text/T
+  (match (source/single (source/create "editor.dx" content))
+    ((Ok input)
+      (match (test-case/declarations input)
+        ((Ok tests) (suite/listing tests))
+        (_ "[]")))
+    (_ "[]")))
 
 ; Formats a complete buffer and leaves a syntax error at its original position.
 (export/fn format [(label text/T) (content text/T)] (result/T text/T text/T)

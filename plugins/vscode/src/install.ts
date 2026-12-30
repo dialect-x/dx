@@ -55,7 +55,7 @@ async function obtain(release: Release, manual: boolean) {
   }
 }
 
-/** Manages an optional release compiler scoped to the extension and explicit user builds. */
+/** Manages an optional release compiler for explicit builds and test runs in the extension. */
 export function buildCommands(context: vscode.ExtensionContext, client: BaseLanguageClient) {
   let pending: Promise<ReleaseInput> | undefined
 
@@ -77,7 +77,7 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     const previous = stored()
     const choice = await window.showInformationMessage('Install the latest stable dX compiler from GitHub?', {
       modal: true, detail: (previous ? 'Current compiler ' + previous.version + '. ' : '') +
-        'Builds use a private WebAssembly compiler and its matching standard library. ' +
+        'Builds and tests use a private WebAssembly compiler and its matching standard library. ' +
         'Both options check GitHub for release metadata. Editing works offline without this download.'
     }, 'Download', 'Choose Archive')
     if (!choice) throw new vscode.CancellationError()
@@ -107,13 +107,18 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
 
   const update = () => pending ??= install().finally(() => { pending = undefined })
 
+  async function acquire() {
+    if (!workspace.isTrusted) throw new Error('Trust this workspace before using the dX compiler')
+    const previous = stored()
+    return previous ? read(previous).catch(() => update()) : update()
+  }
+
   async function build(asModule: boolean) {
     const document = window.activeTextEditor?.document
     if (!document || document.languageId !== 'dx' || document.uri.scheme === 'dx-std') {
       throw new Error('Open a dX source file to build')
     }
-    const previous = stored()
-    const input = previous ? await read(previous).catch(() => update()) : await update()
+    const input = await acquire()
     if (document.isClosed) return
     const version = document.version
     const bytes = await window.withProgress({location: vscode.ProgressLocation.Notification,
@@ -143,9 +148,10 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
       }
     })
   }
-  return [
+  const commands = [
     register('dx.installCompiler', update),
     register('dx.build', () => build(false)),
     register('dx.buildModule', () => build(true))
   ]
+  return {commands, acquire}
 }

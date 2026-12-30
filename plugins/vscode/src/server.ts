@@ -257,18 +257,36 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
       edit: {changes: {[file.uri]: [{range: whole(file), newText: fixed}]}}}]
   }))
 
+  connection.onRequest('dx/testList', (request: {uri: string, version: number}, token) =>
+    revision(request.uri, token, file => {
+      if (file.version !== request.version) throw modified()
+      return project.engine.tests(file.getText())
+    }))
   connection.onRequest('dx/standard', ({path}) => project.engine.standard.get(path) ?? '')
   if (!local) {
+    function requireTrust() {
+      if (!project.trusted) throw new Error('Trust this workspace before using the dX release compiler')
+    }
     connection.onRequest('dx/verify', async ({archive, version}: ReleaseInput) => {
+      requireTrust()
       const run = await compiler(assets.kit, archive, version)
-      run('main.dx', new Map([['main.dx', '(fn main [] unit/T ())']]), false)
+      run('main.dx', new Map([['main.dx', '(fn main [] unit/T ())']]), 'build')
       return true
     })
-    connection.onRequest('dx/build', (request: ReleaseInput & {uri: string, asModule: boolean}, token) =>
+    connection.onRequest('dx/testModule', (request: ReleaseInput & {uri: string, documentVersion: number}, token) =>
       revision(request.uri, token, async file => {
+        requireTrust()
+        if (file.version !== request.documentVersion) throw modified()
         const current = await project.prepare(file)
         const run = await compiler(assets.kit, request.archive, request.version)
-        return run(current.input.entry, current.files, request.asModule)
+        return run(current.input.entry, current.files, 'tests')
+      }))
+    connection.onRequest('dx/build', (request: ReleaseInput & {uri: string, asModule: boolean}, token) =>
+      revision(request.uri, token, async file => {
+        requireTrust()
+        const current = await project.prepare(file)
+        const run = await compiler(assets.kit, request.archive, request.version)
+        return run(current.input.entry, current.files, request.asModule ? 'module' : 'build')
       }))
   }
   connection.listen()

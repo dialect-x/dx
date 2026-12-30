@@ -61,18 +61,41 @@ Each project graph accepts up to 512 requested inputs and 8,388,608 UTF-16 code 
 Each file read from disk is limited to 2 MiB.
 The server reuses checked references and call sites until an edit or file notification invalidates them.
 
+## Run tests
+
+In a trusted folder, open `order.dx` from the navigation example and add a test.
+
+```dx
+(test "two orders" (= (total) 24))
+```
+
+Open Test Explorer to run a single test or a group.
+You can also run **dX: Run Tests in Active File** from the Command Palette.
+Test Explorer lists named tests in open dX files and removes a file when you close it.
+Discovery reads the declarations without executing them.
+
+Change `24` to `25` and run the test to see the failure at the expression.
+Correct the number and rerun without saving.
+The compiler uses unsaved dX buffers, including imported modules.
+Cancel a run in Test Explorer or edit the source to stop it.
+
+The extension runs tests only on request in a separate WebAssembly worker.
+A test with a seed runs up to 100 trials starting at zero and reports the first failing seed.
+Each test has a ten-second limit including all its trials.
+If the suite needs host imports, run `dx test order.dx` in a terminal.
+
 ## Build WebAssembly
 
 Run **dX: Build Active File as a WebAssembly Module** on `order.dx`.
 For a command with `(fn main [] unit/T ...)`, use **dX: Build Active File to WebAssembly**.
 Choose a `.wasm` destination after the build succeeds.
 
-The first build asks to download the latest stable dX release from GitHub.
+The first build or test run asks to download the latest stable dX release from GitHub.
 You can decline and continue editing.
 If a browser blocks the download, save `dx-tools.tar.gz` from the [latest release](https://github.com/dialect-x/dx/releases/latest) and use **Choose Archive**.
 Both options read GitHub release metadata, verify the size and SHA-256 digest and run a trial build before switching versions.
 Builds run the release compiler in memory against the supplied sources and its matching standard library.
-No generated user program runs inside the editor.
+A build never starts the resulting program.
 
 Use **dX: Install or Update Compiler** to update this private copy.
 The editor compiler updates with the extension and can differ from the selected release.
@@ -97,7 +120,10 @@ Definitions in the bundled standard library have virtual URIs such as `dx-std:/s
 To open one, send the custom request `dx/standard` with `{"path":"std/text.dx"}` and show the returned source text in a read-only document with that URI.
 The request reads only bundled modules and returns an empty string for unknown paths.
 Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
-The standalone server provides language features only.
+For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
+Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.
+The server returns an empty list for malformed test declarations and rejects requests for stale versions.
+The standalone server does not compile or execute tests.
 
 ## Build from source
 
@@ -118,3 +144,5 @@ The VSIX packager normalizes a temporary copy of its inputs.
 Use the same Node.js version and locked dependencies to compare both outputs from clean checkouts.
 For the real editor tests, set `CODE_BIN` to the VS Code executable inside the application, set `DX_VSIX` to the absolute path to the package and run `bash tests/editor.sh` and `bash tests/editor.sh web` with a display.
 Each test uses a temporary profile.
+For Test Explorer also run `bash tests/editor.sh desktop --testing` and `bash tests/editor.sh web --testing`.
+These runs preload a compiler in a disposable copy using the checkout seed or the release archive named by `DX_VSCODE_ARCHIVE`.

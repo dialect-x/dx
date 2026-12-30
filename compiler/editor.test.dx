@@ -10,6 +10,14 @@
       (editor/supply revision "lib.dx" false "not found")
       revision)))
 
+(test "editor discovery lists named tests without loading imports or executing code"
+  (let code "(import missing)\r\n(test \"ok🙂\" true)\n(test \"a\" [seed] (= seed 0))"
+    (and
+      (text/= (editor/test-list code) "[[\"dx.test:ok🙂\",31,35,2,13],[\"dx.test:a\",54,64,3,18]]")
+      (text/= (editor/test-list "(test \"not closed\"") "[]")
+      (text/= (editor/test-list "(test \"same\" true) (test \"same\" false)") "[]")
+      (text/= (editor/test-list "(fn main [] unit/T (trap))") "[]"))))
+
 (test "compiler locations count scalar columns while offsets count UTF-16 units"
   (let/* [
     (source "; 😀\r\n(fn foo [(x i32/T)] i32/T (do x x ))")

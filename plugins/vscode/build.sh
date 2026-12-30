@@ -18,6 +18,8 @@ bundle=(node_modules/.bin/esbuild --bundle --target=es2022 --minify --legal-comm
 "${bundle[@]}" src/web.ts --external:vscode --platform=browser --format=cjs --outfile=dist/web.js
 "${bundle[@]}" src/desktop-worker.ts --platform=node --format=cjs --outfile=dist/server.js
 "${bundle[@]}" src/web-worker.ts --platform=browser --format=iife --outfile=dist/web-worker.js
+"${bundle[@]}" src/desktop-test.ts --platform=node --format=cjs --outfile=dist/desktop-test.js
+"${bundle[@]}" src/web-test.ts --platform=browser --format=iife --outfile=dist/web-test.js
 {
   cat "$root/unicode-license.txt"
   for package in vscode-{languageclient,languageserver,languageserver-protocol,languageserver-types,languageserver-textdocument,jsonrpc}; do

@@ -9,7 +9,7 @@ job=$(mktemp -d "${TMPDIR:-/tmp}/dx-vsix.XXXXXXXX")
 trap 'rm -rf "$job"' EXIT
 mkdir -p "$job/dist" "$job/skills/dx" "$job/syntaxes"
 for file in package.json README.md LICENSE THIRD-PARTY.txt language-configuration.json snippets.json \
-  skills/dx/SKILL.md syntaxes/dx.json dist/{desktop.js,web.js,web-worker.js,server.js,editor.wasm,protocol.wasm,kit.wasm,std.tar}; do
+  skills/dx/SKILL.md syntaxes/dx.json dist/{desktop.js,web.js,web-worker.js,server.js,desktop-test.js,web-test.js,editor.wasm,protocol.wasm,kit.wasm,std.tar}; do
   install -m 0644 "$file" "$job/$file"
 done
 stage=$(mktemp -d "$root/.dx-vsix.XXXXXXXX")

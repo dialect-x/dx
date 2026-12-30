@@ -45,6 +45,8 @@ jobs:
           # The temporary distribution has no system-installed Electron sandbox helper.
           xvfb-run -a dbus-run-session -- bash tests/editor.sh desktop --no-sandbox
           xvfb-run -a dbus-run-session -- bash tests/editor.sh web --no-sandbox
+          xvfb-run -a dbus-run-session -- bash tests/editor.sh desktop --testing --no-sandbox
+          xvfb-run -a dbus-run-session -- bash tests/editor.sh web --testing --no-sandbox
       - uses: actions/upload-artifact@v7
         with:
           path: plugins/vscode/dx.vsix

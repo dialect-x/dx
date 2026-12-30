@@ -2,8 +2,8 @@
   "name": "dx",
   "displayName": "dX",
   "publisher": "dialect-x",
-  "version": "0.1.1",
-  "description": "Edit dX with the self-hosted compiler, navigate definitions and build WebAssembly on desktop or the web.",
+  "version": "0.1.2",
+  "description": "Navigate dX code, run tests and build WebAssembly on desktop or the web.",
   "license": "CC0-1.0",
   "repository": {
     "type": "git",
@@ -17,6 +17,7 @@
     "Programming Languages",
     "Formatters",
     "Linters",
+    "Testing",
     "Snippets"
   ],
   "main": "./dist/desktop.js",
@@ -25,7 +26,7 @@
     "virtualWorkspaces": true,
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Checks the current buffer and bundled standard library only. Building and compiler downloads require trust."
+      "description": "Checks the current buffer and bundled standard library only. Running tests, building and downloading a compiler require trust."
     }
   },
   "contributes": {
@@ -68,6 +69,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "dx.test",
+        "category": "dX",
+        "title": "Run Tests in Active File",
+        "enablement": "isWorkspaceTrusted && editorLangId == dx"
+      },
+      {
         "command": "dx.build",
         "category": "dX",
         "title": "Build Active File to WebAssembly",
@@ -82,6 +89,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "dx.test",
+          "when": "editorLangId == dx"
+        },
         {
           "command": "dx.build",
           "when": "editorLangId == dx"

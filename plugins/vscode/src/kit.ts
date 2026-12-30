@@ -56,15 +56,14 @@ export async function compiler(reader: Bytes, archive: Bytes, version: string) {
   const module = await WebAssembly.compile(kit.get('lib/dx.wasm')!)
   const standard = new Map<string, Inode>()
   for (const [name, data] of kit) if (name.startsWith('std/')) put(standard, name.slice(4), data)
-  return (entry: string, files: Map<string, string>, asModule: boolean): Bytes => {
+  return (entry: string, files: Map<string, string>, mode: 'module' | 'build' | 'tests'): Bytes => {
     const workspace = new Map<string, Inode>()
     const encoder = new TextEncoder()
     for (const [name, source] of files) put(workspace, name, encoder.encode(source))
     const output = new File([])
     const error = new TextDecoder()
     let message = ''
-    const args = ['dx', '--std-preopen', '--entry', projectPath(entry), '--library', '--find-library',
-      asModule ? 'module' : 'build']
+    const args = ['dx', '--std-preopen', '--entry', projectPath(entry), '--library', '--find-library', mode]
     const wasi = new WASI(args, [], [
       new OpenFile(new File([])), new OpenFile(output),
       new ConsoleStdout(bytes => { message += error.decode(bytes, {stream: true}) }),

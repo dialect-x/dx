@@ -22,7 +22,8 @@ On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/f
 ## VS Code
 
 [Install the dX extension](plugins/vscode/README.md#install) for syntax highlighting, diagnostics, completion, go to definition and call hierarchy on desktop or the web.
-Editing works offline and the first Wasm build offers a separate compiler download.
+Editing works offline.
+Your first Wasm build or [Test Explorer run](plugins/vscode/README.md#run-tests) offers a separate compiler download.
 Other editors can [start the same language server over stdio](plugins/vscode/README.md#use-another-lsp-client).
 
 ## Coding agents

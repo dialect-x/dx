@@ -1,7 +1,7 @@
 import {exchange, projectPath, type Ref} from './bridge'
 import {unpack} from './kit'
 import {protocol} from './document'
-import type {Assets, BufferInput, Details, Hit, Problem, Source, SymbolInfo, Target} from './protocol'
+import type {Assets, BufferInput, Details, Hit, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
 
 interface Editor {
   session(): Ref
@@ -15,6 +15,7 @@ interface Editor {
   calls(input: Ref): Ref
   check(input: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
+  'test-list'(content: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
   details(input: Ref, offset: number): Ref
   references(input: Ref, offset: number): Ref
@@ -126,6 +127,10 @@ export function language(assets: Assets) {
 
   return {
     documents, prepare, standard, symbols,
+    tests(source: string): TestCase[] {
+      const rows: [string, number, number][] = JSON.parse(text(api['test-list'](pack(source))))
+      return rows.map(([name, start, end]) => ({name, start, end}))
+    },
     mentions: (source: string, name: string, qualified: boolean) =>
       Boolean(api['may-reference'](pack(source), pack(name), qualified)),
     format: (entry: string, content: string) => answer(api.format(pack(entry), pack(content))),
