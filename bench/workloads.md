@@ -182,6 +182,8 @@ The first parses it once per sample and the second parses it five times.
 The [driver](json-read.dx) prepares each selected input before timing.
 It parses the short document 4,096 times per sample and the remaining larger documents once each.
 The wide cases include plain strings, escaped strings and numbers with exponents.
+Compare `fields` and `fields-varied` to read 4,096 objects with two string fields each.
+The first repeats both keys and the second gives every row a different pair of keys of the same length.
 The deepest inputs contain 8,192 arrays or 4,096 alternating pairs of arrays and objects.
 The [sample helper](sample.dx) reports the median of 15 samples in milliseconds after four warmups.
 After each parse sample the driver serializes the final tree and compares the entire compact document outside the timed interval.

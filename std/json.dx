@@ -192,10 +192,6 @@
                 (u16-array/copy out size (ref/cast u16-array/T s) at n))
               (read-body s end out count -1))))))))
 
-(fn plain-string [(s text/T) (start i32/T) (at i32/T)] text/T
-  (let size (- at start)
-    (ref/cast text/T (copy-units (ref/cast u16-array/T s) start size size))))
-
 ; Copy the plain prefix once up to the first escape or unmatched surrogate.
 ; An escaped high surrogate and a raw low surrogate can form a pair and vice versa.
 (fn string-tail [(s text/T) (start i32/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
@@ -208,7 +204,7 @@
 (fn string-prefix [(s text/T) (start i32/T)] (result/T (pair/T text/T i32/T) i32/T)
   (let at (plain-end s start)
     (if (at-quote s at)
-      (variant _ Ok (pair/make (plain-string s start at) (+ at 1)))
+      (variant _ Ok (pair/make (text/slice-code-units s start at) (+ at 1)))
       (string-tail s start at))))
 
 (fn at-quote [(s text/T) (at i32/T)] bool/T
@@ -381,26 +377,26 @@
   (Members ObjectInput Frames)
   (Element Cursor))
 
-; A quoted token supplies either the current member name or a complete string value.
-(fn accept-string [(s text/T) (at i32/T) (value text/T) (owner (Nullable ObjectInput)) (frames Frames)]
-  (result/T T i32/T)
-  (match owner
-    (null (accept s at (variant T String value) frames))
-    ((non-null current)
-      (let colon (skip-space s at)
-        (if (!= (peek-unit s colon) 58) (raise colon)
-          (do (set current key value) (read-value s (+ colon 1) frames)))))))
-
-(fn read-quoted [(s text/T) (start i32/T) (owner (Nullable ObjectInput)) (frames Frames)] (result/T T i32/T)
-  ; Pass a plain string directly to the parser without boxing its end offset and result.
-  (let end (plain-end s start)
-    (if (at-quote s end)
-      (accept-string s (+ end 1) (plain-string s start end) owner frames)
-      (let [value next] (try/result (string-tail s start end))
-        (accept-string s next value owner frames)))))
+; Plain keys usually have a colon immediately after the closing quote.
+; Escaped keys and intervening whitespace use the same offset check.
+(fn read-colon [(s text/T) (at i32/T) (frames Frames)] (result/T T i32/T)
+  (let colon (skip-space s at)
+    (if (= (peek-unit s colon) 58) (read-value s (+ colon 1) frames) (raise colon))))
 
 (fn read-member [(s text/T) (at i32/T) (input ObjectInput) (frames Frames)] (result/T T i32/T)
-  (if (at-quote s at) (read-quoted s (+ at 1) (ref/nullable input) frames) (raise at)))
+  (let/* [
+    (n (text/code-unit-length s))
+    (_ (if (or (= at n) (!= (text/code-unit-at s at) 34)) (raise at) ()))
+    (start (+ at 1))
+    (end (plain-end s start))]
+    (if (and (< end n) (= (text/code-unit-at s end) 34))
+      (let next (+ end 1)
+        (do
+          (set input key (text/slice-code-units s start end))
+          (if (and (< next n) (= (text/code-unit-at s next) 58))
+            (read-value s (+ next 1) frames) (read-colon s next frames))))
+      (let [key next] (try/result (string-tail s start end))
+        (do (set input key key) (read-colon s next frames))))))
 
 ; The dispatch on the first letter has already matched one unit.
 (fn read-word [(s text/T) (at i32/T) (word text/T) (index i32/T) (value T) (frames Frames)] (result/T T i32/T)
@@ -476,7 +472,15 @@
     (110 (read-word s (+ at 1) "null" 1 (variant T Null) frames))
     (116 (read-word s (+ at 1) "true" 1 (variant T Bool true) frames))
     (102 (read-word s (+ at 1) "false" 1 (variant T Bool false) frames))
-    (34 (read-quoted s (+ at 1) (ref/null _) frames))
+    ; Pass a plain string directly to the enclosing frame without boxing its end offset.
+    (34
+      (let/* [
+        (start (+ at 1))
+        (end (plain-end s start))]
+        (if (and (< end (text/code-unit-length s)) (= (text/code-unit-at s end) 34))
+          (accept s (+ end 1) (variant T String (text/slice-code-units s start end)) frames)
+          (let [value next] (try/result (string-tail s start end))
+            (accept s next (variant T String value) frames)))))
     ((:or 45 (:range 48 57))
       (let end (try/result (number-end s at))
         (accept s end (variant T Number (text/slice s at end)) frames)))

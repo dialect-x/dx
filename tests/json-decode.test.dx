@@ -366,6 +366,23 @@
         ((Err at) (= at (text/code-unit-length value)))
         (_ false)))))
 
+(test "plain and escaped JSON keys require a colon at the first nonspace offset"
+  (array/all (array/literal text/T "\"\"" "\"x\"" "\"🙂\"" "\"\\u0078\"" "\"a\\\"b\"")
+    (lambda [key]
+      (let/* [
+        (prefix (text/format "{\"first\":0," key))
+        (spaced (text/format prefix " \t\r\n"))]
+        (and
+          (match (json/read prefix)
+            ((Err at) (= at (text/code-unit-length prefix)))
+            (_ false))
+          (match (json/read (text/format spaced "0}"))
+            ((Err at) (= at (text/code-unit-length spaced)))
+            (_ false))
+          (match (json/read (text/format spaced ":\"a\\tb\"}"))
+            ((Ok (Object (:array _ {value (String "a\tb")}))) true)
+            (_ false)))))))
+
 (test "JSON delimiters and literal errors retain the first offending UTF-16 offset"
   (and
     (match (json/read " \ttrue , false") ((Err 7) true) (_ false))
