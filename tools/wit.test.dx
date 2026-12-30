@@ -74,6 +74,36 @@
       (result/is-err (wit/import-declarations graph world :prefix "../"))
       (result/is-err (wit/export-adapters graph world "logic" :prefix "a b/")))))
 
+(test "generated records share the matching dX declaration across an interface name collision"
+  (let/* [
+    (interface (lambda [(label text/T) (index i32/T)]
+      (text/format "{\"name\":\"" label "\",\"package\":0,\"types\":{\"item\":" index "},"
+        "\"functions\":{\"read\":{\"name\":\"read\",\"kind\":\"freestanding\",\"params\":[],\"result\":" index "}}}")))
+    (source (text/format
+      "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},\"exports\":{"
+      "\"interface-1\":{\"interface\":{\"id\":1}},\"interface-0\":{\"interface\":{\"id\":0}}}}],"
+      "\"interfaces\":[" (interface "amount" 0) "," (interface "flag" 1) "],"
+      "\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"types\":["
+      "{\"name\":\"item\",\"owner\":{\"interface\":0},\"kind\":{\"record\":{\"fields\":[{\"name\":\"n\",\"type\":\"s32\"}]}}},"
+      "{\"name\":\"item\",\"owner\":{\"interface\":1},\"kind\":{\"record\":{\"fields\":[{\"name\":\"b\",\"type\":\"bool\"}]}}}]}"))
+    (world "demo:fixture/guest@1.0.0")
+    (graph (match (json/read source) ((Ok g) g) (_ (trap))))]
+    (match (wit/adapters graph world "entry.dx" "api/wasm" :prefix "api/" :generated true)
+      ((Ok (:array {first "wit-type.dx" second types} {first "entry.dx"}))
+        (match (array/literal _ (wit/type-declarations graph world :prefix "api/" :generated true)
+          (wit/type-declarations graph world :prefix "api/"))
+          ((:array (Ok shared) (Ok plain))
+            (and (text/= types shared)
+              (result/is-err (wit/adapters graph world "entry.dx" "other" :prefix "api/" :generated true))
+              (text/contains shared "(import api/wasm :as wit-implementation)")
+              (text/contains shared "(export/type record--item--0 wit-implementation/amount--item)")
+              (text/contains shared "(export/type record--item--1 wit-implementation/flag--item)")
+              (! (text/contains plain "wit-implementation"))
+              (text/contains plain "(export/struct record--item--0 [(n i32/T)])")
+              (text/contains plain "(export/struct record--item--1 [(b bool/T)])")))
+          (_ false)))
+      (_ false))))
+
 (test "combined adapters preserve each module and the first use of a shared stream"
   (let/* [
     (graph (variant-contract (text/format

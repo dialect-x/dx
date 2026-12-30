@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Links one client to generated dX records and to an independently laid out Wasm implementation.
+set -euCo pipefail
+unset CDPATH
+repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+dx=${1:-$repo/dx}
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx records XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd -P -- "$work"
+features=gc=y,function-references=y,tail-call=y
+cp -R "$repo/tests/fixtures/record-exchange/." .
+geometry() {
+  "$dx" deps --wit --target geometry "$@" shapes
+}
+
+geometry --write-contract
+cp client.wit shapes/wit/
+geometry --check-contract
+geometry --write-adapters server/wasm
+geometry --check-adapters server/wasm
+geometry --type-declarations | cmp - shapes/src/server/wit-type.dx
+grep -Fxq '(export/type record--point wit-implementation/bounds--point)' shapes/src/server/wit-type.dx
+grep -Fxq '(export/type record--box wit-implementation/bounds--box)' shapes/src/server/wit-type.dx
+(cd shapes; "$dx" build --target geometry -o ../first.wasm)
+geometry --check-component first.wasm
+
+# The WAT provider takes the same arguments and writes the two aligned points to linear memory.
+geometry --export shared --docs
+grep -Fxq '  /// Describes a rectangle by its two corners.' shared/lib.wit
+wasm-tools component embed --world layout shared other.wat -o other.wasm
+wasm-tools component new other.wasm -o second.wasm
+geometry --check-component second.wasm
+
+# The second implementation translates each corner twice as far.
+"$dx" deps --workspace . --wit --target viewer --write-adapters logic viewer
+(cd viewer; "$dx" build --workspace .. --target viewer -o ../client.wasm)
+cp client.wasm saved.wasm
+for provider in first second; do
+  "$dx" compose client.wasm --with "$provider.wasm" -o "$provider-linked.wasm"
+  wasmtime run -W "$features" --invoke 'distance()' "$provider-linked.wasm" >"$provider.result"
+done
+cmp saved.wasm client.wasm
+cmp first.result <(printf '3\n')
+cmp second.result <(printf '1\n')
+
+# Neither an edited contract nor a changed field may replace the last good adapters.
+cp -R shapes/src saved
+stale() {
+  local status=0
+  geometry "$@" >|output 2>|error || status=$?
+  test "$status" = 1
+  test ! -s output
+  grep -Fq 'Outdated WIT contract' error
+  cmp saved/server/adapter.dx shapes/src/server/adapter.dx
+  cmp saved/server/wit-type.dx shapes/src/server/wit-type.dx
+}
+cp shapes/wit/lib.wit saved.wit
+sed 's/^  record/    record/' saved.wit >|shapes/wit/lib.wit
+stale --write-adapters server/wasm
+cp saved.wit shapes/wit/lib.wit
+sed 's/(y i64\/T)/(y i32\/T)/' saved/server/wasm.dx >|shapes/src/server/wasm.dx
+stale --check-adapters server/wasm
+stale --type-declarations
+
+# Report the changed field once and reject the earlier component even though the function still names the same box.
+"$dx" deps --json --wit --target geometry --api shapes >before.json
+geometry --write-contract
+geometry --compare-api before.json | cmp - <(printf '%s\n' \
+  '(wit-api-changes' \
+  '  (export "example:shapes/bounds@1.0.0" changed' \
+  '    (type "point"' \
+  '      (before "record point { x: s32, y: s64 }")' \
+  '      (after "record point { x: s32, y: s32 }"))))')
+status=0
+geometry --check-component first.wasm >|output 2>|error || status=$?
+test "$status" = 1
+test ! -s output
+grep -Fq 'does not satisfy WIT world example:shapes/layout@1.0.0' error
+cp saved.wit shapes/wit/lib.wit
+
+# A different implementation and a WIT-first replacement each get independent record declarations.
+geometry --write-adapters server/other
+grep -Fq '(export/struct record--point ' shapes/src/server/wit-type.dx
+cp shapes/src/server/wit-type.dx plain.dx
+cp shared/lib.wit shapes/wit/
+geometry --export-stubs >|shapes/src/server/wasm.dx
+grep -Fxq '; Moves both corners along the horizontal axis.' shapes/src/server/wasm.dx
+geometry --write-adapters server/wasm
+cmp plain.dx shapes/src/server/wit-type.dx
+(cd shapes; "$dx" check --target geometry)

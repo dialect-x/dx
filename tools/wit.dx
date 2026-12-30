@@ -970,22 +970,52 @@
     (do (array/for-each functions (lambda [item] (size-abi-area item area))) area)))
 
 ; The component entry needs the import frame even when no type module is requested.
-(struct Bindings [(imported (array/T wit-binding/Function)) (exported (array/T wit-binding/Function)) (incoming AbiArea)])
+(struct Bindings [(imported (array/T wit-binding/Function)) (exported (array/T wit-binding/Function)) (incoming AbiArea)
+  (records (map/T text/T text/T))])
 
-(fn bindings [(input AdapterWorld)] (result/T Bindings text/T)
+; Only the selected generated world's own interfaces can refer to declarations in wasm.dx.
+; Use the full graph for local names because a sibling can declare a different record with the same name.
+(fn record-aliases [(input AdapterWorld)] (result/T (map/T text/T text/T) text/T)
+  (let/* [
+    (doc (get input doc))
+    (aliases ((map/create text/T text/T)))
+    (exports (try/result (json/decode-object (field (get input selected) "exports")) :map-error text/of))
+    (_ (try/result (array/try-for-each exports (lambda [row]
+      (match (json/field (get row value) "interface")
+        ((Some ref)
+          (let/* [
+            (item (try/result (lookup (get doc interfaces) (field ref "id"))))
+            (prefix (try/result (name item)))
+            (types (try/result (json/decode-object (field item "types")) :map-error text/of))]
+            (array/try-for-each types (lambda [member]
+              (let/* [
+                (index (get member value))
+                (record (try/result (lookup (get doc types) index)))]
+                (match (pair/make index (field record "kind"))
+                  ([(Number id) (Object (:array {key "record"}))]
+                    (let key (try/result (local-type-name doc id record "record"))
+                      (variant _ Ok (map/put aliases key (text/format prefix "--" (get member key))))))
+                  (_ (variant _ Ok ()))))))))
+        (_ (variant _ Ok ())))))))]
+    (variant _ Ok aliases)))
+
+(fn bindings [(input AdapterWorld) (generated bool/T)] (result/T Bindings text/T)
   (let exported (try/result (adapter-functions input "exports"))
     (match (adapter-functions input "imports")
-      ((Ok imported) (variant _ Ok (new Bindings imported exported (abi-area imported (map/create)))))
+      ((Ok imported)
+        (let records (if generated (try/result (record-aliases input)) ((map/create text/T text/T)))
+          (variant _ Ok (new Bindings imported exported (abi-area imported (map/create)) records))))
       ; A malformed import table takes precedence over an invalid import signature.
       ((Err message)
         (do
           (try/result (collect-world (get input doc) (get input selected) (variant _ CheckStructure)))
           (raise message))))))
 
-(fn component-bindings [(graph json/T) (world text/T) (implementation text/T) (prefix text/T)]
+(fn component-bindings [(graph json/T) (world text/T) (implementation text/T) (prefix text/T)
+  (generated bool/T :default false)]
   (result/T Bindings text/T)
   (if (wit-binding/implementation-module implementation)
-    (bindings (try/result (adapter-world graph world prefix)))
+    (bindings (try/result (adapter-world graph world prefix)) generated)
     (raise "Expected a dX implementation module name")))
 
 (fn render-entry [(b Bindings) (world text/T) (implementation text/T) (prefix text/T)] (result/T text/T text/T)
@@ -1021,15 +1051,17 @@
       (if (> caller callee) caller callee) (get outgoing result)
       (or (get incoming payloads) (get outgoing payloads) calls returned)
       (or (get incoming strings) (get outgoing strings)) elements calls
-      (array/any exported wit-binding/startable) prefix)))
+      (array/any exported wit-binding/startable) prefix (get b records))))
 
 ; Generates the shared nominal types used by the world's import and export adapters.
-(export/fn type-declarations [(graph json/T) (world text/T) (prefix text/T :default "")] (result/T text/T text/T)
+; @param generated Shares the record types declared by the adjacent verified wasm.dx.
+(export/fn type-declarations [(graph json/T) (world text/T) (prefix text/T :default "")
+  (generated bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (input (try/result (adapter-world graph world prefix)))
     (doc (get input doc))
     (selected (get input selected))]
-    (match (bindings input)
+    (match (bindings input generated)
       ((Ok b) (variant _ Ok (render-types b world prefix)))
       ; Report unsupported types before contextual function errors in the standalone type generator.
       ((Err message)
@@ -1043,7 +1075,9 @@
 ; Omits the import module without imported functions and the type module when neither adapter uses it.
 ; @param entry names the target's entry file, which the other modules sit beside.
 ; @param prefix gives their source-relative directory with a trailing slash or the empty string at the source root.
-(export/fn adapters [(graph json/T) (world text/T) (entry text/T) (implementation text/T) (prefix text/T :default "")]
+; @param generated Shares the record types declared by the adjacent verified wasm.dx.
+(export/fn adapters [(graph json/T) (world text/T) (entry text/T) (implementation text/T) (prefix text/T :default "")
+  (generated bool/T :default false)]
   (result/T (array/T (pair/T text/T text/T)) text/T)
   (let/* [
     (reserved (array/literal _ "wit-type.dx" "incoming.dx"))
@@ -1052,7 +1086,9 @@
     (conflicts (lambda [name] (text/= (text/format implementation ".dx") (text/format prefix name))))
     (_ (if (or (conflicts entry) (array/any reserved conflicts))
       (raise (text/format "The implementation module cannot be " implementation " because that file is generated")) ()))
-    (b (try/result (component-bindings graph world implementation prefix)))
+    (_ (if (and generated (! (text/= implementation (text/format prefix "wasm"))))
+      (raise "Generated record aliases require the adjacent wasm.dx") ()))
+    (b (try/result (component-bindings graph world implementation prefix :generated generated)))
     (exports (try/result (render-entry b world implementation prefix)))
     (functions (get b imported))
     (imports (wit-binding/imports world functions prefix))

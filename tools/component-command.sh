@@ -377,12 +377,16 @@ component_contract_source() {
     echo "Expected a readable wasm.dx beside the component entry: $file" >&2
     return 1
   fi
-  if [[ $1 == --check-generated ]]; then
+  if [[ $1 == --check-generated || $1 == --source-records ]]; then
     # The generated file declares its own package and world independently of any siblings.
-    component_tool component wit --no-docs --json "$wit" >"$work/generated.json"
-    prepare_component_reader component-report "$compiler"
+    component_tool component wit --no-docs --json "$wit" >"$work/generated.json" || return 1
+    if [[ $1 == --source-records ]]; then
+      local run_module=$decoder
+    else
+      prepare_component_reader component-report "$compiler" || return 1
+    fi
     { cat "$work/generated.json"; printf '\0'; cat "$wit"; printf '\0'; cat "$file"; } |
-      "${compiler_runner[@]}" "$run_module" --check-generated "$world" "$file" "${packages[0]}/$contract_file"
+      "${compiler_runner[@]}" "$run_module" "$1" "$world" "$file" "${packages[0]}/$contract_file"
     return
   fi
   if [[ $1 == --document-contract ]]; then
@@ -403,6 +407,15 @@ component_generated_contract() {
     [[ $line != "$marker" ]] || return 0
     IFS= read -r line && [[ $line == "$marker" ]]
   } <"$1"
+}
+
+# Share record identities only with the adjacent implementation of the checked generated world.
+component_record_bindings() {
+  local file=${root%/}/$entry wit=$work/wit/$contract_file selected
+  [[ ${packages[0]} == "${PWD%/}/wit" && -e ${file%/*}/wasm.dx && -f $wit ]] || return 0
+  component_generated_contract "$wit" || return 0
+  selected=$(component_contract_source --source-records)
+  if [[ $selected == generated ]]; then plan+=(generated); fi
 }
 
 # A verified source list identifies the active implementation even on a cache hit.
@@ -1010,6 +1023,11 @@ component_command() (
     elif [[ ${selection[0]-} == --discover-providers ]]; then
       action=--discover-providers
       component_discover
+    fi
+    if [[ $action == --adapters && -n $contract_action ]]; then
+      plan+=(generated)
+    elif [[ $action == --type-declarations || ( $action == --adapters && ${plan[1]-} == "${prefix}wasm" ) ]]; then
+      component_record_bindings
     fi
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"

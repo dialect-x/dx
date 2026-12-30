@@ -1659,7 +1659,7 @@
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
 (export/fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (calls bool/T) (tasks bool/T)
-  (prefix text/T)] text/T
+  (prefix text/T) (records (map/T text/T text/T))] text/T
   (let/* [
     (out (text/builder))
     (streams (array/any items (lambda [item] (match (get item kind) ((Stream _ _ _) true) (_ false)))))
@@ -1674,6 +1674,9 @@
       (or (array/any items (lambda [item] (any-member item check))) (array/any lists (lambda [[_ value]] (check value))))))]
     (do
       (text/append out (text/format "; @module\n; Defines the WIT types used by `" world "`.\n"))
+      (if (and (> (map/size records) 0) (array/any items (lambda [item]
+        (match (get item kind) ((Record _) (map/contains records (get item name))) (_ false)))))
+        (text/append out (text/format "\n(import " prefix "wasm :as wit-implementation)\n")) ())
       (if bytes (text/append out "\n(import std/byte-array)\n") ())
       (if strings (text/append out "(import std/utf8)\n") ())
       (if (or calls states listed (> (array/length lists) 0)) (text/append out "\n(import std/array)\n") ())
@@ -1688,7 +1691,12 @@
         (match (get item kind)
           ((Enumeration cases) (write-enum out item cases))
           ((Flags members) (write-flags out item members))
-          ((Record fields) (write-record out item fields))
+          ((Record fields)
+            (match (map/get records (get item name))
+              ((Some source)
+                (text/append out (text/format "\n; Shares the record declared in `wasm.dx`.\n(export/type "
+                  (type-name item) " wit-implementation/" source ")\n")))
+              (_ (write-record out item fields))))
           ((Variant cases) (write-variant out item cases))
           ((Tuple count) (write-tuple out item count))
           ((Resource module field) (write-resource out item module field))

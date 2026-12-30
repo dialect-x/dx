@@ -85,6 +85,10 @@ For [implementation stubs](../../../../docs/spec/components.md#starting-from-an-
 Keep the original WIT because dX signatures can lose distinctions such as signedness.
 Include a resource method and a destructor to distinguish a handle from its state.
 
+For [nested WIT records](../../../../tests/commands/component-records.sh), run one client against a provider with an independent memory layout.
+Use 64-bit values with nonzero high words after 32-bit fields and repeat the call.
+A misplaced store can pass component validation and still return the wrong value.
+
 For [replaceable components](../../../../tests/commands/component-contract.sh), build the client once from a locked copy with the original library unavailable.
 Check the same boundary inputs with both implementations and verify the client and lock stayed byte-identical.
 Try a provider with a different WIT result that still lowers to the same core type, such as `s32` in place of `bool`.

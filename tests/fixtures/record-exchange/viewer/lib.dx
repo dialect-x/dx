@@ -1,0 +1,4 @@
+(library "viewer"
+  (depend shapes (path "../shapes"))
+  (target viewer (component "adapter.dx")
+    (world "example:shapes/client@1.0.0" (from shapes))))

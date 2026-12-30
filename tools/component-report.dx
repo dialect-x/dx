@@ -907,6 +907,17 @@
         ())
       (variant _ Ok (get snapshot component)))))
 
+; Inspect the parsed generated file so indentation cannot change the identity of a record.
+; Scalar adapters can still be refreshed from saved WIT while the source is changing.
+(fn has-record [(graph json/T)] bool/T
+  (match (json/field graph "types")
+    ((Some (Array items))
+      (array/any items (lambda [item]
+        (match (json/field item "kind")
+          ((Some (Object (:array {key "record"}))) true)
+          (_ false)))))
+    (_ false)))
+
 ; The v0.24.0 generator placed its comment before the package declaration.
 ; Accept only that line swap on builds and keep the explicit formatting check byte-exact.
 (fn same-contract [(actual text/T) (generated text/T)] bool/T
@@ -930,7 +941,7 @@
             :docs true :against (variant _ Some (pair/make destination contract))))
             (variant _ Ok (new provider-report/Reply true package))))
         (_ (raise "Invalid generated WIT contract input"))))
-    ((:array "--check-generated" world file destination)
+    ((:array (:as (:or "--check-generated" "--source-records") action) world file destination)
       (let/* [
         (invalid "Invalid generated WIT contract input")
         ([encoded rest] (try/option (text/split-once source "\u0000") :error invalid))
@@ -939,11 +950,15 @@
         ([_ version] (try/option (text/split-once member "@") :error invalid))
         (graph (try/result (json/read encoded) :map-error text/of))
         (info (try/result (wit/index (text/format package "@" version) graph)))
-        (_ (if (array/any (get info worlds) (lambda [name] (text/= name world)))
+        (binding (text/= action "--source-records"))
+        (selected (and (array/any (get info worlds) (lambda [name] (text/= name world)))
+          (or (! binding) (has-record graph))))
+        (_ (if selected
           (let generated (try/result (wit-contract/generate world file implementation))
             (if (same-contract contract generated) () (raise (text/format "Outdated WIT contract: " destination))))
           ()))]
-        (variant _ Ok (new provider-report/Reply true ""))))
+        (variant _ Ok (new provider-report/Reply true
+          (if (and selected binding) "generated" "")))))
     ((:array "--compare-plan" (:as (:or "text" "json") format))
       (let/* [
         (input (iter/of-array (text/split source "\n")))
@@ -972,11 +987,12 @@
               ((Some baseline) (world-report/compare baseline api structured))
               (_ (world-report/describe api structured)))))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array (:as (:or "--import-declarations" "--export-stubs" "--type-declarations") action) "wit" header world prefix)
+    ((:array (:as (:or "--import-declarations" "--export-stubs" "--type-declarations") action) "wit" header world prefix :rest options)
+      :when (match options ((:array) true) ((:array "generated") (text/= action "--type-declarations")) (_ false))
       (let/* [
         ({:graph} (try/result (read-index header world source)))
         (output (try/result (match action
-          ("--type-declarations" (wit/type-declarations graph world :prefix prefix))
+          ("--type-declarations" (wit/type-declarations graph world :prefix prefix :generated (> (array/length options) 0)))
           ("--export-stubs" (wit/export-stubs graph world :prefix prefix))
           (_ (wit/import-declarations graph world :prefix prefix)))))]
         (variant _ Ok (new provider-report/Reply true output))))
@@ -985,10 +1001,11 @@
         ({:graph} (try/result (read-index header world source)))
         (output (try/result (wit/export-adapters graph world implementation :prefix prefix)))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--adapters" "wit" header world entry implementation prefix)
+    ((:array "--adapters" "wit" header world entry implementation prefix :rest options)
+      :when (match options ((:or (:array) (:array "generated")) true) (_ false))
       (let/* [
         ({:graph} (try/result (read-index header world source)))
-        (rows (try/result (wit/adapters graph world entry implementation :prefix prefix)))]
+        (rows (try/result (wit/adapters graph world entry implementation :prefix prefix :generated (> (array/length options) 0))))]
         (variant _ Ok (new provider-report/Reply true
           (text/join (array/map rows (lambda [[name module]] (text/format name "\u0000" module "\u0000"))) "")))))
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)

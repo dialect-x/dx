@@ -278,6 +278,7 @@ Adding the Wasm entry points below leaves these results unchanged.
 Put the portable entry points in `wasm.dx` beside the future `adapter.dx`.
 The public function name pairs the WIT interface with its member.
 Use `root--NAME` for a function exported directly by the world.
+To pass an interval as a single value, [declare a record](../spec/components.md#generating-records) in the same interface as its functions.
 
 ```dx
 (import span)

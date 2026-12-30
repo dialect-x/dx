@@ -1,0 +1,14 @@
+(import std/equal)
+
+; Moves both corners along the horizontal axis.
+(export/fn bounds--move [(value bounds--box) (by i32/T)] bounds--box
+  (new bounds--box (shift (get value min) by) (shift (get value max) by)))
+
+; Describes a rectangle by its two corners.
+(export/struct bounds--box [(min bounds--point) (max bounds--point)])
+
+; Keeps the vertical coordinate at full precision.
+(export/struct bounds--point [(x i32/T) (y i64/T)] :derive [equal/Eq])
+
+(fn shift [(p bounds--point) (by i32/T)] bounds--point
+  (with p {x (+ (get p x) by)}))

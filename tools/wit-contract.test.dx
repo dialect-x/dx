@@ -95,7 +95,45 @@
     (rejected "(fn answer [] i32/T 42)" "1:1" "at least one")
     (rejected "(export/fn answer [] i32/T 42)" "1:12" "interface--function")
     (rejected "(export/fn root--bad_name [] i32/T 42)" "1:12" "interface--function")
-    (rejected "(export/struct Box [])" "1:1" "Only public functions")))
+    (rejected "(export/struct Box [])" "1:16" "interface--record")))
+
+(test "record fields keep their order and can refer to later public declarations"
+  (let/* [
+    (point "(struct geometry--point [(y i32/T) (x i32/T)] :derive [equal/Eq])\n(export geometry--point)\n")
+    (box (text/format "; Contains a list of points.\n"
+      "(export/struct geometry--box [(type (option/T text/T)) (items (array/T geometry--point))])\n"))
+    (call "(export/fn geometry--move [(v geometry--box)] (result/T geometry--point unit/T) (trap))\n")
+    (local "(struct private--point [(unused i32/T)])\n")
+    (expected (text/format "package example:layout@1.0.0;\n"
+      "\ninterface geometry {\n  move: func(v: box) -> result<point>;\n"
+      "  /// Contains a list of points.\n  record box { %type: option<string>, items: list<point> }\n"
+      "  record point { y: s32, x: s32 }\n}\n\nworld provider {\n  export geometry;\n}\n"))]
+    (and
+      (match (generate (text/format call box local point) :docs true) ((Ok s) (text/= s expected)) (_ false))
+      (match (generate (text/format point box call) :docs true) ((Ok s) (text/= s expected)) (_ false)))))
+
+(test "an interface cannot expose a private or foreign record through a nested type"
+  (let/* [
+    (item "(struct queue--item [(n i32/T)])\n")
+    (public (text/format "(export " item ")\n"))]
+    (and
+      (rejected (text/format item "(export/fn queue--pop []\n  queue--item (trap))") "3:3" "Unsupported WIT type")
+      (rejected (text/format public "(export/fn root--pop [] (option/T\n  queue--item) (trap))") "4:3" "same interface")
+      (rejected (text/format public "(export/struct view--row [(v\n  queue--item)])") "4:3" "same interface")
+      (rejected "(export/struct root--item [(n i32/T)])" "1:16" "interface--record")
+      (rejected public "1:1" "at least one public WIT function"))))
+
+(test "record errors point to the declaration or field before writing any WIT"
+  (let item "(export/struct queue--item [(n i32/T)])\n"
+    (and
+      (rejected (text/format item item) "2:16" "Duplicate WIT record")
+      (rejected (text/format item "(export/fn queue--item [] bool/T true)") "2:12" "already used")
+      (rejected "(export/struct queue--item [(n i32/T)\n  (n bool/T)])" "2:4" "Duplicate WIT field")
+      (rejected "(export/struct queue--item [\n  (n i32/T :mutable)])" "2:3" "immutable WIT field")
+      (rejected "(export/struct queue--item [\n  (not_valid i32/T)])" "2:4" "WIT field name")
+      (rejected "(export/struct queue--item [(x\n  unit/T)])" "2:3" "Unsupported WIT type")
+      (rejected "(export/struct (queue--item T) [(x T)])" "1:1" "non-generic")
+      (rejected "(export/struct queue--item [])" "1:16" "at least one WIT record field"))))
 
 (test "an unsupported signature names the offending source position"
   (and

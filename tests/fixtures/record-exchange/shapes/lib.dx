@@ -1,0 +1,4 @@
+(library "shapes"
+  (source "src")
+  (target geometry (component "src/server/adapter.dx")
+    (world "example:shapes/layout@1.0.0")))
