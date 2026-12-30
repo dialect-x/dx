@@ -230,6 +230,15 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.33.0
+
+Keep your existing manifests, locks and WIT files.
+Update the launcher and compiler together and restart any open sessions.
+The [market example](../../releases/v0.34.0.md) shares record and error types with the dX library and preserves its original WIT.
+When adopting [shared declarations](../spec/components.md#selecting-a-type-from-another-module), run `dx deps --wit --target NAME --check-contract --adapters` even if only a dX constructor changed.
+Review the WIT with `--print-contract` and use `--write-contract --adapters` to update the generated files together.
+Continue using `--write-adapters MODULE` for a handwritten WIT package.
+
 ## Upgrading from v0.32.0
 
 Update the launcher and compiler together and restart open sessions.

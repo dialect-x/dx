@@ -371,7 +371,7 @@ When another project already owns the WIT contract, start with its files and run
 
 ## Pass an existing dX record to Wasm
 
-The development checkout can [select a record from another module](../spec/components.md#selecting-a-type-from-another-module) with `export/type` in `wasm.dx`.
+With dX v0.34.0 or later, [select a record from another module](../spec/components.md#selecting-a-type-from-another-module) with `export/type` in `wasm.dx`.
 Use the type from `span.dx` directly when the two interfaces should share the same fields.
 Start in an empty directory for this variation.
 

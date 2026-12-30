@@ -83,7 +83,7 @@ For example, `dx deps --wit --candidate proposed.lock --target check --check-ada
 dX checks the generated files first and stops on stale bindings.
 This combination applies to the client's own target and never writes adapters.
 Preview the source with `--type-declarations`, `--import-declarations`, `--export-adapters MODULE` or `--export-stubs`.
-For a [generated provider](#generating-wit-from-dx), the development checkout also accepts `--print-contract`, `--print-contract --docs`, `--check-contract` and `--check-contract --adapters`.
+For a [generated provider](#generating-wit-from-dx), dX v0.34.0 or later also accepts `--print-contract`, `--print-contract --docs`, `--check-contract` and `--check-contract --adapters`.
 [Accept the lock](dependencies.md#preparing-a-candidate-lock) before writing adapters or a new contract.
 
 With dX v0.32.0 or later, [export the proposed package](#exporting-a-wit-package) to a new directory for another tool.
@@ -292,7 +292,7 @@ Only `--write-contract` changes WIT files.
 It creates the directory when needed, prints the path of a changed file and leaves an identical file untouched.
 It refuses to replace a symlink or a file without the generated marker.
 
-In the development checkout, add `--adapters` to write or check the WIT and all required adapter modules together.
+With dX v0.34.0 or later, add `--adapters` to write or check the WIT and all required adapter modules together.
 
 ```sh
 dx deps --wit --target provider --write-contract --adapters
@@ -386,7 +386,7 @@ The [command test](../../tests/commands/component-contract.sh) swaps two impleme
 
 ### Generating type aliases
 
-Name a portable value with `export/type` in `wasm.dx`.
+With dX v0.34.0 or later, name a portable value with `export/type` in `wasm.dx`.
 The following example names each stop once and uses it in a route and a function result.
 
 ```dx
@@ -584,7 +584,7 @@ interface rate {
 }
 ```
 
-In the development checkout a provider can also use its existing ASCII PascalCase constructors.
+With dX v0.34.0 or later, a provider can also use its existing ASCII PascalCase constructors.
 This works for a declaration in `wasm.dx` and for an [enum selected from another module](#selecting-a-type-from-another-module).
 For example, `Pixels`, `HTTPError` and `BadUTF8` become `pixels`, `http-error` and `bad-utf8`.
 A capital starts a word after a lowercase letter or digit and the final capital in a run starts a word when followed by a lowercase letter.

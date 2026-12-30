@@ -221,7 +221,9 @@ Use `export/type` in `wasm.dx` to [name a portable value](docs/spec/components.m
 Use [the constructors already in the library](docs/spec/components.md#generating-enums-and-variants) in a provider and keep WIT case names stable for clients.
 The [market](docs/guide/shared-types.md) shares its dX price and error declarations while an existing client runs with the previous provider, the new one and a Rust implementation.
 Use [`--write-contract --adapters`](docs/spec/components.md#generating-wit-from-dx) to update the WIT and dX bindings together or `--check-contract --adapters` to verify both.
-Next, try a pinned package with two WIT worlds on a clean machine and compare a client across independent providers.
+The [release examples](releases/v0.34.0.md) change the Market provider without rebuilding the client and add a record to the Limits component.
+When [upgrading from v0.33.0](docs/guide/installation.md#upgrading-from-v0330), check both generated outputs after changing the model.
+Next, verify the [installed upgrade](docs/spec/self-checks.md#release-checks) on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 [Review an update](releases/v0.33.0.md) to a working project with the [v0.33.0 release](https://github.com/dialect-x/dx/releases/tag/v0.33.0).
 Keep the proposed `lib.dx` and its optional `dx.lock` in a [separate directory](docs/spec/dependencies.md#keeping-the-current-project-usable).

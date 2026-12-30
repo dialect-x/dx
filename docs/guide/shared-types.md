@@ -22,7 +22,7 @@ The caller keeps the seller's name without putting it in the component contract.
 
 ## Use the same price in two interfaces
 
-In the development checkout the [price module](../../app/market/price.dx) owns both `Price` and the `Problem` returned for a bad quote.
+From v0.34.0 onward, the [price module](../../app/market/price.dx) owns both `Price` and the `Problem` returned for a bad quote.
 The buyer keeps a `price/Price` inside each offer.
 The [component entry points](../../app/market/wasm.dx) select those same types for the Wasm contract.
 
