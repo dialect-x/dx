@@ -661,6 +661,7 @@ Both public download routes matched and the public compiler reproduced the toolc
 ## v0.36.0 release milestone
 
 [Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45).
+[Retry a failed order check](../../releases/v0.36.0.md) without publishing another change.
 Copy one editable service, check it in memory and serve clients with a fixed number of connections and a deadline for each exchange.
 
 - Enforce independent TCP connect and listen grants on Linux amd64, Linux ARM64 and Apple Silicon macOS.

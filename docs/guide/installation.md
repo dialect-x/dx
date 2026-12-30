@@ -113,7 +113,7 @@ With dX v0.30.0 or later, `dx example shipping demo` copies a [shipping client, 
 
 With dX v0.32.0 or later, use `dx example market demo` to [share one price between two interfaces](shared-types.md).
 
-With a current checkout, use `dx example service relay` to [publish a file change and acknowledge it from a worker](rpc.md#relay-file-changes-to-local-workers).
+With v0.36.0 or later, use `dx example service relay` to [publish a file change and acknowledge it from a worker](rpc.md#relay-file-changes-to-local-workers).
 Run `dx test` in `relay` to check the client, queues and HTTP router without opening a port.
 
 To modify a filter, run `dx example csv-json reports` from the parent directory.
@@ -232,6 +232,19 @@ Use the archive digest saved when you accepted the build.
 You can also look up the archive digest in the third column of the [download records](../../releases/downloads.txt).
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
+
+## Upgrading from v0.35.0
+
+Update the launcher, compiler and standard library together and restart open sessions.
+Rebuild existing checkout runners with `bash tools/build-host.sh` before using [timed capture](../../.claude/skills/dx/references/commands/processes.md#limiting-a-childs-lifetime).
+Refresh a native test host with `tools/test-host.sh --refresh` on Linux amd64.
+Rebuild native commands that need the new host.
+For a standalone module that imports `std/process`, implement [`dx_process_v1.capture-with-timeout`](../spec/launcher.md#timed-process-capture) with five i32 arguments and one i32 result.
+Other command builds retain only the operations they use.
+
+Copy [the service example](../../releases/v0.36.0.md) into a new directory before merging local edits.
+Keep the port and executable grants explicit.
+A listener grant never authorizes a connection.
 
 ## Upgrading from v0.34.0
 
@@ -407,7 +420,7 @@ On Apple Silicon macOS and Linux ARM64, [provider composition](../spec/providers
 The same builds support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
 With the same tools, dX v0.16.0 and later can [run and measure child processes](cli.md#run-a-child-process) on both platforms.
 Interactive children require Linux.
-For [loopback TCP](rpc.md#connect-over-tcp) on ARM64, use a current checkout with the same SDK.
+For [loopback TCP](rpc.md#connect-over-tcp) on ARM64, use v0.36.0 or later with the same SDK.
 The [archive built from this checkout](#manual-installation) contains no JavaScript files.
 Keep the bundled compiler and tools together.
 An explicit compiler must support the requested command and its protocol.

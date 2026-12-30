@@ -225,6 +225,8 @@ The [v0.36.0 milestone](docs/spec/milestones.md#v0360-release-milestone) brings 
 Copy the [editable service](docs/guide/rpc.md#relay-file-changes-to-local-workers) with `dx example service relay`.
 Run `dx test` in the copy before trying a slow subscriber over HTTP.
 [Check a change](docs/guide/rpc.md#run-a-check-before-acknowledging) with an explicit executable and keep the same delivery queued while fixing a failing test.
+[Try the order example](releases/v0.36.0.md) with separate port grants.
+When [upgrading from v0.35.0](docs/guide/installation.md#upgrading-from-v0350), refresh installed runners and add the new capture import to standalone module hosts.
 Next, check the [installed upgrade](docs/spec/self-checks.md#release-checks) from v0.35.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 [Update a project](releases/v0.35.0.md) while the current build remains usable in [v0.35.0](https://github.com/dialect-x/dx/releases/tag/v0.35.0).

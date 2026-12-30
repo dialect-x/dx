@@ -144,7 +144,7 @@ The script sees that directory at `.` and can combine the grant with `--env`, `-
 Use the same tools to [run a child or capture its output](cli.md#run-a-child-process) with `--allow-run`.
 On ARM64 this requires v0.16.0 or later.
 Interactive children require Linux.
-With a current checkout, use the same SDK for [TCP grants](rpc.md#connect-over-tcp) on all three platforms.
+With v0.36.0 or later, use the same SDK for [TCP grants](rpc.md#connect-over-tcp) on all three platforms.
 The embedded runner does not support stack switching.
 
 On Apple Silicon and Linux ARM64, run `bash tools/build-host.sh` once in a checkout or an unpacked toolchain to [reuse the script runners](../spec/launcher.md#installed-script-grants).

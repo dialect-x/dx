@@ -106,6 +106,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.35.0.
+[Retry a failed check](releases/v0.36.0.md) on an editable service with independent test and lint workers.
 [Preview and install a dependency update](releases/v0.35.0.md) while keeping the original files available for comparison.
 [Use a dX record in Wasm](releases/v0.34.0.md) and swap the provider without recompiling the client.
 [Review a package update](releases/v0.33.0.md) while the active project continues using its original dependencies.
@@ -129,7 +130,7 @@ This build cannot execute Wasm stack switching.
 [Native packaging](docs/guide/scripts.md#native-build-tools) and directory grants for source scripts work on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
 With v0.16.0 or later, you can [run and capture child processes](docs/guide/cli.md#run-a-child-process) on all three platforms.
 Interactive children require Linux.
-With a current checkout you can [serve and call a loopback service](docs/guide/rpc.md#connect-over-tcp) on all three platforms.
+With v0.36.0 or later you can [serve and call a loopback service](docs/guide/rpc.md#connect-over-tcp) on all three platforms.
 Restricted Wasm commands require Linux x86-64.
 Run these commands from the repository root.
 

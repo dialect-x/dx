@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 The embedded command host supports [bounded TCP exchanges](../standard-library/tcp.md) through `std/tcp` on Linux amd64, Linux ARM64 and Apple Silicon macOS.
-On ARM64 use a current checkout with the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
+On ARM64 use v0.36.0 or later with the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
 The [server](../../../../../app/serve.dx) and [client](../../../../../app/request.dx) use the [JSON-RPC codec](../standard-library/jsonrpc.md).
 Each peer sends one document and closes its write side.
 Start the server in one terminal and run the client in another after the readiness message.
@@ -98,7 +98,7 @@ In particular, `--allow-run /bin/sh` permits arbitrary shell commands.
 When building with `--format native`, the allowed paths are embedded in the binary and apply on the recipient's machine.
 
 The embedded host runs and captures processes on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
-On ARM64, use a current checkout with the [Wasmtime C SDK](../../../../../docs/guide/scripts.md#native-build-tools).
+On ARM64, use v0.16.0 or later with the [Wasmtime C SDK](../../../../../docs/guide/scripts.md#native-build-tools).
 Even a denied call needs the embedded host.
 Standalone modules using `std/process` retain all six `dx_process_v1` imports and export `dx_process_memory`.
 Runnable commands keep only the functions they call.
@@ -170,7 +170,7 @@ Each length is an unsigned little-endian four-byte count followed by that stream
 
 ## Limiting a child's lifetime
 
-Use `process/capture-with-timeout` with the five arguments of `process/capture-streams` and a positive timeout in milliseconds.
+In v0.36.0 or later, use `process/capture-with-timeout` with the five arguments of `process/capture-streams` and a positive timeout in milliseconds.
 The same `--allow-run` grant suffices on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 A checkout with old native runners needs `bash tools/build-host.sh` after updating.
 

@@ -74,7 +74,7 @@ Transport byte limits apply separately.
 
 The [JSON-RPC server](../../app/serve.dx) handles the same messages over TCP.
 Use the [native build tools](scripts.md#native-build-tools) on Linux amd64, Linux ARM64 or Apple Silicon macOS.
-On ARM64 use a current checkout.
+On ARM64 use v0.36.0 or later.
 Start the server in one terminal.
 
 ```sh
@@ -159,8 +159,8 @@ curl --json '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' http:/
 
 ## Relay file changes to local workers
 
-Use `dx example service` with a current checkout to copy an editable change feed, client and tests.
-Start in a new directory with the checkout on `PATH`.
+Use `dx example service` with v0.36.0 or later to copy an editable change feed, client and tests.
+Start in a new directory with the dX command on `PATH`.
 Only trusted local clients should have access to this port.
 The feed stores labels in memory and never opens the named files.
 
