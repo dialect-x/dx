@@ -194,8 +194,8 @@ linux-amd64 eval-terminal bash tests/eval-terminal.sh
 linux-amd64 check-session node tests/build-session.mjs --compiler @compiler --native-check
 linux-amd64 test-host node tests/test-host.mjs @timings
 native component-host node tests/component-host.mjs
-linux-amd64 tcp node tests/tcp.mjs
-linux-amd64 listener node tests/listener.mjs
+native tcp node tests/tcp.mjs
+native listener node tests/listener.mjs
 native process-host bash tests/process-host.sh
 linux-amd64 capabilities bash tests/capabilities.sh
 all packaging script tests/commands/packaging.sh --native

@@ -61,7 +61,7 @@ For `read` and `reply`, code −6 reports a disconnected peer.
 The host maps ECONNRESET, EPIPE, ENOTCONN and ECONNABORTED to this code.
 An orderly EOF still returns zero from `read`.
 Other OS failures return `-256 - errno`.
-On Linux amd64 run `tests/commands.sh --native tcp listener` to exercise the library and direct host calls.
+Run `tests/commands.sh --native tcp listener` to exercise the library and direct host calls.
 
 ## Child processes
 

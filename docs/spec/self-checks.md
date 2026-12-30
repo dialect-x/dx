@@ -31,6 +31,8 @@ Use `--jobs 1` for a serial command run or `--list` to see the available groups.
 On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
 On Linux ARM64 and Apple Silicon, run `tests/commands.sh --native --compiler FILE.wasm clock process-host` with the [native build tools](../guide/scripts.md#native-build-tools).
 The Linux ARM64 job and the manual Apple Silicon rehearsal run both groups after installing the SDK.
+Use `tests/commands.sh --native --compiler FILE.wasm tcp listener` to check [loopback grants, framing and peer recovery](network.md#loopback-tcp).
+The release workflow builds the script runners and runs these groups on ARM64 as well as Linux amd64.
 Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
 
 Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and command suites with a clean rebuild.

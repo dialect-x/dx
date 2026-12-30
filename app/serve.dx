@@ -26,8 +26,16 @@
     ((Transport (Disconnected)) "peer disconnected")
     ((Transport (Host n)) (text/format "TCP error " n))))
 
+; Reports a failed peer after its connection has closed and before the next accept.
+(export/fn report-peer [(error tcp/Error) (_ i32/T)] unit/T
+  (cli/eprintln (match error
+    ((Timeout) "peer timed out")
+    ((Disconnected) "peer disconnected")
+    (_ (trap)))))
+
 (fn serve [(port i32/T) (count i32/T) (timeout i32/T)] unit/T
   (match (tcp/serve-loopback port respond count timeout
+    :on-peer-error report-peer
     :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
     ((Ok _) ())
     ((Err error) (do (cli/eprintln (describe port error)) (cli/exit 1)))))
@@ -37,7 +45,7 @@
   (cli/parse-as name summary
     (command/combine3
       (command/required-integer "port" "Server port." :min 1 :max 65535)
-      (command/integer-or "count" 1 "n" "N" :min 1 :max 1024 :help "Number of requests to serve.")
+      (command/integer-or "count" 1 "n" "N" :min 1 :max 1024 :help "Number of connections to accept, including failed peers.")
       (command/integer-or "timeout" 10000 "t" "MS" :min 1 :max 30000 :help "Budget per accept and per exchange.")
       start-server)))
 

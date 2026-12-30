@@ -42,6 +42,7 @@ The callback receives a `tcp/Error` of `Timeout` or `Disconnected` and the numbe
 It runs after closing the failed peer and only when at least one slot remains.
 The next peer gets fresh state and a fresh deadline.
 The failed connection consumes its slot and its handler is never retried.
+The [JSON-RPC](../../../../../app/serve.dx) and [HTTP](../../../../../app/http-server.dx) commands both report that peer failure on stderr.
 A final peer failure, a timeout during accept or an error from the handler still ends the call.
 Even if the handler returns a `tcp/Error` of its own, that value stays inside `Handler`.
 

@@ -13,8 +13,10 @@ The [server](../../app/serve.dx) accepts a bounded number of requests in sequenc
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 An accept failure ends the listener.
 A timed-out or disconnected peer spends its slot and can yield to the next peer when the application opts in.
+The JSON-RPC and HTTP servers both report the failure on stderr and continue if a slot remains.
+A timeout on the last connection or a handler error ends the call.
 The [release project](../../tests/release-project.sh) tests a native HTTP server, a script client and listener timeouts on all three platforms.
-On Linux amd64 run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
+Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
 ## HTTP message framing
 

@@ -26,6 +26,7 @@ On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](do
 The same hosts support [loopback clients and servers](docs/spec/network.md#loopback-tcp) with independent grants for each direction.
 Use [`http/exchange`](.claude/skills/dx/references/standard-library/http.md#http-responses) with a loopback client or an in-memory transport to handle a single HTTP request and response.
 Copy the [change feed](docs/guide/rpc.md#relay-file-changes-to-local-workers) with `dx example service relay` to try acknowledged deliveries and cancellation.
+The [JSON-RPC and HTTP servers](docs/guide/rpc.md#connect-over-tcp) keep accepting connections after a peer timeout or disconnect while slots remain.
 On ARM64, native builds and [provider composition](docs/spec/providers.md#composing-a-guest) require v0.15.0 or a current checkout.
 With that SDK, v0.16.0 and later can [run, capture and measure child processes](docs/guide/cli.md#run-a-child-process) on Linux ARM64 and Apple Silicon macOS.
 Run `bash tools/build-host.sh` on either ARM64 system to [reuse the embedded runner](docs/guide/scripts.md#native-build-tools) across invocations.
@@ -219,7 +220,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.36.0 milestone](docs/spec/milestones.md#v0360-release-milestone) brings a bounded loopback service and client to every native host.
-Next, run the same [HTTP and JSON-RPC servers](docs/guide/rpc.md#connect-over-tcp) on Linux amd64, Linux ARM64 and Apple Silicon macOS with separate connect and listen grants.
+Copy the [editable service](docs/guide/rpc.md#relay-file-changes-to-local-workers) with `dx example service relay`.
+Run `dx test` in the copy before trying a slow subscriber over HTTP.
+Next, check the [installed upgrade](docs/spec/self-checks.md#release-checks) from v0.35.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 [Update a project](releases/v0.35.0.md) while the current build remains usable in [v0.35.0](https://github.com/dialect-x/dx/releases/tag/v0.35.0).
 Use `dx fetch --prepare-update DIR --pin NAME COMMIT` to [propose a revision](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) while the project keeps its working manifest and lock.

@@ -88,6 +88,10 @@ When the server prints `listening on 127.0.0.1:9000`, run the [client](../../app
 ```
 
 The client prints `hello` and the server exits after one request.
+Use `--count 2` on the server to allow a second connection.
+A client that times out or disconnects mid-request uses one slot.
+When another slot remains the server reports the failure on stderr and accepts a new request with a fresh deadline.
+A timeout while waiting for a connection still stops the server.
 Use `--count 3` after the server’s port to serve three connections in sequence.
 The flags before the source name grant separate permissions to listen and connect.
 The port after the source name tells the application which endpoint to use.

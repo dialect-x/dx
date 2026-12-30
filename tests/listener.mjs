@@ -189,6 +189,13 @@ try {
   assert.deepEqual(JSON.parse(await exchange(port, patch)), patched)
   await native.finish()
 
+  // A partial document spends one connection without contaminating the next request.
+  const resumed = start(service, [port, '--count', '2', '--timeout', '750'])
+  await resumed.ready(ready)
+  assert.equal((await exchange(port, '{"jsonrpc":', false)).length, 0)
+  assert.deepEqual(JSON.parse(await exchange(port, query)), spans)
+  await resumed.finish(0, 'peer timed out\n')
+
   // Replay identical bytes without a socket grant before starting the listener's accept timer.
   function rpcPost(message) {
     const bytes = Buffer.from(message)
