@@ -43,6 +43,35 @@
     (base (path/resolve (get (get graph root) directory) (get edge directory)))]
     (variant _ Ok (package-info graph (lookup (get graph directories) base)))))
 
+; Follow only verified edges within the selected repository revision.
+; A path through a different origin cannot reconnect two parts of the tree.
+(fn visit-tree [(graph Graph) (origin lock/Entry) (todo (list/T text/T)) (found (map/T text/T lock/Snapshot))] unit/T
+  (match todo
+    ((Empty) ())
+    ((Link name rest)
+      (let next (if (map/contains found name) rest
+        (let owner (lookup (get graph names) name)
+          (match (snapshot graph (get owner directory))
+            ((Some item)
+              (let entry (get item entry)
+                (if (and (text/= (get origin repository) (get entry repository))
+                  (text/= (get origin commit) (get entry commit)))
+                  (do
+                    (map/put found name item)
+                    (array/fold (map/values-unsorted (get entry dependencies)) rest
+                      (lambda [pending child] (list/prepend child pending))))
+                  rest)))
+            ((None) rest))))
+        (visit-tree graph origin next found)))))
+
+; Returns the selected Git package and its reachable siblings in library name order.
+(export/fn package-tree [(graph Graph) (root lock/Snapshot)] (array/T lock/Snapshot)
+  (let/* [
+    (found ((map/create text/T lock/Snapshot)))
+    (name (get (get root manifest) name))
+    (_ (visit-tree graph (get root entry) (list/prepend name (list/empty)) found))]
+    (array/map (map/entries found) (lambda [[_ item]] item))))
+
 ; Returns the root manifest with resolved Git dependency directories.
 (export/fn root-manifest [(graph Graph)] manifest/T
   (get (get graph root) manifest))

@@ -261,6 +261,7 @@ Both forms contact Git unless you select an offline operation.
 Use `./dx fetch --compiler dx.wasm [--workspace DIR]` before the remaining options to choose a compiler.
 On a development checkout, [unpack one pin](../../../../../docs/spec/dependencies.md#unpacking-one-dependency) with `./dx fetch --locked --unpack NICKNAME DEST [DIR]`.
 Select its direct Git nickname to copy all its locked files, including `share/`, without its dependencies or a digest directory.
+Use [`--locked --unpack-tree NICKNAME DEST`](../../../../../docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) to keep the original repository paths and include reachable siblings at the selected revision.
 [Preview](../../../../../docs/spec/dependencies.md#planning-a-snapshot-transfer) with `./dx fetch --locked --plan [DIR ...]` and [export](../../../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) with `./dx fetch --locked --export SNAPSHOTS [DIR ...]`.
 A current checkout verifies every selected project separately and copies shared snapshots once.
 Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.

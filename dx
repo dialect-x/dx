@@ -2302,7 +2302,7 @@ dependencies() {
     exit
   fi
   local -a report_options=() restore_from=()
-  local baseline= candidate= observations= export_to= unpack= fetch_input= input_flag=
+  local baseline= candidate= observations= export_to= unpack= unpack_mode= fetch_input= input_flag=
   query=deps
   if [[ $mode == fetch ]]; then
     query=fetch
@@ -2322,9 +2322,10 @@ dependencies() {
             restore_from+=("$root")
             shift 2
           done
-        elif [[ ${1-} == --unpack ]]; then
+        elif [[ ${1-} == --unpack || ${1-} == --unpack-tree ]]; then
           [[ ( $# == 3 || $# == 4 ) && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
           query=fetch-export
+          unpack_mode=$1
           unpack=$2
           export_to=$3
           shift 3

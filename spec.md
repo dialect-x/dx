@@ -223,7 +223,8 @@ Use [`dx fetch --locked --unpack NICKNAME DEST`](docs/spec/dependencies.md#unpac
 [Build a native host](docs/guide/typed-errors.md#serve-the-same-client-from-c) from the pinned WIT generator and the five runtime files in the same snapshot.
 [Review added files at the same commit](docs/spec/dependencies.md#reviewing-new-files-at-the-same-commit) with `dx fetch --print-lock` while keeping the accepted lock in place.
 The [installed upgrade](docs/spec/self-checks.md#release-checks) checks the new digest's waiting period, a header edit and an offline build with the accepted header.
-Next, restore a package and its sibling dependencies in the original layout for an offline host build.
+Use [`--locked --unpack-tree`](docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) to keep sibling paths intact in a new directory.
+Next, build and run a guest with SQLite and memory mapping from one such package tree.
 
 The [v0.30.0 release](releases/v0.30.0.md) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.

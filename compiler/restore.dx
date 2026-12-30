@@ -79,7 +79,9 @@
     (new Plan copies report)))
 
 ; Stages the UTF-8 bytes retained by lock verification without reopening any source files.
-(export/fn stage [(dir text/T) (cache text/T) (snapshot lock/Snapshot)] (result/T unit/T text/T)
+; A shared path table lets overlapping inventories publish the same bytes exactly once.
+(export/fn stage [(dir text/T) (cache text/T) (snapshot lock/Snapshot)
+  (paths (option/T (map/T text/T text/T)) :default (variant _ None))] (result/T unit/T text/T)
   (let/* [
     (base (path/join cache (get (get snapshot entry) digest)))
     (parents ((set/create text/T)))]
@@ -87,5 +89,14 @@
       (let/* [
         (key (path/join base file))
         (source (match (map/get (get snapshot sources) key) ((Some value) value) (_ (trap))))
+        (target (if (text/= dir ".") file (path/join dir file)))
+        (_ (match paths
+          ((Some seen)
+            (match (map/get seen target)
+              ((Some earlier)
+                (if (text/= source earlier) (return (variant _ Ok ()))
+                  (raise (text/format "Conflicting package contents for " target))))
+              ((None) (map/put seen target source))))
+          ((None) ())))
         (bytes (try/result (utf8/encode source) :map-error (lambda [_] (text/format "Invalid Unicode in " key))))]
-        (git-blob/stage-file (path/join dir file) bytes parents))))))
+        (git-blob/stage-file target bytes parents))))))

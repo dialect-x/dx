@@ -632,6 +632,20 @@ cmp ../cold-batches "$work/trace-bin/batches"
 printf 'job\n' | cmp - "$work/trace-bin/cleanup"
 cmp ../subdirectory.lock dx.lock
 mv "$repos/monorepo" ../offline-monorepo
+# Keep the original sibling paths and omit aliases of the same package.
+check 0 fetch --workspace .. --locked --unpack-tree caller '../client tree'
+printf 'client %s\nevents %s\n' "$revision" "$revision" | cmp - ../out
+for name in client events; do
+  diff -r "../offline-monorepo/pkg/$name" "../client tree/pkg/$name"
+done
+[[ ! -e '../client tree/lib.dx' && ! -e '../client tree/pkg/unused' ]] || exit 1
+check 0 check --workspace '../client tree' '../client tree/pkg/client/api.dx'
+check 0 fetch --locked --unpack-tree again ../leaf
+printf 'events %s\n' "$revision" | cmp - ../out
+[[ ! -e ../leaf/pkg/client ]] || exit 1
+diff -r ../leaf/pkg/events ../offline-monorepo/pkg/events
+check 1 fetch --locked --unpack-tree direct ../leaf
+cmp dx.lock ../subdirectory.lock
 check 0 run "$entry"
 printf '42\n' | cmp - ../out
 check 0 deps --json
@@ -782,3 +796,41 @@ mv "$work/trace-bin/cleanup" ../small-cleanup
 PATH="$work/trace-bin:$PATH" check 0 fetch --locked
 printf 'snapshot\nnames.csv\njob\n' | cmp - "$work/trace-bin/cleanup"
 cmp dx.lock ../sized.lock
+
+# A repository root and one nested library both select the nested dX files.
+mkdir -p "$repos/nested/child/share" "$work/root-app"
+printf '%s\n' '(library "child" (expose api))' >"$repos/nested/child/lib.dx"
+printf '%s\n' '(export/fn answer [] i32/T 42) ; Returns the answer.' >"$repos/nested/child/api.dx"
+printf 'child only\n' >"$repos/nested/child/share/input"
+nested=$(snapshot nested '(depend alias (path "child"))' '(import alias/api) (export/fn value [] i32/T (api/answer))')
+cd "$work/root-app"
+printf '(library "app" %s)\n' "$(depend group ../repos/nested "$nested")" >lib.dx
+check 0 fetch
+check 0 fetch --locked --unpack-tree group ../nested-tree
+printf 'child %s\nnested %s\n' "$nested" "$nested" | cmp - ../out
+diff -r ../nested-tree/child "$repos/nested/child"
+cmp ../nested-tree/api.dx "$repos/nested/api.dx"
+cmp ../nested-tree/lib.dx "$repos/nested/lib.dx"
+[[ ! -e ../nested-tree/.git ]] || exit 1
+
+# Pair a verified nested inventory with a different verified copy of its file in the outer package.
+cp lib.dx ../nested-original.dx
+cp dx.lock ../nested-original.lock
+printf '%s\n' '(export/fn answer [] i32/T 43) ; Returns the updated answer.' >"$repos/nested/child/api.dx"
+fixture_git -C "$repos/nested" commit -qam 'Change only the child'
+later=$(fixture_git -C "$repos/nested" rev-parse HEAD)
+printf '(library "app" %s)\n' "$(depend group ../repos/nested "$later")" >lib.dx
+check 0 fetch
+child_digest() {
+  awk -F '"' '/"child": \{/ { child=1 } child && /"digest":/ { print $4; exit }' "$1"
+}
+original=$(child_digest ../nested-original.lock)
+changed=$(child_digest dx.lock)
+[[ -n $original && -n $changed && $original != "$changed" ]] || exit 1
+cp ../nested-original.dx lib.dx
+sed "s/$original/$changed/" ../nested-original.lock >dx.lock
+check 0 deps --json
+check 1 fetch --locked --unpack-tree group ../ambiguous
+grep -Fxq 'Conflicting package contents for child/api.dx' ../err
+[[ ! -s ../out && ! -e ../ambiguous ]] || exit 1
+if compgen -G '../.dx-export-*'; then exit 1; fi

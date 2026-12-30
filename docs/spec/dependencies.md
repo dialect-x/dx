@@ -431,6 +431,33 @@ The extracted `lib.dx` retains its original dependency declarations.
 For a package with dependencies, the copy alone may be insufficient for a build.
 Use [snapshot export](#exporting-reviewed-snapshots) and [offline restore](#restoring-snapshots-without-git) to transfer a complete project's dependencies.
 
+### Unpacking a package with its siblings
+
+Use `dx fetch --locked --unpack-tree NICKNAME DEST [DIR]` when the selected library needs other packages in its repository.
+This keeps paths relative to the repository root.
+For example, suppose `app/lib.dx` calls its dependency `caller` and selects `pkg/client`.
+That client imports `pkg/events` through `(depend data (path "../events"))`.
+
+```sh
+dx fetch --locked --unpack-tree caller source app
+dx check --workspace source source/pkg/client/api.dx
+```
+
+The new directory contains `source/pkg/client/lib.dx` and `source/pkg/events/lib.dx` with their locked files.
+The relative path in the client still works.
+[Unpacking just one](#unpacking-one-dependency) with `--unpack caller source` would put the client's manifest at `source/lib.dx` and leave out the events package.
+
+Both forms verify the entire project offline before copying.
+The tree starts at one direct Git dependency and follows dependency edges as long as the repository and commit match the starting pin.
+It visits a shared package once and leaves out unrelated packages even at that revision.
+It reports each included library name and commit in name order.
+When two inventories list the same path, dX writes identical contents once and rejects conflicting contents before publishing the destination.
+
+The tree contains only listed files.
+It has no Git metadata, project lock or compiled dependencies.
+A Git edge to another repository or commit still needs a separate resolution.
+Use a [snapshot transfer](#exporting-reviewed-snapshots) to reproduce the complete locked project.
+
 ### Exporting reviewed snapshots
 
 Use `dx fetch --locked --export SNAPSHOTS [--since-lock FILE] [DIR ...]` to [move selected packages to another project](../guide/package-updates.md#restore-from-another-project) offline.

@@ -81,6 +81,47 @@
             (_ false)))))
     (_ false)))
 
+(test "a package tree follows both sides of a diamond once and excludes unrelated roots"
+  (let/* [
+    (pin "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    (root (text/format "(library \"app\" (depend first (git \"../repo\" \"" pin "\" \"top\"))"
+      " (depend other (git \"../repo\" \"" pin "\" \"extra\")))"))
+    (doc (new lock/Document 2 (map/create) (map/create)))
+    (sources ((map/create text/T text/T)))
+    (add (lambda [(name text/T) (deps (array/T text/T))] unit/T
+      (let/* [
+        (edges ((map/create text/T text/T)))
+        (items (array/map deps (lambda [child]
+          (do (map/put edges child child) (text/format " (depend " child " (path \"../" child "\"))")))))
+        (body (text/format "(library \"" name "\"" (text/join items "") ")"))
+        (files (array/literal text/T "lib.dx"))
+        (digest (match (lock/inventory "stage" files (lambda [_] (variant _ Ok body)) :directory name)
+          ((Ok inventory) (get inventory digest))
+          (_ (trap))))]
+        (do
+          (map/put sources (text/format "app/_build/dx-deps/" digest "/lib.dx") body)
+          (map/put (get doc libraries) name (new lock/Entry "../repo" pin digest files edges (variant _ Some name)))))))
+    (_ (map/put sources "app/lib.dx" root))
+    (_ (map/put (get doc roots) "first" "top"))
+    (_ (map/put (get doc roots) "other" "extra"))
+    (_ (add "top" (array/literal text/T "right" "left")))
+    (_ (add "left" (array/literal text/T "base")))
+    (_ (add "right" (array/literal text/T "base")))
+    (_ (add "base" (array/literal text/T)))
+    (_ (add "extra" (array/literal text/T)))
+    (lockfile (match (json/write doc) ((Ok data) data) (_ (trap))))
+    (graph (library/resolve "app" (lambda [file]
+      (match (map/get sources file) ((Some body) (variant _ Ok body)) (_ (raise file)))) (variant _ Some lockfile)))]
+    (match graph
+      ((Ok g)
+        (match (library/direct-package g "first")
+          ((Ok {snapshot (Some top)})
+            (match (array/map (library/package-tree g top) (lambda [pkg] (get (get pkg manifest) name)))
+              ((:array "base" "left" "right" "top") true)
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
 (test "snapshot transfers count shared contents once and keep each repository pin"
   (let/* [
     (one (match (editable "../lib" "") ((Ok graph) graph) (_ (trap))))

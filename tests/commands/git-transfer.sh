@@ -76,6 +76,15 @@ check 1 fetch --workspace . --locked --export ../refused . "$second"
 check 0 fetch --workspace .. --locked --unpack r '../one package' "$second"
 printf 'reader %s\n' "$revision" | cmp - ../out
 diff -r '../one package' ../delta/*
+# The reader depends on a different repository, which stays out of its tree.
+check 0 fetch --locked --unpack-tree r '../one tree' "$second"
+printf 'reader %s\n' "$revision" | cmp - ../out
+diff -r '../one package' '../one tree'
+check 2 fetch --unpack-tree r ../refused
+check 2 fetch --locked --unpack-tree r
+check 2 fetch --locked --unpack-tree r ../refused . "$second"
+check 1 fetch --locked --unpack-tree shared ../refused
+[[ ! -e ../refused ]] || exit 1
 echo changed > '../one package/api.dx'
 for path in ../delta/*; do diff -r "$path" "$second/$cache/${path##*/}"; done
 check 1 fetch --locked --unpack r '../one package'
@@ -160,6 +169,9 @@ reject() {
   grep -Fq "$1" ../err
   [[ ! -s ../out && ! -e ../refused ]]
   # A single dependency export still verifies the other packages and their grants.
+  check 1 fetch --locked --unpack-tree r ../refused "$second"
+  grep -Fq "$1" ../err
+  [[ ! -s ../out && ! -e ../refused ]] || exit 1
   check 1 fetch --locked --unpack r ../refused "$second"
   grep -Fq "$1" ../err
   [[ ! -s ../out && ! -e ../refused ]] || exit 1

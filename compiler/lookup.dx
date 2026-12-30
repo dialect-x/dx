@@ -1649,7 +1649,7 @@
     ((:as (:array "--sources" :rest _) options)
       :when (match query ((FetchOffline) true) (_ false))
       (batch entry owner query (array/literal text/T) :fetch-options options))
-    ((:as (:array (:or "--plan" "--since-lock" "--projects" "--workspace" "--unpack") :rest _) options)
+    ((:as (:array (:or "--plan" "--since-lock" "--projects" "--workspace" "--unpack" "--unpack-tree") :rest _) options)
       :when (match query ((FetchExport) true) (_ false))
       (batch entry owner query (array/literal text/T) :fetch-options options))
     ((:array "--compare") :when (match query ((FetchPlan) true) (_ false))
