@@ -278,7 +278,7 @@ recover_source() {
     shift 2
   fi
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
-    source "$repo/tools/command-help.sh" direct recover
+    command_help direct recover
     exit
   fi
   while (( $# )); do
@@ -295,7 +295,7 @@ recover_source() {
   done
   binary=${1-}
   if [[ -z $binary || ( $binary == -* && $binary != - ) || ( -n $json_names && $# != 1 ) ]]; then
-    source "$repo/tools/command-help.sh" synopsis recover >&2
+    command_help synopsis recover >&2
     exit 2
   fi
   shift

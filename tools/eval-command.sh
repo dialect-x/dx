@@ -363,7 +363,9 @@ expression_usage() {
     help=direct
     if [[ $# == 1 ]]; then status=0; fi
   fi
-  source "$repo/tools/command-help.sh" "$help" eval >&2
+  if (( status )); then command_help "$help" eval >&2
+  else command_help "$help" eval
+  fi
   exit "$status"
 }
 

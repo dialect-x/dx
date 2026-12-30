@@ -32,7 +32,11 @@
 (export/struct Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
 
 (fn usage [] text/T
-  "Usage: dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx | --against-module FILE.dx | --test-module FILE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}")
+  (text/format
+    "Usage: dx select [--compiler FILE.wasm] {--stdio FILE... |\n"
+    "    [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library\n"
+    "    | --as-module] [--against ENTRY | --test SUITE.dx | --against-module FILE.dx\n"
+    "    | --test-module FILE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}"))
 
 ; Rejects malformed host text before parsing the selector.
 (export/fn try-query [(expression text/T)] (result/T selector/Request text/T)

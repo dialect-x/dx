@@ -59,7 +59,15 @@ install_dx() (
   fi
   if ! $check; then
     for tool in tar wasmtime; do
-      command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
+      if ! type -P "$tool" >/dev/null; then
+        echo "Missing required command: $tool" >&2
+        if [[ $tool == wasmtime && $system == Darwin ]]; then
+          echo 'On macOS with Homebrew, install it with the following command.' >&2
+          echo '  brew install wasmtime' >&2
+          echo 'Then run the dX installer again.' >&2
+        fi
+        exit 1
+      fi
     done
     if [[ $system == Linux ]]; then
       command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
@@ -90,12 +98,29 @@ install_dx() (
   else
     flock -x 9
   fi
+  # Report a name collision without running or modifying the other program.
+  dx_conflict() {
+    echo 'Use type -a dx to see which command your shell finds.' >&2
+    echo 'For the Deno shortcut, use deno x or add an alias if denox is free.' >&2
+    echo '  deno x --install-alias=denox' >&2
+    echo 'Creating an alias leaves the original shortcut in place.' >&2
+  }
+  dx_path_hint() {
+    local selected
+    selected=$(type -P dx) || return 0
+    if [[ ! $selected -ef $bin ]]; then
+      echo "Another dx comes first on PATH: $selected" >&2
+      echo 'Run "$HOME/.local/bin/dx" or put "$HOME/.local/bin" first on PATH.' >&2
+      dx_conflict
+    fi
+  }
   if [[ -L $bin ]]; then
     previous=$(readlink -- "$bin")
     [[ $previous == "$base"/release.??????????/launch && -f ${previous%/*}/archive.sha256 ]] ||
-      { echo "Refusing to replace unrelated link $bin" >&2; exit 1; }
+      { echo "Refusing to replace unrelated link $bin" >&2; dx_conflict; exit 1; }
   elif [[ -e $bin ]]; then
     echo "Refusing to overwrite $bin" >&2
+    dx_conflict
     exit 1
   fi
   local recorded
@@ -161,6 +186,7 @@ install_dx() (
     { ! $sessions || $installed || [[ ! -f ${previous%/*}/dx-tools/tools/compile-host.sh ]]; }; then
     verify_version "${previous%/*}/dx-tools"
     echo "dX is up to date at $bin"
+    dx_path_hint
     exit 0
   fi
   if $installed && ! $sessions; then
@@ -242,5 +268,6 @@ LAUNCH
   fi
   stage=''
   echo "Installed dX at $bin"
+  dx_path_hint
 )
 install_dx "$@"

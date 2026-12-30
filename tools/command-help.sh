@@ -1,4 +1,4 @@
-# The launcher loads command syntax only for help or a usage error.
+# The launcher loads command syntax only for help or a command synopsis.
 command_forms() {
   local mode
   local -a forms
@@ -203,15 +203,6 @@ if [[ $1 == direct || $1 == synopsis ]]; then
   esac
   return
 fi
-if [[ $1 == usage ]]; then
-  command_forms
-  printf -v line '%s | ' "${syntax[@]}"
-  printf 'Usage: %s\n' "${line% | }" >&2
-  printf '%s %s\n' 'Set DX_COMPILER to an absolute path to a trusted compiler.' \
-    'An explicit --compiler takes precedence.' >&2
-  return
-fi
-
 unknown_topic() {
   printf '%s %s\n' 'Unknown help topic.' \
     'Try dx help.' >&2
@@ -399,7 +390,7 @@ if [[ $1 == inspection ]]; then
   printf 'Usage: %s\n' "${forms[@]}"
   if [[ $2 == type ]]; then printf '%s\n' "$type_note"; fi
   if [[ $2 == lint ]]; then
-    printf '%s\n' 'Check unread names or annotated data flow without running the file.' 'Use --rule flow for both unit and encoding checks and --explain for incomplete inputs.' 'Use --rule all to include unread names with both flow checks.' 'Use --sexp for a versioned report with source revisions.' \
+    printf '%s\n' 'Find unread names and check annotated data flow.' 'Use --rule flow for both unit and encoding checks and --explain for incomplete inputs.' 'Use --rule all to include unread names with both flow checks.' 'Use --sexp for a versioned report with source revisions.' \
       'Check paths in order and discover .dx files recursively in directories.' \
       'Use --deny-warnings to exit with status 3 for warnings unless a file failed to check.'
     return
@@ -443,7 +434,8 @@ shift
 if [[ $# == 1 ]] && { [ "$1" = -h ] || [ "$1" = --help ]; }; then shift; fi
 topic=${1-}
 if [[ $# == 0 ]]; then
-  printf 'Usage: dx COMMAND [OPTIONS]\n\n'
+  printf '%s\n' 'Usage: dx [COMMAND] [OPTIONS]' \
+    'Run dx in a terminal to start the interactive evaluator. Press Ctrl-D to exit.'
 elif [[ $# != 1 || -z $topic ]]; then
   unknown_topic
 fi
@@ -456,7 +448,6 @@ describe() {
   [ "$topic" = "$1" ] || return 0
   printf '%s\n\n' "$2"
   shift 2
-  for form in "$@"; do printf '%s\n\n' "$form"; done
   command_forms
   syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
     "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}]
@@ -466,19 +457,27 @@ Use --file - to read source from stdin.\
  Add --candidate FILE after the dependency name to read a proposed lock or use - for stdin.\
  Use --candidate DIR to read the proposed lib.dx and any dx.lock together.\
  Local help reads declarations without resolving imports.")
+  printf 'Usage\n'
   print_command_forms "$topic" ''
+  for form in "$@"; do printf '\n%s\n' "$form"; done
   exit 0
 }
 
-describe compose 'Link a client component with provider files without running them.' \
-'Repeat --with for additional providers and use -o - to write the validated component to stdout.
-Match imports by exact name, instantiate each file once and reject unresolved imports.'
-describe example 'Copy an installed example into a new directory.' \
-'Use --list to include projects that need a separate host.
-Try dx example extension edit to copy the guest, its tests and the C host into edit.
-Use dx example service relay to copy a local change feed, its clients and tests.
-Use dx example dusk harbor to copy a game, both pilots and the offline browser host.
-In harbor, run dx test or follow app/dusk/play.md to play.'
+heading() {
+  if [[ -z $topic ]]; then printf '\n%s\n' "$1"; fi
+}
+heading 'Run and build'
+describe eval 'Evaluate expressions interactively or from the command line.' \
+"Run dx in a terminal for an interactive session and press Ctrl-D to exit.
+Use dx eval to read expressions from a pipe or try dx eval '(i31/from-i32 -1)'.
+Each expression starts with fresh bindings and can use builtins without imports.
+Try dx eval --import std/path '(path/resolve \"src/lib\" \"../main.dx\")' to use a standard module.
+Repeat --import for more standard modules.
+Workspace imports and host calls are unavailable.
+Use --type to check an expression and print its inferred type without running it.
+Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
+Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
+Nullable integers, text and arrays display null when absent."
 describe run 'Run a script, build target or Wasm command.' \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.
@@ -487,7 +486,27 @@ Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE with --invoke CALL
 Use --bundle DIR --invoke CALL to verify and run a published composed bundle.
 Use --verify-plan FILE to check the staged components against a recorded composition plan before running.
 Use --provider-dependency NAME and --provider-target NAME TARGET to use a published dependency provider.'
-describe build 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).' \
+describe check 'Check types and diagnostics.' "$source_note" \
+'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
+Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.
+Use --candidate LOCK FILE.dx to check a caller offline against a proposed lock without installing it.
+Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
+Use - for LOCK to read the proposal from stdin.
+Use --find-library to check nested entries in the closest library within the workspace.
+Use --as-module to check a named .dx file under its import name in that library.
+With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
+Use check-import followed by two JSON strings for an import path and its proposed source.
+Give the path relative to the import root, for example the workspace for a library checked with --workspace.
+Append a checker query to inspect the entry, for example type --with-definition --select (atom main).
+Use check-entry followed by two JSON strings for a different entry path and its complete source.
+Give a .dx path relative to the same import root and read one diagnostic or success reply without a trailing query.
+Use --find-library to start on a loose file and resolve each entry within the workspace.
+Use rename POSITION NAME for a checked preview in the source field without writing a file.
+Use rename --edits POSITION NAME for UTF-16 spans and a replacement in the edits field.
+Use patch followed by replace, rewrite, splice or remove clauses to check simultaneous edits.
+Add :expect N inside an edit clause to require exactly N matches.
+Each line receives one JSON reply.'
+describe build 'Compile a command or library to Wasm, WAT or native code.' \
 "Use - for command source or --module - for module source on stdin.
 Use --example NAME -o OUTPUT to compile a script from dx run --list-examples.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
@@ -518,36 +537,6 @@ Use -o FILE to choose a path or -o - to send a one-shot core Wasm or WAT build t
 Build sessions, source maps, components and native builds require file output.
 Use --workspace DIR for local imports.
 Source maps require a source file."
-describe check 'Check types and diagnostics.' "$source_note" \
-'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
-Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.
-Use --candidate LOCK FILE.dx to check a caller offline against a proposed lock without installing it.
-Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
-Use - for LOCK to read the proposal from stdin.
-Use --find-library to check nested entries in the closest library within the workspace.
-Use --as-module to check a named .dx file under its import name in that library.
-With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
-Use check-import followed by two JSON strings for an import path and its proposed source.
-Give the path relative to the import root, for example the workspace for a library checked with --workspace.
-Append a checker query to inspect the entry, for example type --with-definition --select (atom main).
-Use check-entry followed by two JSON strings for a different entry path and its complete source.
-Give a .dx path relative to the same import root and read one diagnostic or success reply without a trailing query.
-Use --find-library to start on a loose file and resolve each entry within the workspace.
-Use rename POSITION NAME for a checked preview in the source field without writing a file.
-Use rename --edits POSITION NAME for UTF-16 spans and a replacement in the edits field.
-Use patch followed by replace, rewrite, splice or remove clauses to check simultaneous edits.
-Add :expect N inside an edit clause to require exactly N matches.
-Each line receives one JSON reply.'
-describe eval 'Evaluate expressions interactively or from the command line.' \
-"Try dx eval '(i31/from-i32 -1)' or omit the expression for an interactive session.
-Each expression starts with fresh bindings and can use builtins without imports.
-Try dx eval --import std/path '(path/resolve \"src/lib\" \"../main.dx\")' to use a standard module.
-Repeat --import for more standard modules.
-Workspace imports and host calls are unavailable.
-Use --type to check an expression and print its inferred type without running it.
-Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
-Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
-Nullable integers, text and arrays display null when absent."
 describe test 'Discover and run tests and documentation examples.' \
 "Use - to read one test suite from stdin.\
  Use --workspace DIR for local imports.
@@ -568,6 +557,14 @@ Send results to run the saved suite and read each test label, position and outco
 Use test-import or list-import with two JSON strings for a dependency path and its proposed source.
 Send results-import PATH_JSON SOURCE_JSON to read each test outcome with a proposed dependency.
 Give the path relative to the import root and use test again to run the saved suite."
+describe example 'Copy an installed example into a new directory.' \
+'Use --list to include projects that need a separate host.
+Try dx example extension edit to copy the guest, its tests and the C host into edit.
+Use dx example service relay to copy a local change feed, its clients and tests.
+Use dx example dusk harbor to copy a game, both pilots and the offline browser host.
+In harbor, run dx test or follow app/dusk/play.md to play.'
+
+heading 'Manage dependencies'
 describe deps 'List dependencies.' \
 'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.
 Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.
@@ -625,10 +622,27 @@ The ABI is component or core.
 Each --provider FILE, --feature NAME and --grant NAME adds one item to this comparison.
 Use --select-provider ID to choose one implementation of an imported interface.'
 describe fetch 'Fetch dependencies and check the lockfile.'
+describe compose 'Link a client component with provider files without running them.' \
+'Repeat --with for additional providers and use -o - to write the validated component to stdout.
+Match imports by exact name, instantiate each file once and reject unresolved imports.'
+
+heading 'Edit and inspect source'
 describe fmt 'Format or check dX files and Markdown examples.' \
 'Use - to format dX from stdin and write to stdout or --check - to check without printing the source.
 Use --check DIR to check dX sources and Markdown examples recursively.'
-describe search 'Find literal text in files with optional Unicode case folding (-i or --ignore-case).' \
+describe lint 'Find unread names and check annotated data flow.' 'The default rule is unused-local.
+Use --rule unit or --rule encoding to check annotated calls, or --rule flow to run both.
+Use --rule all to check unread names and both flow rules in one pass.
+Add --explain to show incomplete inputs in the text report.
+Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
+Check paths in order and continue after errors.
+Directories include visible .dx files recursively and skip links, _build and node_modules.
+A failed check exits with status 1 even when --deny-warnings would otherwise return 3.
+Use --sexp for a versioned report with the source revision.
+With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'
+describe fix 'Preview or apply delimiter repairs.' \
+'Use --edits to list missing closers at their original lines and columns.'
+describe search 'Find literal text in files with optional case folding (-i).' \
 'Use --stdio to send one literal term per line and read one JSON reply per request.
 Use --stdio DIR -- PATH ... to search relative paths within a directory grant.
 Use -- before a literal flag such as --stdio.'
@@ -647,37 +661,35 @@ Name the edited file itself with --test to run its tests and @example blocks bef
 Use --against-module FILE.dx or --test-module FILE.dx for a caller that needs its own library import name.
 Repeat caller checks and tests in the order you want them to run.
 Use QUERY --stdin-file FILE to preview an unsaved revision without writing to disk.'
-describe fix 'Preview or apply delimiter repairs.' \
-'Use --edits to list missing closers at their original lines and columns.'
 describe type 'Inspect the type at a source location.' "$inspection_note" \
 "Use --with-definition to get type and definition together for each offset or selected atom.
 $type_note"
 describe definition 'Locate a declaration.' "$inspection_note"
 describe references 'Find uses of a binding.' "$inspection_note"
 describe rename 'Rename a binding and its references.' "$inspection_note"
-describe lint 'Check unread names or annotated data flow without running the file.' 'The default rule is unused-local.
-Use --rule unit or --rule encoding to check annotated calls, or --rule flow to run both.
-Use --rule all to check unread names and both flow rules in one pass.
-Add --explain to show incomplete inputs in the text report.
-Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
-Check paths in order and continue after errors.
-Directories include visible .dx files recursively and skip links, _build and node_modules.
-A failed check exits with status 1 even when --deny-warnings would otherwise return 3.
-Use --sexp for a versioned report with the source revision.
-With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'
 describe bindings 'List bindings in a source file.' "$inspection_note"
 describe calls 'Inspect calls in a source file.' "$inspection_note"
 describe effects 'Explain host access for one or more functions.' "$inspection_note"
+
+heading 'Inspect WebAssembly'
 describe inspect 'Inspect a Wasm command and its requested permissions.'
 describe size 'List Wasm section sizes.'
 describe locate 'Map Wasm offsets to source positions.'
-describe recover 'Recover dX from Wasm (- for stdin) or WAT (--wat - for stdin, requires wasm-tools).'
-describe upgrade 'Update a managed installation to the latest release or a selected version.' \
+describe recover 'Recover dX source from Wasm or WAT.'
+
+heading 'Manage dX'
+describe upgrade 'Update a managed installation of dX.' \
   'Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).
 Use --sha256 with --release to verify a saved archive digest.
 Add --archive FILE to install the local archive without a download.
 The next plain dx upgrade follows the latest release again.'
-describe help 'Browse commands, standard library documentation and local modules.'
+describe help 'Browse commands, standard library docs and local modules.'
 
 [[ -z $topic ]] || unknown_topic
-printf '\ndx --version [--compiler FILE.wasm]\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]\ndx help --search TERM\ndx help --sexp std\n'
+printf '\nTry these commands\n'
+printf '%s\n' \
+  "    dx eval '(+ 20 22)'" \
+  '    dx help COMMAND' \
+  '    dx help std/array/map' \
+  '    dx help --search TERM' \
+  '    dx --version [--compiler FILE.wasm]'

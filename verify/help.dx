@@ -12,16 +12,22 @@
     ((Ok value) value)
     (_ (do (cli/eprintln (text/format "Cannot read " file)) (cli/exit 1) (trap)))))
 
-(fn page [(name text/T) (error bool/T :default false) (stderr bool/T :default false)] text/T
+(fn page [(name text/T) (error bool/T :default false)] text/T
   (let/* [
-    (diagnostic (or error stderr))
     (status (read (text/format name ".status")))
     (out (read (text/format name ".out")))
     (err (read (text/format name ".err")))]
     (do
       (require (text/= status (if error "2" "0")) (text/format name " exit " status " " err))
-      (require (text/= (if diagnostic out err) "") (text/format name " unexpected output stream"))
-      (if diagnostic err out))))
+      (require (text/= (if error out err) "") (text/format name " unexpected output stream"))
+      (if error err out))))
+
+; Verifies the display width before joining the continuation lines of a command.
+(fn command-page [(name text/T)] text/T
+  (let source (page name)
+    (do
+      (require (array/all (text/split source "\n") (lambda [line] (<= (text/code-unit-length line) 80))) name)
+      (text/replace source "\n    " " "))))
 
 (fn forms [(source text/T) (prefix text/T)] (array/T text/T)
   (array/filter-map (text/split source "\n") (lambda [line]
@@ -30,10 +36,9 @@
       (variant _ None)))))
 
 ; Direct flags share the topic's syntax and preserve every line of their shorter guidance.
-; The evaluator writes successful help to stderr.
 (fn direct [(command text/T) (guidance (array/T text/T))] unit/T
   (let/* [
-    (topic (page (text/format "topic-" command)))
+    (topic (command-page (text/format "topic-" command)))
     (lines (forms topic "dx "))
     (_ (require (> (array/length lines) 0) command))
     (usage (text/join (array/map lines (lambda [line] (text/format "Usage: dx " line "\n"))) ""))
@@ -41,12 +46,12 @@
       (text/format usage (text/join guidance "\n") "\n")))]
     (array/for-each (array/literal text/T "-h" "--help") (lambda [flag]
       (let name (text/format command flag)
-        (require (text/= (page name :stderr (text/= command "eval")) expected) name))))))
+        (require (text/= (command-page name) expected) name))))))
 
 (fn syntax [(command text/T)] unit/T
   (let/* [
-    (detail (page (text/format "topic-" command)))
-    (usage (page (text/format "usage-" command)))
+    (detail (command-page (text/format "topic-" command)))
+    (usage (command-page (text/format "usage-" command)))
     (lines (forms usage "Usage: "))]
     (do
       (require (= (array/length lines) (if (text/= command "type") 3 1)) command)
@@ -58,12 +63,15 @@
       ((Some [_ rest]) (ordered rest terms (+ index 1)))
       (_ false))))
 
+(fn content [(name text/T)] text/T
+  (if (or (text/starts-with name "topic-") (text/starts-with name "usage-")) (command-page name) (page name)))
+
 (fn contains [(name text/T) (terms (array/T text/T))] unit/T
-  (require (array/any (text/split (page name) "\n") (lambda [line] (ordered line terms 0)))
+  (require (array/any (text/split (content name) "\n") (lambda [line] (ordered line terms 0)))
     (text/format name " expected one line containing " (text/join terms " then "))))
 
 (fn includes [(name text/T) (part text/T)] unit/T
-  (require (text/contains (page name) part) (text/format name " missing " part)))
+  (require (text/contains (content name) part) (text/format name " missing " part)))
 
 (fn excludes [(source text/T) (part text/T)] unit/T
   (require (! (text/contains source part)) (text/format "unexpected " part)))
@@ -254,9 +262,8 @@
 (fn main [] unit/T
   (let/* [
     (overview (page "overview"))
-    (upgrade (page "topic-upgrade"))
     (usage (page "usage" :error true))
-    (test (page "topic-test"))
+    (test (command-page "topic-test"))
     (type (array/literal text/T "--with-definition " "--offsets " "--select"))]
     (do
       (match (cli/args)
@@ -279,7 +286,10 @@
         (do
           (require (text/= (page (text/format "overview" flag)) overview) flag)
           (require (text/= (page (text/format "help" flag)) overview) flag)
-          (require (text/= (page (text/format "upgrade" flag)) upgrade) flag))))
+          (array/for-each (array/literal text/T "run" "fmt" "inspect" "locate" "fix" "upgrade")
+            (lambda [command]
+              (let name (text/format command flag)
+                (require (text/= (page name) (page (text/format "topic-" command))) name)))))))
       (direct "eval" (array/literal text/T
         "Repeat --import std/NAME to use standard library functions in each expression."
         "Use --type to check the expression and print its type without running it."
@@ -393,15 +403,18 @@
         ".: Failed to read file .: Is a directory (os error 21)\n") "directory")
       (require (text/= (page "missing-file" :error true)
         "absent file.dx: Failed to read file absent file.dx: No such file or directory (os error 2)\n") "missing file")
-      (require (and (text/starts-with usage "Usage: dx eval ")
-        (ordered (array/get (text/split usage "\n") 0)
-          (array/literal text/T "dx inspect|run " "dx {check|build|run} ") 0)) "usage")
-      (require (text/= usage (page "check" :error true)) "check")
+      (require (text/= (page "bare") overview) "redirected invocation")
+      (require (text/= (page "pipe") overview) "piped invocation")
+      (require (text/contains overview "interactive evaluator") "interactive help")
+      (require (text/= usage "Usage: dx [COMMAND] [OPTIONS]\nRun 'dx --help' to list commands.\n") "usage")
+      (require (text/= (page "check" :error true)
+        "Usage: dx check [OPTIONS] ...\nRun 'dx help check' for arguments and examples.\n") "check")
       (array/for-each (forms overview "  ") (lambda [row]
-        (match (text/split-once row " ")
-          ((Some [command _])
-            (require (text/contains (page (text/format "topic-" command)) (text/format "dx " command " ")) command))
-          (_ (require false row)))))
+        (if (text/starts-with row "  ") ()
+          (match (text/split-once row " ")
+            ((Some [command _])
+              (require (text/contains (command-page (text/format "topic-" command)) (text/format "dx " command " ")) command))
+            (_ (require false row))))))
       (array/for-each (array/literal text/T "type" "definition" "references" "rename" "effects" "calls" "bindings" "lint") syntax)
       (contains "topic-run" (array/literal _ "dx run " "--target"))
       (contains "topic-run" (array/literal _ "dx run " "--allow-run"))

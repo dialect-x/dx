@@ -80,6 +80,7 @@ The [versioned installer](releases/v0.13.0.md) and `dx upgrade` share release se
 Use [`dx upgrade --check`](docs/guide/installation.md#check-for-a-different-release) to compare digests without switching.
 The next plain `dx upgrade` follows the latest release.
 
+In a current checkout, run `./dx` in a terminal for the [interactive evaluator](.claude/skills/dx/references/commands/evaluate.md) or `./dx --help` for [command help](docs/spec/launcher.md).
 Use `dx --version` to identify the installed toolchain and `tools/bootstrap.sh --check-package dx-tools` to [reproduce an extracted release](docs/guide/compiler.md#reproduce-a-downloaded-toolchain).
 On Apple Silicon, rerun the [quick installer](README.md#quick-install) once to upgrade from an earlier release without Node.
 Apple Silicon macOS and Linux ARM64 can run [timed scripts](.claude/skills/dx/references/commands/grants.md#monotonic-clock) such as `./dx run --allow-clock bench/prefix.dx` through Wasmtime.

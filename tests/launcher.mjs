@@ -2544,8 +2544,7 @@ function checkWarmRecovery(expected) {
     const args = ['recover', 'answer.wasm', 'answer']
     blockNode()
     for (const selected of ['', compiler]) {
-      const usage = invoke(['recover', '--compiler', compiler, '-h'], {selected}).split('\n')[0] + '\n'
-      assert.match(usage, /^Usage: dx recover /)
+      const usage = invoke(['recover', '--compiler', compiler, '-h'], {selected}).match(/^Usage: dx recover .*\n(?:    .*\n)*/)[0]
       assert.equal(invoke(args, {selected, cold: true}), expected)
       assert.equal(invoke(['recover', '-', 'answer'], {input, selected}), expected)
       for (const flags of [[], ['--wat'], ['--custom-descriptors', '--custom-descriptors', '-'],
@@ -4680,7 +4679,7 @@ function checkRecovery() {
   assert.deepEqual(readFileSync(join(app, 'unused.wasm')), readFileSync(join(app, 'answer.wasm')))
   const originalModule = new WebAssembly.Module(readFileSync(join(app, 'answer.wasm')))
   assert.equal(new WebAssembly.Instance(originalModule).exports.answer(), 42)
-  assert.match(invoke(['recover', '--help']), /^Usage: dx recover .*FILE\.wat.*\n.*\n.*wasm-tools/)
+  assert.match(invoke(['recover', '--help']).replaceAll('\n    ', ' '), /^Usage: dx recover .*FILE\.wat.*\n.*\n.*wasm-tools/)
   write('answer.wat', '(module (func (export "answer") (result i32) i32.const 42))')
   for (const args of [['answer.wat'], ['--wat', '-']]) {
     assert.equal(invoke(['recover', ...args], {status: 1, input: '(module)'}), 'Recovering WAT requires wasm-tools on PATH.\n')

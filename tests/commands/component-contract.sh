@@ -415,7 +415,7 @@ status=0
 "$dx" compose client.wasm --with limits.wasm >|output 2>|error || status=$?
 test "$status" = 2
 test ! -s output
-"$dx" compose --help | sed -n '1p' | cmp - error
+"$dx" compose --help | awk 'NR > 1 && !/^    / { done=1 } !done' | cmp - error
 reject 'Expected a binary Wasm component' "$dx" compose client.wasm --with limits/other-core.wasm -o -
 reject 'Expected a binary Wasm component' "$dx" compose limits/other.wat --with limits.wasm -o -
 ln client.wasm client-copy.wasm

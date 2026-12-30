@@ -48,7 +48,7 @@ done
 invoke 0 type -h
 cp actual help
 check help type --help
-head -n 1 help >usage
+awk 'NR > 1 && !/^    / { done=1 } !done' help >usage
 for diagnostic in usage-*; do diff -u usage "$diagnostic"; done
 start_checker
 ask type missing type 1 2

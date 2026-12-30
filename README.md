@@ -9,6 +9,8 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 
 Install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user with Bash and [Wasmtime 48](#quick-start).
 Use Bash 5 and GNU mv on Linux or the system Bash and Perl on Apple Silicon macOS.
+On macOS with Homebrew, run [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime) if the runtime is missing.
+If Deno or another program already supplies a `dx` command, [check the command path](docs/guide/installation.md#keep-another-dx-command) first.
 On ARM64, use v0.15.0 or later for native builds and provider composition.
 When [upgrading from v0.15.0](docs/guide/installation.md#upgrading-from-v0150), restart open sessions and update paths into the former `pkg/` directory.
 When [upgrading from v0.14.0](docs/guide/installation.md#upgrading-from-v0140), rebuild both sides of a Wasm import if they exchange `glob/T` or `semver/T`.
@@ -24,6 +26,8 @@ export PATH="$HOME/.local/bin:$PATH"
 dx help
 ```
 
+Try an expression with `dx eval '(+ 20 22)'`.
+From a current checkout, run `./dx` in a terminal to enter the interactive evaluator and press Ctrl-D to exit.
 Browse the standard library offline with `dx help std`.
 Run [`dx --version`](docs/guide/installation.md#identify-the-compiler) to print the selected compiler's SHA-256 and its release when known.
 Search with `dx help --search map` and open a function’s signature and documentation with `dx help std/array/map`.
@@ -156,7 +160,8 @@ Develop examples in [dialect-x/app](https://github.com/dialect-x/app) with an in
 The compiler checkout includes [pinned sources](support/README.md#offline-applications) for offline tests and packaging.
 Try [building a command](docs/guide/scripts.md), [writing tests](#writing-tests) or [exploring the compiler](docs/guide/compiler.md).
 
-With a current standalone compiler, run `./dx eval` to try expressions in a fresh scope each time.
+Run `./dx` in a terminal to try expressions in a fresh scope each time.
+Use `./dx eval` to evaluate input from a pipe or file.
 The `...` prompt waits for a closing delimiter.
 Press Ctrl+C to discard unfinished input or interrupt a running expression.
 Start with `./dx eval --timeout 100` to give each expression 100 milliseconds to run.

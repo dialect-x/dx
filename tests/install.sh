@@ -83,13 +83,31 @@ if [[ $OSTYPE == linux* && $BASH_VERSINFO -ge 5 ]]; then
     [[ ! -s $HOME/node.log ]] || exit 1
   )
 fi
+# Exercise the macOS prerequisite message without a download or a runtime.
+(
+  mkdir missing
+  for tool in bash cmp perl shasum tar curl; do
+    ln -s "$(type -P "$tool")" "missing/$tool"
+  done
+  printf '%s\n' '#!/bin/sh' 'case $1 in -s) echo Darwin ;; -m) echo arm64 ;; esac' > missing/uname
+  chmod +x missing/uname
+  if PATH="$PWD/missing" bash "$repo/install.sh" >missing.out 2>missing.err; then exit 1; fi
+  [[ ! -s missing.out ]] || exit 1
+  grep -Fxq 'Missing required command: wasmtime' missing.err
+  grep -Fq 'brew install wasmtime' missing.err
+)
 bin=$HOME/.local/bin/dx
 echo existing > "$bin"
-if bash < "$repo/install.sh"; then exit 1; fi
+if bash < "$repo/install.sh" 2>conflict.err; then exit 1; fi
+grep -Fq 'type -a dx' conflict.err
+grep -Fq 'deno x' conflict.err
+grep -Fq 'deno x --install-alias=denox' conflict.err
 [[ $(cat "$bin") == existing ]] || exit 1
 rm "$bin"
 ln -s /missing "$bin"
-if bash < "$repo/install.sh"; then exit 1; fi
+if bash < "$repo/install.sh" 2>link-conflict.err; then exit 1; fi
+grep -Fq 'Refusing to replace unrelated link' link-conflict.err
+grep -Fq 'type -a dx' link-conflict.err
 [[ $(readlink "$bin") == /missing ]] || exit 1
 rm "$bin"
 pack_fixture() (
@@ -235,7 +253,13 @@ check_selected_release() (
   [[ $(dx --version) == "dX $version sha256:$selected" ]] || exit 1
   [[ $(cat "$HOME/downloads") == $'dx-tools.tar.gz.sha256\ndx-tools.tar.gz' ]] || exit 1
   : >| "$HOME/downloads"
-  install_version
+  mkdir 'other tools'
+  printf '%s\n' '#!/bin/sh' 'echo ran > "$HOME/other-dx"; exit 88' > 'other tools/dx'
+  chmod +x 'other tools/dx'
+  PATH="$PWD/other tools:$PATH" install_version 2> shadow.err
+  grep -Fq 'Another dx comes first on PATH:' shadow.err
+  grep -Fq '"$HOME/.local/bin/dx"' shadow.err
+  [[ ! -e $HOME/other-dx && -x 'other tools/dx' ]] || exit 1
   [[ $(readlink "$bin") == "$current" && $(cat "$HOME/downloads") == dx-tools.tar.gz.sha256 ]] || exit 1
   # Even an up-to-date installation must match a supplied digest.
   if install_version --sha256 "$(printf '%064d' 0)" 2> pin.log; then exit 1; fi

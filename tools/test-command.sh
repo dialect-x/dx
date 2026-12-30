@@ -1,6 +1,6 @@
 # The launcher loads these functions only for dx test.
 test_usage() {
-  source "$repo/tools/command-help.sh" synopsis test >&2
+  command_help synopsis test >&2
   exit 2
 }
 # Read decimal operands before using Bash arithmetic so leading zeroes never select octal.
@@ -109,7 +109,7 @@ test_request() {
           *) test_usage ;;
         esac
         label=$2; shift ;;
-      --help|-h) source "$repo/tools/command-help.sh" synopsis test; exit 0 ;;
+      --help|-h) command_help synopsis test; exit 0 ;;
       --) shift; test_roots+=("$@"); break ;;
       -*) test_usage ;;
       *) test_roots+=("$1") ;;

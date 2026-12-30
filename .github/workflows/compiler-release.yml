@@ -137,6 +137,11 @@ jobs:
         with:
           name: compiler
           path: release
+      - name: Start the packaged evaluator with Apple's Bash on a terminal
+        run: |
+          mkdir "$RUNNER_TEMP/terminal"
+          tar -xzf release/dx-tools.tar.gz -C "$RUNNER_TEMP/terminal"
+          PATH="/bin:$PATH" python3 -IS tests/terminal.py "$RUNNER_TEMP/terminal/dx-tools/dx"
       - name: Exercise the Node bootstrap argument checks on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/release-node.sh release
       - name: Prepare the Apple Silicon Wasmtime C API

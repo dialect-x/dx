@@ -30,7 +30,7 @@ printf '# Title\n' >heading
 invoke 0 $'(heading "Title" "1" "1")\n' heading "${query[@]}" --forms '(form heading)' --stdin-file 'new page.md'
 [[ ! -e 'new page.md' ]]
 # The selector and the launcher's offline help must describe the same options.
-"$repo/dx" select --help | sed -n '1p' >usage
+"$repo/dx" select --help | awk 'NR > 1 && !/^    / { done=1 } !done' >usage
 for flag in --json --forms --write; do
   invoke 2 '' /dev/null "${query[@]}" --spans "$flag" '(path 6)' code.dx
   cmp usage err

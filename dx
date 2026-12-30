@@ -146,8 +146,35 @@ inspection_forms() {
       if [[ $1 == rename ]]; then forms[0]+=' NAME'; fi ;;
   esac
 }
+# Wrap command prose at word boundaries without a compiler or external formatter.
+wrap_command_help() {
+  local line prefix left
+  while IFS= read -r line; do
+    prefix=
+    while (( ${#prefix} + ${#line} > 80 )); do
+      left=${line:0:81-${#prefix}}
+      [[ $left == *' '* ]] || break
+      left=${left% *}
+      printf '%s%s\n' "$prefix" "$left"
+      line=${line:${#left}+1}
+      prefix='    '
+    done
+    printf '%s%s\n' "$prefix" "$line"
+  done
+}
+command_help() (
+  set -o pipefail
+  source "$repo/tools/command-help.sh" "$@" | wrap_command_help
+)
 usage() {
-  source "$repo/tools/command-help.sh" usage
+  case $launcher_action in
+    build|check|run|inspect|compose|test|deps|fetch|select|fix|fmt|search|locate|recover|size|eval)
+      printf 'Usage: dx %s [OPTIONS] ...\n' "$launcher_action" >&2
+      printf "Run 'dx help %s' for arguments and examples.\n" "$launcher_action" >&2 ;;
+    *)
+      printf '%s\n' 'Usage: dx [COMMAND] [OPTIONS]' \
+        "Run 'dx --help' to list commands." >&2 ;;
+  esac
 }
 if [[ -L ${BASH_SOURCE[0]} ]]; then
   # Find the toolchain beside the link target without changing the caller's directory.
@@ -230,6 +257,13 @@ has_shebang() {
 if [[ ${1-} != -* && ( ${1-} == */* || ${1-} == *.dx ) ]] && has_shebang "$1"; then
   set -- run "$@"
 fi
+# A pipe must never become executable input without an explicit eval command.
+if (( $# == 0 )); then
+  if [[ -t 0 && -t 1 ]]; then set -- eval
+  else set -- help
+  fi
+fi
+launcher_action=$1
 # Listing packaged sources needs no compiler or guest runtime.
 if [[ ${1-} == run && ${2-} == --list-examples ]]; then
   [[ $# == 2 ]] || { usage; exit 2; }
@@ -241,10 +275,10 @@ fi
 # For example, "dx search --help" searches for a literal string.
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
-    eval) source "$repo/tools/command-help.sh" direct eval >&2; exit ;;
-    check|build|select|test|deps|fetch|recover|size|example|compose) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
+    run|fmt|inspect|locate|fix) command_help help "$1"; exit ;;
+    eval|check|build|select|test|deps|fetch|recover|size|example|compose) command_help direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
-      source "$repo/tools/command-help.sh" inspection "$1"
+      command_help inspection "$1"
       exit ;;
   esac
 fi
@@ -252,7 +286,7 @@ if [[ ${1-} == example ]]; then
   source "$repo/tools/example.sh"
   if [[ $# == 2 && $2 == --list ]]; then example_inventory list
   elif [[ $# == 3 && -n $2 && -n $3 ]]; then example_inventory copy "$2" "$3"
-  else source "$repo/tools/command-help.sh" direct example >&2; exit 2
+  else command_help direct example >&2; exit 2
   fi
   exit
 fi
@@ -263,7 +297,6 @@ if [[ ${1-} == upgrade ]]; then
     exit 2
   fi
 fi
-if [[ $# == 2 && $1 == fix && ( $2 == -h || $2 == --help ) ]]; then set -- help fix; fi
 wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 # macOS spends much of a short compiler run unregistering native unwind records.
 compiler_runner=("${wasm_runner[@]}")
@@ -293,7 +326,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
         else printf 'Cannot read documentation for %s.\n' "$*" >&2; fi
         exit 2
       fi ;;
-    *) source "$repo/tools/command-help.sh" help "$@"; exit ;;
+    *) command_help help "$@"; exit ;;
   esac
 fi
 [[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size ]] || { usage; exit 2; }
@@ -353,7 +386,7 @@ if [[ $mode == size ]]; then
   done
   if [[ ${1-} == -- && $# == 2 ]]; then shift
   elif [[ $# -gt 1 || ( ${1-} == -* && $1 != - ) ]]; then
-    source "$repo/tools/command-help.sh" synopsis size >&2
+    command_help synopsis size >&2
     exit 2
   fi
   if [[ ${1--} != - ]]; then exec < "$1"; fi
@@ -1237,7 +1270,7 @@ if [[ $mode == fix ]]; then
     --edits) preview=edits; shift ;;
     --write) preview=stage-fix; shift ;;
   esac
-  [[ $# == 1 && -n $1 && $1 != --* ]] || { echo 'Usage: dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)' >&2; exit 1; }
+  [[ $# == 1 && -n $1 && $1 != --* ]] || { command_help synopsis fix >&2; exit 1; }
   type -P wasmtime >/dev/null || { echo 'dx fix requires Wasmtime.' >&2; exit 1; }
   load_stream_tools || { echo 'Missing tools/stream.sh for dx fix.' >&2; exit 1; }
   if [[ $preview == stage-fix ]]; then repair_file "$selected" "$1"; fi
@@ -1460,7 +1493,7 @@ inspection_heap() {
 }
 inspection_usage() {
   inspection_forms "$mode"
-  printf 'Usage: %s\n' "${forms[$1]}" >&2
+  printf 'Usage: %s\n' "${forms[$1]}" | wrap_command_help >&2
   exit 2
 }
 # Keep the caller's label for position diagnostics while resolving the compiler entry separately.
@@ -1772,7 +1805,7 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     elif [[ ${query[1]-} == --with-definition ]]; then variant=1; fi
   fi
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
-    source "$repo/tools/command-help.sh" inspection "$mode"
+    command_help inspection "$mode"
     exit 0
   fi
   if [[ ${1-} == --stdin-file ]]; then
@@ -2289,7 +2322,7 @@ resolve_library_directory() {
 dependencies() {
   local work=
   if [[ $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ]]; then
-    source "$repo/tools/command-help.sh" direct "$mode"
+    command_help direct "$mode"
     exit 0
   fi
   if [[ -z $local_seed ]]; then
@@ -2430,7 +2463,7 @@ dependencies() {
       exit 1
     fi
     if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
-      source "$repo/tools/command-help.sh" direct fetch
+      command_help direct fetch
       exit 0
     fi
   elif [[ ${1-} == --print0 && ${2-} == --registry ]]; then

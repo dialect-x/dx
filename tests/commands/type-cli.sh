@@ -4,9 +4,9 @@ type_sample() (
   NODE_OPTIONS=--dx-inspection-must-skip-node invoke 0 type --help
   cp actual cli-help
   NODE_OPTIONS=--dx-inspection-must-skip-node invoke 2 type --with-definition --with-definition sample.dx --offsets 4
-  sed -n '3p' cli-help | diff -u - error
+  awk '/^Usage:/ { n++ } !/^(Usage:|    )/ { exit } n == 3' cli-help | diff -u - error
   NODE_OPTIONS=--dx-inspection-must-skip-node invoke 2 type sample.dx --sexp --select '(atom answer)'
-  head -n 1 cli-help | diff -u - error
+  awk 'NR > 1 && !/^    / { done=1 } !done' cli-help | diff -u - error
 
   if [[ $OSTYPE == linux* ]]; then
     mkdir layout

@@ -71,6 +71,7 @@ The Linux ARM64 job also reproduces the package, upgrades from the pinned seed a
 Manual rehearsals and numbered candidates run this job.
 The [final tag](#checking-the-final-tag) can reuse these results when the tested files and commit match.
 
+The [packaged terminal check](../../tests/terminal.py) on Apple Silicon starts bare `dx`, evaluates an expression and exits with Ctrl-D.
 On macOS the rehearsal runs [command fixtures](../../tests/command-groups.txt) that exercise physical paths, closed pipes, long substitutions and empty argument lists under Bash 3.2.
 It also [filters saved tests and checks unsaved buffers](tests.md#unsaved-native-tests) with an explicit compiler.
 With `sha256sum` and `wasm-tools`, the [portable checkout checks](tests.md#portable-test-execution) exercise stdin, saved suites, workspaces, batches, Markdown and live sessions.

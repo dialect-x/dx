@@ -2,6 +2,11 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
+Start `./dx` in a terminal and type `(+ 20 22)` at the `dx>` prompt.
+Press Ctrl-D at an empty prompt to quit.
+When stdin or stdout is redirected, bare `./dx` shows the command list without reading expressions.
+Use `./dx eval` to evaluate piped input.
+
 Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
 Use `--import` to include standard modules.
 The compiler reads the bundled library and the expression runs without host access.

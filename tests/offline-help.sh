@@ -31,6 +31,13 @@ if ! $package; then
   PATH="$work/bin:$PATH" bash "$repo/tests/help-catalog.sh"
 fi
 
+# Compare complete options even when an argument continues on the next line.
+help_contains() {
+  local contents
+  contents=$(<"$1")
+  [[ ${contents//$'\n    '/ } == *"$2"* ]]
+}
+
 # Plain names need only Bash and the installed filenames.
 (
   index=$work/'fresh checkout'
@@ -102,9 +109,9 @@ fi
     [[ ! -s $work/$command.err ]] || exit 1
     grep -q "^Usage: dx $command " "$work/$command"
   done
-  grep -Fq -- '--stdin-import MODULE.dx ENTRY' "$work/check"
-  grep -Fq -- '--stdin-import MODULE.dx ENTRY' "$work/build"
-  grep -Fq -- '[--against ENTRY | --test SUITE.dx | --against-module FILE.dx | --test-module FILE.dx]...' "$work/select"
+  help_contains "$work/check" '--stdin-import MODULE.dx ENTRY'
+  help_contains "$work/build" '--stdin-import MODULE.dx ENTRY'
+  help_contains "$work/select" '[--against ENTRY | --test SUITE.dx | --against-module FILE.dx | --test-module FILE.dx]...'
   # Only Bash and a checksum reader are available, even outside the toolchain.
   if type -P sha256sum >/dev/null; then ln -s "$(type -P sha256sum)" "$index/bin/sha256sum"
   else ln -s "$(type -P shasum)" "$index/bin/shasum"
@@ -190,12 +197,16 @@ while IFS= read -r line; do
 done < "$work/pages/overview.out" &
 topics=$!
 capture upgrade upgrade
-capture usage
+capture bare </dev/null
+printf '%s\n' '(trap)' | capture_input pipe
+capture usage absent-command
 capture check check
 for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
-  capture "upgrade$flag" upgrade "$flag"
+  for command in run fmt inspect locate fix upgrade; do
+    capture "$command$flag" "$command" "$flag"
+  done
   for command in check build select test eval example compose fetch recover deps; do
     capture "$command$flag" "$command" "$flag"
   done
@@ -219,7 +230,7 @@ for command in type definition references rename effects calls bindings lint; do
   capture "usage-$command" "$command" --help
 done
 wait "$topics"
-grep -Fq 'build-import PATH_JSON SOURCE_JSON' "$work/pages/topic-build.out"
+help_contains "$work/pages/topic-build.out" 'build-import PATH_JSON SOURCE_JSON'
 shopt -u nocasematch
 
 # Warm the reader once before overlapping independent module and search requests.

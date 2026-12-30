@@ -2,6 +2,11 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
+With no arguments, `dx` enters the [interactive evaluator](../../.claude/skills/dx/references/commands/evaluate.md) when stdin and stdout are terminals.
+Otherwise, it prints the same command overview as `dx --help` and exits with status zero without reading stdin.
+Use `dx eval` to evaluate a stream explicitly.
+An unknown command prints a short usage message on stderr and exits with status two.
+
 When the [launcher](../../dx) is a symbolic link, it follows the chain with `readlink -f` before looking up the compiler, library and tools.
 Relative source and output paths still start in the caller’s working directory.
 The [script example](../../tests/release-loop.sh) checks the version and runs a project through a relative link to another link.
@@ -226,9 +231,12 @@ Search, selection and preview commands use the same private build and input veri
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.
 The [request validator](../../compiler/session-request.dx) rejects invalid queries before reading piped source.
-The inspection commands and `dx check`, `dx select`, `dx test`, `dx eval`, `dx fetch`, `dx recover`, `dx size` and `dx deps` use Bash for their help flags and share usage forms with offline help.
-Their direct `-h` and `--help` requests run before compiler selection and cache validation.
-The evaluator writes its help to stderr on success and the other commands use stdout.
+Except for literal searches, the Bash launcher answers direct `-h` and `--help` requests before compiler selection and cache validation.
+Use `dx help COMMAND` for the full command page.
+Options following a script name still go to the script.
+Successful command help goes to stdout.
+The Bash launcher wraps command syntax and descriptions at word boundaries in 80 columns with a four-space continuation indent.
+It leaves source documentation and structured replies unchanged.
 `dx search --help` searches for the literal text `--help`.
 The [offline checks](../../verify/help.dx) compare both output streams and exit statuses with Node blocked.
 For a seeded Linux amd64 checkout or an installed bundle, the [runner](../../tests/offline-help.sh) prepares one reader before querying modules, symbols and search terms in parallel.

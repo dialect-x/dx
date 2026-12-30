@@ -8,6 +8,8 @@ Use Bash 5 and GNU mv on Linux.
 On Linux amd64 the installer also validates the compiler with wasm-tools when available.
 For releases through v0.13.0 on Linux, keep wasm-tools on amd64 or Node.js 26 on other architectures.
 On Apple Silicon the installer runs the packaged compiler with the system Bash, validates a sample build and uses Perl to switch the launcher.
+If Wasmtime is missing and you use Homebrew, run [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime), check `wasmtime --version` and rerun the installer.
+The [checkout prerequisites](../../README.md#quick-start) link to the exact version used for release checks.
 Single-file builds [stage each output](../spec/launcher.md#single-file-publication) beside its destination before replacing it.
 
 The installer places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
@@ -32,6 +34,20 @@ Previously installed toolchains remain under `~/.local/share/dx/toolchains` so r
 Source checkouts and manually unpacked bundles are managed separately.
 You can [link the launcher](../spec/launcher.md) from either one into a directory on your search path.
 Keep its compiler, library and tools together in the original directory.
+
+## Keep another dx command
+
+Run `type -a dx` to list the aliases, functions and executables visible to your shell.
+If another executable comes first, you can start dX directly with `"$HOME/.local/bin/dx"`.
+To make the managed launcher the default, put `$HOME/.local/bin` first on `PATH` and check `dx --version` for the dX compiler digest.
+A shell alias or function takes precedence over that search path.
+
+If you use [Deno’s optional shortcut](https://docs.deno.com/runtime/reference/cli/x/#installing-the-dx-alias), you can keep using `deno x`.
+Deno also supports `deno x --install-alias=denox` if `denox` is free.
+That shortcut grants all permissions by default.
+Creating it leaves any earlier `dx` shortcut in place.
+If another file already occupies `~/.local/bin/dx`, identify its owner and move it to a free name or change its installation directory before retrying.
+The installer leaves unrelated files and links untouched.
 
 ## Run an installed example
 
@@ -252,6 +268,13 @@ The installer verifies the local bytes even if the same version is already insta
 The next plain `dx upgrade` contacts GitHub again.
 
 ## Upgrading from v0.36.0
+
+In a terminal, `dx` alone now starts the [interactive evaluator](../../.claude/skills/dx/references/commands/evaluate.md).
+Press Ctrl-D to leave it.
+Use `dx --help` to see the command list and `dx help COMMAND` to see complete syntax.
+With redirected input or output, bare `dx` prints the command list and exits successfully without reading input.
+Use `dx eval` to evaluate piped expressions.
+Successful `dx eval --help` output now goes to stdout.
 
 The [applications](https://github.com/dialect-x/app) now have their own repository.
 To edit them, clone that repository and run the installed `dx` from its root.

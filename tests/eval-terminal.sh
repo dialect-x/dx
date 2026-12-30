@@ -130,7 +130,7 @@ unset DX_COMPILER
 
 check_value_session() {
   export DX_TRACE="$work/$1-compiler"
-  start_session 'exec ./dx eval'
+  start_session 'exec ./dx'
   printf '7777\r' >&3
   expect_reply $'7777\r\n\r\ndx> '
   printf '(+ 1\r' >&3
@@ -195,10 +195,10 @@ expect_eval() {
 
 help=$(./dx eval --help 2>&1)
 [[ $help == 'Usage: dx eval '* && $help == *'Use --timeout '* ]]
-expect_eval 0 '' "$help"$'\n' --type --help
+expect_eval 0 "$help"$'\n' '' --type --help
 expect_eval 1 '' $'--compiler requires FILE.wasm\n' --compiler
 expect_eval 1 '' $'Cannot read compiler: missing.wasm\n' --compiler missing.wasm 42
-expect_eval 2 '' "${help%%$'\n'*}"$'\n' --type --timeout 50 42
+expect_eval 2 '' "${help%%$'\n'Repeat*}"$'\n' --type --timeout 50 42
 expect_eval 2 '' $'--timeout expects an integer from 1 to 2147483647 milliseconds\n' --timeout 0 42
 expect_eval 0 $'"hi" : text/T\n' '' '"hi"'
 expect_eval 0 $'text/T\n' '' --compiler lib/dx.wasm --type '"hi"'

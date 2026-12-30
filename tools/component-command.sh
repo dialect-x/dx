@@ -1309,7 +1309,7 @@ component_compose_files() (
   set -euCo pipefail
   local work= run_module output path copy graph header i=0
   compose_usage() {
-    source "$repo/tools/command-help.sh" synopsis compose >&2
+    command_help synopsis compose >&2
     exit 2
   }
   [[ -n ${1-} && $1 != -* ]] || compose_usage
