@@ -249,7 +249,7 @@ dx test --jobs 2 --candidate ../proposal shop/quote.test.dx shop/README.md
 
 Use a file relative to the calling directory or `-` for standard input.
 A lock file keeps the current manifest.
-In a current checkout, pass a [proposal directory](dependencies.md#keeping-the-current-project-usable) to run or list the tests with a different manifest.
+With dX v0.33.0 or later, pass a [proposal directory](dependencies.md#keeping-the-current-project-usable) to run or list the tests with a different manifest.
 For example, `dx test --candidate ../proposal shop/quote.test.dx` looks up the imports from the shop using the proposed `lib.dx`.
 Include a `dx.lock` in the proposal exactly when the new manifest has Git pins.
 The runner leaves both accepted files untouched.
@@ -268,7 +268,7 @@ Use `--as-module` only for dX files.
 Name one or more saved dX or Markdown files after the proposal.
 A filter can skip a whole file and still match a later test.
 Only an empty selection across all the inputs reports no matches.
-It cannot combine a proposed lock with discovery, an unsaved input or a resident session.
+The runner cannot combine a proposed lock with discovery, an unsaved input or a resident session.
 Use `--list` to check the imports and inspect test names before running the suite.
 [Accept the reviewed lock](dependencies.md#accepting-a-reviewed-lock) separately.
 

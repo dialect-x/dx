@@ -230,6 +230,14 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.32.0
+
+Update the launcher and compiler together and restart open sessions.
+Keep existing manifests, locks and package caches.
+Use a [separate proposal directory](package-updates.md#see-the-effect-of-one-edit) for an update that changes `lib.dx`.
+Commands that take a proposed lock file or `-` still use your project's current manifest.
+Try the [release examples](../../releases/v0.33.0.md) to preview a different price and catch a new error case.
+
 ## Upgrading from v0.31.0
 
 Keep your existing locks, snapshots and WIT files.

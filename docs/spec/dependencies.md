@@ -325,7 +325,7 @@ A [minimum age](#checking-the-age-of-git-pins) applies to the new digest even th
 
 #### Keeping the current project usable
 
-In a current checkout, make a directory for the proposal and put the proposed root declaration in its `lib.dx`.
+With dX v0.33.0 or later, make a directory for the proposal and put the proposed root declaration in its `lib.dx`.
 Leave the project's `lib.dx` and `dx.lock` together so ordinary commands can still build and test the accepted graph.
 
 ```sh
@@ -466,7 +466,7 @@ Counts exclude directory metadata and the projects' own files.
 
 #### Sending a manifest with its lock
 
-In a current checkout, pass a [proposal directory](#checking-the-proposal-offline) to `--candidate` for a single project.
+With dX v0.33.0 or later, pass a [proposal directory](#checking-the-proposal-offline) to `--candidate` for a single project.
 The locked transfer and unpack commands need both `lib.dx` and `dx.lock` in that directory.
 The commands read both files before resolving the graph in the project.
 Neither the sender nor the receiver needs to edit the accepted pair.
@@ -719,7 +719,7 @@ Use the same project root for both revisions so that relative repository names h
 
 Add `--candidate FILE` immediately after the baseline to use a [proposed lock](#preparing-a-candidate-lock) in place of the project’s `dx.lock`.
 The compiler resolves the project against those bytes and compares the same bytes with the baseline.
-In a current checkout, use [`--candidate DIR`](#checking-the-proposal-offline) to compare the baseline against the proposed manifest and lock together.
+With dX v0.33.0 or later, use [`--candidate DIR`](#checking-the-proposal-offline) to compare the baseline against the proposed manifest and lock together.
 The directory leaves stdin available for the baseline or the observation history.
 A missing or unreadable candidate, a stale declaration or a damaged snapshot fails the comparison.
 The project lock can remain at the accepted revision during the review.

@@ -228,7 +228,8 @@ Preview the entire graph with `dx deps --json --candidate DIR`, including change
 Use `dx build --candidate DIR main.dx -o preview.wasm` to [compile a separate caller](docs/spec/commands.md#building-a-caller-before-accepting-a-lock) against that graph.
 Follow the [shop upgrade](docs/guide/package-updates.md) to preview `7 CHF` while the same caller still prints `5 CHF` and compare both builds after acceptance.
 List or [run the saved suites together](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --jobs 2 --candidate DIR quote.test.dx README.md`.
-Next, verify the packaged review and worked example on all three native hosts.
+Try the [v0.33.0 examples](releases/v0.33.0.md) to change the market price and check a new YAML error case.
+Next, verify the [installed upgrade](docs/spec/self-checks.md#release-checks) on all three native hosts.
 
 The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.

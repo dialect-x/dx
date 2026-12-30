@@ -146,6 +146,8 @@ Keep the same proposal path, change its dependency twice and repeat the second r
 Check the ordinary result after each review.
 A local-only graph must omit `dx.lock`.
 Run [the Git cases](../../../../tests/commands/git-libraries.sh) too so a missing proposed lock cannot fall back to the live one.
+When widening the accepted arguments to `dx test`, run `tests/commands.sh test-buffer manifest-review git-libraries` together.
+Check the [usage errors](../../../../tests/commands/test-buffer.sh) for former single-file limits and verify that newly accepted combinations reach lock validation.
 
 When resolving a parent link for [saved tests](../../../../tests/commands/test-filter.sh), switch the link between suites with equal file sizes, timestamps and imports.
 Change one name and the outcome of a shared test, then compare both the listing and assertion report under the original label.

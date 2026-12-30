@@ -66,7 +66,7 @@ The client can select its own WIT or use `(from NAME)` to select a dependency's 
 The proposal applies to every package reached through those declarations and the command leaves `dx.lock` untouched.
 Omit `--target NAME` for the root package and its declared WIT dependencies.
 
-In a current checkout, [a proposal directory](dependencies.md#checking-the-proposal-offline) can supply a different client manifest and lock.
+With dX v0.33.0 or later, [a proposal directory](dependencies.md#checking-the-proposal-offline) can supply a different client manifest and lock.
 For example, `dx deps --wit --candidate ../proposal --target preview --check-adapters view/logic --check-component client.wasm` can check a target declared only in the proposal.
 The resolver and adapter generator use the same proposed declaration.
 All source paths still start in the original project.

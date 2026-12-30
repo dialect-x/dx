@@ -79,7 +79,10 @@ printf '%s\n' 'candidate dx.lock: invalid UTF-8 at byte 0' | cmp - err
 run 2 '' --candidate - "$file" --stdio
 run 2 '' --candidate - "$file" --stdin-file "$file"
 run 2 '' --candidate - "$file" --files0-from -
-run 2 '' --candidate - "$file" "$file"
+run 2 '' --candidate - "$file" .input/app
+run 1 '' --workspace .input --candidate - "$file" "$file"
+cmp /dev/null out
+printf '%s\n' "$file: candidate lock: app/dx.lock: remove stale dx.lock after removing the last Git dependency" | cmp - err
 check_saved_listing
 
 # Resolve the parent before checking the grant and keep the final file unlinked.
@@ -92,12 +95,15 @@ run 1 '' --workspace .input --candidate - .input/app/leaf.test.dx
 cmp /dev/null out
 printf '%s\n' 'Cannot read entry: .input/app/leaf.test.dx' | cmp - err
 
-# A candidate page is a single saved library input and cannot start discovery or follow a file link.
+# A candidate page can share a lock with a saved source file but cannot start discovery or follow a link.
 page=.input/app/README.md
 printf '%s\n' '```dx' '(test "page" true)' '```' >"$page"
 run 2 '' --candidate - "$page" --markdown
 run 2 '' --as-module --candidate - "$page"
-run 2 '' --candidate - "$page" "$file"
+run 2 '' --candidate - "$page" .input/app
+run 1 $'\xff' --workspace .input --candidate - "$page" "$file"
+cmp /dev/null out
+grep -Fq 'candidate dx.lock: invalid UTF-8 at byte 0' err
 run 2 '' --candidate - "$page" --stdin-file "$page"
 run 1 $'\xff' --workspace .input --candidate - "$page"
 cmp /dev/null out

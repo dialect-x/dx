@@ -106,6 +106,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.32.0.
+[Review a package update](releases/v0.33.0.md) while the active project continues using its original dependencies.
 [Share a price across interfaces](releases/v0.32.0.md) and check a client against a proposed component update offline.
 [Build a native host offline](releases/v0.31.0.md) and try a change to its source packages before accepting a new lock.
 

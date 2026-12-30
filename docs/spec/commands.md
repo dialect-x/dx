@@ -169,7 +169,7 @@ Put `--workspace` and any `--find-library` or `--as-module` option before `--can
 The normal directory grants still apply.
 A loose file or the library declaration itself cannot serve as the caller.
 
-In a current checkout, use `dx check --candidate ../proposal client/main.dx` to check the same caller against a [separate manifest](dependencies.md#keeping-the-current-project-usable).
+With dX v0.33.0 or later, use `dx check --candidate ../proposal client/main.dx` to check the same caller against a [separate manifest](dependencies.md#keeping-the-current-project-usable).
 The proposal directory supplies `lib.dx` and, for Git dependencies, `dx.lock`.
 For a project without Git dependencies, leave the lock absent.
 The command uses the selected library's original location for relative paths and the verified package cache.
@@ -185,7 +185,7 @@ Review the [two interfaces](../guide/library.md#review-a-proposed-update) and [a
 
 ### Building a caller before accepting a lock
 
-Compile a saved client with the same proposal you passed to [the checker](#checking-a-caller-before-accepting-a-lock).
+With dX v0.33.0 or later, compile a saved client with the same proposal you passed to [the checker](#checking-a-caller-before-accepting-a-lock).
 For example, check that the caller produces the expected receipt before changing your project.
 
 ```sh

@@ -7,9 +7,9 @@ The fee changes in a dependency of the shipping library.
 Update that library while keeping the currency at its original commit.
 Review exactly what changed, try a waiting period and rebuild the shop from the accepted lock.
 
-Use a current dX checkout with Wasmtime, Git and Bash.
+Use [dX v0.33.0](../../releases/v0.33.0.md) or later with Wasmtime, Git and Bash.
 Run the blocks in order in the same shell with `dx` on your path.
-For a lock comparison with a released compiler, see the [invoice example](../../releases/v0.17.0.md).
+For a lock comparison on an older compiler, see the [invoice example](../../releases/v0.17.0.md).
 To use a [development checkout](compiler.md#select-a-checkout-compiler), run `export PATH="$PWD:$PATH"` from its root first.
 The example creates a temporary directory and uses local repositories only.
 
