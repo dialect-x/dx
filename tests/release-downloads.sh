@@ -9,10 +9,8 @@ source "$repo/tools/scratch.sh"
 work=$(scratch_directory release-downloads)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-# Compare every archive member, including duplicate paths and directory entries.
-expected_members() {
+expected_files() {
   local file name
-  printf '%s\n' dx-tools/{,app/,app/limits/,app/limits/wit/,app/shared/,app/viewer/,compiler/,lib/,std/,tools/,tools/operation/}
   sed 's|^|dx-tools/|' "$repo/tests/release-files.txt"
   for file in "$repo"/std/*.dx; do
     [[ $file == *.test.dx || ! -f $file || -L $file ]] || printf 'dx-tools/std/%s\n' "${file##*/}"
@@ -21,7 +19,17 @@ expected_members() {
     printf 'dx-tools/lib/eval-%s.wasm\n' "$name"
   done < "$repo/tools/eval-helpers.txt"
 }
-expected_members | LC_ALL=C sort > expected-members
+# Expect one entry per parent directory and preserve duplicate paths in the archive.
+expected_files | awk -F/ '
+  {
+    print
+    parent = ""
+    for (i = 1; i < NF; i++) {
+      parent = parent $i "/"
+      if (!seen[parent]++) print parent
+    }
+  }
+' | LC_ALL=C sort > expected-members
 tar -tzf "$package/dx-tools.tar.gz" | LC_ALL=C sort > members
 if grep -Ei '\.[cm]?js$' members >&2; then
   echo 'Unexpected JavaScript in the release archive' >&2
