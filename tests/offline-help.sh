@@ -230,6 +230,14 @@ for command in type definition references rename effects calls bindings lint; do
   capture "usage-$command" "$command" --help
 done
 wait "$topics"
+capture update update
+capture update-help help update
+capture update-flag update --help
+for part in out err status; do
+  cmp "$work/pages/update.$part" "$work/pages/upgrade.$part"
+  cmp "$work/pages/update-help.$part" "$work/pages/topic-upgrade.$part"
+  cmp "$work/pages/update-flag.$part" "$work/pages/topic-upgrade.$part"
+done
 help_contains "$work/pages/topic-build.out" 'build-import PATH_JSON SOURCE_JSON'
 shopt -u nocasematch
 

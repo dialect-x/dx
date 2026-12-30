@@ -433,6 +433,7 @@ shift
 # Use one summary per command for both the overview and the command page.
 if [[ $# == 1 ]] && { [ "$1" = -h ] || [ "$1" = --help ]; }; then shift; fi
 topic=${1-}
+if [[ $topic == update ]]; then topic=upgrade; fi
 if [[ $# == 0 ]]; then
   printf '%s\n' 'Usage: dx [COMMAND] [OPTIONS]' \
     'Run dx in a terminal to start the interactive evaluator. Press Ctrl-D to exit.'
@@ -679,7 +680,8 @@ describe recover 'Recover dX source from Wasm or WAT.'
 
 heading 'Manage dX'
 describe upgrade 'Update a managed installation of dX.' \
-  'Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).
+  'You can also use dx update with the same options.
+Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).
 Use --sha256 with --release to verify a saved archive digest.
 Add --archive FILE to install the local archive without a download.
 The next plain dx upgrade follows the latest release again.'

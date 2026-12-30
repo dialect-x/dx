@@ -67,10 +67,14 @@ if [[ $OSTYPE == linux* && $BASH_VERSINFO -ge 5 ]]; then
       ln -s "$(type -P "$tool")" "$work/path/$tool"
     done
     export HOME=$work/home HOSTTYPE=portable DX_CACHE_DIR="$work/compiler cache"
-    export PATH="$HOME/.local/bin:$helpers:$work/path"
+    export PATH="$helpers:$work/path"
     cd "$work"
     if type -P wasm-tools >/dev/null; then exit 1; fi
-    bash "$repo/install.sh"
+    bash "$repo/install.sh" > installed.out 2> path.err
+    grep -Fxq '  export PATH="$HOME/.local/bin:$PATH"' path.err
+    grep -Fq 'dx upgrade' installed.out
+    [[ ! -e $HOME/.profile && ! -e $HOME/.bashrc && ! -e $HOME/.zshrc ]] || exit 1
+    export PATH="$HOME/.local/bin:$PATH"
     [[ $(command -v dx) == "$HOME/.local/bin/dx" ]] || exit 1
     check_portable_example
     cd "$work/portable example"
@@ -246,7 +250,9 @@ check_selected_release() (
   [[ ! -L $bin && -z $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -print -quit) ]] || exit 1
   : >| "$HOME/downloads"
   mkdir 'download space'
-  TMPDIR='download space/' DX_TEST_TMPDIR="$PWD/download space" install_version --sha256 "$archive"
+  TMPDIR='download space/' DX_TEST_TMPDIR="$PWD/download space" install_version --sha256 "$archive" > installed.out 2> installed.err
+  grep -Fxq 'To update dX, run dx upgrade.' installed.out
+  if grep -Fq PATH installed.out installed.err; then exit 1; fi
   rmdir 'download space'
   current=$(readlink "$bin")
   read -r selected _ < "$RELEASE/dx.wasm.sha256"
@@ -363,10 +369,11 @@ check_saved_archive() (
   dx upgrade --check --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz' |
     grep -Fxq "Installed dX archive matches $version (sha256:$digest)"
   status=0
-  dx upgrade --check --release v1.2.3 --sha256 "$other" --archive "$work/alternate/dx-tools.tar.gz" > compare || status=$?
+  dx update --check --release v1.2.3 --sha256 "$other" --archive "$work/alternate/dx-tools.tar.gz" > compare || status=$?
   [[ $status == 3 && $(readlink "$bin") == "$current" && ! -e downloads ]] || exit 1
   grep -Fxq "Installed dX archive differs from v1.2.3 (sha256:$other)" compare
-  dx upgrade --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz'
+  dx update --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz' > repeat.out 2> repeat.err
+  if grep -Eq 'PATH|To update' repeat.out repeat.err; then exit 1; fi
   [[ $(readlink "$bin") == "$current" ]] || exit 1
   reject_local() {
     if dx upgrade --release "$1" --sha256 "$2" --archive "$3" >| out 2>| err; then exit 1; fi
@@ -417,7 +424,9 @@ check_saved_archive
 bash < "$repo/install.sh"
 current=$(readlink "$bin")
 dx help --sexp std/array/map | grep -F '(member "std/array/map"'
-dx upgrade --help | grep -F 'dx upgrade'
+dx upgrade --help > upgrade-help
+grep -Fq 'dx upgrade' upgrade-help
+dx update --help | cmp - upgrade-help
 dx upgrade
 [[ $(readlink "$bin") == "$current" ]] || exit 1
 mkdir caller

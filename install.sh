@@ -107,12 +107,18 @@ install_dx() (
   }
   dx_path_hint() {
     local selected
-    selected=$(type -P dx) || return 0
-    if [[ ! $selected -ef $bin ]]; then
+    if ! selected=$(type -P dx); then
+      echo 'Add "$HOME/.local/bin" to PATH in your shell.' >&2
+      echo '  export PATH="$HOME/.local/bin:$PATH"' >&2
+      echo 'For future terminals, add that line to your shell startup file.' >&2
+    elif [[ ! $selected -ef $bin ]]; then
       echo "Another dx comes first on PATH: $selected" >&2
       echo 'Run "$HOME/.local/bin/dx" or put "$HOME/.local/bin" first on PATH.' >&2
       dx_conflict
+      if [[ -z $previous ]]; then echo 'To update dX, run "$HOME/.local/bin/dx" upgrade.'; fi
+      return 0
     fi
+    if [[ -z $previous ]]; then echo 'To update dX, run dx upgrade.'; fi
   }
   if [[ -L $bin ]]; then
     previous=$(readlink -- "$bin")
@@ -222,7 +228,7 @@ install_dx() (
 #!/usr/bin/env bash
 set -eu -o pipefail
 root=$(dirname -- "$(readlink -f -- "$0")")
-if [[ ${1-} == upgrade ]]; then
+if [[ ${1-} == upgrade || ${1-} == update ]]; then
   shift
   if [[ $# == 1 && ( $1 == -h || $1 == --help ) ]]; then
     set -- help upgrade

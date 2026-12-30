@@ -7,47 +7,20 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 
 ## Quick install
 
-Install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user with Bash and [Wasmtime 48](#quick-start).
-Use Bash 5 and GNU mv on Linux or the system Bash and Perl on Apple Silicon macOS.
-On macOS with Homebrew, run [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime) if the runtime is missing.
-If Deno or another program already supplies a `dx` command, [check the command path](docs/guide/installation.md#keep-another-dx-command) first.
-On ARM64, use v0.15.0 or later for native builds and provider composition.
-When [upgrading from v0.15.0](docs/guide/installation.md#upgrading-from-v0150), restart open sessions and update paths into the former `pkg/` directory.
-When [upgrading from v0.14.0](docs/guide/installation.md#upgrading-from-v0140), rebuild both sides of a Wasm import if they exchange `glob/T` or `semver/T`.
-For releases through v0.13.0, use Linux amd64 with wasm-tools or Apple Silicon macOS to work without Node.
-Install [wasm-tools](https://github.com/bytecodealliance/wasm-tools) for component builds, source maps or the optional native hosts on Linux amd64.
-To [upgrade from v0.3.0](docs/guide/installation.md#upgrading-from-v030) or an Apple Silicon release before v0.9.0 without Node, rerun the installer below.
-For projects from v0.3.0 or v0.4.0, [rename library manifests](docs/guide/installation.md#upgrading-older-libraries) to `lib.dx` when upgrading to v0.5.0 or later.
-See the [installation guide](docs/guide/installation.md#working-without-node) for portable commands and the Linux native hosts.
-
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash
-export PATH="$HOME/.local/bin:$PATH"
-dx help
 ```
 
-Try an expression with `dx eval '(+ 20 22)'`.
-From a current checkout, run `./dx` in a terminal to enter the interactive evaluator and press Ctrl-D to exit.
-Browse the standard library offline with `dx help std`.
-Run [`dx --version`](docs/guide/installation.md#identify-the-compiler) to print the selected compiler's SHA-256 and its release when known.
-Search with `dx help --search map` and open a function’s signature and documentation with `dx help std/array/map`.
-Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list public function signatures.
-Use `dx help run` for command options.
-With dX v0.23.0 or later, `dx run --list-examples` lists the [installed CSV and JSON filters](docs/guide/installation.md#run-an-installed-example).
-With dX v0.24.0 or later, [copy an editable project](docs/guide/installation.md#copy-an-example-to-edit) with `dx example extension edit`.
-With dX v0.26.0 or later, try [one library with two public interfaces](docs/guide/library.md#try-both-implementations) with `dx example limits demo`.
-With dX v0.29.0 or later, use `dx example shapes demo` to [replace a dX library with Rust](docs/guide/record-exchange.md) while keeping the same client binary.
-With dX v0.32.0 or later, use `dx example market demo` to [pass one price between two interfaces](docs/guide/shared-types.md) and try a Rust implementation.
-With dX v0.30.0 or later, use `dx example shipping demo` to [exchange typed errors with a native C provider](docs/guide/typed-errors.md).
-Run `dx upgrade` to update the compiler, launcher and standard library together.
+Try `dx eval '(+ 20 22)'` and run `dx upgrade` to update dX.
+On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime) if Wasmtime is missing.
 
-With a managed launcher from v0.13.0 onward, use [`dx upgrade --check`](docs/guide/installation.md#check-for-a-different-release) to compare the installed archive with the latest release.
-To repeat a build with a known toolchain, [select a release](docs/guide/installation.md#install-a-specific-release) with `dx upgrade --release vX.Y.Z` and optionally supply a saved archive digest.
-To [install offline](docs/guide/installation.md#install-from-a-saved-archive), supply both the version and the archive digest and add `--archive FILE`.
-For older installations, use the same options with [`bash install.sh`](install.sh).
+[Review the installer](install.sh) · [Requirements and manual installation](docs/guide/installation.md) · [Another command named dx](docs/guide/installation.md#keep-another-dx-command)
 
-[Review the installer](install.sh) or [install manually](docs/guide/installation.md#manual-installation).
-For coding agents, [install the optional dX skill](docs/guide/installation.md#install-the-dx-skill).
+---
+
+## Coding agents
+
+[Install the dX skill](docs/guide/installation.md#install-the-dx-skill) for Codex, Claude Code or GitHub Copilot CLI.
 
 ## Why dX
 

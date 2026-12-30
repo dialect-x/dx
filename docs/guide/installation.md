@@ -13,7 +13,11 @@ The [checkout prerequisites](../../README.md#quick-start) link to the exact vers
 Single-file builds [stage each output](../spec/launcher.md#single-file-publication) beside its destination before replacing it.
 
 The installer places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
-Add `~/.local/bin` to your shell’s search path for future sessions.
+If `dx` is already on your search path and selects this launcher, there is nothing to configure.
+If the installer reports a missing directory, run `export PATH="$HOME/.local/bin:$PATH"` in Bash or Zsh.
+For future terminals, add that line once to your shell’s startup file, such as `~/.zshrc` or `~/.bashrc`.
+The installer leaves those files alone.
+If another program comes first, [choose which command to run](#keep-another-dx-command).
 Unset `DX_COMPILER` to use the bundled compiler.
 
 ```sh
@@ -157,6 +161,9 @@ Building the page and replaying a recording work offline without Git or Node.
 
 ## Check for a different release
 
+Run `dx upgrade` to update the launcher, compiler and standard library together.
+Launchers created by the current [installer](../../install.sh) also accept `dx update` with the same options.
+Use `dx upgrade` for older installations.
 In a managed installation from v0.13.0 onward, run `dx upgrade --check` to compare the recorded archive digest with the latest release.
 Only the checksum is downloaded.
 The command leaves the launcher and installed toolchains alone.
@@ -218,14 +225,13 @@ The installer switches the launcher after the new toolchain runs a sample progra
 An open session keeps its original compiler.
 If you switch to a version before v0.13.0, its older updater takes over.
 Use the current installer to select another three-part release tag for one installation.
-For example, a team that tested v0.12.0 can install it again with these commands.
+For example, a team that tested v0.12.0 can install it again with this command.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash -s -- --release v0.12.0
-export PATH="$HOME/.local/bin:$PATH"
-dx --version
 ```
 
+Follow any path hint and run `dx --version` to check the selection.
 The installer checks the archive against the checksum published with that tag.
 To compare it with the archive your team tested, save the release's `dx-tools.tar.gz.sha256` alongside the version when you accept the build.
 Read the saved digest on the next installation.
@@ -256,8 +262,6 @@ Run these commands there for the v0.13.0 archive.
 ```sh
 read -r digest file < dx-tools.tar.gz.sha256
 bash install.sh --release v0.13.0 --sha256 "$digest" --archive dx-tools.tar.gz
-export PATH="$HOME/.local/bin:$PATH"
-dx --version
 ```
 
 With a managed launcher from v0.13.0 or later, run `dx upgrade --release v0.13.0 --sha256 "$digest" --archive dx-tools.tar.gz` to switch versions offline.

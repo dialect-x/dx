@@ -290,7 +290,7 @@ if [[ ${1-} == example ]]; then
   fi
   exit
 fi
-if [[ ${1-} == upgrade ]]; then
+if [[ ${1-} == upgrade || ${1-} == update ]]; then
   if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then set -- help upgrade
   else
     echo 'dx upgrade requires a managed installation. Checkouts and unpacked archives are never overwritten.' >&2
