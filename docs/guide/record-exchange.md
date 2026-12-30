@@ -6,7 +6,7 @@ Build one client that calls the same function twice.
 It sends a rectangle with two signed 64-bit coordinates through a component interface.
 Replace the dX implementation with Rust, then try a third implementation that moves the rectangle twice as far.
 
-Use the development checkout or its packaged command with `wasm-tools` and Wasmtime.
+Use [dX v0.29.0](../../releases/v0.29.0.md) or later with `wasm-tools` and Wasmtime.
 The first and last examples work without Rust.
 
 ## Build the client once

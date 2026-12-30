@@ -32,7 +32,7 @@ Use `dx help run` for command options.
 With dX v0.23.0 or later, `dx run --list-examples` lists the [installed CSV and JSON filters](docs/guide/installation.md#run-an-installed-example).
 With dX v0.24.0 or later, [copy an editable project](docs/guide/installation.md#copy-an-example-to-edit) with `dx example extension edit`.
 With dX v0.26.0 or later, try [one library with two public interfaces](docs/guide/library.md#try-both-implementations) with `dx example limits demo`.
-On the development checkout, use `./dx example shapes demo` to [replace a dX library with Rust](docs/guide/record-exchange.md) while keeping the same client binary.
+With dX v0.29.0 or later, use `dx example shapes demo` to [replace a dX library with Rust](docs/guide/record-exchange.md) while keeping the same client binary.
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 
 With a managed launcher from v0.13.0 onward, use [`dx upgrade --check`](docs/guide/installation.md#check-for-a-different-release) to compare the installed archive with the latest release.

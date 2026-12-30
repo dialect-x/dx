@@ -521,6 +521,7 @@ The public compiler reproduced the archive byte for byte.
 ## v0.29.0 release milestone
 
 [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) while keeping the [dX API](../guide/library.md) independent.
+The [release example](../../releases/v0.29.0.md) links one client twice and detects an incompatible field before installing the update.
 
 - Generate [WIT](components.md#generating-wit-from-dx) from documented public structs and functions in `wasm.dx`.
   Include nested fields and reject references to private types.

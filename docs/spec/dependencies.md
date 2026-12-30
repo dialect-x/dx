@@ -316,7 +316,7 @@ Relative paths start in the calling directory.
 Use `-` for standard input.
 A missing snapshot, a changed file or a stale pin stops the request.
 The same option applies to [exporting the WIT package](components.md#exporting-a-wit-package) and [checking a replacement](components.md#checking-a-replacement-component).
-On the development checkout, omit `--dependency limits` and place `--candidate FILE` directly after `--wit` to [check the client's own world](components.md#previewing-a-clients-wit-dependencies).
+With dX v0.29.0 or later, omit `--dependency limits` and place `--candidate FILE` directly after `--wit` to [check the client's own world](components.md#previewing-a-clients-wit-dependencies).
 This also checks the selected target's adapters with `--check-adapters MODULE` and its compiled component with `--check-component FILE`.
 [Check an existing caller](commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate ../review/candidate.lock main.dx` to catch a changed name or signature before installation.
 [Run a saved suite](tests.md#testing-a-proposed-lock) with `dx test --candidate ../review/candidate.lock quote.test.dx` to catch a change in behavior even when the types still match.

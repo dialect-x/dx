@@ -167,7 +167,7 @@ The documentation edit in `wasm.dx` appears only in the file list.
 The [package comparison](../spec/components.md#comparing-a-wit-package) prints `(wit-package-api-changes)` and the [provider comparison](../spec/components.md#comparing-a-wit-world) prints `(wit-api-changes)`.
 Both WIT reports ignore the documentation edit.
 
-On the development checkout you can also review the sender's own world before accepting the lock.
+With [dX v0.29.0](../../releases/v0.29.0.md) or later, you can also review the sender's own world before accepting the lock.
 Omit `--dependency limits` so the command starts from the [client target](../spec/components.md#previewing-a-clients-wit-dependencies).
 The receiver still has the original lock and supplies the baseline.
 

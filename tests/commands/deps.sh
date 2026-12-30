@@ -193,7 +193,10 @@ expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory"
   expect_text "$stderr" 'readable --candidate file'
   invoke 2 help --library .consumer --dependency ui --candidate - --workspace .
   expect_text "$stderr" 'candidate lock'
-  deps 2 "${granted[@]}" --wit --candidate -
+  deps 2 "${granted[@]}" --wit --candidate
+  deps 2 "${granted[@]}" --wit --candidate - --candidate -
+  deps 1 "${granted[@]}" --wit --candidate - .consumer
+  expect_text "$stderr" 'candidate lock:'
   deps 2 "${granted[@]}" --wit --dependency ui --candidate - --candidate -
   deps 1 "${granted[@]}" --wit --dependency ui --candidate missing .consumer
   expect_text "$stderr" 'readable --candidate file'

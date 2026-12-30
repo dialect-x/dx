@@ -72,6 +72,7 @@ Use an edit confined to another world as a control and select both worlds by nam
 When [reviewing a proposed lock](../../../../tests/commands/component-review.sh), give a tools-off worker the two world roles and ask for one edit that breaks the client while preserving the provider report.
 Verify the unchanged report, a named client change and rejection of the old client component before accepting the case.
 For a compatible control, add an identically named type outside the selected world and compare generated modules byte for byte.
+When changing which flags can accompany `--candidate`, run `tests/commands.sh deps component-review` to check both the [argument errors](../../../../tests/commands/deps.sh) and the valid client workflow.
 
 When combining [WIT adapter passes](../../../../tools/wit.test.dx), compare the generated modules with each standalone operation on the same world.
 Put a bad function signature and a malformed world entry in one graph and check the first error from each operation.

@@ -60,7 +60,7 @@ The command refuses requests to update a dependency's contract or adapters.
 
 ### Previewing a client's WIT dependencies
 
-On the development checkout, use `dx deps --wit --candidate FILE --target NAME` to inspect the client's own world with a [proposed lock](dependencies.md#preparing-a-candidate-lock).
+With dX v0.29.0 or later, use `dx deps --wit --candidate FILE --target NAME` to inspect the client's own world with a [proposed lock](dependencies.md#preparing-a-candidate-lock).
 Use `-` for a lock on stdin.
 The client can select its own WIT or use `(from NAME)` to select a dependency's WIT.
 The proposal applies to every package reached through those declarations and the command leaves `dx.lock` untouched.

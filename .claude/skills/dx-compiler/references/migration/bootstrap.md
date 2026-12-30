@@ -82,6 +82,7 @@ If only the direct check fails, inspect its namespace in `tools/standalone.mjs` 
 When a command depends on time or child processes, compare both builds with identical deterministic hosts as in the `time` example.
 Build the initial command with `./dx build` and run it through Wasmtime to avoid a dependency on the native C SDK.
 Run `tools/release.sh FILE.wasm NEW_DIRECTORY` on a Linux host with GNU tar and gzip to build the seed and toolchain assets.
+After adding packaged examples or tools, run `bash tests/release-downloads.sh DIRECTORY` to check the archive members against the expected files before the upgrade tests.
 Check the actual archive with `tests/release.sh DIRECTORY --native` before publishing.
 When a test reads a new fixture format, include it in the clean bootstrap copy and verify with `node tests/bootstrap.mjs FILE.wasm --candidate --native`.
 A passing checkout test alone can hide missing files.
