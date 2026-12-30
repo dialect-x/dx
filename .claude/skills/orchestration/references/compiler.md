@@ -5,7 +5,8 @@
 For [command help](../../../../tools/command-help.sh), include [the expected output](../../../../verify/help.dx) in the assignment and run `tests/commands.sh offline-help` before the full bootstrap.
 For command pages, `contains` checks the terms in one logical line after verifying the width and joining indented continuations.
 When changing the layout, compare complete usage forms with error output and search the host checks for positional reads such as `head -n 1`, `sed -n '3p'` and `split`.
-Try `offline-help`, `launcher`, `eval-terminal`, `type-query`, `type-reports`, `script-effects`, `select-output` and `component-contract` together with `tests/commands.sh --native`.
+Run `tests/commands.sh --native offline-help launcher eval-terminal type-query type-reports script-effects select-output component-contract arithmetic-map format-errors` to cover command pages and command-specific diagnostics.
+The [offset checks](../../../../tests/commands/arithmetic-map.sh) and [formatter checks](../../../../tests/format-errors.sh) require concrete argument descriptions even when the overview and command pages agree.
 Before submitting a compiler or standard library change, run [`tools/offline-help.sh --check PINNED.wasm`](../../../../tools/offline-help.sh) with the seed from [tools/seed.txt](../../../../tools/seed.txt).
 The byte comparison works on Linux and Apple Silicon macOS.
 If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../../tests/offline-help.sh) with Bash.

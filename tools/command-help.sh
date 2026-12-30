@@ -677,7 +677,11 @@ describe effects 'Explain host access for one or more functions.' "$inspection_n
 heading 'Inspect WebAssembly'
 describe inspect 'Inspect a Wasm command and its requested permissions.'
 describe size 'List Wasm section sizes.'
-describe locate 'Map Wasm offsets to source positions.'
+describe locate 'Map Wasm offsets to source positions.' \
+  'Pass decimal or 0x-prefixed byte offsets from a Wasm backtrace.
+Use --segments to list all offsets, including gaps.
+Use --source URL LINE to find offsets for a one-based source line.
+Add --json for one JSON object per result.'
 describe recover 'Recover dX source from Wasm or WAT.'
 
 heading 'Manage dX'

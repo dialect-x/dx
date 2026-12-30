@@ -168,7 +168,10 @@ command_help() (
 )
 usage() {
   case $launcher_action in
-    build|check|run|inspect|compose|test|deps|fetch|select|fix|fmt|search|locate|recover|size|eval)
+    fmt)
+      printf '%s\n' 'Usage: dx fmt [--check] (FILE... | DIR... | -)' \
+        "Run 'dx help fmt' for all options." >&2 ;;
+    build|check|run|inspect|compose|test|deps|fetch|select|fix|search|locate|recover|size|eval)
       printf 'Usage: dx %s [OPTIONS] ...\n' "$launcher_action" >&2
       printf "Run 'dx help %s' for arguments and examples.\n" "$launcher_action" >&2 ;;
     *)
