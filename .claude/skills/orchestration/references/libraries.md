@@ -34,7 +34,10 @@ The installed dX files omit the C adapter.
 If the host needs guest memory, inspect the module exports and exercise a transfer across a page boundary.
 Check the explicit memory export in the [declaring namespace](../../../../docs/spec/wasm-imports.md) as well as the memory itself.
 
-For [temporary byte storage](https://github.com/dialect-x/pkg/blob/ac78a07377414b63378377ba285c581158405d356f4591722e15511d91045d7e/incubator/tooling/wit-c/native/wit.c), count heap requests during a real call and retain the earlier buffers until result conversion.
+For a [host built from a Git dependency](../../../../docs/guide/typed-errors.md#serve-the-same-client-from-c), run `tests/commands/component-choices.sh "$dx" --wit-c "$tool"` with the unpacked dependency.
+Block Git and Node after fetching, compare the runtime files with the pinned revision and change the priority fee to check that the same client rejects a wrong answer.
+
+For [temporary byte storage](https://github.com/dialect-x/pkg/blob/637bd287ece281df552cb1c14d2221aeed7bcd75e92a8c2861308e4066f2e8a9/incubator/tooling/wit-c/share/wit.c), count heap requests during a real call and retain the earlier buffers until result conversion.
 With a 256-byte block, requests of 0, 256, 255 and 128 bytes should allocate two 256-byte blocks on the heap.
 The first request reserves one byte, the second spills separately and the third fills the original block exactly.
 Fail each heap request in turn and check that all earlier blocks are released.

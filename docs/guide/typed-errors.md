@@ -8,7 +8,8 @@ On failure it can distinguish an empty parcel, a rejected quantity and a rejecte
 
 Build the checkout once and run it against three implementations of the same [interface](../../app/shipping/wit/lib.wit).
 The first two work offline with dX v0.30.0 or later, `wasm-tools` and Wasmtime.
-The optional C host also needs Git, a C11 compiler and the [Wasmtime C SDK](scripts.md#native-build-tools).
+The optional C host uses a development build of dX, Git, a C11 compiler and the [Wasmtime C SDK](scripts.md#native-build-tools).
+For dX v0.30.0, follow [the original C build](https://github.com/dialect-x/dx/blob/6992bfd320d787740de7730f089340c3da9a160adad3ebab73e546ac3ae89549/docs/guide/typed-errors.md#serve-the-same-client-from-c).
 
 ## Start with the contract
 
@@ -69,26 +70,36 @@ The [native provider](../../app/shipping/native/provider.c) calculates the price
 It implements `bill_estimate` and sets the error tag and matching payload when rejecting a request.
 The client also exports the [WASI command entry point](../../app/checkout/wit/lib.wit), which runs the same checks and reports failure through its exit status.
 
-Use the same revision for the [header generator](https://github.com/dialect-x/pkg/tree/ac78a07377414b63378377ba285c581158405d356f4591722e15511d91045d7e/incubator/tooling/wit-c) and the C runtime.
-A source checkout includes the native files omitted by `dx fetch`.
-The only step that needs a network connection is the Git fetch.
+Pin the [header generator and C runtime](https://github.com/dialect-x/pkg/tree/637bd287ece281df552cb1c14d2221aeed7bcd75e92a8c2861308e4066f2e8a9/incubator/tooling/wit-c) together.
+Keep this build tool in a separate project so it adds no dependency to the client.
+Only the initial `dx fetch` needs a network connection.
 
 ```sh
-pin=ac78a07377414b63378377ba285c581158405d356f4591722e15511d91045d7e
-git init -q --object-format=sha256 --initial-branch=main bindings
-git -C bindings fetch --depth 1 https://github.com/dialect-x/pkg.git "$pin"
-git -C bindings checkout --quiet --detach "$pin"
+pin=637bd287ece281df552cb1c14d2221aeed7bcd75e92a8c2861308e4066f2e8a9
+mkdir host-tools
+printf '(library "host-tools" (depend bindings (git "https://github.com/dialect-x/pkg.git" "%s" "incubator/tooling/wit-c")))\n' "$pin" >host-tools/lib.dx
+dx fetch host-tools
+cat host-tools/dx.lock
 ```
 
+Check that the `wit-c` entry names this commit and lists `main.dx` and all five files under [`share/`](../spec/dependencies.md#sharing-source-files-with-other-tools).
+Its digest should be `0e4a311cce56701224308f7e88e76d7a58c486d9156886e8e0856bd88cf67466`.
+[Unpack the verified files](../spec/dependencies.md#unpacking-one-dependency) offline into a new directory using the nickname `bindings`.
+
+```sh
+dx fetch --locked --unpack bindings tool host-tools
+ls tool/share
+```
+
+Review the extracted sources before compiling or running them.
 Set `WASMTIME_C_API` to the absolute path of the unpacked SDK.
 Generate the header with the prefix `bill`, compile the host and give it the unchanged client.
 
 ```sh
-tool=bindings/incubator/tooling/wit-c
-native=$tool/native
+native=tool/share
 sdk=$WASMTIME_C_API
 wasm-tools component wit shared --json >rate.json
-dx run "$tool/main.dx" example:shipping/rate@1.0.0 bill <rate.json >rate.h
+dx run tool/main.dx example:shipping/rate@1.0.0 bill <rate.json >rate.h
 cc -std=c11 -I. -I"$native" -isystem "$sdk/include" \
   shipping/native/provider.c "$native/wit-command.c" "$native/wit.c" \
   -L"$sdk/lib" -Wl,-rpath,"$sdk/lib" -lwasmtime -o host

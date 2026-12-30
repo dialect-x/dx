@@ -45,7 +45,7 @@ done
 
 # Build the C host only when the caller supplies the binding generator and the native SDK.
 if [[ ${2-} == --wit-c ]]; then
-  native=$wit_c/native
+  native=$wit_c/share
   sdk=${WASMTIME_C_API:?Set WASMTIME_C_API to the Wasmtime C SDK directory}
   wasm-tools component wit shared --json |
     "$dx" run "$wit_c/main.dx" example:shipping/rate@1.0.0 bill >rate.h
