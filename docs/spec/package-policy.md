@@ -17,6 +17,10 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Preview a fetch | `dx fetch --plan DIR` | Reads direct requests from the root declaration. |
 | [Review direct declarations](dependencies.md#comparing-root-fetch-plans) | `dx fetch --plan --compare FILE [DIR]` | Compares direct Git pins, editable paths and repository grants offline. |
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
+| [Select a revision](dependencies.md#accepting-a-manifest-and-lock-together) | `dx fetch --prepare-update DIR --pin NAME COMMIT` | Saves the original files and updates aliases of one direct package in a separate proposal. |
+| Resolve a proposal | `dx fetch --resolve-update DIR` | Fetches the approved graph and updates only the proposed lock. |
+| [Compare with the live pins](dependencies.md#comparing-git-locks) | `dx deps --compare-lock --candidate DIR --files` | Reports changed pins and their files without installing the proposal. |
+| [Accept both files](dependencies.md#accepting-a-manifest-and-lock-together) | `dx fetch --accept-update DIR` | Checks the baseline, the new graph and any requested waiting period offline. |
 | [Propose a new lock](dependencies.md#preparing-a-candidate-lock) | `dx fetch --print-lock DIR` | Installs verified snapshots and prints the proposed lock while keeping the project lock intact. |
 | [Accept a reviewed lock](dependencies.md#accepting-a-reviewed-lock) | `dx fetch --accept-lock FILE [DIR]` | Rechecks local snapshots offline and installs the reviewed bytes. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
@@ -36,6 +40,10 @@ Each pinned library has a file inventory and a digest in the root `dx.lock`.
 The declaring project controls which additional repositories a transitive dependency may request.
 Local path dependencies remain editable.
 Pinning an application’s dependencies does not freeze the application or its editable neighbors.
+
+In the development checkout, [try the new shipping fee](../guide/package-updates.md) in a command and a component while the live builds still use the original pins.
+Use `--prepare-update`, `--resolve-update` and `--accept-update` with the same proposal directory.
+Pause access to the project while installing the two files.
 
 For a reproducible build, review the manifest and lock together.
 Use `dx deps --compare-lock ACCEPTED --candidate PROPOSED` to verify the proposed graph offline before installing its lock.

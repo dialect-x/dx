@@ -214,9 +214,14 @@ After acceptance, restore the snapshots in another project and compare its compl
 Check that the restored dX library still generates the original base fee header.
 
 The [package update example](../guide/package-updates.md) changes a price without changing either package's declarations.
+Generate a component for the original fee with the previous installation.
+After the upgrade, [select the new shipping revision](dependencies.md#accepting-a-manifest-and-lock-together) through just one alias and reproduce both files prepared by the earlier version.
+Transfer only the changed rates snapshot with the proposal and block Git.
 A saved price assertion must pass before and after failing against the proposal.
-On the receiving machine, run the [preview](commands.md#building-a-caller-before-accepting-a-lock) at `7 CHF` while the installed shop still quotes `5 CHF`.
-After acceptance, compare the preview with both the updated shop and a clean Git build.
+On the receiver, run the [command and component previews](commands.md#building-a-caller-before-accepting-a-lock) at seven while the live builds still quote five.
+Reject acceptance one nanosecond before the end of the waiting period and preserve the live pair.
+At 48 hours, accept both files offline and reproduce both previews byte for byte.
+Compare the command with a clean Git build and run the original sender again.
 A missing baseline snapshot must fail without printing a partial comparison.
 
 The [deployment check](../../tests/deployment.sh) publishes four pinned components and verifies the original plan before the upgrade.

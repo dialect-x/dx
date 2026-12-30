@@ -860,17 +860,16 @@ check_shared_source() (
   printf '%s\r\n' '#include "../../basis/share/tax.h"' '#define EXTRA (TAX + 4)' >|registry/tools/kit/share/value.h
   git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qam update
   pin=$(git -C registry rev-parse HEAD)
-  mkdir proposal
-  sed "s/$old/$pin/" app/lib.dx >proposal/lib.dx
+  dx fetch --prepare-update proposal --pin rates "$pin" app
   dx fetch --plan --candidate proposal app >requests
   grep -Fq "$pin" requests
-  dx fetch --print-lock --candidate proposal app >proposal/dx.lock
+  dx fetch --resolve-update proposal app
   mv registry unavailable
   block_review_git
-  dx deps --json --compare-lock first.lock --candidate proposal --files app >edit
+  dx deps --json --compare-lock --candidate proposal --files app >edit
   grep -Fq '"added":[],"removed":[],"modified":["share/value.h"]' edit
-  dx deps --compare-lock first.lock --candidate proposal --observe-at 2026-01-05T00:00:00Z app >>history
-  dx deps --json --compare-lock first.lock --candidate proposal --files --min-age 2d \
+  dx deps --compare-lock --candidate proposal --observe-at 2026-01-05T00:00:00Z app >>history
+  dx deps --json --compare-lock --candidate proposal --files --min-age 2d \
     --as-of 2026-01-07T00:00:00Z --observations history app | cmp - edit
   dx deps --json --candidate proposal app >reviewed-graph
   dx help --library app --dependency rates --candidate proposal --search base >reviewed-help
@@ -896,8 +895,7 @@ check_shared_source() (
   dx run app/generate.dx | cmp - base.h
   dx fetch --locked --unpack rates live app
   diff -r initial live
-  cp proposal/lib.dx app/lib.dx
-  dx fetch --accept-lock proposal/dx.lock app
+  dx fetch --accept-update proposal --min-age 2d --as-of 2026-01-07T00:00:00Z --observations history app
   dx deps --json app | cmp - reviewed-graph
   dx build app/generate.dx -o - | cmp - preview.wasm
   dx fetch --locked --export snapshots app
@@ -2496,7 +2494,8 @@ prepare_package_review() (
 (library "shop"
   (depend billing (git "../registry" "$1" "stable/shipping"))
   (depend preview (git "../registry" "$1" "stable/shipping"))
-  (depend currency (git "../registry" "$first" "stable/currency")))
+  (depend currency (git "../registry" "$first" "stable/currency"))
+  (target postage (component "adapter.dx") (world "example:shop/postage@1.0.0")))
 DX
   }
   # Read the dX examples as data without running shell text from the guide.
@@ -2504,16 +2503,20 @@ DX
   release_example "$guide" sh 2 > client
   release_example "$guide" sh 5 | sed -n '/^cat >> quote-preview\.dx /,/^DX$/p' | sed '1d;$d' > review/fee.dx
   [[ -s review/fee.dx ]] || exit 1
-  for file in shipping/quote.dx rates/table.test.dx shipping/quote.test.dx currency/label.test.dx; do
-    awk -v file="$file" '
+  extract_source() {
+    awk -v file="$1" '
       $1 == "cat" && $2 == ">" && $3 == file { copy = 1; next }
       copy && $0 == "DX" { exit }
       copy { print }
-    ' libraries > "registry/stable/$file"
-    [[ -s registry/stable/$file ]] || exit 1
+    ' "$2" > "$3/$1"
+    [[ -s $3/$1 ]] || exit 1
+  }
+  for file in shipping/quote.dx rates/table.test.dx shipping/quote.test.dx currency/label.test.dx; do
+    extract_source "$file" libraries registry/stable
   done
-  sed -n '/^cat > main\.dx /,/^DX$/p' client | sed '1d;$d' > shop/main.dx
-  sed -n '/^cat > quote\.test\.dx /,/^DX$/p' client | sed '1d;$d' > shop/quote.test.dx
+  for file in main.dx quote.test.dx wasm.dx; do
+    extract_source "$file" client shop
+  done
   echo '(library "currency" (expose label))' > registry/stable/currency/lib.dx
   echo '(export/fn code [] text/T "CHF") ; Returns the currency code.' > registry/stable/currency/label.dx
   echo '(library "rates" (expose table))' > registry/stable/rates/lib.dx
@@ -2525,8 +2528,11 @@ DX
   grep -F '(directory ' listing > directories
   printf '    (directory "stable/%s")\n' currency rates shipping | cmp - directories
   dx fetch shop > first
-  cp shop/lib.dx shop/dx.lock review/
+  dx deps --wit --target postage --write-contract --adapters shop
+  cp -R shop/{lib.dx,dx.lock,main.dx,wasm.dx,adapter.dx,wit} review/
   expect '5 CHF' dx run shop/main.dx
+  (cd shop && dx build --target postage -o ../review/current.wasm)
+  expect 5 wasmtime run --invoke 'price()' review/current.wasm
   # Keep one saved assertion and its old test records across the compiler upgrade.
   mkdir pending
   cp -R shop/_build shop/lib.dx shop/dx.lock pending/
@@ -2559,7 +2565,7 @@ DX
 
 # Compare a fresh Git fetch and an offline transfer after a possible compiler upgrade.
 check_package_transfer() (
-  local rates price
+  local rates price pin
   cd "$work/package review"
   mkdir fresh
   cp replay/{lib.dx,dx.lock,main.dx} fresh/
@@ -2577,6 +2583,19 @@ check_package_transfer() (
   dx fetch --print-lock pending > review/candidate.lock
   cmp review/accepted.lock review/candidate.lock
   cmp review/dx.lock pending/dx.lock
+
+  # The upgraded tools should propose exactly the revision and lock prepared by the previous release.
+  pin=$(git -C registry rev-parse HEAD)
+  dx fetch --locked --from shop/_build/dx-deps review | cmp - first
+  dx fetch --prepare-update proposal --pin billing "$pin" review
+  cmp proposal/lib.dx shop/lib.dx
+  cmp proposal/dx.lock review/dx.lock
+  dx fetch --plan --candidate proposal review > review/requests
+  grep -Fq "$pin" review/requests
+  dx fetch --resolve-update proposal review
+  cmp proposal/dx.lock review/accepted.lock
+  cmp proposal/base/lib.dx review/lib.dx
+  cmp proposal/base/dx.lock review/dx.lock
 
   # Block even a Git probe that fails silently and falls back to the local snapshot.
   mv registry offline
@@ -2640,40 +2659,61 @@ check_package_transfer() (
 
   # Only rates changed files even though shipping also moved to a new commit.
   mkdir update
-  cp review/{lib.dx,dx.lock} update/
+  cp -R review/{lib.dx,dx.lock,main.dx,wasm.dx,adapter.dx,wit} update/
   dx fetch --locked --from shop/_build/dx-deps update | cmp - first
-  cp replay/main.dx update/
   expect '5 CHF' dx run update/main.dx
+  (cd update && dx build --target postage -o current.wasm)
+  expect 5 wasmtime run --invoke 'price()' update/current.wasm
   dx fetch --locked --plan update fresh > two-projects
   grep -Fq '"requested":{"snapshots":6,' two-projects
   grep -Fq '"transfer":{"snapshots":4,' two-projects
   dx fetch --locked --export original update | cmp - first
-  dx fetch --locked --export changed --since-lock update/dx.lock shop | cmp - second
+  dx fetch --locked --export changed --candidate proposal --since-lock update/dx.lock review | cmp - second
+  cp -R proposal incoming
+  mv proposal sent
   set -- changed/*
   [[ $# == 1 && -f $1/table.dx ]] || exit 1
   # The receiving shop keeps quoting the original fee until it accepts both files.
-  dx fetch --locked --from changed --candidate replay update | cmp - second
-  dx deps --json --candidate replay update | cmp - review/graph
+  dx fetch --locked --from changed --candidate incoming update | cmp - second
+  dx deps --json --candidate incoming update | cmp - review/graph
+  dx deps --compare-lock --candidate incoming --files update | cmp - review/file-changes
+  dx deps --compare-lock --candidate incoming --observe-at 2026-12-28T12:00:00Z update >review/observed
   cp pending/{price.test.dx,quote.test.dx,README.md} update/
   dx test update/price.test.dx
-  expect_status 1 dx test --candidate replay update/price.test.dx >review/conflict 2>review/why
+  expect_status 1 dx test --candidate incoming update/price.test.dx >review/conflict 2>review/why
   grep -Fq 'FAIL agreed price (returned false)' review/why
-  dx test --jobs 2 --candidate replay update/quote.test.dx update/README.md >review/accepted-tests
+  dx test --jobs 2 --candidate incoming update/quote.test.dx update/README.md >review/accepted-tests
   grep -Fxq '4 passed, 0 failed, 0 file errors' review/accepted-tests
-  dx build --candidate replay update/main.dx -o review/preview.wasm
+  dx build --candidate incoming update/main.dx -o review/preview.wasm
   expect '7 CHF' wasmtime run -W gc=y,function-references=y,tail-call=y review/preview.wasm
+  (cd update && dx build --candidate ../incoming --target postage -o preview.wasm)
+  dx deps --wit --candidate incoming --target postage --check-component update/preview.wasm update
+  expect 7 wasmtime run --invoke 'price()' update/preview.wasm
+  expect 5 wasmtime run --invoke 'price()' update/current.wasm
+  expect_status 1 dx fetch --accept-update incoming --min-age 48h --as-of 2026-12-30T11:59:59.999999999Z \
+    --observations review/observed update >review/early 2>review/waiting
+  cmp /dev/null review/early
+  [[ $(grep -c 'Wait until 2026-12-30T12:00:00Z.' review/waiting) == 2 ]] || exit 1
   cmp review/lib.dx update/lib.dx
   cmp review/dx.lock update/dx.lock
   dx test update/price.test.dx
   expect '5 CHF' dx run update/main.dx
-  cp replay/lib.dx update/lib.dx
-  dx fetch --accept-lock replay/dx.lock update
+  dx fetch --accept-update incoming --min-age 48h --as-of 2026-12-30T12:00:00Z \
+    --observations - update <review/observed | cmp - /dev/null
+  cmp incoming/lib.dx update/lib.dx
+  (cd update && dx build --target postage -o installed.wasm)
+  cmp update/preview.wasm update/installed.wasm
+  expect 7 wasmtime run --invoke 'price()' update/installed.wasm
   dx build update/main.dx -o update/shop.wasm
   cmp review/preview.wasm update/shop.wasm
   cmp fresh/shop.wasm update/shop.wasm
   cmp review/accepted.lock update/dx.lock
   expect '7 CHF' dx run update/main.dx
   echo 'Verified both projects during review and matched the accepted build to the preview'
+  expect '5 CHF' dx run review/main.dx
+  cmp review/lib.dx incoming/base/lib.dx
+  cmp review/dx.lock incoming/base/dx.lock
+  echo 'Verified the selected revisions and both preview builds after offline acceptance'
 
   # A new shop can start from both transfers without sharing files with either one.
   mkdir combined
@@ -2703,6 +2743,7 @@ check_package_transfer() (
   printf '      (via "billing"%s)\n' ' "fees"' ' "fees"' '' '' | cmp - paths
   dx deps --json --compare-lock - < ../review/dx.lock > proposal
   dx deps --compare-lock ../review/dx.lock --observe-at 2026-12-28T12:00:00Z > ../review/observations
+  cmp ../review/observations ../review/observed
   expect_status 1 dx deps --compare-lock ../review/dx.lock --min-age 48h \
     --as-of 2026-12-30T11:59:59Z --observations ../review/observations > early 2> waiting
   [[ ! -s early && $(grep -c 'Wait until 2026-12-30T12:00:00Z.' waiting) == 2 ]] || exit 1

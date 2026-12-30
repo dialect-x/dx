@@ -221,7 +221,8 @@ Review `dx fetch --plan --candidate DIR` before running `dx fetch --resolve-upda
 Compare the result with `dx deps --compare-lock --candidate DIR --api` and [check the age of each new pin](docs/spec/dependencies.md#checking-the-age-of-git-pins) against your own observations.
 Use `dx build --candidate DIR --target NAME -o NEW` to [preview a component](docs/spec/commands.md#building-a-caller-before-accepting-a-lock), including a target declared only in the proposed manifest.
 After testing the caller, pause project access and use `dx fetch --accept-update DIR` to install both files offline.
-Next, send the reviewed update to a second project and reproduce both the command and component after installing it offline.
+In [the shop example](docs/guide/package-updates.md#send-only-new-snapshots), a second project needs only the changed rates snapshot to reproduce both previews after acceptance.
+Next, check the [installed upgrade](docs/spec/self-checks.md#release-checks) from v0.34.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 [Share a library's types](releases/v0.34.0.md) with a replaceable Wasm component in [v0.34.0](https://github.com/dialect-x/dx/releases/tag/v0.34.0).
 Use `export/type` in `wasm.dx` to [select public data](docs/spec/components.md#selecting-a-type-from-another-module) and choose a WIT name.

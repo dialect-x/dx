@@ -326,7 +326,9 @@ A [minimum age](#checking-the-age-of-git-pins) applies to the new digest even th
 
 #### Keeping the current project usable
 
-With dX v0.33.0 or later, make a directory for the proposal and put the proposed root declaration in its `lib.dx`.
+In the development checkout, [prepare an update](#accepting-a-manifest-and-lock-together) to save a baseline and select revisions by nickname.
+
+With dX v0.33.0 or later, you can also make a directory for the proposal and put the proposed root declaration in its `lib.dx`.
 Leave the project's `lib.dx` and `dx.lock` together so ordinary commands can still build and test the accepted graph.
 
 ```sh
@@ -585,6 +587,10 @@ dx fetch --locked --unpack-tree billing preview --candidate proposal app
 The receiver still needs its own application sources and any editable dependencies.
 Repeat `--from` with an earlier export if the receiver lacks the original snapshots.
 To reject the proposal, keep using the current project.
+
+In the development checkout, send the `base` directory created by [`--prepare-update`](#accepting-a-manifest-and-lock-together) with both proposed files.
+The receiver can [compare its builds](../guide/package-updates.md#send-only-new-snapshots) and use `dx fetch --accept-update proposal app` when both live files still match that baseline.
+Use the receiver's own trusted observations for a waiting period.
 
 #### Sending a lock alone
 
