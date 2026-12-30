@@ -36,6 +36,8 @@ compile_fixture visit.dx std/*.dx >"$work/visit.wasm"
 } >"$work/sort.wast"
 # The ordered input fits in 2.5 MiB without a merge buffer.
 check_heap_i32 sort ordered 2621440 42
+# The same heap fits a two MiB input and one small reusable buffer.
+check_heap_i32 sort partial 2621440 42
 for name in prefix bare ignored suffix wrap access move; do
   compile_fixture "projection-$name.dx" >"$work/projection-$name.wasm"
 done

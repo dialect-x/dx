@@ -327,16 +327,19 @@
             ((None) rest)
             ((Some table)
               (let/* [
-                (keys (map/keys table))
+                (keys (map/keys-unsorted table))
                 (size (array/length keys))
-                (need (- limit (vector/length out)))]
-                (schedule table keys (if (< size need) size need) rest))))
+                (need (- limit (vector/length out)))
+                (count (if (< size need) size need))]
+                (do
+                  (array/partial-sort keys count)
+                  (schedule table keys count rest)))))
             (collect-keys next limit out)))))))
 
 ; Returns up to `limit` full keys starting with `prefix` in lexicographic Unicode scalar order.
 ; An isolated surrogate sorts by its own code unit and never matches part of a scalar.
 ; An empty prefix selects every key and a nonpositive limit returns an empty array.
-; Each visited branch sorts its children before descending.
+; Each visited branch scans its children and orders enough to fill the result.
 (export/fn completions [(tree T) (prefix text/T) (limit i32/T)] (array/T text/T)
   (if (<= limit 0) (array/literal text/T)
     (match (subtree (get tree root) prefix)
