@@ -10,6 +10,17 @@
 (fn parts [(values (array/T text/T))] (iter/T (result/T text/T cli/TextReadError))
   (iter/map (iter/of-array values) (lambda [value] (variant result/T Ok value))))
 
+(test "proposed manifests shadow only the selected library declaration"
+  (let/* [
+    (load (lambda [(path text/T)] (result/T text/T text/T) (variant _ Ok path)))
+    (review (library-input/manifest-reader "src/app" (variant _ Some "proposed") load))
+    (current (library-input/manifest-reader "src/app" (variant _ None) load))]
+    (and
+      (match (apply review "src/app/lib.dx") ((Ok "proposed") true) (_ false))
+      (match (apply review "src/app/pkg/lib.dx") ((Ok "src/app/pkg/lib.dx") true) (_ false))
+      (match (apply review "src/lib.dx") ((Ok "src/lib.dx") true) (_ false))
+      (match (apply current "src/app/lib.dx") ((Ok "src/app/lib.dx") true) (_ false)))))
+
 (test "an empty proposal stays present and a decoding error names the proposed lock"
   (and
     (match (library-input/candidate-text (variant _ Ok ""))

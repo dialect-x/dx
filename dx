@@ -2371,6 +2371,11 @@ dependencies() {
           shift
         fi ;;
     esac
+    if [[ ( $query == fetch-print-lock || ( $query == fetch-plan && -z $input_flag ) ) && ${1-} == --candidate ]]; then
+      [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+      candidate=$2
+      shift 2
+    fi
     if [[ -n $input_flag && -z $fetch_input ]]; then
       [[ -n ${1-} && ( $1 == - || $1 != -* ) ]] || { usage; exit 2; }
       fetch_input=$1
@@ -2417,7 +2422,12 @@ dependencies() {
     candidate=$2
     shift 2
   fi
-  if [[ -n $candidate ]] && ! readable_candidate "$candidate"; then
+  if [[ -n $candidate && ( $query == fetch-plan || $query == fetch-print-lock ) ]]; then
+    if [[ ! -f $candidate/lib.dx || -L $candidate/lib.dx || ! -r $candidate/lib.dx ]]; then
+      echo 'Expected a readable lib.dx in the --candidate directory.' >&2
+      exit 1
+    fi
+  elif [[ -n $candidate ]] && ! readable_candidate "$candidate"; then
     [[ -z $dx_help_reader ]] || exit 2
     exit 1
   fi
@@ -2683,7 +2693,12 @@ dependencies() {
     # Keep the proposal separate from a baseline on stdin and the host reply pipe.
     if [[ -z $work ]]; then stream_work; fi
     mkdir "$work/proposal"
-    cat -- "$candidate" >"$work/proposal/dx.lock"
+    if [[ $query == fetch-plan || $query == fetch-print-lock ]]; then
+      cat -- "$candidate/lib.dx" >"$work/proposal/lib.dx"
+      if [[ $query == fetch-plan ]]; then report_options=(-- --candidate); fi
+    else
+      cat -- "$candidate" >"$work/proposal/dx.lock"
+    fi
   elif [[ -n $candidate && -z $baseline ]]; then
     if [[ $candidate != - ]]; then exec < "$candidate"; fi
     inspection=(--candidate)
@@ -2746,7 +2761,9 @@ dependencies() {
     exit
   fi
   if [[ $query == fetch-plan || $query == publish-lock ]]; then
-    "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" ${report_options[@]+"${report_options[@]}"}
+    plain_compiler+=(--dir "$root::.")
+    if [[ -n $candidate ]]; then plain_compiler+=(--dir "$work/proposal::proposal"); fi
+    "${plain_compiler[@]}" "$compiler" --entry "$entry" "$query" ${report_options[@]+"${report_options[@]}"}
     exit
   fi
   # Pass only the selected bytes and check every read before starting the comparison.

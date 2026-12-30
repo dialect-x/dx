@@ -447,6 +447,7 @@
   (registry-filter registry/Filter :default (variant _ All))
   (review-options (array/T text/T) :default (array/literal _))
   (compare-plan bool/T :default false)
+  (fetch-manifest (option/T text/T) :default (variant _ None))
   (fetch-options (array/T text/T) :default (array/literal _))
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
   (run-key (option/T text/T) :default (variant _ None))
@@ -488,7 +489,8 @@
           (return (variant _ Ok (variant _ Lines output)))))
       ((:or (Fetch) (FetchLocked) (FetchPrintLock))
         (let output (try/result (fetch/run (option/value-or (get request entry) ".")
-          (match query ((FetchLocked) (variant _ Locked)) ((FetchPrintLock) (variant _ PrintLock)) (_ (variant _ Install)))))
+          (match query ((FetchLocked) (variant _ Locked)) ((FetchPrintLock) (variant _ PrintLock)) (_ (variant _ Install)))
+          :proposed fetch-manifest))
           (return (variant _ Ok (variant _ Lines output)))))
       ((:or (FetchPlan) (CheckLock) (PublishLock))
         (let/* [
@@ -500,12 +502,14 @@
               (let/* [
                 (file (path/resolve dir "lib.dx"))
                 (root (or compare-plan (text/= input "")))
-                (data (try/result (manifest/read (try/result (read false file)) (if root "." input) :directory dir)
-                  :map-error (lambda [why] (manifest/diagnostic file why))))
+                (current (try/result (read false file)))
+                (data (try/result (manifest/read (option/value-or fetch-manifest current) (if root "." input) :directory dir)
+                  :map-error (lambda [why] (manifest/diagnostic
+                    (if (option/is-some fetch-manifest) "candidate lib.dx" file) why))))
                 (files (if root (array/literal text/T)
                   (library/data-files data (lambda [path] (read false (path/resolve dir path))))))]
                 (array/literal text/T (if compare-plan
-                  (try/result (fetch-change/report input data dir))
+                  (try/result (fetch-change/report (if (option/is-some fetch-manifest) current input) data dir))
                   (manifest/fetch-plan data files)))))
             (_ (do
               (try/result (fetch/validate dir input (match query ((PublishLock) true) (_ false))))
@@ -1652,6 +1656,9 @@
     ((:as (:array (:or "--plan" "--candidate" "--since-lock" "--projects" "--workspace" "--unpack" "--unpack-tree") :rest _) options)
       :when (match query ((FetchExport) true) (_ false))
       (batch entry owner query (array/literal text/T) :fetch-options options))
+    ((:array "--candidate") :when (match query ((:or (FetchPlan) (FetchPrintLock)) true) (_ false))
+      (let input (try/result (library-input/candidate-manifest 4))
+        (batch entry owner query (array/literal text/T) :fetch-manifest (variant _ Some input) :compare-plan true)))
     ((:array "--compare") :when (match query ((FetchPlan) true) (_ false))
       (batch entry owner query (array/literal text/T) :compare-plan true))
     ((:array "--manifest-root" root :rest options)

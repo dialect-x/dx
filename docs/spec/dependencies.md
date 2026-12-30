@@ -323,6 +323,37 @@ A [minimum age](#checking-the-age-of-git-pins) applies to the new digest even th
 
 ### Preparing a candidate lock
 
+#### Keeping the current project usable
+
+In a current checkout, make a directory for the proposal and put the proposed root declaration in its `lib.dx`.
+Leave the project's `lib.dx` and `dx.lock` together so ordinary commands can still build and test the accepted graph.
+
+```sh
+mkdir ../proposal
+cp lib.dx ../proposal/lib.dx
+# Edit ../proposal/lib.dx and review the entire file.
+dx fetch --plan --candidate ../proposal
+```
+
+The [offline comparison](#comparing-root-fetch-plans) uses the live manifest as the baseline.
+It resolves both declarations in the project directory, including when using `--workspace`.
+Review new repositories and revisions before granting access.
+The comparison covers direct dependencies and Git permissions, so also inspect changes to targets, source paths and other settings.
+
+After reviewing the file, fetch from its approved repositories and save the output in a new file.
+
+```sh
+(set -C && dx fetch --print-lock --candidate ../proposal > ../proposal/dx.lock)
+```
+
+Both commands take a directory relative to the caller and read only its regular, unlinked `lib.dx`.
+The fetch uses the project's existing lock to check previously pinned content and verifies the result against the proposed manifest.
+It may add verified snapshots to the project cache.
+Neither operation replaces a project file.
+An unsuccessful redirection can leave an empty output, so check the exit status before using the proposal.
+
+#### Preparing a lock with the current manifest
+
 With dX v0.20.0 or later, use `dx fetch --print-lock [DIR]` to resolve and verify a proposed graph before replacing the project lock.
 Like an ordinary fetch, it contacts Git, reads any existing lock and installs verified snapshots under `_build/dx-deps`.
 On success it prints a complete version 2 lock, including the final newline.

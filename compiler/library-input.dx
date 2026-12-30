@@ -41,21 +41,32 @@
 (export/fn candidate-text [(input (result/T text/T cli/TextReadError))] (result/T text/T text/T)
   (result/map-error input (lambda [why] (text/format "candidate dx.lock: " (read-error why)))))
 
+; Reads the proposed root declaration from a private grant shared with the launcher.
+(export/fn candidate-manifest [(grant i32/T)] (result/T text/T text/T)
+  (result/map-error (cli/read-file-text-at grant "lib.dx" :follow false)
+    (lambda [why] (text/format "candidate lib.dx: " (read-error why)))))
+
+; Substitutes only the selected project's declaration and keeps all other reads in its workspace.
+(export/fn manifest-reader [(dir text/T) (manifest (option/T text/T)) (load source/Loader)] source/Loader
+  (match manifest
+    ((None) load)
+    ((Some data)
+      (let file (path/resolve dir "lib.dx")
+        (lambda [path] (if (text/= path file) (variant _ Ok data) (apply load path)))))))
+
 ; Records discovery inputs even when a sibling lib.dx contains ordinary source.
 ; A one-shot review supplies the proposed lock and never records it as a project input.
 (export/fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))
   (manifest (option/T text/T) :default (variant _ None))
   (candidate (option/T text/T) :default (variant _ None))] (result/T (option/T library/Graph) text/T)
   (let/* [
-    (declaration (path/resolve dir "lib.dx"))
+    (load (manifest-reader dir manifest read))
     (file (path/resolve dir "dx.lock"))
     (input (match candidate
       ((Some _) candidate)
       (_ (let current (try/result (lockfile file)) (do (apply record file current) current)))))]
     (library/discover-root dir (lambda [(path text/T)] (result/T text/T text/T)
-      (let data (match manifest
-        ((Some content) :when (text/= path declaration) content)
-        (_ (try/result (read path))))
+      (let data (try/result (apply load path))
         (do (apply record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
 ; Checks whether the supplied file text declares a library.

@@ -1,6 +1,15 @@
 (import fetch)
 (import std/array)
 
+(test "a proposed declaration cannot authorize publication or a locked fetch"
+  (and
+    (match (fetch/validate ".." "" true :manifest (variant _ Some ""))
+      ((Err "A proposed manifest cannot install a lock") true)
+      (_ false))
+    (match (fetch/run ".." (variant _ Locked) :proposed (variant _ Some ""))
+      ((Err "A proposed manifest requires --print-lock") true)
+      (_ false))))
+
 (test "one proposed lock cannot apply to multiple projects even under one workspace"
   (and
     (match (fetch/export-snapshots "." :options (array/literal text/T

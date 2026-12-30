@@ -131,9 +131,11 @@
       (lambda [] (publish host dir (get inventory digest) snapshot))))))
 
 ; Checks every cached snapshot and path dependency before optionally replacing the lockfile.
-(export/fn validate [(dir text/T) (input text/T) (publish bool/T)] (result/T unit/T text/T)
+(export/fn validate [(dir text/T) (input text/T) (publish bool/T)
+  (manifest (option/T text/T) :default (variant _ None))] (result/T unit/T text/T)
   (do
-    (try/result (library/resolve dir read (variant _ Some input)))
+    (if (and publish (option/is-some manifest)) (raise "A proposed manifest cannot install a lock") ())
+    (try/result (library/resolve dir (library-input/manifest-reader dir manifest read) (variant _ Some input)))
     (if publish
       (let file (path/resolve dir "dx.lock")
         (result/map-error (cli/replace-file file (try/result (encode input)))
@@ -289,16 +291,21 @@
         (variant _ Ok (array/prepend "done" lines))))))
 
 ; Fetches and verifies the snapshots before returning the requested report to the launcher.
-(export/fn run [(dir text/T) (mode fetch-graph/Mode)] (result/T (array/T text/T) text/T)
+(export/fn run [(dir text/T) (mode fetch-graph/Mode)
+  (proposed (option/T text/T) :default (variant _ None))] (result/T (array/T text/T) text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))
-    (root (try/result (manifest/read (try/result (read file)) :directory dir)
-      :map-error (lambda [why] (manifest/diagnostic file why))))
+    (input (match proposed
+      ((Some data) :when (match mode ((PrintLock) true) (_ false)) data)
+      ((Some _) (raise "A proposed manifest requires --print-lock"))
+      (_ (try/result (read file)))))
+    (root (try/result (manifest/read input :directory dir)
+      :map-error (lambda [why] (manifest/diagnostic (if (option/is-some proposed) "candidate lib.dx" file) why))))
     (old (try/result (previous dir)))
     (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines) (variant _ None)))
     (candidate (try/result (fetch-graph/resolve root old mode (lambda [pin] (obtain host pin)))))
     (bytes (get candidate bytes))
-    (_ (try/result (validate dir bytes (match mode ((Install) true) (_ false)))))
+    (_ (try/result (validate dir bytes (match mode ((Install) true) (_ false)) :manifest proposed)))
     ; Both launchers terminate each reply with a newline.
     (_ (match mode
       ((PrintLock) (return (variant _ Ok (array/literal text/T "done" (text/trim-end bytes)))))
@@ -317,6 +324,9 @@
     ((:array dir "fetch") (run dir (variant _ Install)))
     ((:array dir "fetch-locked") (run dir (variant _ Locked)))
     ((:array dir "fetch-print-lock") (run dir (variant _ PrintLock)))
+    ((:array dir "fetch-print-lock" "--" "--candidate")
+      (result/and-then (library-input/candidate-manifest 4) (lambda [input]
+        (run dir (variant _ PrintLock) :proposed (variant _ Some input)))))
     (_ (do (cli/exit 2) (trap))))
     (match reply
       ((Ok lines) (cli/println (text/join lines "\n")))

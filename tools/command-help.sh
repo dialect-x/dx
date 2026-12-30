@@ -4,7 +4,7 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--compare FILE | --candidate DIR] | --print-lock [--candidate DIR] | --accept-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [--candidate FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) --candidate FILE [--since-lock FILE] [DIR]'
@@ -111,7 +111,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
       'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
       'Use --plan --compare FILE to review changes to dependencies and repository grants since an earlier lib.dx, or - for stdin.' \
+      'Use --plan --candidate DIR to compare the project with DIR/lib.dx offline before approving its Git access.' \
       'Use --print-lock to fetch and verify packages and print the proposed lock without replacing dx.lock.' \
+      'Add --candidate DIR to resolve a trusted DIR/lib.dx relative to the project without editing it.' \
       'Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin.' \
       'Use --locked to reproduce an existing lock without changing it.' \
       'Use --locked --from SNAPSHOTS to restore missing packages offline.' \

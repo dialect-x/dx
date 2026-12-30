@@ -216,7 +216,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.33.0 milestone](docs/spec/milestones.md#v0330-release-milestone) keeps the accepted project usable during a package review.
-Next, compare a proposed manifest with the current one and resolve it at the project root without replacing either accepted file.
+Compare a [proposed root declaration](docs/spec/dependencies.md#keeping-the-current-project-usable) with `dx fetch --plan --candidate DIR` before approving its Git requests.
+After review, use `dx fetch --print-lock --candidate DIR` to resolve that manifest at the project root and write the output to a new `DIR/dx.lock`.
+Next, check callers and run the saved suites with the proposed manifest and lock together.
 
 The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.

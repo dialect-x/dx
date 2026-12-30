@@ -107,6 +107,10 @@ A renamed nickname can change only the bindings.
 The default comparison verifies current snapshots and requires no old cache.
 Review the root manifest separately for repository grants and editable dependencies.
 
+To [leave ordinary builds on the accepted graph](../../../../../docs/spec/dependencies.md#keeping-the-current-project-usable), put the new `lib.dx` in a separate directory.
+Compare requests and Git access offline with `dx fetch --plan --candidate DIR`.
+After reviewing the manifest, use `dx fetch --print-lock --candidate DIR` to resolve its requests relative to the project and redirect the output to a new `DIR/dx.lock`.
+
 To keep the project lock unchanged, use [`dx fetch --print-lock`](../../../../../docs/spec/dependencies.md#preparing-a-candidate-lock) and redirect it to a new file.
 After a successful fetch, pass this file as `--candidate FILE` immediately after `--compare-lock BASELINE`.
 Use the same candidate when recording or checking observations and take at most one of the inputs from stdin.

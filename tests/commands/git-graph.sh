@@ -369,9 +369,53 @@ cmp dx.lock ../original
 # Both parents now select a revision that changes only the leaf's CSV table.
 updated=$(snapshot left "$(depend model ../common "$other")" "$factory")
 plan "$next" "$allow" "$updated"
+# Review a new manifest beside an intact project before giving Git access to its revisions.
+mkdir -p '../side review/changes'
+proposal='../side review/changes'
+cp lib.dx "$proposal/lib.dx"
+plan "$right"
+cp lib.dx ../live.dx
+printf 'ignored during planning and resolution\n' > "$proposal/dx.lock"
+(
+  export PATH="$work/blocked:$PATH"
+  check 0 fetch --workspace .. --plan --candidate "$proposal" . <<< ignored
+  cp ../out ../proposed-plan
+  grep -Fq "$updated" ../out
+  grep -Fq "$next" ../out
+  check 2 fetch --plan --candidate -
+  check 2 fetch --print-lock --candidate
+  check 1 fetch --plan --candidate ../live.dx
+  mkdir "$proposal/invalid"
+  check 1 fetch --print-lock --candidate "$proposal/invalid"
+  ln -s ../lib.dx "$proposal/invalid/lib.dx"
+  check 1 fetch --plan --candidate "$proposal/invalid"
+  grep -Fq 'Expected a readable lib.dx' ../err
+  rm "$proposal/invalid/lib.dx"
+  printf '\377' > "$proposal/invalid/lib.dx"
+  check 1 fetch --print-lock --candidate "$proposal/invalid"
+  grep -Fq 'candidate lib.dx: invalid UTF-8 at byte 0' ../err
+  cmp /dev/null ../out
+  [[ ! -e ../blocked/called ]]
+)
+# Removing a grant in the proposal must take effect even when the project still allows it.
+cp '../accepted lib.dx' "$proposal/invalid/lib.dx"
+check 1 fetch --print-lock --candidate "$proposal/invalid"
+grep -Fq 'not allowed by root: ../repos/common' ../err
+cmp /dev/null ../out
+check 0 fetch --workspace .. --print-lock --candidate "$proposal" .
+mv ../out ../side-lock
+printf 'ignored during planning and resolution\n' | cmp - "$proposal/dx.lock"
+cmp lib.dx ../live.dx
+cmp dx.lock ../original
+check 0 run "$entry"
+printf 'shared\n' | cmp - ../out
+cp "$proposal/lib.dx" lib.dx
+check 0 fetch --plan --compare ../live.dx
+cmp ../out ../proposed-plan
 # Leave the accepted graph in place during the review, including a rejected candidate.
 check 0 fetch --print-lock
 mv ../out '../proposed lock'
+cmp '../proposed lock' ../side-lock
 cmp dx.lock ../original
 review_proposed_lock() (
   export PATH="$work/blocked:$PATH"
