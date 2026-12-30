@@ -161,6 +161,13 @@ The second [adds the WIT function](../guide/library.md#expose-the-operation-to-w
 Check that the old provider fails the second contract and that the old client runs with the extended provider.
 Both reports and the saved source test must match before and after accepting each proposal.
 
+The [record exchange](../../tests/release-loop.sh) starts with a pinned handwritten contract and a client built by the previous release.
+Check that it returns `1` with the original provider.
+After the upgrade, generate the contract from dX and add a second interface with its own `point`.
+The earlier provider must fail the extended world and the [client's own world](components.md#previewing-a-clients-wit-dependencies) must stay unchanged.
+Check its existing components and adapters with Git blocked, compare all four reports across acceptance and link the original client to the new dX provider.
+Expect `3` from that pair and `1` from the rebuilt client with the original provider.
+
 The shipping example changes a price without changing either package's declarations.
 A saved price assertion must still fail against the proposal.
 A missing baseline snapshot must fail without printing a partial comparison.

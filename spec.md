@@ -221,7 +221,8 @@ Define [portable records](docs/spec/components.md#generating-records) with `expo
 The [client check](tests/commands/component-records.sh) links the same binary to a dX implementation and an independent WebAssembly implementation.
 [Generated names](docs/spec/components.md#sharing-nominal-types-between-adapters) now depend on the selected world's types, so adding another world with its own `point` leaves existing client bindings intact.
 Use [`dx deps --wit --candidate FILE --target NAME`](docs/spec/components.md#previewing-a-clients-wit-dependencies) to compare a client's own world and check the existing adapters and binary before accepting a lock.
-Next, verify this review across an [installed upgrade](docs/spec/self-checks.md#release-checks) from v0.28.0.
+The [installed upgrade](docs/spec/self-checks.md#release-checks) checks a v0.28.0 client against both providers and compares four offline reports across acceptance.
+Next, package a runnable record example and verify the exchange with a Rust implementation.
 [WIT identifiers](.claude/skills/dx/references/standard-library/identity.md#wit-identifiers) such as `step-2d` and `read-512` now work in component targets and saved API comparisons.
 
 With [v0.28.0](releases/v0.28.0.md), review changes to a library’s two public interfaces independently.

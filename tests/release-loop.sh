@@ -498,6 +498,107 @@ check_interface_review() (
   test ! -e blocked/calls
 )
 
+# Build the first client against a handwritten record contract with the previous installed command.
+prepare_record_review() (
+  local pin features=gc=y,function-references=y,tail-call=y
+  mkdir "$work/record review"
+  cd "$work/record review"
+  cp -R "$repo/tests/fixtures/record-exchange/." .
+  mkdir shapes/wit
+  cp client.wit shapes/wit/
+  cat >shapes/wit/lib.wit <<'WIT'
+package example:shapes@1.0.0;
+
+interface bounds {
+  record point { x: s32, y: s64 }
+  record box { min: point, max: point }
+  move: func(value: box, by: s32) -> box;
+}
+
+world layout {
+  export bounds;
+}
+WIT
+  git init --quiet --template= shapes
+  git -C shapes add lib.dx wit
+  git -C shapes -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm original
+  pin=$(git -C shapes rev-parse HEAD)
+  mv viewer/lib.dx local
+  sed "s|(path \"\\.\\./shapes\")|(git \"../shapes\" \"$pin\")|" local >viewer/lib.dx
+  dx fetch viewer
+  cp viewer/dx.lock original.lock
+  dx deps --json --wit --dependency shapes --api viewer >package.json
+  dx deps --json --wit --dependency shapes --target geometry --api viewer >layout.json
+  dx deps --json --wit --target viewer --api viewer >client.json
+  dx deps --wit --target viewer --write-adapters logic viewer
+  (cd viewer; dx build --target viewer -o ../client.wasm)
+  wasm-tools component embed --world layout shapes/wit other.wat -o embedded.wasm
+  wasm-tools component new embedded.wasm -o original.wasm
+  dx deps --wit --dependency shapes --target geometry --check-component original.wasm viewer
+  dx compose client.wasm --with original.wasm -o first.wasm
+  expect 1 wasmtime run -W "$features" --invoke 'distance()' first.wasm
+)
+
+# Review the same client after replacing the provider and extending a different interface.
+check_record_review() (
+  local pin features=gc=y,function-references=y,tail-call=y
+  cd "$work/record review"
+  mv shapes/wit/lib.wit handwritten.wit
+  printf '\n' >>shapes/src/server/wasm.dx
+  cat scale.dx >>shapes/src/server/wasm.dx
+  dx deps --wit --target geometry --write-contract shapes
+  dx deps --wit --target geometry --write-adapters server/wasm shapes
+  (cd shapes; dx build --target geometry -o ../replacement.wasm)
+  git -C shapes add wit src
+  git -C shapes -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm replacement
+  pin=$(git -C shapes rev-parse HEAD)
+  sed "s|(path \"\\.\\./shapes\")|(git \"../shapes\" \"$pin\")|" local >|viewer/lib.dx
+  dx fetch --print-lock viewer >proposed.lock
+  cmp original.lock viewer/dx.lock
+  mv shapes offline
+  mkdir blocked
+  printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' >blocked/git
+  chmod +x blocked/git
+  export PATH="$PWD/blocked:$PATH"
+
+  dx deps --compare-lock viewer/dx.lock --candidate proposed.lock --api viewer >dx-report
+  grep -Fxq '    (api)))' dx-report
+  dx deps --wit --dependency shapes --candidate proposed.lock --compare-api package.json viewer >package-report
+  grep -Fq '(interface "example:shapes/scale@1.0.0" added' package-report
+  grep -Fq '(after "record point { v: f64 }")' package-report
+  dx deps --wit --dependency shapes --candidate proposed.lock --target geometry --compare-api layout.json viewer >layout-report
+  cmp layout-report <(printf '%s\n' '(wit-api-changes' \
+    '  (export "example:shapes/scale@1.0.0" added' \
+    '    (type "point"' \
+    '      (after "record point { v: f64 }"))' \
+    '    (function "read"' \
+    '      (after "(p: point) -> f64"))))')
+  expect_status 1 dx deps --wit --dependency shapes --candidate proposed.lock --target geometry --check-component original.wasm viewer \
+    >rejected.out 2>rejected.err
+  cmp /dev/null rejected.out
+  grep -Fq 'does not satisfy WIT world example:shapes/layout@1.0.0' rejected.err
+  dx deps --wit --dependency shapes --candidate proposed.lock --target geometry --check-component replacement.wasm viewer
+  dx deps --wit --candidate proposed.lock --target viewer --compare-api client.json viewer >client-report
+  cmp client-report <(printf '%s\n' '(wit-api-changes)')
+  dx deps --wit --candidate proposed.lock --target viewer --check-adapters logic viewer
+  dx deps --wit --candidate - --target viewer --check-component client.wasm viewer <proposed.lock
+  cmp original.lock viewer/dx.lock
+  dx fetch --accept-lock proposed.lock viewer
+  cmp proposed.lock viewer/dx.lock
+  dx deps --compare-lock original.lock --api viewer | cmp - dx-report
+  dx deps --wit --dependency shapes --compare-api package.json viewer | cmp - package-report
+  dx deps --wit --dependency shapes --target geometry --compare-api layout.json viewer | cmp - layout-report
+  dx deps --wit --target viewer --compare-api client.json viewer | cmp - client-report
+  dx deps --wit --target viewer --check-adapters logic viewer
+  dx deps --wit --target viewer --check-component client.wasm viewer
+  dx compose client.wasm --with replacement.wasm -o second.wasm
+  expect 3 wasmtime run -W "$features" --invoke 'distance()' second.wasm
+  (cd viewer; dx build --target viewer -o ../rebuilt.wasm)
+  dx compose rebuilt.wasm --with original.wasm -o third.wasm
+  expect 1 wasmtime run -W "$features" --invoke 'distance()' third.wasm
+  test ! -e blocked/calls
+)
+
 # Use only files supplied by the installed launcher, including the C host.
 check_extension_example() (
   mkdir "$work/extension project"
