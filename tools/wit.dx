@@ -18,8 +18,18 @@
 ; Records imported instances and callable functions separately.
 (export/struct Imports [(interfaces (array/T text/T)) (functions (array/T Function))] :derive [json/Decode json/Encode])
 
-(struct Graph [(worlds (array/T json/T)) (interfaces (array/T json/T))
+(struct Document [(worlds (array/T json/T)) (interfaces (array/T json/T))
   (packages (array/T json/T)) (types (array/T json/T))] :derive [json/Decode])
+
+; The wire graph numbers types across every world in the package.
+; Only adapter generation needs a table of suffixes for colliding names in one world.
+(struct Graph [(worlds (array/T json/T)) (interfaces (array/T json/T))
+  (packages (array/T json/T)) (types (array/T json/T)) (suffixes (map/T text/T i32/T))])
+
+(fn decode-graph [(input json/T)] (result/T Graph text/T)
+  (let {:worlds :interfaces :packages :types} (try/result ((json/decode Document) input) :map-error text/of)
+    (variant _ Ok (new Graph worlds interfaces packages types (map/create)))))
+
 ; Provider signatures expand referenced types while a world report lists each named definition once.
 (struct Scope [(graph Graph) (module text/T) (out text/Builder) (references bool/T)])
 
@@ -63,7 +73,7 @@
 (fn package-graph [(root text/T) (graph json/T)] (result/T PackageGraph text/T)
   (let/* [
     (id (try/result (result/of-option (wit-id/parse-package root) "Expected a versioned WIT package")))
-    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (doc (try/result (decode-graph graph)))
     (packages (get doc packages))
     (matches (lambda [(item json/T)] (match (field item "name")
       ((String value) (text/= value root))
@@ -274,7 +284,7 @@
 ; Reads only the requested interfaces of an indexed root, even when the package has no worlds.
 (export/fn declarations [(graph json/T) (info Index) (modules (array/T text/T))] (result/T (array/T Function) text/T)
   (let/* [
-    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (doc (try/result (decode-graph graph)))
     (package (try/result (result/of-option (array/find (get doc packages) (lambda [item]
       (match (field item "name") ((String id) (text/= id (get info package))) (_ false))))
       "Missing root WIT package")))
@@ -307,13 +317,8 @@
     (label (try/result (name item)))
     (_ (if (wit-id/is-label label) ()
       (raise (text/format "invalid WIT " tag " name"))))
-    (count (array/count-if (get graph types) (lambda [other]
-      (match (field other "kind")
-        ((:or (String key) (Object (:array {:key})))
-          (and (text/= key tag)
-            (match (field other "name") ((String candidate) (text/= label candidate)) (_ false))))
-        (_ false)))))]
-    (variant _ Ok (if (> count 1) (text/format label "--" id) label))))
+    (suffix (map/get (get graph suffixes) id))]
+    (variant _ Ok (match suffix ((Some local) (text/format label "--" local)) (_ label)))))
 
 (fn named-type [(graph Graph) (id text/T) (item json/T) (tag text/T) (body json/T)]
   (result/T wit-binding/NominalType text/T)
@@ -782,7 +787,7 @@
 ; Reads the functions of one exact named interface exported from a validated component.
 (export/fn exports [(graph json/T) (wanted text/T)] (result/T (array/T Function) text/T)
   (let/* [
-    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (doc (try/result (decode-graph graph)))
     (item (try/result (exported doc wanted)))
     (rows ((vector/create Function)))
     (_ (try/result (add-interface doc rows wanted item)))]
@@ -852,8 +857,8 @@
 ; Resolves graph-local type references and keeps member order and qualified type identity.
 (export/fn check-exported-types [(contract json/T) (artifact json/T) (module text/T)] (result/T unit/T text/T)
   (let/* [
-    (expected (try/result ((json/decode Graph) contract) :map-error text/of))
-    (actual (try/result ((json/decode Graph) artifact) :map-error text/of))
+    (expected (try/result (decode-graph contract)))
+    (actual (try/result (decode-graph artifact)))
     (declared (try/option (try/result (named-member expected (get expected interfaces) module 0))
       :error (text/format "no declared WIT interface " module)))
     (implemented (try/result (exported actual module)))
@@ -870,7 +875,7 @@
           (lambda [why] (text/format module "#" label ": " why))))))))
 
 (fn collect [(graph json/T) (out Collect)] (result/T unit/T text/T)
-  (let doc (try/result ((json/decode Graph) graph) :map-error text/of)
+  (let doc (try/result (decode-graph graph))
     (match (get doc worlds)
       ((:array world) (collect-world doc world out))
       (_ (raise "expected one component world")))))
@@ -884,21 +889,109 @@
       ((Object fields) (array/try-for-each fields (lambda [row] (visit doc defined out row exported))))
       (_ (raise (text/format "expected WIT " side))))))
 
+(struct TypeScope [(all (array/T json/T)) (visible (array/T bool/T)) (pending (vector/T json/T))])
+
+; Follow indices in signatures and type shapes without treating owners or fixed list sizes as types.
+; Keep the original slots so existing lookups can still diagnose invalid references.
+(fn include-type [(scope TypeScope) (value json/T)] unit/T
+  (match value
+    ((Number _)
+      (match (json/decode-i32 value)
+        ((Ok index)
+          (match (array/maybe-get (get scope visible) index)
+            ((Some false)
+              (let item (array/get (get scope all) index)
+                (do
+                  (array/set (get scope visible) index true)
+                  (vector/push (get scope pending) (field item "kind")))))
+            (_ ())))
+        (_ ())))
+    ((Object (:array {key "fixed-length-list" value (Array (:array element _))}))
+      (include-type scope element))
+    ((Object rows) (array/for-each rows (lambda [row]
+      (if (layout-field row) (include-type scope (get row value)) ()))))
+    ((Array items) (array/for-each items (lambda [item] (include-type scope item))))
+    (_ ())))
+
+(fn include-signature [(scope TypeScope) (item json/T)] unit/T
+  (do
+    (include-type scope (field item "params"))
+    (include-type scope (field item "result"))))
+
+(fn include-side [(scope TypeScope) (doc Graph) (items json/T)] unit/T
+  (match items
+    ((Object rows) (array/for-each rows (lambda [row]
+      (match (get row value)
+        ((Object (:array {key "function" value item})) (include-signature scope item))
+        ((Object (:array {key "type" value ref})) (include-type scope ref))
+        ((Object (:array {key "interface" value ref}))
+          (match (lookup (get doc interfaces) (field ref "id"))
+            ((Ok item)
+              (do
+                (match (field item "types")
+                  ((Object types) (array/for-each types (lambda [entry] (include-type scope (get entry value)))))
+                  (_ ()))
+                (match (field item "functions")
+                  ((Object members) (array/for-each members (lambda [entry] (include-signature scope (get entry value)))))
+                  (_ ()))))
+            (_ ())))
+        (_ ())))))
+    (_ ())))
+
+; Each referenced definition enters the work list once, even for cycles and long alias chains.
+(fn include-dependencies [(scope TypeScope) (at i32/T)] unit/T
+  (match (vector/maybe-get (get scope pending) at)
+    ((Some kind) (do (include-type scope kind) (include-dependencies scope (+ at 1))))
+    (_ ())))
+
+; Number visible slots in graph order so inserting unrelated definitions cannot shift a suffix.
+; Record only collisions and share this index across imports, exports and implementation aliases.
+(fn index-names [(scope TypeScope) (suffixes (map/T text/T i32/T))] unit/T
+  (let/* [
+    (seen ((map/create text/T (pair/T text/T i32/T))))
+    (slots (iter/filter (iter/enumerate (iter/of-array (get scope all)))
+      (lambda [[id _]] (array/get (get scope visible) id))))]
+    (iter/for-each (iter/enumerate slots) (lambda [[local [id item]]]
+      (match (pair/make (field item "name") (field item "kind"))
+        ([(String name) (:or (String tag) (Object (:array {key tag})))]
+          (let/* [
+            (key (text/format tag "/" name))
+            (index (text/of id))]
+            (match (map/get seen key)
+              ((Some [first at]) (do (map/put suffixes first at) (map/put suffixes index local)))
+              (_ (map/put seen key (pair/make index local))))))
+        (_ ()))))))
+
+(fn index-adapter-types [(doc Graph) (world json/T)] unit/T
+  (let/* [
+    (all (get doc types))
+    (visible (array/repeat false (array/length all)))
+    (scope (new TypeScope all visible (vector/create)))]
+    (do
+      (include-side scope doc (field world "imports"))
+      (include-side scope doc (field world "exports"))
+      (include-dependencies scope 0)
+      (index-names scope (get doc suffixes)))))
+
 (struct AdapterWorld [(doc Graph) (selected json/T)])
 
-(fn adapter-world [(graph json/T) (world text/T) (prefix text/T)] (result/T AdapterWorld text/T)
+(fn select-world [(graph json/T) (world text/T) (prefix text/T)] (result/T AdapterWorld text/T)
   (let/* [
     (_ (try/result (adapter-prefix prefix)))
-    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (doc (try/result (decode-graph graph)))
     (selected (try/option (try/result (named-member doc (get doc worlds) world 0))
       :error (text/format "Expected WIT world " world)))]
     (variant _ Ok (new AdapterWorld doc selected))))
+
+(fn adapter-world [(graph json/T) (world text/T) (prefix text/T)] (result/T AdapterWorld text/T)
+  (let input (try/result (select-world graph world prefix))
+    (do (index-adapter-types (get input doc) (get input selected)) (variant _ Ok input))))
 
 ; Reads every named type and function on both sides of the selected world.
 ; A named type is defined once and referenced by name in signatures and nested definitions.
 (export/fn world-api [(graph json/T) (world text/T)] (result/T World text/T)
   (let/* [
-    ({:doc :selected} (try/result (adapter-world graph world "")))
+    ({:doc :selected} (try/result (select-world graph world "")))
     (api (new World "dx-wit-api-v1" world (map/create) (map/create)))
     (_ (try/result (collect-world doc selected (variant _ Public (get api imports) (map/create)))))
     (_ (try/result (collect-world doc selected (variant _ Public (get api exports) (map/create)) :side "exports")))]
@@ -974,7 +1067,7 @@
   (records (map/T text/T text/T))])
 
 ; Only the selected generated world's own interfaces can refer to declarations in wasm.dx.
-; Use the full graph for local names because a sibling can declare a different record with the same name.
+; Resolve names across both sides of this world so aliases agree with generated signatures.
 (fn record-aliases [(input AdapterWorld)] (result/T (map/T text/T text/T) text/T)
   (let/* [
     (doc (get input doc))
@@ -1175,7 +1268,7 @@
 ; Finds world type imports backed by types exported from the world's imported interfaces.
 (export/fn type-aliases [(graph json/T)] (result/T (array/T TypeAlias) text/T)
   (let/* [
-    (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+    (doc (try/result (decode-graph graph)))
     (world (try/result (component-world doc)))
     (entries (try/result (json/decode-object (field world "imports")) :map-error text/of))
     (modules (try/result (imported-interfaces doc entries)))
@@ -1311,7 +1404,7 @@
 (export/fn alias-export-signatures [(graph json/T) (imports (array/T TypeAlias))] (result/T (array/T ExportSignature) text/T)
   (if (= (array/length imports) 0) (variant _ Ok (array/literal _))
     (let/* [
-      (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+      (doc (try/result (decode-graph graph)))
       (world (try/result (component-world doc)))
       (entries (try/result (json/decode-object (field world "exports")) :map-error text/of))
       (aliases ((map/create i32/T text/T)))
@@ -1424,7 +1517,7 @@
   (result/T (array/T PublicType) text/T)
   (if (= (array/length signatures) 0) (variant _ Ok (array/literal _))
     (let/* [
-      (doc (try/result ((json/decode Graph) graph) :map-error text/of))
+      (doc (try/result (decode-graph graph)))
       (world (try/result (component-world doc)))
       (imports (try/result (json/decode-object (field world "imports")) :map-error text/of))
       (exports (try/result (json/decode-object (field world "exports")) :map-error text/of))

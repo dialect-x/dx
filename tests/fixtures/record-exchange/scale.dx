@@ -1,0 +1,6 @@
+; Describes a sample at another scale.
+(export/struct scale--point [(v f64/T)])
+
+; Reads one value from a sample.
+(export/fn scale--read [(p scale--point)] f64/T
+  (get p v))

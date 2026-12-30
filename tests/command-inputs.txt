@@ -217,6 +217,7 @@ tests/fixtures/provider-chain.dx provider
 tests/fixtures/query-file.dx position-queries select-calls select-data select-directory select-output select-patch select-resident select-session select-tree selector-rpc type-query type-reports
 tests/fixtures/record-exchange/client.wit component-records
 tests/fixtures/record-exchange/other.wat component-records
+tests/fixtures/record-exchange/scale.dx component-records
 tests/fixtures/record-exchange/shapes/lib.dx component-records
 tests/fixtures/record-exchange/shapes/src/server/wasm.dx component-records
 tests/fixtures/record-exchange/viewer/lib.dx component-records

@@ -56,6 +56,25 @@
     "\"types\":[" types "]}")
     (match (json/read source) ((Ok graph) graph) (_ (trap)))))
 
+(test "an unrelated enum cannot rename a type reached through aliases in either adapter or the stubs"
+  (let/* [
+    (types (text/format
+      "{\"name\":\"state\",\"kind\":{\"enum\":{\"cases\":[{\"name\":\"idle\"}]}}},"
+      "{\"kind\":{\"option\":0}},{\"kind\":{\"type\":0}}"))
+    (first (variant-contract types))
+    (second (variant-contract (text/format types
+      ",{\"name\":\"state\",\"owner\":{\"interface\":0},\"kind\":{\"enum\":{\"cases\":[{\"name\":\"new\"}]}}}")))
+    (world "demo:fixture/guest@1.0.0")
+    (generate (lambda [(graph json/T)]
+      (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
+        (wit/export-adapters graph world "implementation") (wit/export-stubs graph world))))]
+    (match (pair/make (generate first) (generate second))
+      ([(:array (Ok types) (Ok imports) (Ok exports) (Ok stubs))
+        (:array (Ok more) (Ok incoming) (Ok outgoing) (Ok skeleton))]
+        (and (text/contains types "(export/enum enum--state (case-idle)")
+          (text/= types more) (text/= imports incoming) (text/= exports outgoing) (text/= stubs skeleton)))
+      (_ false))))
+
 (test "nested adapters qualify both imports and reject invalid or conflicting module names"
   (let/* [
     (graph (variant-contract "{\"kind\":{\"type\":\"u8\"}},{\"kind\":{\"type\":\"string\"}},{\"kind\":{\"type\":\"string\"}}"))

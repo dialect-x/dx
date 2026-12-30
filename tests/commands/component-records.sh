@@ -43,6 +43,38 @@ cmp saved.wasm client.wasm
 cmp first.result <(printf '3\n')
 cmp second.result <(printf '1\n')
 
+# A client that imports only bounds must keep its names when another interface introduces point.
+cp -R shapes original
+printf '\n' >>shapes/src/server/wasm.dx
+cat scale.dx >>shapes/src/server/wasm.dx
+geometry --write-contract
+geometry --write-adapters server/wasm
+"$dx" deps --workspace . --wit --target viewer --check-adapters logic viewer
+(cd viewer; "$dx" build --workspace .. --target viewer -o ../rebuilt.wasm)
+cmp saved.wasm rebuilt.wasm
+
+# An earlier world can shift the graph indices of both records without changing either binding.
+cat >shapes/wit/aaa.wit <<'WIT'
+package example:shapes@1.0.0;
+
+interface alpha {
+  record point { q: u64 }
+  length: func(v: point) -> u64;
+}
+
+world arith {
+  export alpha;
+}
+WIT
+geometry --check-adapters server/wasm
+"$dx" deps --workspace . --wit --target viewer --check-adapters logic viewer
+(cd shapes; "$dx" build --target geometry -o ../extended.wasm)
+geometry --check-component extended.wasm
+"$dx" compose saved.wasm --with extended.wasm -o extended-linked.wasm
+wasmtime run -W "$features" --invoke 'distance()' extended-linked.wasm | cmp first.result -
+mv shapes extended
+mv original shapes
+
 # Neither an edited contract nor a changed field may replace the last good adapters.
 cp -R shapes/src saved
 stale() {

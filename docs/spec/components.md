@@ -479,11 +479,17 @@ dx deps --wit --target guest --type-declarations > wit-type.dx
 Both adapter generators import `wit-type.dx` for functions that use these types.
 Import it in the implementation when defining or calling those functions.
 
+The generator resolves names across the imports and exports of the selected world.
+If two definitions of the same kind have the same name, both gain a numeric suffix based on their positions among that world's types.
+For example, a [client](../../tests/fixtures/record-exchange/viewer/logic.dx) importing only `bounds` keeps `record--point` when another interface adds its own `point`.
+A world using both records gets a distinct name for each.
+Adding unrelated worlds leaves [the generated modules](../../tests/commands/component-records.sh) unchanged.
+After upgrading from v0.28.0, regenerate adapters and check references to any names that previously depended on the whole package.
+
 ### Enums
 
 A WIT enum named `state` becomes `wit-type/enum--state` and its `idle` case becomes `case-idle`.
 Aliases share the type of the original declaration.
-Distinct enums with the same name receive separate suffixes in the resolved WIT graph.
 The wrappers lower and lift ordinals in WIT case order and trap if a core caller or provider supplies an invalid ordinal.
 Generated enums derive `equal/Eq` and `hash/Hash`, so programs can compare cases with `equal/same` and use them as map keys.
 When a world-level function uses an enum imported through `use`, [composition](providers.md#composing-a-guest) preserves the alias in the public signature.
@@ -505,14 +511,13 @@ Create sets with `empty--access` and `singleton--access`, combine them with `uni
 The adapters transport one `i32` mask in WIT declaration order, beginning at bit zero.
 The wrappers trap when a core value sets an undeclared bit and preserve bit 31 in a 32-flag declaration.
 Use `bits--access` and `of-bits--access` when you need an explicit conversion to or from a mask.
-Aliases share the original flag set type and distinct declarations with the same name receive separate suffixes.
+Aliases share the original flag set type.
 
 ### Record parameters
 
 If the WIT declaration is `record packet { sequence: u64, active: bool }`, a parameter of type `packet` uses `wit-type/record--packet` in dX.
 Construct it with `(new wit-type/record--packet sequence active)` or use named fields.
 Aliases share the dX type of the defining WIT record.
-Distinct records with the same name receive separate suffixes in the WIT graph.
 
 Record fields can use the supported scalars, enums, flags and other records.
 The import wrapper passes every field in WIT declaration order and the export wrapper reconstructs the nested dX values in that order.
@@ -1005,7 +1010,6 @@ A case without a payload takes no argument.
 
 Payloads can use the same types as options and results, including tuples and other variants.
 Aliases share the dX type of the defining WIT variant.
-Distinct variants with the same name receive separate suffixes in the resolved WIT graph.
 Variants share the flat and memory layout rules of options and results.
 In memory, the discriminant takes one byte for up to 256 cases and two bytes for larger variants.
 [Composition](providers.md#composing-a-guest) preserves a world-level alias of a variant, including the provider types named by its payloads.

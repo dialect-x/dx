@@ -219,6 +219,7 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.29.0 milestone](docs/spec/milestones.md#v0290-release-milestone) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
 Define [portable records](docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
 The [client check](tests/commands/component-records.sh) links the same binary to a dX implementation and an independent WebAssembly implementation.
+[Generated names](docs/spec/components.md#sharing-nominal-types-between-adapters) now depend on the selected world's types, so adding another world with its own `point` leaves existing client bindings intact.
 Next, review a record change from a pinned client and preserve the earlier binary across an [installed upgrade](docs/spec/self-checks.md#release-checks).
 [WIT identifiers](.claude/skills/dx/references/standard-library/identity.md#wit-identifiers) such as `step-2d` and `read-512` now work in component targets and saved API comparisons.
 
