@@ -28,9 +28,11 @@ An incomplete log or a changed compiler needs wider checks.
 
 ## Packaging and public downloads
 
-When changing the archive layout, update the [file inventory](../../../../tests/release-files.txt) and the [directory list](../../../../tests/release-downloads.sh) together.
+When adding an example, list its fixed files in the [release inventory](../../../../tests/release-files.txt).
+The [download check](../../../../tests/release-downloads.sh) derives the parent directories from the expected files.
 Run `bash tests/release-downloads.sh PACKAGE --checkout` against the staged archive before starting the full integration.
-An example can execute correctly even when its files are absent from the expected inventory.
+When editing that comparison, remove one directory entry while keeping all its files, then try duplicating the entry.
+Check that both archives fail and name the directory.
 
 For [concurrent packaging](../../../../tools/distribute.sh), pause one build until the other finishes and check that the destination is still absent.
 Let each build fail in turn and verify cleanup waits for the other one.
