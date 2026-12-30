@@ -104,7 +104,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.30.0.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.31.0.
+[Build a native host offline](releases/v0.31.0.md) and try a change to its source packages before accepting a new lock.
 [Handle typed failures](releases/v0.30.0.md) with one client and interchangeable dX, WebAssembly and C providers.
 [Exchange nested records](releases/v0.29.0.md) and check an existing client before accepting a new dependency.
 [Review a proposed library update](releases/v0.27.0.md) and run the client's tests before replacing its lock.

@@ -216,7 +216,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.31.0 milestone](docs/spec/milestones.md#v0310-release-milestone) brings portable sources and offline native builds into the same package workflow.
+The [v0.32.0 milestone](docs/spec/milestones.md#v0320-release-milestone) shares types across replaceable component interfaces.
+Next, let a record declared once in `wasm.dx` pass between two interfaces and test the same client with a second implementation.
+
+The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.
 A file change affects its reviewed inventory even when the public declarations stay the same.
 Use [`dx fetch --locked --unpack NICKNAME DEST`](docs/spec/dependencies.md#unpacking-one-dependency) to copy just one direct dependency offline.
@@ -228,7 +231,6 @@ Use [`--locked --unpack-tree`](docs/spec/dependencies.md#unpacking-a-package-wit
 Pass [`--candidate FILE`](docs/spec/dependencies.md#unpacking-a-proposed-lock) after either unpack destination to test native changes before accepting the lock.
 The [release example](releases/v0.31.0.md) tests a header from a second package before acceptance.
 When [upgrading from v0.30.0](docs/guide/installation.md#upgrading-from-v0300), keep existing locks and review additions to an earlier snapshot.
-Next, check the v0.31.0 candidate and the installed upgrade on all three native platforms.
 
 The [v0.30.0 release](releases/v0.30.0.md) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.

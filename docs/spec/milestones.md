@@ -45,7 +45,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.28.0 | [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.28.0) |
 | v0.29.0 | [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.29.0) |
 | v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.30.0) |
-| v0.31.0 | [Build native hosts from pinned source packages](https://github.com/dialect-x/dx/milestone/40) | [Next release](#v0310-release-milestone) |
+| v0.31.0 | [Build native hosts from pinned source packages](https://github.com/dialect-x/dx/milestone/40) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.31.0) |
+| v0.32.0 | [Share types across replaceable component interfaces](https://github.com/dialect-x/dx/milestone/41) | [Next release](#v0320-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -568,6 +569,24 @@ Use the same verified sources on each machine.
 - [Unpack a direct dependency](dependencies.md#unpacking-one-dependency) or [its sibling packages](dependencies.md#unpacking-a-package-with-its-siblings) offline.
   Preserve paths, fail before publication on an incomplete graph and [build a native host and guest](../guide/native-host.md) from a pinned registry example.
 - Exercise the [installed upgrade](self-checks.md#release-checks) from v0.30.0, restore in a clean project and verify native builds on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52688421286) at `5dac9d7b5` passed on all three native hosts.
+Each host ran a C caller against both the proposed and the accepted packages across the v0.30.0 upgrade.
+The [release](https://github.com/dialect-x/dx/actions/runs/52690535194) verified the same revision and all four candidate files before reusing those results.
+The versioned and latest downloads matched and the public compiler reproduced the archive.
+
+## v0.32.0 release milestone
+
+[Share types across replaceable component interfaces](https://github.com/dialect-x/dx/milestone/41) so one client can pass a value from one interface to another.
+Change providers without recompiling the client.
+
+- Generate records, enums and variants with one owner across interfaces in [`wasm.dx`](components.md#generating-records).
+  Keep aliases stable, identify cycles in the source and check for unexpected host imports.
+- Pass a rejected value through a typed error with both dX and Rust providers.
+  [Regenerate an implementation](components.md#starting-from-an-existing-wit-world) from the exported WIT alone.
+- Export the [client's WIT package](components.md#previewing-a-clients-wit-dependencies) for a proposed graph before acceptance.
+  Detect a change to a shared type in a transitive dependency and preserve the lock, adapters and last successful build.
+- Repeat the review offline after transfer and an [installed upgrade](self-checks.md#release-checks) from v0.31.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 
