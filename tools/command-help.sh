@@ -126,6 +126,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Both forms accept several project directories and count shared snapshots once.' \
       'Add --since-lock FILE to either form to skip snapshots in an earlier lock, or - for stdin.' \
       'For one project, add --candidate FILE after --plan, the export path or the last --from path to transfer a proposal without installing its lock.' \
+      'On transfers and both unpack commands, --candidate DIR uses DIR/lib.dx and DIR/dx.lock without installing either file.' \
       'Only one of --candidate and --since-lock can read from stdin.' ;;
     size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
       'Read stdin when FILE is omitted or -. Use --json for one JSON object per row.' \

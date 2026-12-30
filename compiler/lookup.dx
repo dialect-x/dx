@@ -1653,10 +1653,10 @@
       :when (match query ((:or (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
       (batch entry owner query (array/literal text/T) :manifest-root root
         :registry-filter (if (text/= mode "--affected") (variant _ Affected directories) (variant _ PinGroup directories))))
-    ((:as (:array (:or "--sources" "--candidate") :rest _) options)
+    ((:as (:array (:or "--sources" "--candidate" "--proposal") :rest _) options)
       :when (match query ((FetchOffline) true) (_ false))
       (batch entry owner query (array/literal text/T) :fetch-options options))
-    ((:as (:array (:or "--plan" "--candidate" "--since-lock" "--projects" "--workspace" "--unpack" "--unpack-tree") :rest _) options)
+    ((:as (:array (:or "--plan" "--candidate" "--proposal" "--since-lock" "--projects" "--workspace" "--unpack" "--unpack-tree") :rest _) options)
       :when (match query ((FetchExport) true) (_ false))
       (batch entry owner query (array/literal text/T) :fetch-options options))
     ((:array "--candidate") :when (match query ((:or (FetchPlan) (FetchPrintLock)) true) (_ false))

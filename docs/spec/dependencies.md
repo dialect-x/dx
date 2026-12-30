@@ -458,6 +458,37 @@ Counts exclude directory metadata and the projects' own files.
 
 ### Transferring a proposed lock
 
+#### Sending a manifest with its lock
+
+In a current checkout, pass a [proposal directory](#checking-the-proposal-offline) to `--candidate` for a single project.
+The locked transfer and unpack commands need both `lib.dx` and `dx.lock` in that directory.
+The commands read both files before resolving the graph in the project.
+Neither the sender nor the receiver needs to edit the accepted pair.
+
+For example, prepare `proposal/lib.dx` and `proposal/dx.lock` beside `app` on the sender.
+When the receiver already has the accepted snapshots, include only the changes.
+
+```sh
+dx fetch --locked --plan --candidate proposal --since-lock app/dx.lock app
+dx fetch --locked --export proposal/snapshots --candidate proposal --since-lock app/dx.lock app
+```
+
+Send the whole `proposal` directory.
+On the receiver, check the proposed Git access and restore the changed snapshots into the cache.
+Use the nickname from the proposed manifest to inspect one package and its siblings offline.
+
+```sh
+dx fetch --plan --candidate proposal app
+dx fetch --locked --from proposal/snapshots --candidate proposal app
+dx fetch --locked --unpack-tree billing preview --candidate proposal app
+```
+
+The receiver still needs its own application sources and any editable dependencies.
+Repeat `--from` with an earlier export if the receiver lacks the original snapshots.
+To reject the proposal, keep using the current project.
+
+#### Sending a lock alone
+
 With dX v0.32.0 or later, add `--candidate FILE` to plan, export or restore a single project's [proposed lock](#preparing-a-candidate-lock).
 The command checks the current manifest against that file without reading or replacing the project's `dx.lock`.
 The sender needs the proposed snapshots in its cache.
@@ -548,6 +579,7 @@ Use a [snapshot transfer](#exporting-reviewed-snapshots) to reproduce the comple
 ### Unpacking a proposed lock
 
 Add `--candidate FILE` immediately after the destination of `--unpack` or `--unpack-tree` to [review a proposed lock](#preparing-a-candidate-lock) before accepting it.
+To select a different manifest too, use [`--candidate DIR`](#sending-a-manifest-with-its-lock).
 Use `-` for standard input.
 For example, after updating a pin in `app/lib.dx`, try the new package with its siblings.
 

@@ -21,6 +21,20 @@
       ((Err "A proposed lock requires exactly one project") true)
       (_ false))))
 
+(test "a staged manifest and lock select only one project and declaration"
+  (and
+    (match (fetch/export-snapshots "." :options (array/literal text/T
+      "--plan" "--proposal" "--workspace" "one" "one" "two" "two"))
+      ((Err "A proposed lock requires exactly one project") true)
+      (_ false))
+    (match (fetch/export-snapshots "." :options (array/literal text/T
+      "--unpack-tree" "n" "--candidate" "--proposal"))
+      ((Err "Invalid unpack options") true)
+      (_ false))
+    (match (fetch/offline "." :options (array/literal text/T "--proposal" "--candidate"))
+      ((Err "Invalid snapshot source list") true)
+      (_ false))))
+
 (test "a duplicate proposal cannot become a snapshot source or project"
   (and
     (match (fetch/offline "." :options (array/literal text/T "--candidate" "--candidate"))

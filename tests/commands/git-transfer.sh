@@ -170,6 +170,57 @@ cmp ../out ../new-pins
 check 0 fetch --accept-lock ../later ../review
 cmp ../review/dx.lock ../later
 
+# Send one changed snapshot without adopting the new root at either project.
+proposal='../change request'
+mkdir "$proposal" ../sender ../recipient
+cp "$second/lib.dx" "$proposal/lib.dx"
+cp lib.dx dx.lock ../sender/
+cp lib.dx dx.lock ../recipient/
+check 1 fetch --locked --plan --candidate "$proposal" ../sender
+grep -Fq 'requires dx.lock in the proposal' ../err
+cmp /dev/null ../out
+cp ../later "$proposal/dx.lock"
+check 2 fetch --locked --plan --candidate "$proposal" ../sender ../recipient
+check 0 fetch --locked --from '../original files' ../sender
+check 0 fetch --locked --from ../later-files --candidate "$proposal" ../sender
+check 0 fetch --workspace .. --locked --plan --candidate "$proposal" --since-lock - ../sender < dx.lock
+grep -Fq '"transfer":{"snapshots":1,"files":2,' ../out
+cp ../out ../side-plan
+check 0 fetch --locked --export "$proposal/snapshots" --since-lock - --candidate "$proposal" ../sender < dx.lock
+cmp ../out ../new-pins
+diff -r ../delta "$proposal/snapshots"
+cmp lib.dx ../sender/lib.dx
+cmp dx.lock ../sender/dx.lock
+
+# The receiver cannot use a repository grant that exists only in the live manifest.
+sed 's/(allow-git "..\/shared")//' "$proposal/lib.dx" > ../no-permission
+cp ../no-permission "$proposal/lib.dx"
+check 1 fetch --locked --from ../combined --candidate "$proposal" ../recipient
+grep -Fq 'not allowed by root' ../err
+[[ ! -s ../out && ! -e ../recipient/$cache ]] || exit 1
+cp "$second/lib.dx" "$proposal/lib.dx"
+check 0 fetch --workspace .. --locked --from "$proposal/snapshots" --from '../original files' \
+  --candidate "$proposal" ../recipient
+cmp ../out ../new-pins
+diff -r ../later-files "../recipient/$cache"
+check 0 fetch --locked --unpack r ../new-reader --candidate "$proposal" ../recipient
+diff -r '../one tree' ../new-reader
+check 0 fetch --locked --unpack-tree r ../new-tree --candidate "$proposal" ../recipient
+diff -r ../new-reader ../new-tree
+check 0 fetch --locked --from '../original files' ../recipient
+check 0 fetch --locked --unpack r ../original-reader ../recipient
+grep -Fq 'Revision 1.' ../original-reader/api.dx
+grep -Fq 'Revision 2.' ../new-reader/api.dx
+cmp lib.dx ../recipient/lib.dx
+cmp dx.lock ../recipient/dx.lock
+cmp "$proposal/lib.dx" "$second/lib.dx"
+cmp "$proposal/dx.lock" ../later
+cp "$proposal/lib.dx" ../sender/lib.dx
+check 0 fetch --accept-lock "$proposal/dx.lock" ../sender
+check 0 fetch --workspace .. --locked --plan --since-lock dx.lock ../sender
+cmp ../out ../side-plan
+[[ ! -e ../blocked/called ]] || exit 1
+
 refuse_restore() {
   local why=$1
   shift

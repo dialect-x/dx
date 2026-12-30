@@ -98,7 +98,7 @@ fetch_export() (
     options+=(--plan)
   fi
   if [[ -n $unpack ]]; then options+=("$unpack_mode" "$unpack"); fi
-  if [[ -n $candidate ]]; then options+=(--candidate); fi
+  if [[ -n $candidate ]]; then options+=("${inspection[@]}"); fi
   if [[ -n $input_flag ]]; then options+=("$input_flag"); fi
   grants+=(--dir "$root::project")
   if [[ -n $candidate ]]; then grants+=(--dir "$work/proposal::proposal"); fi
@@ -144,7 +144,7 @@ else
   fi
   if [[ -n $candidate ]]; then
     grants+=(--dir "$work/proposal::proposal")
-    options+=(--candidate)
+    options+=("${inspection[@]}")
   fi
   # Keep the original single-source request for older compilers.
   if (( ${#restore_from[@]} > 1 )); then options+=(--sources "${restore_from[@]}"); fi

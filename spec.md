@@ -222,7 +222,9 @@ Pass the [directory](docs/spec/commands.md#checking-a-caller-before-accepting-a-
 A local-only proposal omits the lock and a Git proposal must supply its own.
 Use that [proposal directory](docs/spec/dependencies.md#checking-the-proposal-offline) for file and public API comparisons, pin age requirements and library help.
 Inspect and [check a component target](docs/spec/components.md#previewing-a-clients-wit-dependencies) declared only in the proposal without editing the client.
-Next, send the changed snapshots and restore and unpack the same proposal without disturbing the receiving project.
+[Send only the changed snapshots](docs/spec/dependencies.md#sending-a-manifest-with-its-lock) beside that pair.
+Use the same directory after `--candidate` to restore the proposal and unpack one package or its siblings offline.
+Next, preview the complete library graph before applying the edit and compare it with the accepted result.
 
 The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.

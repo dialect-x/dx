@@ -148,20 +148,28 @@
     ((Err (Io 44)) (variant _ Ok (variant _ None)))
     (_ (raise "Cannot read dx.lock"))))
 
-; A transfer can need stdin for a baseline or replies from the snapshot host.
-; Its final directory grant then supplies only the proposed lock.
-(enum LockSource (Accepted) (Stdin) (Proposal i32/T))
+; Transfer requests reserve stdin for a baseline or replies from the snapshot host.
+; A final private grant carries the proposed lock alone or together with its declaration.
+(enum LockSource (Accepted) (Stdin) (File) (Proposal))
 
-(fn locked [(dir text/T) (grant i32/T) (source LockSource)] (result/T text/T text/T)
-  (match source
-    ((Accepted) (result/of-option (try/result (previous dir grant)) "--locked requires dx.lock"))
-    ((Stdin) (library-input/candidate-text (cli/read-stdin-text)))
-    ((Proposal index) (library-input/candidate-text (cli/read-file-text-at index "dx.lock" :follow false)))))
+(fn locked [(dir text/T) (grant i32/T) (source LockSource) (last i32/T)]
+  (result/T (pair/T text/T (option/T text/T)) text/T)
+  (let input (match source
+    ((Accepted) (try/option (try/result (previous dir grant)) :error "--locked requires dx.lock"))
+    ((Stdin) (try/result (library-input/candidate-text (cli/read-stdin-text))))
+    ((File) (try/result (library-input/candidate-text (cli/read-file-text-at last "dx.lock" :follow false))))
+    ((Proposal)
+      (let/* [
+        (review (try/result (library-input/proposal last)))
+        (lock (try/option (get review lock) :error "--locked requires dx.lock in the proposal"))]
+        (return (variant _ Ok (pair/make lock (get review manifest)))))))
+    (variant _ Ok (pair/make input (variant _ None)))))
 
-(fn proposal [(options (array/T text/T))] (pair/T bool/T (array/T text/T))
+(fn proposal [(options (array/T text/T))] (pair/T LockSource (array/T text/T))
   (match options
-    ((:array "--candidate" :rest rest) (pair/make true rest))
-    (_ (pair/make false options))))
+    ((:array "--candidate" :rest rest) (pair/make (variant _ File) rest))
+    ((:array "--proposal" :rest rest) (pair/make (variant _ Proposal) rest))
+    (_ (pair/make (variant _ Accepted) options))))
 
 (fn restore-missing [(host Host) (items (array/T lock/Snapshot))] (result/T unit/T text/T)
   (let/* [
@@ -178,20 +186,20 @@
 ; Restores the reviewed graph from ordered snapshot grants and reports the same pins as a locked fetch.
 (export/fn offline [(dir text/T) (options (array/T text/T) :default (array/literal _))] (result/T (array/T text/T) text/T)
   (let/* [
-    ([proposed rest] (proposal options))
+    ([source rest] (proposal options))
     (count (match rest
       ((:array) 1)
       ((:array "--sources" :rest labels) :when (> (array/length labels) 1) (array/length labels))
       (_ (raise "Invalid snapshot source list"))))
-    (source (if proposed (variant LockSource Proposal (+ 4 count)) (variant _ Accepted)))
-    (input (try/result (locked dir 3 source)))
+    ([input declaration] (try/result (locked dir 3 source (+ 4 count))))
+    (load (library-input/manifest-reader dir declaration read))
     (cache (path/resolve dir "_build/dx-deps"))
-    (plan (try/result (restore/plan dir cache input read count)))
+    (plan (try/result (restore/plan dir cache input load count)))
     (items (get plan copies))
     (_ (if (> (array/length items) 0)
       (do
         (try/result (restore-missing (new Host cache (cli/stdin-lines) (variant _ None)) items))
-        (try/result (library/resolve dir read (variant _ Some input) :pinned (restore/reader 3)))
+        (try/result (library/resolve dir load (variant _ Some input) :pinned (restore/reader 3)))
         ()) ()))]
     (variant _ Ok (array/prepend "done" (get plan report)))))
 
@@ -213,8 +221,8 @@
   (let/* [
     (dir (get project dir))
     (grant (get project grant))
-    (input (try/result (locked dir grant source)))
-    (load (lambda [(file text/T)] (read-at grant file)))]
+    ([input declaration] (try/result (locked dir grant source (+ grant 1))))
+    (load (library-input/manifest-reader dir declaration (lambda [file] (read-at grant file))))]
     (library/resolve dir load (variant _ Some input) :pinned (restore/reader grant))))
 
 (struct Export [(cache text/T) (plan restore/Plan)])
@@ -230,6 +238,7 @@
     (source (match flags
       ((:array) (variant LockSource Accepted))
       ((:array "--candidate") (variant _ Stdin))
+      ((:array "--proposal") (variant _ Proposal))
       (_ (raise "Invalid unpack options"))))
     (graph (try/result (verified (new Project dir dir 4) source)))
     (_ (if (manifest/has-pin (library/root-manifest graph) nickname) ()
@@ -256,16 +265,15 @@
         (return (unpack dir nickname (text/= mode "--unpack-tree") flags)))
       (_ ())))
     ([preview flags] (match options ((:array "--plan" :rest more) (pair/make true more)) (_ (pair/make false options))))
-    ([proposed remaining] (proposal flags))
+    ([source remaining] (proposal flags))
     ([since-lock rest] (match remaining
       ((:array "--since-lock" :rest more) (pair/make true more))
       (_ (pair/make false remaining))))
     (first (if preview 3 4))
     (inputs (try/result (projects dir rest first)))
-    (source (match proposed
-      (false (variant LockSource Accepted))
-      (true :when (= (array/length inputs) 1) (variant _ Proposal (+ first 1)))
-      (_ (raise "A proposed lock requires exactly one project"))))
+    (_ (match source
+      ((Accepted) ())
+      (_ (if (= (array/length inputs) 1) () (raise "A proposed lock requires exactly one project")))))
     (skip (if since-lock
       (try/result (lock-change/snapshot-digests (try/result (cli/read-stdin-text)
         :map-error (lambda [why] (text/format "baseline dx.lock: " (library-input/read-error why))))))

@@ -280,6 +280,8 @@ A current checkout verifies every selected project separately and copies shared 
 For one project, [transfer a proposal](../../../../../docs/spec/dependencies.md#transferring-a-proposed-lock) by adding `--candidate FILE` after `--plan`, the export path or the last restore source.
 Use `--since-lock` on the sender to omit snapshots the receiver already has.
 Keep the old lock until the reviewer accepts the proposal.
+For an update that changes `lib.dx`, [send the proposal directory](../../../../../docs/spec/dependencies.md#sending-a-manifest-with-its-lock) with both files and an export of missing snapshots.
+Use `--candidate DIR` in the same position and after either unpack destination to keep both projects on the accepted graph.
 Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.
 If a receiver still holds its earlier snapshots, [export only the missing digests](../../../../../docs/guide/package-updates.md#send-only-new-snapshots) with `--locked --export DIR --since-lock OLD`.
 Use the receiver's earlier lock for `OLD` or pass `-` for stdin.
