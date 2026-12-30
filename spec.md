@@ -56,9 +56,8 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.27.0](https://github.com/dialect-x/dx/releases/tag/v0.27.0).
-The public compiler rebuilds itself byte for byte at `278160b3f`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52638369443) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [seed file](tools/seed.txt) names the published compiler and its SHA-256 digest.
+On a fresh checkout, [install that compiler](tools/seed.sh) before rebuilding from source.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -216,7 +215,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.32.0 milestone](docs/spec/milestones.md#v0320-release-milestone) shares types across replaceable component interfaces.
+The [v0.33.0 milestone](docs/spec/milestones.md#v0330-release-milestone) keeps the accepted project usable during a package review.
+Next, compare a proposed manifest with the current one and resolve it at the project root without replacing either accepted file.
+
+The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.
 Try [`dx example market demo`](docs/guide/shared-types.md) to select offers with the richer source API and share prices through the component contract.
 The [exchange check](tests/commands/component-sharing.sh) passes a record between interfaces, recovers it from a typed failure and rebuilds a provider from the exported WIT.
@@ -228,47 +230,9 @@ The [upgrade check](docs/spec/self-checks.md#release-checks) transfers one chang
 Use [`--check-adapters MODULE --check-component FILE`](docs/spec/components.md#previewing-a-clients-wit-dependencies) together to read a proposal once and validate both against one copy of the WIT.
 The [release example](releases/v0.32.0.md) catches a change in a transitive package without modifying the original client.
 When [upgrading from v0.31.0](docs/guide/installation.md#upgrading-from-v0310), keep existing locks and compare the component as well as its bindings.
-Next, verify the v0.32.0 package and upgrade on all three native hosts.
 
-The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
-Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.
-A file change affects its reviewed inventory even when the public declarations stay the same.
-Use [`dx fetch --locked --unpack NICKNAME DEST`](docs/spec/dependencies.md#unpacking-one-dependency) to copy just one direct dependency offline.
-[Build a native host](docs/guide/typed-errors.md#serve-the-same-client-from-c) from the pinned WIT generator and the five runtime files in the same snapshot.
-[Review added files at the same commit](docs/spec/dependencies.md#reviewing-new-files-at-the-same-commit) with `dx fetch --print-lock` while keeping the accepted lock in place.
-The [installed upgrade](docs/spec/self-checks.md#release-checks) checks the new digest's waiting period, a header edit and an offline build with the accepted header.
-Use [`--locked --unpack-tree`](docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) to keep sibling paths intact in a new directory.
-[Build a guest and host offline](docs/guide/native-host.md) with SQLite, memory mapping and the C binding generator from one reviewed pin.
-Pass [`--candidate FILE`](docs/spec/dependencies.md#unpacking-a-proposed-lock) after either unpack destination to test native changes before accepting the lock.
-The [release example](releases/v0.31.0.md) tests a header from a second package before acceptance.
-When [upgrading from v0.30.0](docs/guide/installation.md#upgrading-from-v0300), keep existing locks and review additions to an earlier snapshot.
-
-The [v0.30.0 release](releases/v0.30.0.md) exchanges typed errors between component implementations.
-Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.
-The [exchange check](tests/commands/component-choices.sh) runs one client with dX and WebAssembly providers and rejects a change in case order.
-Run [`dx example shipping demo`](docs/guide/typed-errors.md) to try the same client with a native C provider.
-The [upgrade check](docs/spec/self-checks.md#release-checks) widens an error payload in a proposed lock.
-It verifies that the client rejects the changed contract offline and runs the original binary with a replacement provider.
-With dX v0.30.0 or later, `dx deps --wit` accepts `--dependency`, `--candidate` and `--target` [in any order](docs/spec/components.md#previewing-a-clients-wit-dependencies) before the operation.
-
-The [v0.29.0 release](releases/v0.29.0.md) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
-Define [portable records](docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
-The [client check](tests/commands/component-records.sh) links the same binary to a dX implementation and an independent WebAssembly implementation.
-[Generated names](docs/spec/components.md#sharing-nominal-types-between-adapters) now depend on the selected world's types, so adding another world with its own `point` leaves existing client bindings intact.
-Use [`dx deps --wit --candidate FILE --target NAME`](docs/spec/components.md#previewing-a-clients-wit-dependencies) to compare a client's own world and check the existing adapters and binary before accepting a lock.
-The [installed upgrade](docs/spec/self-checks.md#release-checks) checks a v0.28.0 client against both providers and compares four offline reports across acceptance.
-Run [`dx example shapes demo`](docs/guide/record-exchange.md) to link the same client to dX, Rust and WebAssembly text providers.
-[WIT identifiers](.claude/skills/dx/references/standard-library/identity.md#wit-identifiers) such as `step-2d` and `read-512` now work in component targets and saved API comparisons.
-
-With [v0.28.0](releases/v0.28.0.md), review changes to a library’s two public interfaces independently.
-Use [`dx deps --compare-lock dx.lock --candidate proposed.lock --api`](docs/spec/dependencies.md#comparing-public-dx-declarations) to see changes to the exposed dX declarations alongside the file edits.
-Save the [whole WIT package](docs/spec/components.md#comparing-a-wit-package) with `dx deps --json --wit --api` or add `--target NAME` before `--api` for [one world](docs/spec/components.md#comparing-a-wit-world).
-Use `--compare-api FILE` in place of `--api` on another implementation or a proposed lock.
-Run the [examples in a saved README](docs/spec/tests.md#testing-a-proposed-lock) against the proposal with `dx test --candidate proposed.lock README.md`.
-
-With [v0.27.0](releases/v0.27.0.md), inspect a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) before accepting it.
-Put `--candidate FILE` after the dependency name in `dx help --library DIR` and `dx deps --wit` to inspect both interfaces offline.
-[Check a caller](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate FILE main.dx` and [test it](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate FILE quote.test.dx`.
+When [upgrading from v0.30.0](docs/guide/installation.md#upgrading-from-v0300), review [new shared files](docs/spec/dependencies.md#reviewing-new-files-at-the-same-commit) before accepting a lock with a changed digest.
+See [the installed examples](docs/guide/installation.md) for earlier upgrades and [the release milestones](docs/spec/milestones.md#release-roadmap) for their checks.
 
 In [v0.26.0](releases/v0.26.0.md), declarations are private by default.
 [Publish dX names](.claude/skills/dx/references/language/namespaces.md#source-exports) with `export/fn`, `export/type` or `export/*` and generate a separate [WIT contract](docs/spec/components.md#generating-wit-from-dx) from `wasm.dx`.

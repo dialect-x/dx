@@ -46,7 +46,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.29.0 | [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.29.0) |
 | v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.30.0) |
 | v0.31.0 | [Build native hosts from pinned source packages](https://github.com/dialect-x/dx/milestone/40) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.31.0) |
-| v0.32.0 | [Share types across replaceable component interfaces](https://github.com/dialect-x/dx/milestone/41) | [Next release](#v0320-release-milestone) |
+| v0.32.0 | [Share types across replaceable component interfaces](https://github.com/dialect-x/dx/milestone/41) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.32.0) |
+| v0.33.0 | [Review a package update without interrupting the active project](https://github.com/dialect-x/dx/milestone/42) | [Next release](#v0330-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -587,6 +588,26 @@ Change providers without recompiling the client.
 - Export the [client's WIT package](components.md#previewing-a-clients-wit-dependencies) for a proposed graph before acceptance.
   Detect a change to a shared type in a transitive dependency and preserve the lock, adapters and last successful build.
 - Repeat the review offline after transfer and an [installed upgrade](self-checks.md#release-checks) from v0.31.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52696196671) at `338db0d3c` passed on all three native platforms.
+Each upgrade exercised the shared price, rejected a transitive type change offline and ran the native package consumer.
+The [release](https://github.com/dialect-x/dx/actions/runs/52698327693) verified the same revision and four identical candidate files before reusing those results.
+Both public download routes matched and the public compiler reproduced the toolchain archive.
+
+## v0.33.0 release milestone
+
+[Review a package update without interrupting the active project](https://github.com/dialect-x/dx/milestone/42).
+Use one proposed manifest and lock for a local review and an offline handoff.
+Ordinary commands should keep building and testing the accepted graph throughout.
+
+- Compare the proposed [Git requests and grants](dependencies.md#comparing-root-fetch-plans) offline.
+  Resolve the reviewed file in the original workspace and save the proposed lock separately.
+- Compare files and [public declarations](dependencies.md#comparing-public-dx-declarations), check the age of new pins and inspect library help.
+  Check callers, list tests and run both source and Markdown tests without changing the ordinary results.
+- Export the [client's WIT](components.md#previewing-a-clients-wit-dependencies) and check its adapters and component with the proposed dependencies.
+  Send just the missing snapshots to a second project, restore them offline and unpack a proposed package.
+- Show rejection and explicit acceptance with a real registry consumer and a packaged example.
+  Run the [installed upgrade](self-checks.md#release-checks) from v0.32.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

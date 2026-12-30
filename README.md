@@ -105,19 +105,13 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.31.0.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.32.0.
+[Share a price across interfaces](releases/v0.32.0.md) and check a client against a proposed component update offline.
 [Build a native host offline](releases/v0.31.0.md) and try a change to its source packages before accepting a new lock.
-[Handle typed failures](releases/v0.30.0.md) with one client and interchangeable dX, WebAssembly and C providers.
-[Exchange nested records](releases/v0.29.0.md) and check an existing client before accepting a new dependency.
-[Review a proposed library update](releases/v0.27.0.md) and run the client's tests before replacing its lock.
-[Choose what to export](releases/v0.26.0.md) for dX callers and share a documented WIT package with another implementer.
+
 Declarations are private by default.
 For existing code, use the [one-time converter](releases/v0.26.0.md#upgrading-from-v0250) and check the public API before upgrading downstream projects.
-[Run one compiled client](releases/v0.25.0.md) with two interchangeable components and use the richer dX interface from the same library.
-Try the [text extension](releases/v0.24.0.md) to edit several documents in one process and recover after invalid input.
-Use the [streaming report](releases/v0.23.0.md) to preview files and stdin and save the complete result after every input succeeds.
-Run the [offline report](releases/v0.22.0.md) to share packages across projects and turn JSON events into CSV.
-The [printer example](releases/v0.21.0.md) shows how to [choose builds for several targets](docs/guide/provider-builds.md) before transferring files.
+
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start
@@ -142,7 +136,7 @@ tools/seed.sh
 ```
 
 The first command uses Bash, curl, link and either sha256sum or shasum.
-It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.27.0) and checks its SHA-256 digest against the value recorded in this checkout.
+It downloads the [compiler seed](tools/seed.txt) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 If your checkout still uses the v0.25.0 binary, [update its reader](docs/guide/compiler.md#update-an-existing-checkout) before testing compiler changes.
