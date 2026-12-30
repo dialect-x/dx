@@ -129,7 +129,8 @@ This build cannot execute Wasm stack switching.
 [Native packaging](docs/guide/scripts.md#native-build-tools) and directory grants for source scripts work on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
 With v0.16.0 or later, you can [run and capture child processes](docs/guide/cli.md#run-a-child-process) on all three platforms.
 Interactive children require Linux.
-Restricted Wasm commands and TCP grants require Linux x86-64.
+With a current checkout you can [serve and call a loopback service](docs/guide/rpc.md#connect-over-tcp) on all three platforms.
+Restricted Wasm commands require Linux x86-64.
 Run these commands from the repository root.
 
 ```sh

@@ -4427,12 +4427,8 @@ elif [[ $format == wat ]]; then
   publish_core "$work/command.wat"
 else
   if [[ $format == native || $mode == run ]]; then
-    if linux_arm64 || [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ]]; then
-      if [[ $tcp == true ]]; then
-        echo 'Embedded TCP imports require Linux x86-64.' >&2
-        exit 2
-      fi
-    elif [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
+    if ! linux_arm64 && ! [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] &&
+       ! [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ]]; then
       echo 'The embedded command runner requires Linux x86-64, Linux ARM64 or Apple Silicon macOS.' >&2
       exit 2
     fi

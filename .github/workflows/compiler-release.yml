@@ -136,13 +136,9 @@ jobs:
       - name: Exercise the Node bootstrap argument checks on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/release-node.sh release
       - name: Prepare the Apple Silicon Wasmtime C API
-        if: github.event_name == 'workflow_dispatch'
         run: /bin/bash .github/wasmtime-c-api.sh
       - name: Reproduce, install and upgrade the Linux-built archive without Node on macOS
-        run: |
-          set -- release
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then set -- "$@" --native; fi
-          PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 --from-seed "$@"
+        run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 --from-seed release --native
       - name: Compare installed test workers on Apple Silicon
         if: github.event_name == 'workflow_dispatch'
         run: PATH="/bin:$PATH" /bin/bash bench/portable-tests.sh release

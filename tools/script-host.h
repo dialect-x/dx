@@ -51,11 +51,7 @@ static int run_script(const char *host, const char *data, size_t size) {
     at += strlen(host) + 1;
   }
   uint16_t ports[2];
-#ifdef DX_SCRIPT_ONLY
-  const bool tcp = false;
-#else
   const bool tcp = !strcmp(host, "tcp-host");
-#endif
   if (tcp) {
     for (size_t i = 0; i < 2; i++) {
       if (at >= size || !port_grant(data + at, &ports[i])) return 2;

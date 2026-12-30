@@ -1536,6 +1536,85 @@ DX
 )
 
 # The installed server owns its loopback port before the first client can use it.
+# Exercise the installed client against a native listener on all three hosts.
+check_service_package() (
+  local app=${BASH_SOURCE[0]%/*}/../app pid= port address other attempt startup error ready end status busy=98
+  if [[ $OSTYPE == darwin* ]]; then busy=48; fi
+  mkdir -p "$work/native service/shared"
+  cd "$work/native service"
+  export DX_CACHE_DIR=$PWD/cache
+  cp "$app"/{http-server,serve,request}.dx .
+  cp "$app/shared"/{http-route,json-http,rpc}.dx shared/
+
+  stop_service() {
+    if [[ -n $pid ]]; then
+      if kill "$pid" 2>/dev/null; then
+        sleep 0.1
+        kill -KILL "$pid" 2>/dev/null || :
+      fi
+      wait "$pid" 2>/dev/null || :
+      pid=
+    fi
+  }
+  trap stop_service EXIT
+  trap 'exit 1' HUP INT TERM
+
+  # Wait for this child to announce the bound port before sending anything to it.
+  for attempt in {1..8}; do
+    port=$((49152 + RANDOM % 16384))
+    address=127.0.0.1:$port
+    other=127.0.0.1:$((port - 1))
+    startup=started-$attempt
+    error=error-$attempt
+    dx build --allow-listen "$address" http-server.dx --format native -o service
+    ./service "$port" --count 2 --timeout 15000 > "$startup" 2> "$error" &
+    pid=$!
+    end=$((SECONDS + 15))
+    while kill -0 "$pid" 2>/dev/null; do
+      if [[ -s $startup ]] && IFS= read -r ready < "$startup"; then
+        [[ $ready == "listening on $address" ]] || exit 1
+        break 2
+      fi
+      if (( SECONDS >= end )); then echo 'Service did not announce its port.' >&2; exit 1; fi
+      sleep 0.05
+    done
+    status=0
+    wait "$pid" || status=$?
+    pid=
+    if [[ $status != 1 || -s $startup || $(<"$error") != "TCP error $busy" ]]; then
+      cat "$error" >&2
+      exit 1
+    fi
+  done
+  [[ -n $pid ]] || exit 1
+
+  # Run the clients without the compiler or SDK used to link the server.
+  export CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  expect_status 1 dx run --allow-connect "$other" request.dx "$port" blocked --http > out 2> err
+  [[ ! -s out ]] || exit 1
+  printf 'requires --allow-connect %s\n' "$address" | cmp - err
+  expect 'first 🌱' dx run --allow-connect "$address" request.dx "$port" 'first 🌱' --http
+  expect_status 1 dx run --allow-listen "$address" request.dx "$port" blocked --http >| out 2>| err
+  [[ ! -s out ]] || exit 1
+  printf 'requires --allow-connect %s\n' "$address" | cmp - err
+  expect second dx run --read-dir . --allow-connect "$address" request.dx "$port" second --http
+  end=$((SECONDS + 5))
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( SECONDS >= end )); then echo 'Service stayed open after two requests.' >&2; exit 1; fi
+    sleep 0.05
+  done
+  wait "$pid"
+  pid=
+  [[ ! -s $error ]] || exit 1
+  printf 'listening on %s\n' "$address" | cmp - "$startup"
+
+  # A fresh listener can bind the same port and must stop at its own deadline.
+  expect_status 1 dx run --allow-listen "$address" serve.dx "$port" --timeout 25 >| out 2>| err
+  printf 'listening on %s\n' "$address" | cmp - out
+  printf 'listener timed out\n' | cmp - err
+  echo 'Verified a native HTTP service, per-port client grants and a bounded listener'
+)
+
 check_tcp_script() (
   local app=${BASH_SOURCE[0]%/*}/../app pid= port address other ready file attempt
   mkdir -p "$work/tcp project/shared"

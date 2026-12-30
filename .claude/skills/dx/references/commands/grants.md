@@ -58,7 +58,7 @@ On Apple Silicon macOS, Linux amd64 and Linux ARM64, the default compiler can ru
 For example, run `./dx run --allow-clock bench/prefix.dx` in a checkout.
 On macOS and Linux ARM64, Wasmtime supplies clock reads for ordinary and [mapped runs](../../../../../docs/spec/mapping.md).
 To combine the clock with a directory grant or a [child process](processes.md#child-processes) on Apple Silicon or Linux ARM64, install the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
-TCP requires the Linux amd64 embedded host.
+The same SDK supports [loopback TCP](processes.md) in a current checkout.
 
 Native builds for Apple Silicon, Linux ARM64 and Linux amd64 record this permission at packaging time.
 The embedded host cannot combine the clock adapter with stack switching.

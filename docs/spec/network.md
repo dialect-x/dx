@@ -4,7 +4,7 @@
 
 ## Loopback TCP
 
-The Linux x86-64 embedded host supports [separate loopback grants](../../.claude/skills/dx/references/commands/processes.md) for connecting and listening.
+On Linux amd64, Linux ARM64 and Apple Silicon macOS the embedded host supports [separate loopback grants](../../.claude/skills/dx/references/commands/processes.md) for connecting and listening.
 The [TCP adapter](../../std/tcp.dx) transfers chunks of up to 64 KiB without exposing socket handles.
 The EOF-delimited client and server limit each message to 64 KiB.
 The [chunked input API](../../.claude/skills/dx/references/standard-library/tcp.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
@@ -13,7 +13,8 @@ The [server](../../app/serve.dx) accepts a bounded number of requests in sequenc
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 An accept failure ends the listener.
 A timed-out or disconnected peer spends its slot and can yield to the next peer when the application opts in.
-Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
+The [release project](../../tests/release-project.sh) tests a native HTTP server, a script client and listener timeouts on all three platforms.
+On Linux amd64 run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
 ## HTTP message framing
 

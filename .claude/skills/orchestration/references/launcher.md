@@ -7,6 +7,10 @@ Running only the parent script with Apple's Bash can leave child launchers on Ho
 Switch shells in separate subshells or clear Bash's command cache with `hash -r` after removing a temporary executable.
 Check `bash --version` in each environment.
 
+For a [loopback service check](../../../../tests/release-loop.sh), start the listener directly and wait for a complete readiness line from that child before connecting.
+Check failure cleanup with a child that prints a partial line and ignores termination.
+Confirm that no client ran and that the child was reaped within the test deadline.
+
 For a [Bash 3.2 test run](../../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 
 For a Linux amd64 check of Bash 3.2 session handling, use the [installed tools](../../../../docs/guide/installation.md) and compare them with a Bash 5 checkout.

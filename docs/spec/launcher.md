@@ -456,12 +456,14 @@ The launcher checks `--allow-clock` on every run before starting the command.
 On macOS and Linux ARM64 the launcher preloads a [clock adapter](../../tools/monotonic-clock.wat) in Wasmtime when a script needs the clock and no other grants require an embedded runner.
 The adapter reads the Preview 1 monotonic clock into its own memory and traps if the host reports an error.
 
-On Apple Silicon and Linux ARM64, a directory grant or a process import selects an [embedded runner](../../tools/native-command.c).
+On Apple Silicon and Linux ARM64, a directory grant or a process or TCP import selects an [embedded runner](../../tools/native-command.c).
 It preopens a directory only when the caller grants access.
 The runner links the clock when required.
 If the matching runner is absent, the launcher builds a temporary one that can use the SDK's shared library.
 [Native builds](../guide/scripts.md#native-build-tools) link the static runtime and package the selected grants with the guest.
-TCP imports require Linux amd64.
+The installed `tcp-host` shares its executable with the other runners under `lib/darwin-arm64` or `lib/linux-arm64`.
+[Loopback sockets](network.md#loopback-tcp) use nonblocking I/O and close on exec.
+Linux sets both flags at creation and macOS sets them before using each new or accepted socket.
 
 On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/tcp-host`, `lib/read-host`, `lib/write-host` and `lib/build-host` as hard links to one executable.
 The script entry points dispatch by executable name before parsing host options so script arguments pass through unchanged.

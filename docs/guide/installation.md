@@ -404,7 +404,7 @@ On Apple Silicon macOS and Linux ARM64, [provider composition](../spec/providers
 The same builds support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
 With the same tools, dX v0.16.0 and later can [run and measure child processes](cli.md#run-a-child-process) on both platforms.
 Interactive children require Linux.
-Use the [native Linux hosts](#native-sessions-on-linux-amd64) for TCP grants.
+For [loopback TCP](rpc.md#connect-over-tcp) on ARM64, use a current checkout with the same SDK.
 The [archive built from this checkout](#manual-installation) contains no JavaScript files.
 Keep the bundled compiler and tools together.
 An explicit compiler must support the requested command and its protocol.

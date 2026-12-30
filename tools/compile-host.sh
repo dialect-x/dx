@@ -43,8 +43,8 @@ if [[ $host == test-host ]]; then
 fi
 if [[ $host != test-host ]]; then
   # All entry points share a single copy of the statically linked engine.
-  runners=(process-host clock-process-host read-host write-host)
-  if [[ $host == build-host ]]; then runners+=(clock-host tcp-host); fi
+  runners=(process-host clock-process-host read-host write-host tcp-host)
+  if [[ $host == build-host ]]; then runners+=(clock-host); fi
   for runner in "${runners[@]}"; do
     ln -- "$work/$host" "$work/$runner"
     if [[ $OSTYPE == darwin* ]]; then

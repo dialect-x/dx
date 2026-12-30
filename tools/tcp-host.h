@@ -1,5 +1,6 @@
 // One bounded exchange per connection with no resolver or guest socket handles.
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <string.h>
@@ -8,6 +9,35 @@
 #include <unistd.h>
 
 enum { TCP_PAGE = 65536, TCP_LIMIT = 1048576 + 16384, TCP_TIMEOUT = -5, TCP_DISCONNECTED = -6 };
+
+// A negative listener opens a fresh socket and a live listener accepts one peer.
+static int tcp_socket(int listener) {
+#ifdef __APPLE__
+  int fd = listener < 0 ? socket(AF_INET, SOCK_STREAM, 0) : accept(listener, NULL, NULL);
+  if (fd < 0) return -1;
+  int flags = fcntl(fd, F_GETFL);
+  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 || fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+    int error = errno;
+    close(fd);
+    errno = error;
+    return -1;
+  }
+  return fd;
+#else
+  int flags = SOCK_NONBLOCK | SOCK_CLOEXEC;
+  return listener < 0 ? socket(AF_INET, SOCK_STREAM | flags, 0) : accept4(listener, NULL, NULL, flags);
+#endif
+}
+
+static struct sockaddr_in tcp_loopback(int port) {
+  struct sockaddr_in address = {
+    .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK), .sin_port = htons(port)
+  };
+#ifdef __APPLE__
+  address.sin_len = sizeof address;
+#endif
+  return address;
+}
 
 static int64_t tcp_millis(void) {
   struct timespec now;
@@ -63,9 +93,7 @@ static int tcp_receive(int fd, uint8_t *buffer, int64_t deadline) {
 }
 
 static int tcp_transfer(int fd, int port, uint8_t *buffer, int size, int64_t deadline) {
-  struct sockaddr_in destination = {
-    .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK), .sin_port = htons(port)
-  };
+  struct sockaddr_in destination = tcp_loopback(port);
   if (connect(fd, (struct sockaddr *)&destination, sizeof destination)) {
     if (errno != EINPROGRESS) return -256 - errno;
     int error = tcp_wait(fd, POLLOUT, deadline);
@@ -106,7 +134,7 @@ static int tcp_exchange(const tcp_server_t *server, wasmtime_caller_t *caller, i
   if (!buffer) return -2;
   int64_t start = tcp_millis();
   if (start < 0) return -256 - errno;
-  int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  int fd = tcp_socket(-1);
   if (fd < 0) return -256 - errno;
   int result = tcp_transfer(fd, port, buffer, size, start + timeout);
   close(fd);
@@ -136,10 +164,8 @@ static int tcp_listen(tcp_server_t *server, int port, int count, int timeout) {
   if (port < 1 || port > 65535 || count < 1 || count > 1024 ||
       timeout < 1 || timeout > 30000 || server->listener >= 0) return -2;
   if (port != server->listen_port) return -1;
-  struct sockaddr_in address = {
-    .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK), .sin_port = htons(port)
-  };
-  int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  struct sockaddr_in address = tcp_loopback(port);
+  int fd = tcp_socket(-1);
   if (fd < 0) return -256 - errno;
   int reuse = 1;
   if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse) ||
@@ -161,7 +187,7 @@ static int tcp_accept(tcp_server_t *server) {
   for (;;) {
     int error = tcp_wait(server->listener, POLLIN, start + server->timeout);
     if (error) return error;
-    int peer = accept4(server->listener, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    int peer = tcp_socket(server->listener);
     if (peer < 0 && (errno == EINTR || errno == EAGAIN)) continue;
     if (peer < 0) return -256 - errno;
     server->peer = peer;

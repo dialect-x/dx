@@ -73,7 +73,9 @@ Transport byte limits apply separately.
 ## Connect over TCP
 
 The [JSON-RPC server](../../app/serve.dx) handles the same messages over TCP.
-On Linux x86-64 with the [native build tools](scripts.md#native-build-tools), start it in one terminal.
+Use the [native build tools](scripts.md#native-build-tools) on Linux amd64, Linux ARM64 or Apple Silicon macOS.
+On ARM64 use a current checkout.
+Start the server in one terminal.
 
 ```sh
 ./dx run --allow-listen 127.0.0.1:9000 app/serve.dx 9000 --timeout 30000

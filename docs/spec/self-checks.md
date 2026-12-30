@@ -167,7 +167,10 @@ The installer checks the downloaded archive against the [recorded digest](../../
 The installed updater reads the new package from a local copy of the download route.
 The shipment and import examples run before and after the switch with Node blocked.
 Both the unpacked archive and the upgraded launcher [copy the extension project](../guide/installation.md#copy-an-example-to-edit), run its tests and build its Wasm.
-The two Linux jobs and the manual Apple Silicon rehearsal pass `--native` to compile the copied host and verify a successful edit after invalid input.
+All three release hosts pass `--native` to compile the copied host and verify a successful edit after invalid input.
+The [project check](../../tests/release-loop.sh) starts a native HTTP server and waits for that process to report its bound loopback port.
+The installed client needs a matching connect grant for both requests.
+The check also reuses that port and waits for the idle listener to time out.
 Before the switch the installed compiler builds a client against a handwritten WIT interface and generates a separate provider from dX.
 The upgraded compiler must build that provider without changing its WIT and link it to the earlier client.
 Run both sides of the interval boundary and check that refreshing the WIT produces an identical component.

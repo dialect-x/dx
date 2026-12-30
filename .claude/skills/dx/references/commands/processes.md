@@ -2,7 +2,8 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-The Linux x86-64 embedded command host supports [bounded TCP exchanges](../standard-library/tcp.md) through `std/tcp`.
+The embedded command host supports [bounded TCP exchanges](../standard-library/tcp.md) through `std/tcp` on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+On ARM64 use a current checkout with the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
 The [server](../../../../../app/serve.dx) and [client](../../../../../app/request.dx) use the [JSON-RPC codec](../standard-library/jsonrpc.md).
 Each peer sends one document and closes its write side.
 Start the server in one terminal and run the client in another after the readiness message.
@@ -57,10 +58,10 @@ All chunks share the original peer deadline.
 Operations without a byte count return zero on success.
 Codes −1 through −5 mean denied access, invalid argument, oversized request, oversized reply and timeout respectively.
 For `read` and `reply`, code −6 reports a disconnected peer.
-The Linux host maps ECONNRESET, EPIPE, ENOTCONN and ECONNABORTED to this code.
+The host maps ECONNRESET, EPIPE, ENOTCONN and ECONNABORTED to this code.
 An orderly EOF still returns zero from `read`.
 Other OS failures return `-256 - errno`.
-Run `tests/commands.sh --native tcp listener` to exercise the library and direct host calls.
+On Linux amd64 run `tests/commands.sh --native tcp listener` to exercise the library and direct host calls.
 
 ## Child processes
 

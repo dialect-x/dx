@@ -14,7 +14,7 @@
 #endif
 
 #include "command-engine.h"
-#if defined(DX_TCP_PORT) || (defined(DX_INSTALLED_HOST) && !defined(DX_SCRIPT_ONLY))
+#if defined(DX_TCP_PORT) || defined(DX_INSTALLED_HOST)
 #define DX_WITH_TCP
 #include "tcp-host.h"
 #endif
