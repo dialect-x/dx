@@ -25,7 +25,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--print-contract [--docs] | --write-contract | --check-contract) [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --write-adapters MODULE [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --check-adapters MODULE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --check-adapters MODULE [--check-component FILE] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --provider-variants NAME TARGET ID [--select TRIPLE PROFILE]... FILE ...'
     'dx deps [--compiler FILE.wasm] [--json] --compare-plan BEFORE AFTER'
     'dx deps --bundle DIR --json'
@@ -171,7 +171,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Targets sharing one local world use wit/lib.wit and distinct local worlds use wit/world-NAME.wit.' \
       'Use --write-contract to update the file or --check-contract to check it without writing.' \
       'Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.' \
-      'Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.' \
+      'Use --wit --target NAME --check-adapters MODULE with optional --check-component FILE to verify the generated files and binary against the same WIT.' \
       'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
       'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
       'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
@@ -579,7 +579,7 @@ Add --docs to print a standalone contract with summaries for functions and named
 Targets sharing one local world use wit/lib.wit and distinct local worlds use wit/world-NAME.wit.
 Use --write-contract to update the file or --check-contract to check it without writing.
 Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.
-Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.
+Use --wit --target NAME --check-adapters MODULE with optional --check-component FILE to verify the generated files and binary against the same WIT.
 Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.
 Use --wit with --provider FILE or --discover-providers to check complete implementations.
 Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.

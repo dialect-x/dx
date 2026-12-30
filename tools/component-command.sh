@@ -986,6 +986,7 @@ component_command() (
     elif [[ -n $contract_action || ${selection[0]-} == --write-adapters || ${selection[0]-} == --check-adapters ]]; then
       # Contract checks validate the same bindings as an explicit adapter request for wasm.dx.
       adapters=${selection[0]}
+      if [[ ${selection[2]-} == --check-component ]]; then component_path=${selection[3]}; fi
       action=--adapters
       plan=("${entry##*/}" "${selection[1]-${prefix}wasm}" "$prefix")
       selection=()
@@ -1096,20 +1097,12 @@ component_command() (
       else
         component_artifacts "$candidate" "$work/report" "$decoder" "" "" "" "$work/contract-frame"
       fi
-    elif [[ -n $wit_export || -n $component_path ]]; then
-      # Check package ownership before using or exporting the selected world.
+    elif [[ -n $wit_export || ( -n $component_path && -z $adapters ) ]]; then
+      # The adapter reader already checks ownership of the selected world.
       "${compiler_runner[@]}" "$decoder" --index "$artifact" "$header" "$world" <"$work/graph" >/dev/null
       if [[ -n $wit_export ]]; then
         component_export_wit "$wit_export"
         exit
-      fi
-      if [[ -L $component_path || ! -f $component_path || ! -r $component_path ]]; then
-        echo "Expected a readable regular component file: $component_path" >&2
-        exit 1
-      fi
-      if ! component_tool component targets --world "$world" "$work/wit" - <"$component_path"; then
-        echo "Component $component_path does not satisfy WIT world $world" >&2
-        exit 1
       fi
     elif [[ -n $adapters ]]; then
       "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" <"$work/graph" >"$work/adapters"
@@ -1122,6 +1115,16 @@ component_command() (
     else
       "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" \
         ${plan[@]+"${plan[@]}"} ${selection[@]+"${selection[@]}"} <"$work/graph"
+    fi
+    if [[ -n $component_path ]]; then
+      if [[ -L $component_path || ! -f $component_path || ! -r $component_path ]]; then
+        echo "Expected a readable regular component file: $component_path" >&2
+        exit 1
+      fi
+      if ! component_tool component targets --world "$world" "$work/wit" - <"$component_path"; then
+        echo "Component $component_path does not satisfy WIT world $world" >&2
+        exit 1
+      fi
     fi
     exit
   fi

@@ -72,6 +72,10 @@ Use each selector at most once.
 
 Use the index, `--api` or `--compare-api FILE` to [compare signatures](../guide/library.md#review-a-proposed-update).
 On a named target, use `--check-component FILE` to test an existing component and `--check-adapters MODULE` to check the generated dX files.
+With a development checkout, combine the checks in either order to use one staged package and read the proposed lock once.
+For example, `dx deps --wit --candidate proposed.lock --target check --check-adapters logic --check-component client.wasm basket` verifies the [basket](../guide/shared-types.md#review-a-change-to-the-price).
+dX checks the generated files first and stops on stale bindings.
+This combination applies to the client's own target and never writes adapters.
 Preview the source with `--type-declarations`, `--import-declarations`, `--export-adapters MODULE` or `--export-stubs`.
 [Accept the lock](dependencies.md#preparing-a-candidate-lock) before writing adapters or a new contract.
 

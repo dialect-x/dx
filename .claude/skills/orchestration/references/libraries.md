@@ -107,8 +107,9 @@ Use 64-bit values with nonzero high words after 32-bit fields and repeat the cal
 A misplaced store can pass component validation and still return the wrong value.
 
 For [a proposed WIT change](../../../../docs/guide/shared-types.md#review-a-change-to-the-price), change a signed field to its unsigned counterpart of the same width.
-Check the generated modules and the existing component separately.
+Check the generated modules and the existing component separately, then compare the combined check with both results.
 The bindings can stay identical even though the old component fails the new contract.
+Use [the client review](../../../../tests/commands/component-review.sh) to confirm both checks use the same staged WIT directory when the proposal arrives on stdin.
 
 For [shared interface types](../../../../tests/commands/component-sharing.sh), inspect the final component's WIT for unexpected imports.
 Pass a value returned by one interface directly to another and check its payload after an error.

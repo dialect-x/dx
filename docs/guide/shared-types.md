@@ -39,11 +39,10 @@ Use a [component toolchain](component.md) with wasm-tools and Wasmtime.
 
 ```sh
 dx deps --wit --target shop --check-contract market
-dx deps --wit --target shop --check-adapters wasm market
-dx deps --workspace . --wit --target check --check-adapters logic basket
 (cd basket && dx build --workspace .. --target check -o ../client.wasm)
 (cd market && dx build --target shop -o ../market.wasm)
-dx deps --wit --target shop --check-component market.wasm market
+dx deps --wit --target shop --check-adapters wasm --check-component market.wasm market
+dx deps --workspace . --wit --target check --check-adapters logic --check-component client.wasm basket
 dx compose client.wasm --with market.wasm -o linked.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'verify()' linked.wasm
 ```
@@ -82,5 +81,5 @@ A change to `amount` from `s64` to `u64` leaves the dX adapter's 64-bit storage 
 It changes what the negative input means and invalidates the old component.
 
 For a [proposed Git update](../spec/dependencies.md#transferring-a-proposed-lock), save the client's [world report](../spec/components.md#comparing-a-wit-world) before changing the pin.
-Check the existing component as well as its adapters.
+Check the existing component and its adapters together with `dx deps --wit --candidate proposed.lock --target check --check-adapters logic --check-component client.wasm basket`.
 The report identifies the change under `example:market/types@1.0.0` even though the buyer names just `read` and `sale`.

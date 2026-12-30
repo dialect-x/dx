@@ -26,7 +26,7 @@ shop --check-adapters wasm
 shop --write-adapters wasm
 grep -Fxq '(export/type record--price wit-implementation/types--price)' market/wit-type.dx
 (cd market; "$dx" build --target shop -o ../provider.wasm)
-shop --check-component provider.wasm
+shop --check-adapters wasm --check-component provider.wasm
 wasm-tools component wit provider.wasm >retained
 grep -Fq 'export example:market/types@1.0.0;' retained
 if grep -Fq 'import ' retained || grep -Fq 'first-valid' retained; then exit 1; fi
@@ -34,6 +34,7 @@ if grep -Fq 'import ' retained || grep -Fq 'first-valid' retained; then exit 1; 
 # The client includes the buyer's world and reaches the two interfaces through offers.
 "$dx" deps --workspace . --wit --target check --check-adapters logic basket
 (cd basket; "$dx" build --workspace .. --target check -o ../client.wasm)
+"$dx" deps --workspace . --wit --target check --check-component client.wasm --check-adapters logic basket
 "$dx" compose client.wasm --with provider.wasm -o linked.wasm
 wasm-tools component wit linked.wasm >linked.wit
 if grep -Fq 'import ' linked.wit; then exit 1; fi

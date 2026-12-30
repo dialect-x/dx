@@ -172,6 +172,7 @@ Keep the cases in wire order and use a record for a payload that needs several f
 To [share a type between generated interfaces](../../../../../docs/spec/components.md#sharing-a-type-between-generated-interfaces), write its full `INTERFACE--NAME` in each signature and avoid cycles between owners.
 For [several local worlds](../../../../../docs/spec/components.md#several-worlds-in-one-library), use separate entry directories and check each `wit/world-NAME.wit` with its own target.
 Component checks and builds verify the generated world when the target imports the adjacent `wasm.dx`.
+Combine `--check-adapters MODULE --check-component FILE` to verify generated files and a component against the same staged WIT package in one command.
 Use `--write-adapters MODULE` after `--wit --target NAME` to [write all generated modules](../../../../../docs/spec/components.md#generating-all-adapter-modules) beside the target entry and `--check-adapters MODULE` to verify them without writing.
 Resolve `MODULE` from the library source root, so `src/server/wasm.dx` under `(source "src")` uses `server/wasm`.
 Add `--import-declarations` after `--wit --target NAME` to [generate dX imports](../../../../../docs/spec/components.md#generating-import-declarations) from that world.

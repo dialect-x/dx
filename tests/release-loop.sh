@@ -755,7 +755,8 @@ check_market_review() (
     '      (before "record price { amount: s64 }")' \
     '      (after "record price { amount: u64 }"))))')
   dx deps --wit --candidate proposed.lock --target check --check-adapters logic reviewer
-  expect_status 1 dx deps --wit --candidate proposed.lock --target check --check-component client.wasm reviewer \
+  expect_status 1 dx deps --wit --candidate proposed.lock --target check \
+    --check-adapters logic --check-component client.wasm reviewer \
     >rejected.out 2>rejected.err
   cmp /dev/null rejected.out
   grep -Fq 'type mismatch in record field `amount`' rejected.err
@@ -768,7 +769,7 @@ check_market_review() (
   # Returning to the original manifest is enough to reuse the accepted lock.
   cp original.dx reviewer/lib.dx
   dx fetch --locked --from base reviewer | cmp - original.pins
-  dx deps --wit --target check --check-component client.wasm reviewer
+  dx deps --wit --target check --check-component client.wasm --check-adapters logic reviewer
   test ! -e blocked/calls
   echo 'Verified a shared price and rejected a transitive WIT change after offline transfer'
 )

@@ -2543,6 +2543,15 @@ dependencies() {
       selection=("$1" --)
       shift
     fi
+  elif [[ $query == wit && -n $name && -z $wit_dependency &&
+      ( ( ${1-} == --check-adapters && ${3-} == --check-component ) ||
+        ( ${1-} == --check-component && ${3-} == --check-adapters ) ) ]]; then
+    [[ -n $2 && $2 != -* && -n ${4-} && $4 != -* ]] || { usage; exit 2; }
+    local module=$2 binary=$4
+    if [[ $1 == --check-component ]]; then module=$4; binary=$2; fi
+    [[ $binary == /* ]] || binary=$PWD/$binary
+    selection=(--check-adapters "$module" --check-component "$binary" --)
+    shift 4
   elif [[ $query == wit && -n $name &&
       ( ${1-} == --export-adapters || ${1-} == --write-adapters || ${1-} == --check-adapters ) ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }

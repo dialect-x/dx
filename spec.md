@@ -225,7 +225,8 @@ Run it with `--rust` to link a second implementation to the same client.
 [Transfer a proposed lock](docs/spec/dependencies.md#transferring-a-proposed-lock) between projects with `--candidate FILE` on the locked plan, export and restore commands.
 Each project can keep its accepted lock in place while the reviewer inspects the proposed WIT offline.
 The [upgrade check](docs/spec/self-checks.md#release-checks) transfers one changed snapshot and rejects a signedness change in the actual component even when its dX bindings match.
-Next, check the adapters and component together against one verified copy of the WIT package.
+Use [`--check-adapters MODULE --check-component FILE`](docs/spec/components.md#previewing-a-clients-wit-dependencies) together to read a proposal once and validate both against one copy of the WIT.
+Next, verify the installed market example and the complete offline review on all three native hosts.
 
 The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.

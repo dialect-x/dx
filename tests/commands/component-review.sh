@@ -74,6 +74,27 @@ cp app/dx.lock original.lock
 "$dx" deps --wit --target viewer --write-adapters view/logic app
 (cd app; "$dx" build --target viewer -o ../client.wasm)
 "$dx" deps --wit --target viewer --check-component client.wasm app
+# Verify that a piped proposal supplies one staged WIT package to both checks.
+(
+  mkdir traced
+  actual=$(type -P wasm-tools)
+  export actual log=$PWD/staged
+  cat >traced/wasm-tools <<'SH'
+#!/usr/bin/env bash
+set -eu
+case "$1 ${2-}" in
+  'component wit') printf 'read %s\n' "${!#}" >>"$log" ;;
+  'component targets') printf 'check %s\n' "$5" >>"$log" ;;
+esac
+exec "$actual" "$@"
+SH
+  chmod +x traced/wasm-tools
+  PATH="$PWD/traced:$PATH" "$dx" deps --workspace . --wit --target viewer --candidate - \
+    --check-component "$PWD/client.wasm" --check-adapters view/logic app <original.lock | cmp - /dev/null
+  grep -q '^read ' staged
+  grep -q '^check ' staged
+  [[ $(cut -d' ' -f2- staged | sort -u | wc -l) -eq 1 ]]
+)
 cp -R app/src saved
 sed 's/offset: s32/offset: s64/' kit/wit/lib.wit >changed.wit
 mv changed.wit kit/wit/lib.wit
@@ -115,6 +136,9 @@ reject 1 'does not satisfy WIT world demo:review/client@1.0.0' project --check-c
 reject 1 'Outdated generated module:' project --check-adapters view/logic
 grep -Fq '/view/wit-type.dx' error
 grep -Fq '/view/incoming.dx' error
+# Both argument orders report stale bindings before reading a component.
+reject 1 'Outdated generated module:' project --check-component missing.wasm --check-adapters view/logic
+reject 1 'Outdated generated module:' project --check-adapters view/logic --check-component missing.wasm
 project --type-declarations >types
 project --import-declarations >imports
 project --export-adapters view/logic >exports
@@ -137,6 +161,10 @@ reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --export s
 # Inspection cannot fall back to the installed lock or replace files under review.
 reject 2 'Usage:' project --write-adapters view/logic
 reject 2 'Usage:' project --write-contract
+reject 2 'Usage:' project --write-adapters view/logic --check-component client.wasm
+reject 2 'Usage:' project --check-component client.wasm --write-adapters view/logic
+reject 2 'Usage:' project --check-component client.wasm --check-component client.wasm
+reject 2 'Usage:' project --check-adapters view/logic --check-adapters view/logic
 reject 2 'Usage:' "$dx" deps --wit --target viewer --candidate 'candidate lock' --write-adapters view/logic app
 reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --target viewer --api app
 reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --api app
