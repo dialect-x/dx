@@ -34,6 +34,11 @@ The installed dX files omit the C adapter.
 If the host needs guest memory, inspect the module exports and exercise a transfer across a page boundary.
 Check the explicit memory export in the [declaring namespace](../../../../docs/spec/wasm-imports.md) as well as the memory itself.
 
+For [temporary byte storage](https://github.com/dialect-x/pkg/blob/ac78a07377414b63378377ba285c581158405d356f4591722e15511d91045d7e/incubator/tooling/wit-c/native/wit.c), count heap requests during a real call and retain the earlier buffers until result conversion.
+With a 256-byte block, requests of 0, 256, 255 and 128 bytes should allocate two 256-byte blocks on the heap.
+The first request reserves one byte, the second spills separately and the third fills the original block exactly.
+Fail each heap request in turn and check that all earlier blocks are released.
+
 For a [borrowed byte range](https://github.com/dialect-x/pkg/blob/b830bf0e96b28be70e91cc8c8485853f17e8f5133a263c0810d02ac5f66738f0/incubator/tooling/wit-c/README.md#borrow-a-byte-range), give the generated callback a test packer that returns synthetic lengths without allocating the payload.
 Place the boundary on the second argument, check equality and the first rejected length and repeat with the full-width count type.
 
