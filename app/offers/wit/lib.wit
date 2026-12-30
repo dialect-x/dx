@@ -1,0 +1,6 @@
+package example:offers@1.0.0;
+
+world buyer {
+  import example:market/read@1.0.0;
+  import example:market/sale@1.0.0;
+}

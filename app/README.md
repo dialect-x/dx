@@ -5,6 +5,7 @@ Use [`./dx example extension edit`](../docs/guide/installation.md#copy-an-exampl
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx` and [edit a series of documents](../docs/guide/wasm.md#edit-several-documents) in one host process.
 Use `./dx example limits demo` to [run a client with two providers](../docs/guide/library.md#try-both-implementations) and try the [source API](limits/span.dx) directly from dX.
 Use `./dx example shapes demo` to [pass nested records](../docs/guide/record-exchange.md) between a dX client and providers written in dX, Rust and WebAssembly text.
+Use `./dx example market demo` to [share one price](../docs/guide/shared-types.md) between interfaces and try a second implementation in Rust.
 Use `./dx example shipping demo` to [check the same six quotes](../docs/guide/typed-errors.md) with dX, WebAssembly and native C providers.
 The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
 Build [one offline HTML file](../host/README.md#offline-scene-player) to play, pause and inspect its frames.

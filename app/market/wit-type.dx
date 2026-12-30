@@ -1,0 +1,13 @@
+; @module
+; Defines the WIT types used by `example:market/shop@1.0.0`.
+
+(import wasm :as wit-implementation)
+
+; Shares the record declared in `wasm.dx`.
+(export/type record--price wit-implementation/types--price)
+
+; Shares the variant declared in `wasm.dx`.
+(export/type variant--problem wit-implementation/types--problem)
+
+; Provides canonical memory for indirect parameters and results.
+(export/memory abi-memory 1)

@@ -1,0 +1,17 @@
+; @module
+; Adapts exports for `example:basket/checkout@1.0.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import logic :as wit-implementation)
+
+(import wit-type :as wit-types)
+
+; Adapts the WIT export `verify`.
+(fn root--verify [] bool/T
+  (as bool/T (wit-implementation/root--verify)))
+; Exports `verify` through the canonical ABI.
+(export "verify" root--verify)
+
+; Exports the memory that holds canonical values.
+(export "memory" (memory wit-types/abi-memory))

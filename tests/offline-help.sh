@@ -47,7 +47,7 @@ fi
   PATH=$index/bin DX_COMPILER=missing "$index/dx" run --list-examples > "$work/examples"
   printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - "$work/examples"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" example --list > "$work/projects"
-  printf '%s\n' csv-columns csv-json extension json-csv json-patch limits shapes shipping | cmp - "$work/projects"
+  printf '%s\n' csv-columns csv-json extension json-csv json-patch limits market shapes shipping | cmp - "$work/projects"
   # Every listed file must be usable before the destination appears.
   mkdir "$index/app" "$index/other"
   touch "$index/app/first.dx" "$index/other/second.dx"

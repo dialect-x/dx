@@ -1,0 +1,5 @@
+; Checks a price across both interfaces of the buyer's world.
+(library "basket"
+  (depend offers (path "../offers"))
+  (wit (depend offers))
+  (target check (component "adapter.dx") (world "example:basket/checkout@1.0.0")))

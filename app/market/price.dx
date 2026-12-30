@@ -1,0 +1,19 @@
+(import std/array)
+(import std/i64)
+(import std/option)
+
+; Returns the listed price in cents.
+(export/fn listed [] i64/T (i64/literal "4294967338"))
+
+; Checks whether the price can be quoted.
+(export/fn valid [(cents i64/T)] bool/T (i64/> cents (i64/from-i32 0)))
+
+; Returns the first offer whose price in cents is positive.
+(export/fn (first-valid T) [(offers (array/T T)) (cents (-> T i64/T))] (option/T T)
+  (array/find offers (lambda [offer] (valid (apply cents offer)))))
+
+(test "price selection keeps the original offer"
+  (let offers (array/literal i32/T -1 0 42 9)
+    (match (first-valid offers (lambda [amount] (i64/from-i32 amount)))
+      ((Some 42) true)
+      (_ false))))

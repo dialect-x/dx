@@ -449,9 +449,10 @@ The generator reports a cycle at the offending dX reference and leaves the previ
 A `root--` function cannot use a named interface type because a world-level `use` would add a host import.
 Use handwritten WIT for that case.
 
+Run [`dx example market demo`](../guide/shared-types.md) to compare the native dX interface with two interchangeable providers.
 The [command check](../../tests/commands/component-sharing.sh) sends a price between interfaces and reads it again inside a variant on failure.
 It also builds a fresh provider from [generated stubs](#starting-from-an-existing-wit-world) and checks that the original provider and the linked client have no imports.
-With a Rust toolchain for `wasm32-unknown-unknown`, run `bash tests/commands/component-sharing.sh "$PWD/dx" --rust` from the checkout to test the same client against a [Rust implementation](../../tests/fixtures/wit-sharing/lib.rs).
+With a Rust toolchain for `wasm32-unknown-unknown`, run `bash tests/commands/component-sharing.sh "$PWD/dx" --rust` from the checkout to test the same client against a [Rust implementation](../../app/rust-market/src/lib.rs).
 
 ### Generating enums and variants
 

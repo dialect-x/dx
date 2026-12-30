@@ -66,7 +66,7 @@ cmp portable.wasm roundtrip.wasm
 # Resolve each packaged name at the toolchain root while keeping output in this project.
 "$repo/dx" run --list-examples > examples
 printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - examples
-"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json extension json-csv json-patch limits shapes shipping)
+"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json extension json-csv json-patch limits market shapes shipping)
 while IFS= read -r name; do
   "$repo/dx" build --example "$name" -o "example $name.wasm"
   "$repo/dx" example "$name" "source $name"
@@ -85,6 +85,7 @@ reject_example example ../app/extension missing
 reject_example example extension missing extra
 reject_example run --example extension
 reject_example run --example limits
+reject_example run --example market
 reject_example run --example shapes
 reject_example run --example shipping
 reject_example build --example extension -o missing

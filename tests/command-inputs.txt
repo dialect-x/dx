@@ -1,4 +1,10 @@
 .claude-plugin/marketplace.json guide-examples
+app/basket/adapter.dx component-sharing packaging
+app/basket/incoming.dx component-sharing packaging
+app/basket/lib.dx component-sharing packaging
+app/basket/logic.dx component-sharing packaging
+app/basket/wit-type.dx component-sharing packaging
+app/basket/wit/lib.wit component-sharing packaging
 app/batch-plan.dx batch-plan
 app/batch-plan.test.dx batch-plan
 app/check-config.dx codec json-directory
@@ -63,18 +69,30 @@ app/list-directory-p3/wit-type.dx directory
 app/list-directory-p3/wit/command.wit directory
 app/list-directory.dx directory
 app/log-filter.dx calendar
+app/market/adapter.dx component-sharing packaging
+app/market/lib.dx component-sharing packaging
+app/market/price.dx component-sharing packaging
+app/market/wasm.dx component-sharing packaging
+app/market/wit-type.dx component-sharing packaging
+app/market/wit/lib.wit component-sharing packaging
 app/median.dx median
 app/motion/lib.dx component motion provider
 app/motion/motion.dx component motion provider
 app/number-lines.dx lines
+app/offers/choose.dx component-sharing packaging
+app/offers/lib.dx component-sharing packaging
+app/offers/wit/lib.wit component-sharing packaging
 app/patch-directory.dx json-directory
 app/patch-directory.test.dx json-directory
 app/query.dx codec
 app/read-integers.dx lines
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
-app/rust-shapes/Cargo.lock component-records component-sharing packaging
-app/rust-shapes/Cargo.toml component-records component-sharing packaging
+app/rust-market/Cargo.lock component-sharing packaging
+app/rust-market/Cargo.toml component-sharing packaging
+app/rust-market/src/lib.rs component-sharing packaging
+app/rust-shapes/Cargo.lock component-records packaging
+app/rust-shapes/Cargo.toml component-records packaging
 app/rust-shapes/src/lib.rs component-records packaging
 app/shapes/lib.dx component-records packaging
 app/shapes/other.wat component-records packaging
@@ -325,9 +343,6 @@ tests/fixtures/started-call/provider.dx component
 tests/fixtures/test-session.dx test-session
 tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
-tests/fixtures/wit-sharing/lib.rs component-sharing
-tests/fixtures/wit-sharing/logic.dx component-sharing
-tests/fixtures/wit-sharing/wasm.dx component-sharing
 tests/help-catalog.sh offline-help
 tests/median.dx median
 tests/release-loop.sh checkout-portable lint packed-view

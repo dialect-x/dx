@@ -1,0 +1,4 @@
+; Groups the market interfaces used by a buyer.
+(library "offers"
+  (depend market (path "../market"))
+  (wit (depend market)))

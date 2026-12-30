@@ -5,14 +5,14 @@ wit_bindgen::generate!({
     path: "wit",
 });
 
-use exports::test::rates::{
+use exports::example::market::{
   read, sale,
   types::{Price, Problem},
 };
 
-struct Rates;
+struct Market;
 
-impl read::Guest for Rates {
+impl read::Guest for Market {
   /// Returns the same listed price as the dX implementation.
   fn get() -> Price {
     Price {
@@ -21,7 +21,7 @@ impl read::Guest for Rates {
   }
 }
 
-impl sale::Guest for Rates {
+impl sale::Guest for Market {
   /// Retrieves the amount despite the type and function sharing a name.
   fn price(value: Price) -> i64 {
     value.amount
@@ -37,4 +37,4 @@ impl sale::Guest for Rates {
   }
 }
 
-export!(Rates);
+export!(Market);

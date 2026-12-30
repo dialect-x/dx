@@ -111,6 +111,8 @@ With dX v0.29.0 or later, use `dx example shapes demo` to [pass a rectangle betw
 You can also run that client with the WebAssembly text implementation without installing Rust.
 With dX v0.30.0 or later, `dx example shipping demo` copies a [shipping client, two components and a native C provider](typed-errors.md).
 
+With the development checkout, use `dx example market demo` to [share one price between two interfaces](shared-types.md).
+
 To modify a filter, run `dx example csv-json reports` from the parent directory.
 It copies `csv-json.dx` and its two shared modules into `reports`.
 Run the edited version with `dx run reports/csv-json.dx`.

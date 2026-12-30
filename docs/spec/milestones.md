@@ -582,7 +582,7 @@ Change providers without recompiling the client.
 
 - Generate records, enums and variants with one owner across interfaces in [`wasm.dx`](components.md#sharing-a-type-between-generated-interfaces).
   Keep aliases stable, identify cycles in the source and check for unexpected host imports.
-- Pass a rejected value through a typed error with both dX and Rust providers.
+- Pass a [rejected price](../guide/shared-types.md) through a typed error with both dX and Rust providers.
   [Regenerate an implementation](components.md#starting-from-an-existing-wit-world) from the exported WIT alone.
 - Export the [client's WIT package](components.md#previewing-a-clients-wit-dependencies) for a proposed graph before acceptance.
   Detect a change to a shared type in a transitive dependency and preserve the lock, adapters and last successful build.

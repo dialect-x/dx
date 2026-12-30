@@ -1,0 +1,69 @@
+; @module
+; Adapts exports for `example:market/shop@1.0.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import wasm :as wit-implementation)
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+
+; Adapts the WIT export `example:market/read@1.0.0#get`.
+(fn read--get [] i64/T
+  (get (as wit-types/record--price (wit-implementation/read--get)) amount))
+; Exports `example:market/read@1.0.0#get` through the canonical ABI.
+(export "example:market/read@1.0.0#get" read--get)
+
+; Adapts the WIT export `example:market/sale@1.0.0#price`.
+(fn sale--price [(argument-0-0 i64/T)] i64/T
+  (as i64/T (wit-implementation/sale--price (new wit-types/record--price argument-0-0))))
+; Exports `example:market/sale@1.0.0#price` through the canonical ABI.
+(export "example:market/sale@1.0.0#price" sale--price)
+
+; Adapts the WIT export `example:market/sale@1.0.0#quote`.
+(fn sale--quote [(argument-0-0 i64/T)] i32/T
+  (do
+    (wit-result-ready)
+    (let value (as (result/T wit-types/record--price wit-types/variant--problem) (wit-implementation/sale--quote (new wit-types/record--price argument-0-0)))
+      (do
+        (wit-result-ready)
+        (match value
+          ((Ok case-value)
+            (do
+              (memory/store-byte wit-types/abi-memory 0 0)
+              (memory/store-i64 wit-types/abi-memory 8 (get case-value amount))))
+          ((Err case-value)
+            (do
+              (memory/store-byte wit-types/abi-memory 0 1)
+              (match case-value
+                ((case-unavailable)
+                  (do
+                    (memory/store-byte wit-types/abi-memory 8 0)))
+                ((case-bad case-value)
+                  (do
+                    (memory/store-byte wit-types/abi-memory 8 1)
+                    (memory/store-i64 wit-types/abi-memory 16 (get case-value amount))))))))
+        (global/set wit-result-owner 1)
+        0))))
+; Exports `example:market/sale@1.0.0#quote` through the canonical ABI.
+(export "example:market/sale@1.0.0#quote" sale--quote)
+
+(fn wit-post--sale--quote [(pointer i32/T)] unit/T
+  (wit-result-post pointer 1))
+; Releases the result of `example:market/sale@1.0.0#quote` after the caller has read it.
+(export/values "cabi_post_example:market/sale@1.0.0#quote" wit-post--sale--quote)
+
+; Exports the memory that holds canonical values.
+(export "memory" (memory wit-types/abi-memory))
+
+(global (mut wit-result-owner) i32/T 0)
+
+(fn wit-result-ready [] unit/T
+  (if (= (global/get wit-result-owner) 0) () (trap)))
+
+(fn wit-result-post [(pointer i32/T) (owner i32/T)] unit/T
+  (if (and (= pointer 0) (= (global/get wit-result-owner) owner))
+    (global/set wit-result-owner 0)
+    (trap)))

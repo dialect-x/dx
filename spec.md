@@ -218,6 +218,7 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 The [v0.32.0 milestone](docs/spec/milestones.md#v0320-release-milestone) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.
+Try [`dx example market demo`](docs/guide/shared-types.md) to select offers with the richer source API and share prices through the component contract.
 The [exchange check](tests/commands/component-sharing.sh) passes a record between interfaces, recovers it from a typed failure and rebuilds a provider from the exported WIT.
 Run it with `--rust` to link a second implementation to the same client.
 [Export the client's proposed WIT](docs/spec/components.md#previewing-a-clients-wit-dependencies) with `dx deps --wit --candidate FILE --export DEST` or select a named world with `--target NAME` before `--export`.

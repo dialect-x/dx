@@ -1,0 +1,6 @@
+package example:basket@1.0.0;
+
+world checkout {
+  include example:offers/buyer@1.0.0;
+  export verify: func() -> bool;
+}

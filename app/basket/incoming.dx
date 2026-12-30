@@ -1,0 +1,34 @@
+; @module
+; Declares imports for `example:basket/checkout@1.0.0`.
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+
+; Imports `example:market/read@1.0.0#get`.
+(export/import/fn raw--read--get "example:market/read@1.0.0" "get" [] i64/T)
+
+; Calls `example:market/read@1.0.0#get` with typed values.
+(export/fn read--get [] wit-types/record--price
+  (new wit-types/record--price (raw--read--get)))
+
+; Imports `example:market/sale@1.0.0#price`.
+(export/import/fn raw--sale--price "example:market/sale@1.0.0" "price" [i64/T] i64/T)
+
+; Calls `example:market/sale@1.0.0#price` with typed values.
+(export/fn sale--price [(argument-0 wit-types/record--price)] i64/T
+  (raw--sale--price (get argument-0 amount)))
+
+; Imports `example:market/sale@1.0.0#quote`.
+(export/import/fn raw--sale--quote "example:market/sale@1.0.0" "quote" [i64/T i32/T] unit/T)
+
+; Calls `example:market/sale@1.0.0#quote` with typed values.
+(export/fn sale--quote [(argument-0 wit-types/record--price)] (result/T wit-types/record--price wit-types/variant--problem)
+  (let/* [
+    (area (wit-types/acquire-area 24))
+    (address (+ area 0))]
+    (do
+      (raw--sale--quote (get argument-0 amount) address)
+      (wit-types/release-area area 24)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T wit-types/record--price wit-types/variant--problem) Ok (new wit-types/record--price (memory/load-i64 wit-types/abi-memory :offset 8 address)))) (1 (variant (result/T wit-types/record--price wit-types/variant--problem) Err (match (memory/load-byte wit-types/abi-memory :offset 8 address) (0 (variant wit-types/variant--problem case-unavailable)) (1 (variant wit-types/variant--problem case-bad (new wit-types/record--price (memory/load-i64 wit-types/abi-memory :offset 16 address)))) (_ (trap))))) (_ (trap))))))

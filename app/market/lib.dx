@@ -1,0 +1,4 @@
+; Exposes price selection to dX callers and shares a price between two WIT interfaces.
+(library "market"
+  (expose price)
+  (target shop (component "adapter.dx") (world "example:market/shop@1.0.0")))
