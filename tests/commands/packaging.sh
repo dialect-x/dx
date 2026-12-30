@@ -110,7 +110,12 @@ cmp 'night shift/ferry.wasm' game.wasm
   done
   [[ $(find . -type f | wc -l) -eq 5 ]] || exit 1
   "$repo/dx" build --workspace .. --module '../night shift/examples/dusk/scene.dx' -o view.wasm
-  "$repo/dx" run --read-dir host/gpu host/gpu/web/page.dx --ticks 3 --rate 1 < view.wasm > view.html
+  "$repo/dx" build host/gpu/web/page.dx -o page.wasm
+  wasmtime run --dir host/gpu::. -W gc=y,function-references=y,tail-call=y,exceptions=y \
+    page.wasm --ticks 3 --rate 1 < view.wasm > view.html
+  if [[ ${1-} == --native ]]; then
+    "$repo/dx" run --read-dir host/gpu host/gpu/web/page.dx --ticks 3 --rate 1 < view.wasm | cmp view.html -
+  fi
   grep -Fq '<title>dX scene player' view.html
 )
 reject_example() {

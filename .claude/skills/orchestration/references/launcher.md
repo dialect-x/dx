@@ -84,6 +84,11 @@ Hold stdin open without sending bytes to check the native reader's deadline.
 
 For a [checkout launcher change](../../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
 Give each [first listing or target lookup](../../../../tests/checkout-portable.sh) its own empty cache because an earlier build can hide a Node fallback.
+
+For a [portable walkthrough](../../../../host/README.md#offline-scene-player), run the exact commands with a fresh home, an empty cache and both `XDG_DATA_HOME` and `WASMTIME_C_API` unset.
+Keep normal shell utilities on the path, including `mkfifo` and `timeout` on Linux.
+When the guide omits wasm-tools, check the documented compiler selection with Node blocked.
+An explicit seed can build the same project even when the checkout's automatic rebuild needs extra tools.
 When reviewing a copied checkout on ARM, put failing executables at the Linux amd64 host paths and check the call log after one-shot commands and sessions.
 Isolate the test cache so an earlier suite cannot satisfy a later reporter build check.
 

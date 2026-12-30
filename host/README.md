@@ -120,16 +120,19 @@ Use only trusted modules.
 These checks do not validate the behavior of a guest or limit its execution time.
 
 From the checkout root, choose a new output path and run the following commands.
-Use the normal dX seed and Wasmtime setup.
-This path requires neither Cargo nor wasm-tools.
+Use Wasmtime and the pinned [compiler seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler) at `lib/dx.wasm`.
+The page build works without a native SDK, Cargo or wasm-tools.
 
 ```sh
 (
   set -euC
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
+  export DX_COMPILER="$PWD/lib/dx.wasm"
   ./dx build --workspace . --module examples/dusk/scene.dx -o "$work/scene.wasm"
-  ./dx run --read-dir host/gpu host/gpu/web/page.dx < "$work/scene.wasm" > dusk.html
+  ./dx build host/gpu/web/page.dx -o "$work/page.wasm"
+  wasmtime run --dir host/gpu::. -W gc=y,function-references=y,tail-call=y,exceptions=y \
+    "$work/page.wasm" < "$work/scene.wasm" > dusk.html
 )
 ```
 
@@ -140,7 +143,7 @@ It starts paused when the browser requests reduced motion.
 Drag the slider to pause on a tick or use Restart to return to tick zero.
 A guest trap stops playback and displays the error.
 The defaults are 1,440 ticks at 60 ticks per second.
-Pass `--ticks N` and `--rate N` after `page.dx` to change the loop.
+Pass `--ticks N` and `--rate N` after `"$work/page.wasm"` to change the loop.
 
 The browser reads the [core list descriptor](../wit/README.md#frame) before the next call reuses the result page.
 The native Rust player receives an owned list through the Component Model.
@@ -154,7 +157,7 @@ The [page builder](gpu/web/dusk.dx) checks the core signatures, rejects imports 
 The page runs a pilot on a separate worker with a three-second deadline.
 The ferry runs on the main thread.
 
-Run this block from the checkout root using Bash and the [native build tools](../docs/guide/scripts.md#native-build-tools).
+Run this block from the checkout root with Bash, Wasmtime and the [compiler seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
 Choose a new output filename.
 
 ```sh
@@ -162,11 +165,14 @@ Choose a new output filename.
   set -euC
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
+  export DX_COMPILER="$PWD/lib/dx.wasm"
   cp host/gpu/web/{dusk.html,frame.mjs,voyage.mjs} "$work/"
   ./dx build --workspace . --module examples/dusk/ferry.dx -o "$work/ferry.wasm"
   ./dx build --workspace . --module examples/dusk/adapter.dx -o "$work/glide.wasm"
   ./dx build --workspace . --module examples/dusk/brake.dx -o "$work/brake.wasm"
-  ./dx run --read-dir "$work" host/gpu/web/dusk.dx > ferry.html
+  ./dx build host/gpu/web/dusk.dx -o "$work/page.wasm"
+  wasmtime run --dir "$work::." -W gc=y,function-references=y,tail-call=y,exceptions=y \
+    "$work/page.wasm" > ferry.html
 )
 ```
 
