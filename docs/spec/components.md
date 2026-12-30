@@ -72,6 +72,11 @@ The resolver and adapter generator use the same proposed declaration.
 All source paths still start in the original project.
 This also works with `--dependency NAME` to select a package by its proposed nickname.
 
+In the development checkout, [build the proposed component](commands.md#building-a-caller-before-accepting-a-lock) with `dx build --candidate ../proposal --target preview -o proposed.wasm`.
+Use `--module` before `--candidate` for the core of the same validated component.
+Both forms leave the live component cache untouched.
+If the proposed world needs new bindings, inspect the adapter declarations before building.
+
 With dX v0.30.0 or later, the selectors `--dependency`, `--target` and `--candidate` can appear in any order after `--wit` and before the operation.
 For example, add `--candidate proposed.lock` to `dx deps --wit --dependency shipping --target carrier` before `--check-component provider.wasm`.
 Use each selector at most once.

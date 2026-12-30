@@ -4,6 +4,8 @@
 
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
+Switch shells in separate subshells or clear Bash's command cache with `hash -r` after removing a temporary executable.
+Check `bash --version` in each environment.
 
 For a [Bash 3.2 test run](../../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 
@@ -146,6 +148,11 @@ Keep the same proposal path, change its dependency twice and repeat the second r
 Check the ordinary result after each review.
 A local-only graph must omit `dx.lock`.
 Run [the Git cases](../../../../tests/commands/git-libraries.sh) too so a missing proposed lock cannot fall back to the live one.
+
+For [component previews](../../../../tests/commands/component-review.sh), warm the cache with the same entry and a different result.
+Invoke each component, compare the cache before and after review and match the preview to a fresh build after acceptance.
+Change the source root, entry and world in a second proposal at the same path.
+
 When widening the accepted arguments to `dx test`, run `tests/commands.sh test-buffer manifest-review git-libraries` together.
 Check the [usage errors](../../../../tests/commands/test-buffer.sh) for former single-file limits and verify that newly accepted combinations reach lock validation.
 

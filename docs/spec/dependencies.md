@@ -377,7 +377,8 @@ dx test --candidate ../proposal quote.test.dx
 Use the same directory with [pin age checks](#checking-the-age-of-git-pins) or [WIT inspection](components.md#previewing-a-clients-wit-dependencies).
 The client, local dependencies, WIT packages and cache retain their original locations.
 [Build a separate command](commands.md#building-a-caller-before-accepting-a-lock) with `dx build --candidate ../proposal main.dx -o preview.wasm`.
-The ordinary `dx run main.dx` still uses the accepted pair.
+In the development checkout, [preview a named component](components.md#previewing-a-clients-wit-dependencies) with `dx build --candidate ../proposal --target viewer -o viewer.wasm`.
+The ordinary `dx run main.dx` and `dx build --target viewer` still use the accepted pair.
 
 #### Preparing a lock with the current manifest
 

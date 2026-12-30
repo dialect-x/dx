@@ -158,6 +158,8 @@ This search also works with [proposed dependencies](../../../../../docs/spec/com
 Use `dx build --candidate DIR shop/quote.dx -o preview.wasm` to compile the saved caller with a proposed manifest and lock.
 Pass a lock file or `-` instead to keep the manifest.
 Choose a fresh output path for each preview or omit `-o` for Wasm or WAT on stdout.
+For a component, run `dx build --candidate DIR --target NAME -o preview.wasm` in the project directory.
+A component preview always needs a new file, including with `--module` before `--candidate`.
 
 ## Building commands and modules
 

@@ -109,7 +109,7 @@ component_tool() {
 
 # The decoder writes one compact import array, input pairs and the binary core.
 component_frame() {
-  local path digest file sum manifest= lock= main= expected= parent=
+  local path digest file sum manifest= lock= main= expected= parent= project=${dx_review_directory:-$PWD}
   local -a files=() batch=()
   IFS= read -r -d '' hosts || return 1
   while :; do
@@ -126,6 +126,9 @@ component_frame() {
     [[ $path != /* && /$path/ != */../* ]] || return 1
     if [[ $path == std/* ]]; then file=$repo/$path
     else file=${root%/}/${path#./}
+    fi
+    if [[ -n $dx_review_directory && ( $file == "$PWD/lib.dx" || $file == "$PWD/dx.lock" ) ]]; then
+      file=$project/${file##*/}
     fi
     if [[ $digest == - ]]; then
       [[ ! -e $file && ! -L $file ]] || return 1
@@ -144,10 +147,10 @@ component_frame() {
         expected+="$digest  $file"$'\n'
       fi
       files+=("$file")
-      if [[ $file == "$PWD/lib.dx" ]]; then manifest=1; fi
+      if [[ $file == "$project/lib.dx" ]]; then manifest=1; fi
       if [[ $file == "${root%/}/$entry" ]]; then main=1; fi
     fi
-    if [[ $file == "$PWD/dx.lock" ]]; then lock=1; fi
+    if [[ $file == "$project/dx.lock" ]]; then lock=1; fi
   done
   [[ -n $manifest && -n $lock && -n $main ]] || return 1
   cat >"$work/core" || return 1
@@ -157,20 +160,27 @@ component_frame() {
 # A single record binds the core, host declarations and source digests to the compiler.
 component_snapshot() {
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-component-v1 key record digest expected
-  key=$({ printf '%s\0' "$root" "$entry" "$repo" "$owner"; component_checksum <"$compiler"; component_checksum <"$decoder"; } | component_checksum)
-  key=${key%% *}
-  record=$cache/$key
-  if [[ -f $record && ! -L $record ]] && {
-    IFS= read -r expected && cat >"$work/cached"
-  } <"$record" && digest=$(component_checksum <"$work/cached") && [[ $expected == "$key $digest" ]] &&
-      component_frame <"$work/cached"; then
-    return 0
+  local -a args=(--dir "$root::." --dir "$repo/std::std") review=() options=()
+  if [[ -n $dx_review_directory ]]; then
+    args+=(--dir "$dx_review_directory::proposal")
+    review=(--proposal)
+    options=(-- --proposal)
+  else
+    key=$({ printf '%s\0' "$root" "$entry" "$repo" "$owner"; component_checksum <"$compiler"; component_checksum <"$decoder"; } | component_checksum)
+    key=${key%% *}
+    record=$cache/$key
+    if [[ -f $record && ! -L $record ]] && {
+      IFS= read -r expected && cat >"$work/cached"
+    } <"$record" && digest=$(component_checksum <"$work/cached") && [[ $expected == "$key $digest" ]] &&
+        component_frame <"$work/cached"; then
+      return 0
+    fi
   fi
   local host=$repo/lib/build-host status=0
-  local -a args=(--dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen --entry "$entry" --library)
+  args+=("$compiler" --std-preopen --entry "$entry" --library)
   if [[ -n ${DX_TARGET_LIBRARY-} ]]; then args+=(--library-root "$owner"); fi
   args+=(component-inputs)
-  "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer "${args[@]}" </dev/null >"$work/reply" 2>"$work/error" || status=$?
+  "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer "${args[@]}" ${options[@]+"${options[@]}"} </dev/null >"$work/reply" 2>"$work/error" || status=$?
   if [[ $status == 4 && $(<"$work/error") == DXSCALAR1 ]]; then
     local -a relay=()
     if native_build_host && [[ ! -L $repo/tools ]]; then
@@ -181,11 +191,11 @@ component_snapshot() {
     if (( ${#relay[@]} )); then
       status=0
       "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary "${args[@]}" \
-        -- --stream "$root" "$repo" </dev/null >|"$work/reply" 2>|"$work/error" || status=$?
+        -- --stream "$root" "$repo" ${review[@]+"${review[@]}"} </dev/null >|"$work/reply" 2>|"$work/error" || status=$?
       if [[ $status == 1 ]]; then cat "$work/error" >&2; exit 1; fi
     fi
     if (( status )); then
-      if [[ -f $repo/tools/component.mjs ]]; then node "$repo/tools/component.mjs" "${original[@]}"; exit; fi
+      if [[ -z $dx_review_directory && -f $repo/tools/component.mjs ]]; then node "$repo/tools/component.mjs" "${original[@]}"; exit; fi
       echo 'Component compile expressions require a scalar evaluator and a current compiler.' >&2
       exit 1
     fi
@@ -198,6 +208,7 @@ component_snapshot() {
     echo 'Component inputs changed or could not be verified.' >&2
     return 1
   fi
+  if [[ -n $dx_review_directory ]]; then return 0; fi
   # Cache publication is optional even for an installation on a read-only volume.
   (
     mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.stage-XXXXXXXX") || exit 1
@@ -1282,13 +1293,15 @@ component_command() (
   fi
 )
 
-# Stage a validated artifact beside its destination for one atomic rename.
+# Stage a validated artifact beside its destination before publishing it.
 publish_component() {
   local stage
   stage=$(mktemp -d -- "$(dirname -- "$2")/.dx-component-XXXXXXXX")
   cleanup_on_exit "$work" "$stage"
   cat "$1" >"$stage/result"
-  rename_output "$stage/result" "$2"
+  if [[ -n $dx_review_directory ]]; then publish_preview "$stage/result" "$2"
+  else rename_output "$stage/result" "$2"
+  fi
 }
 
 # Link explicit local files without resolving a project, executing a guest or granting the caller's directory.

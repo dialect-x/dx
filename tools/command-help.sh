@@ -73,6 +73,7 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm] [--workspace DIR] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [--module | GRANT ...] --candidate DIR|FILE|- ENTRY.dx [-o NEW] [--format wasm|wat|native]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] [--module] --candidate DIR|FILE|- --target NAME -o NEW'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] --module (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [GRANT ...] (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat|native]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
@@ -489,7 +490,9 @@ Use --example NAME -o OUTPUT to compile a script from dx run --list-examples.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
 Use --stdin-import MODULE.dx ENTRY to build a saved entry with one revised dependency from stdin.
 Use --candidate DIR to build with a proposed lib.dx and its lock, or FILE or - to replace only the lock.
-Write previews to stdout or a new file with -o NEW and give native previews an output file.
+Write previews to stdout or a new file with -o NEW.
+Native previews and component targets require a new file.
+Use --candidate DIR --target NAME -o NEW to build the proposed component or add --module before --candidate for its core.
 With --stdio FILE, send build for the saved project or build-import PATH_JSON SOURCE_JSON for one draft.
 Each successful request replaces the output file and a failed build leaves it intact.
 For a buffer or proposal, put --find-library after the workspace and before --module or any native grants.

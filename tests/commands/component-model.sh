@@ -104,6 +104,14 @@ sed 's/(target view /(target preview /' lib.dx >../proposal/lib.dx
 printf '%s\n' '(export/struct Box [(x i64/T)])' >../proposal/src/model/right.dx
 "$dx" deps --wit --candidate ../proposal --target preview --check-adapters server/wasm --check-component cached.wasm
 "$dx" deps --wit --candidate ../proposal --target preview --check-contract --adapters
+"$dx" build --workspace .. --candidate ../proposal --target preview -o preview.wasm
+cmp cached.wasm preview.wasm
+sed 's/(x i32\/T)/(x i64\/T)/' src/model/left.dx >original.dx
+mv src/model/left.dx restore.dx
+mv original.dx src/model/left.dx
+reject 'Outdated WIT contract' "$dx" build --candidate ../proposal --target preview -o stale.wasm
+test ! -e stale.wasm
+mv restore.dx src/model/left.dx
 reject 'Usage:' "$dx" deps --wit --candidate ../proposal --target preview --write-contract --adapters
 wit --check-contract
 

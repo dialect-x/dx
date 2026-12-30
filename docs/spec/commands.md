@@ -203,8 +203,21 @@ A command or module writes Wasm or WAT to standard output unless you select a ne
 Existing outputs, `lib.dx` and `dx.lock` are reserved.
 Use `--format native -o NEW` for a native command and supply any grants required by the proposed code.
 For instance, use `dx build --allow-clock --candidate ../proposal main.dx --format native -o preview` if the new implementation reads the clock.
-Build previews take one source file and support neither resident sessions nor source maps.
-Review a component target with [the WIT checks](components.md#previewing-a-clients-wit-dependencies).
+Previews run once without a source map.
+
+In the development checkout, use a named component target from the project directory to preview a complete component or its validated core.
+
+```sh
+dx build --candidate ../proposal --target viewer -o preview.wasm
+dx build --module --candidate ../proposal --target viewer -o preview.core.wasm
+dx deps --wit --candidate ../proposal --target viewer --check-component preview.wasm
+```
+
+The launcher stages the proposed files once for target selection, [WIT validation](components.md#previewing-a-clients-wit-dependencies) and compilation.
+The proposal can change the source root, entry, world or dependencies.
+Source and WIT paths still refer to the project.
+Both forms require a new output file.
+Use the ordinary installed project for bundles and provider operations.
 
 ### Checking a change to an imported module
 

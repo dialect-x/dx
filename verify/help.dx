@@ -416,6 +416,8 @@
       (contains "topic-build" (array/literal _ "--stdin-file" "--stdin-import" "stdout by default"))
       (contains "topic-build" (array/literal _ "--candidate DIR|FILE|- ENTRY.dx" "-o NEW" "wasm|wat|native]"))
       (contains "topic-build" (array/literal _ "--candidate DIR" "proposed lib.dx" "only the lock"))
+      (includes "topic-build" "[--module] --candidate DIR|FILE|- --target NAME -o NEW")
+      (includes "topic-build" "component targets require a new file")
       (contains "topic-build" (array/literal _ "previews to stdout" "new file" "-o NEW"))
       (contains "topic-build" (array/literal _ "--find-library" "--module" "--stdin-import MODULE.dx ENTRY" "wasm|wat]"))
       (contains "topic-build" (array/literal _ "--stdin-import MODULE.dx ENTRY" "wasm|wat|native]"))

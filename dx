@@ -92,6 +92,13 @@ rename_output() {
     mv -fT -- "$1" "$2"
   fi
 }
+# Link the staged file exclusively even when another reviewer chose the same output.
+publish_preview() {
+  if apple_tools; then
+    perl -e 'link $ARGV[0], $ARGV[1] or die "Cannot publish $ARGV[1]: $!\n"' -- "$1" "$2"
+  else ln -T -- "$1" "$2"
+  fi
+}
 # Stage beside the requested destination, even when the project is on another filesystem.
 prepare_directory_export() {
   local parent leaf target=$1 label=$2
@@ -365,7 +372,7 @@ fi
 # Check the two inputs before opening a compiler or reading a pipe.
 readable_manifest() {
   [[ -f $1/lib.dx && ! -L $1/lib.dx && -r $1/lib.dx ]] && return 0
-  echo 'Expected a readable lib.dx in the --candidate directory.' >&2
+  echo "Expected a readable lib.dx in the ${2:---candidate directory}." >&2
   return 1
 }
 # Copy only the two reviewed files into an existing private grant.
@@ -3040,14 +3047,21 @@ if [[ $mode == build && $find_library == 1 && ${1-} != --stdin-import && ${1-} !
   exit 2
 fi
 if [[ $mode == build && ${1-} == --candidate ]]; then
-  [[ $# -ge 3 && -n $2 && ( $2 != -* || $2 == - ) && $3 == *.dx && $3 != -* ]] || { usage; exit 2; }
+  [[ $# -ge 3 && -n $2 && ( $2 != -* || $2 == - ) ]] || { usage; exit 2; }
+  if [[ $3 == --target ]]; then
+    [[ $# == 6 && $find_library == 0 && $5 == -o && -n $6 && $6 != -* ]] || { usage; exit 2; }
+  elif [[ $3 != *.dx || $3 == -* ]]; then usage; exit 2
+  fi
   build_candidate=$2
   readable_candidate "$build_candidate" || exit 1
-  buffer_label=$3
-  buffer_change=(--candidate)
-  if [[ $build_candidate != - && -d $build_candidate ]]; then buffer_change=(--proposal); fi
-  shift 3
-  set -- - "$@"
+  if [[ $3 == --target ]]; then shift 2
+  else
+    buffer_label=$3
+    buffer_change=(--candidate)
+    if [[ $build_candidate != - && -d $build_candidate ]]; then buffer_change=(--proposal); fi
+    shift 3
+    set -- - "$@"
+  fi
 elif [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-import ]]; then
   [[ $# -ge 3 && $2 == *.dx && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
   buffer_import=$2
@@ -3179,7 +3193,22 @@ if [[ ${1-} == --target ]]; then
       --publish-provider "$4" "$5" "$6" "$inventory" -- "${component[@]}"
     exit
   fi
-  resolve_target "$standalone" "$2"
+  if [[ -n $build_candidate ]]; then
+    # Both target selection and guest compilation need the same files, even for a lock on stdin.
+    require_provider_tools
+    create_work
+    dx_review_directory=$(cd -P -- "$work" && pwd -P)
+    if [[ $build_candidate != - && -d $build_candidate ]]; then
+      stage_proposal "$build_candidate" "$dx_review_directory"
+    else
+      readable_manifest . project
+      cat <lib.dx >"$dx_review_directory/lib.dx"
+      cat -- "$build_candidate" >"$dx_review_directory/dx.lock"
+    fi
+    resolve_target "$standalone" "$2" component "${workspace:-.}" --proposal
+  else
+    resolve_target "$standalone" "$2"
+  fi
   shift 2
 else
   entry=$1
@@ -4313,11 +4342,7 @@ replace_core() {
     fi
   fi
   if [[ -n $build_candidate ]]; then
-    # Link the staged file exclusively even when another reviewer chose the same output.
-    if apple_tools; then
-      perl -e 'link $ARGV[0], $ARGV[1] or die "Cannot publish $ARGV[1]: $!\n"' -- "$source" "$destination"
-    else ln -T -- "$source" "$destination"
-    fi
+    publish_preview "$source" "$destination"
   else rename_output "$source" "$destination"
   fi
 }

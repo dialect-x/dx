@@ -86,6 +86,7 @@ set -eu
 case "$1 ${2-}" in
   'component wit') printf 'read %s\n' "${!#}" >>"$log" ;;
   'component targets') printf 'check %s\n' "$5" >>"$log" ;;
+  'validate -') if [[ -n ${claim-} ]]; then printf 'claimed\n' >"$claim"; fi ;;
 esac
 exec "$actual" "$@"
 SH
@@ -95,6 +96,13 @@ SH
   grep -q '^read ' staged
   grep -q '^check ' staged
   [[ $(cut -d' ' -f2- staged | sort -u | wc -l) -eq 1 ]]
+
+  # A competing writer claims the destination after the initial path check.
+  export claim=$PWD/claimed.wasm PATH="$PWD/traced:$PATH"
+  cd app
+  if "$dx" build --candidate - --target viewer -o "$claim" <../original.lock 2>../busy; then exit 1; fi
+  grep -Fq 'claimed.wasm' ../busy
+  printf 'claimed\n' | cmp - "$claim"
 )
 cp -R app/src saved
 sed 's/offset: s32/offset: s64/' kit/wit/lib.wit >changed.wit
@@ -174,6 +182,17 @@ reject 1 'Outdated generated module:' "$dx" deps "${review[@]}" --target preview
   --check-adapters view/logic --check-component client.wasm app
 reject 1 'does not satisfy WIT world' "$dx" deps "${review[@]}" --target preview --check-component client.wasm app
 "$dx" deps --wit --target viewer --check-adapters view/logic --check-component client.wasm app
+(
+  cd app
+  "$dx" build --workspace .. --candidate - --target viewer -o ../pipe.wasm <../original.lock
+  "$dx" build --candidate ../original.lock --target viewer -o ../file.wasm
+  cmp ../client.wasm ../pipe.wasm
+  cmp ../client.wasm ../file.wasm
+  reject 1 'candidate lock:' "$dx" build --candidate '../candidate lock' --target viewer -o ../broken.wasm
+  reject 1 'type mismatch for function `get`' "$dx" build --workspace .. --candidate '../review files' --target preview -o ../broken.wasm
+  test ! -e ../broken.wasm
+  rm output error
+)
 cmp original.dx app/lib.dx
 cmp original.lock app/dx.lock
 diff -r saved app/src
@@ -243,4 +262,74 @@ diff -r preview/deps/0 world
 printf '\n' >>app/wit/lib.wit
 reject 1 'Outdated WIT contract' "$dx" deps --wit --candidate 'candidate lock' --target report --export outdated --docs app
 [[ ! -e outdated && ! -e app/dx.lock ]]
+
+# Keep one entry and cache key while changing the price used at compile time.
+mkdir -p original replacement house/{src,wit}
+for rate in original replacement; do
+  echo '(library "fees" (expose quote))' >"$rate/lib.dx"
+done
+echo '(export/fn amount [] i32/T 5) ; Quotes the original price.' >original/quote.dx
+echo '(export/fn amount [] i32/T 7) ; Quotes the proposed price.' >replacement/quote.dx
+cat >house/lib.dx <<'DX'
+(library "house"
+  (source "src")
+  (depend fees (path "../original"))
+  (target quote (component "src/client.dx") (world "demo:price/quote@1.0.0")))
+DX
+cat >house/src/client.dx <<'DX'
+(import fees/quote)
+
+; Returns the price selected when compiling the component.
+(export/fn price [] i32/T (compile (quote/amount)))
+DX
+cat >house/wit/lib.wit <<'WIT'
+package demo:price@1.0.0;
+
+world quote {
+  export price: func() -> s32;
+}
+
+world alternate {
+  export amount: func() -> s32;
+}
+WIT
+"$dx" fetch --workspace . --prepare-update trial house
+mkdir trial/{src,wit}
+echo 'Do not read sources here.' >trial/src/client.dx
+echo 'Do not read WIT here.' >trial/wit/lib.wit
+sed 's#../original#../replacement#' house/lib.dx >|trial/lib.dx
+(
+  cd house
+  export DX_CACHE_DIR="${PWD%/*}/price cache"
+  build() { "$dx" build --workspace .. "$@"; }
+  price() { wasmtime run --invoke "${3:-price}()" "$1" | cmp - <(printf '%s\n' "$2"); }
+  build --target quote -o active.wasm
+  price active.wasm 5
+  cp -R "$DX_CACHE_DIR/dx-component-v1" ../before
+  build --candidate ../trial --target quote -o new.wasm
+  price new.wasm 7
+  build --module --candidate ../trial --target quote -o new.core.wasm
+  wasmtime run --invoke price new.core.wasm 2>core.log | cmp - <(printf '7\n')
+  reject 2 'new output path' build --candidate ../trial --target quote -o active.wasm
+  reject 2 'new output path' build --candidate ../trial --target quote -o dx.lock
+  reject 2 'Usage:' build --candidate ../trial --target quote --out-dir artifacts
+  reject 2 'Usage:' build --candidate ../trial --target quote
+  test ! -e artifacts
+  test ! -e dx.lock
+  price active.wasm 5
+
+  # Select a different source root, entry and world from the same proposal path.
+  mkdir alt
+  sed 's/(export\/fn price /(export\/fn amount /' src/client.dx >alt/math.dx
+  sed 's/"src"/"alt"/;s#src/client#alt/math#;s#price/quote#price/alternate#' ../trial/lib.dx >../changed
+  mv ../changed ../trial/lib.dx
+  build --candidate ../trial --target quote -o other.wasm
+  price other.wasm 7 amount
+  diff -r ../before "$DX_CACHE_DIR/dx-component-v1"
+  build --target quote -o again.wasm
+  cmp active.wasm again.wasm
+  "$dx" fetch --workspace .. --accept-update ../trial
+  build --target quote -o installed.wasm
+  cmp installed.wasm other.wasm
+)
 test ! -e blocked/calls

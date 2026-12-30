@@ -113,6 +113,12 @@
 ; Library resolution can inspect files that never become imported namespaces.
 (struct InputFile [(path text/T) (content (option/T source/Source))])
 
+(fn record-input [(items (vector/T InputFile)) (file text/T) (content (option/T text/T))] unit/T
+  (let/* [
+    (name (source/local-path file))
+    (snapshot (option/map content (lambda [data] (source/create name data))))]
+    (vector/push items (new InputFile name snapshot))))
+
 (fn manifest-file [(path text/T)] bool/T
   (or (text/= path "lib.dx") (text/ends-with path "/lib.dx")))
 
@@ -129,11 +135,7 @@
     (record (lambda [(file text/T) (content (option/T text/T))]
       (match files
         ((None) ())
-        ((Some items)
-          (let/* [
-            (name (source/local-path file))
-            (snapshot (option/map content (lambda [data] (source/create name data))))]
-            (vector/push items (new InputFile name snapshot)))))))]
+        ((Some items) (record-input items file content)))))]
     (match owner
       ((Some root)
         (if (or (text/= root ".") (and (module/valid-path root) (text/starts-with entry (text/format root "/"))))
@@ -703,6 +705,14 @@
       ((ComponentInputs)
         (let/* [
           (core (try/result (build/component input index)))
+          ; Only the one-shot component frame verifies the staged lock alongside the proposed manifest.
+          (_ (match (get request candidate)
+            ((None) ())
+            ((Some review)
+              (let/* [
+                (entry (try/result (result/of-option (get request entry) "missing component entry")))
+                (root (option/value-or (get request library-root) (path/parent entry)))]
+                (record-input files (path/resolve root "dx.lock") (get review lock))))))
           (inputs (try/result (source-inputs original files)))]
           (variant _ Ok (input-reply (get core bytes) inputs (text/format ",\"hosts\":" (component-imports core))))))
       ((:or (BuildInputs) (EmitInputs) (ModuleInputs))
@@ -1578,6 +1588,9 @@
 (fn one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
+    ((:array "--proposal") :when (match query ((ComponentInputs) true) (_ false))
+      (let review (try/result (proposed-input entry owner "--proposal"))
+        (batch review owner query (array/literal text/T))))
     ((:array "--filter" filter) :when (match query ((Tests) true) (_ false))
       (batch entry owner query (array/literal text/T) :test-filter filter))
     ; Keep displayed text on stdout so host warnings cannot enter the user's listing.
@@ -2261,7 +2274,8 @@
           (_ (option/is-none (get entry entry)))))
         ((:array "--buffer" _ _) (and (option/is-some (get entry entry))
           (match query ((ComponentInputs) false) (_ true))))
-        ((:array "--stream" _ _ (:or "--candidate" "--proposal")) (match query ((ComponentInputs) false) (_ true)))
+        ((:array "--stream" _ _ "--proposal") true)
+        ((:array "--stream" _ _ "--candidate") (match query ((ComponentInputs) false) (_ true)))
         ((:array "--stream" _ _ "--import-buffer" _) (and (accepts-import entry owner)
           (match query ((ComponentInputs) false) (_ true))))
         (_ false))
