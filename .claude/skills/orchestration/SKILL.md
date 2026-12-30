@@ -112,6 +112,8 @@ Keep short tests that combine mutations and nested ranges local.
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
 For range writes, vary the destination offset independently and check untouched bytes on both sides.
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
+When assigning a test for an absent option, show the constructor pattern `(None)` because bare `None` binds a name.
+Change only that field to a present value in a disposable fixture and require the test to fail.
 
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
