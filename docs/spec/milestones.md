@@ -541,6 +541,7 @@ The four published files matched the candidate and the public compiler reproduce
 ## v0.30.0 release milestone
 
 [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) with one compiled client.
+The [release example](../../releases/v0.30.0.md) runs the same requests twice and catches a change to one error payload before accepting a new lock.
 
 - Generate documented WIT enums and variants from public declarations in `wasm.dx`.
   Preserve case order and payloads, reject private types and generate independent bindings for a client.

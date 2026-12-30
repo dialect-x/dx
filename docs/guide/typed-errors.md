@@ -7,7 +7,7 @@ On success it receives the total in cents.
 On failure it can distinguish an empty parcel, a rejected quantity and a rejected price.
 
 Build the checkout once and run it against three implementations of the same [interface](../../app/shipping/wit/lib.wit).
-The first two work offline with a development build of dX, `wasm-tools` and Wasmtime.
+The first two work offline with dX v0.30.0 or later, `wasm-tools` and Wasmtime.
 The optional C host also needs Git, a C11 compiler and the [Wasmtime C SDK](scripts.md#native-build-tools).
 
 ## Start with the contract

@@ -109,7 +109,7 @@ The [locked copy](library.md#try-a-locked-copy) uses the same dependency for dX 
 
 With dX v0.29.0 or later, use `dx example shapes demo` to [pass a rectangle between dX and Rust](record-exchange.md).
 You can also run that client with the WebAssembly text implementation without installing Rust.
-On the development checkout, `dx example shipping demo` copies a [shipping client, two components and a native C provider](typed-errors.md).
+With dX v0.30.0 or later, `dx example shipping demo` copies a [shipping client, two components and a native C provider](typed-errors.md).
 
 To modify a filter, run `dx example csv-json reports` from the parent directory.
 It copies `csv-json.dx` and its two shared modules into `reports`.

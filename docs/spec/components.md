@@ -66,7 +66,7 @@ The client can select its own WIT or use `(from NAME)` to select a dependency's 
 The proposal applies to every package reached through those declarations and the command leaves `dx.lock` untouched.
 Omit `--target NAME` for the root package and its declared WIT dependencies.
 
-On the development checkout, the selectors `--dependency`, `--target` and `--candidate` can appear in any order after `--wit` and before the operation.
+With dX v0.30.0 or later, the selectors `--dependency`, `--target` and `--candidate` can appear in any order after `--wit` and before the operation.
 For example, add `--candidate proposed.lock` to `dx deps --wit --dependency shipping --target carrier` before `--check-component provider.wasm`.
 Use each selector at most once.
 
@@ -391,7 +391,7 @@ Run `bash tests/commands/component-records.sh "$PWD/dx" --rust` to include the R
 
 ### Generating enums and variants
 
-On the development checkout, declare a public `enum` in [`wasm.dx`](../../app/shipping/wasm.dx) for a choice that crosses the component boundary.
+With dX v0.30.0 or later, declare a public `enum` in [`wasm.dx`](../../app/shipping/wasm.dx) for a choice that crosses the component boundary.
 Give each constructor the same `case-NAME` spelling that a [WIT client](#sharing-nominal-types-between-adapters) uses.
 The WIT case keeps the part after `case-`.
 
