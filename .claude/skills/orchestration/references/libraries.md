@@ -69,6 +69,10 @@ When comparing [WIT worlds](../../../../docs/spec/components.md#comparing-a-wit-
 Check that the report identifies the record and that the original world rejects the changed component.
 Use an edit confined to another world as a control and select both worlds by name.
 
+When [reviewing a proposed lock](../../../../tests/commands/component-review.sh), give a tools-off worker the two world roles and ask for one edit that breaks the client while preserving the provider report.
+Verify the unchanged report, a named client change and rejection of the old client component before accepting the case.
+For a compatible control, add an identically named type outside the selected world and compare generated modules byte for byte.
+
 When combining [WIT adapter passes](../../../../tools/wit.test.dx), compare the generated modules with each standalone operation on the same world.
 Put a bad function signature and a malformed world entry in one graph and check the first error from each operation.
 Separate failures can hide changes in validation order.

@@ -112,6 +112,8 @@ After a successful fetch, pass this file as `--candidate FILE` immediately after
 Use the same candidate when recording or checking observations and take at most one of the inputs from stdin.
 To [review both interfaces](../../../../../docs/guide/library.md#review-a-proposed-update), pass `--candidate FILE` after `--dependency NAME` in `dx help --library DIR` and `dx deps --wit`.
 The WIT index, exported package and component check all use the proposed lock offline.
+To [check the client's own world](../../../../../docs/spec/components.md#previewing-a-clients-wit-dependencies), use `dx deps --wit --candidate FILE --target NAME` with `--compare-api BASELINE`, `--check-adapters MODULE` or `--check-component FILE`.
+Use the same client directory and keep its old lock until the checks pass.
 Use `-` for stdin.
 [Check the caller](../../../../../docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate LOCK FILE.dx` before installing the lock.
 Use `--find-library` before `--candidate` for a nested file or `--as-module` to check it under its import name.

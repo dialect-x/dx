@@ -186,6 +186,13 @@
         (variant _ Ok (new AdapterLocation (text/format relative "/") contract)))
       (_ (raise (text/format entry ": expected a local adapter directory under " (get data source)))))))
 
+(fn target-fields [(entry text/T) (world manifest/World) (packages (array/T text/T))] (array/T text/T)
+  (array/init (+ 2 (array/length packages)) (lambda [i]
+    (match i
+      (0 entry)
+      (1 (get world id))
+      (_ (array/get packages (- i 2)))))))
+
 ; Resolves one target and asks for the package graph only when its WIT paths need binding.
 (export/fn target-plan [(input text/T) (name text/T) (directory text/T)
   (bind (-> manifest/World (result/T (array/T text/T) text/T)))] (result/T (array/T text/T) text/T)
@@ -201,11 +208,7 @@
           (packages (if (array/any deps (lambda [dep] (package-world data dep)))
             (try/result (apply bind world))
             (array/map deps (lambda [dep] (lock/wit-path data dep)))))]
-          (variant _ Ok (array/init (+ 2 (array/length packages)) (lambda [i]
-            (match i
-              (0 entry)
-              (1 (get world id))
-              (_ (array/get packages (- i 2))))))))))))
+          (variant _ Ok (target-fields entry world packages)))))))
 
 (fn provider-root [(dir text/T) (workspace text/T)] (result/T manifest/T text/T)
   (let file (path/join dir "lib.dx")
@@ -443,6 +446,27 @@
     (result/of-option (array/find (library/packages graph) (lambda [item] (text/= (get item directory) base)))
       (text/format "Cannot resolve dependency " nickname "."))))
 
+(fn wit-target [(data manifest/T) (nickname text/T) (name text/T)]
+  (result/T (pair/T manifest/Target manifest/World) text/T)
+  (let/* [
+    (target (try/option (array/find (get data targets) (lambda [item] (text/= name (get item name))))
+      :error (text/format nickname ": unknown target '" name "'")))
+    (world (try/option (get target world) :error (text/format nickname ": expected a component target '" name "'")))]
+    (variant _ Ok (pair/make target world))))
+
+; Resolves a client's own WIT paths from one verified graph, including references through other libraries.
+; With no target, returns the packages under the root WIT directory.
+(export/fn project-wit [(dir text/T) (workspace text/T) (name text/T) (load source/Loader)
+  (locked (option/T text/T))] (result/T (array/T text/T) text/T)
+  (let/* [
+    (graph (try/result (library/resolve dir load locked workspace)))
+    (data (library/root-manifest graph))]
+    (if (text/= name "") (wit-arguments graph dir (array/literal text/T (path/join dir "wit")))
+      (let/* [
+        ([target world] (try/result (wit-target data (get data name) name)))
+        (paths (try/result (world-wit-arguments graph dir data world dir)))]
+        (variant _ Ok (target-fields (get target entry) world paths))))))
+
 ; Resolves the selected package from the client's graph without opening a second lock.
 ; The first three lines identify the world, generated contract and source label.
 ; A blank line ends the WIT path list before the optional implementation text.
@@ -456,9 +480,7 @@
     (_ (if (text/= name "")
       (let packages (try/result (wit-arguments graph dir (array/literal text/T (path/join base "wit"))))
         (return (variant _ Ok (text/format "\n\n\n" (text/join packages "\n") "\n\n")))) ()))
-    (target (try/option (array/find (get data targets) (lambda [item] (text/= name (get item name))))
-      :error (text/format nickname ": unknown target '" name "'")))
-    (world (try/option (get target world) :error (text/format nickname ": expected a component target '" name "'")))
+    ([target world] (try/result (wit-target data nickname name)))
     (paths (try/result (world-wit-arguments graph base data world dir)))
     (inputs (text/format (text/join paths "\n") "\n\n"))
     (_ (if docs () (return (variant _ Ok (text/format (get world id) "\n\n\n" inputs)))))
@@ -529,6 +551,13 @@
     (if (= (array/length options) 0) (help-sources dir workspace nickname module-source)
       (raise "Expected a direct dependency for --candidate."))
     (inspect-lock dir options (lambda [lock] (help-sources dir workspace nickname module-source :locked lock)))))
+
+; Reads the project WIT plan with the same lock selection and diagnostics as dependency inspections.
+(export/fn project-wit-input [(dir text/T) (workspace text/T) (target text/T) (options (array/T text/T))]
+  (result/T text/T text/T)
+  (inspect-lock dir options (lambda [lock]
+    (let plan (try/result (project-wit dir workspace target module-source lock))
+      (variant _ Ok (text/join plan "\n"))))))
 
 ; Reads WIT inputs for a dependency using the same workspace and lock as library help.
 (export/fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)

@@ -166,6 +166,21 @@ The documentation edit in `wasm.dx` appears only in the file list.
 The [package comparison](../spec/components.md#comparing-a-wit-package) prints `(wit-package-api-changes)` and the [provider comparison](../spec/components.md#comparing-a-wit-world) prints `(wit-api-changes)`.
 Both WIT reports ignore the documentation edit.
 
+On the development checkout you can also review the sender's own world before accepting the lock.
+Omit `--dependency limits` so the command starts from the [client target](../spec/components.md#previewing-a-clients-wit-dependencies).
+The receiver still has the original lock and supplies the baseline.
+
+```sh
+dx deps --json --wit --target viewer --api receiver > accepted-client.json
+dx deps --wit --candidate proposed.lock --target viewer --compare-api accepted-client.json sender
+dx deps --wit --candidate proposed.lock --target viewer --check-adapters logic sender
+dx deps --wit --candidate proposed.lock --target viewer --check-component locked.wasm sender
+cmp sender/dx.lock receiver/dx.lock
+```
+
+Here the client report prints `(wit-api-changes)` and both checks succeed.
+An [update to another interface](../../tests/commands/component-review.sh) can leave the provider world unchanged while breaking a client that imports both.
+
 If you approve the change, install the reviewed file and compare the exported interfaces.
 
 ```sh

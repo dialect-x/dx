@@ -2,6 +2,7 @@ all motion script tests/commands/motion.sh
 all component script tests/commands/component.sh
 all component-contract script tests/commands/component-contract.sh
 all component-records script tests/commands/component-records.sh
+all component-review script tests/commands/component-review.sh
 all provider script tests/commands/provider.sh
 all frame-page node --test host/gpu/web/frame.test.mjs
 all component-imports script tests/commands/component-imports.sh

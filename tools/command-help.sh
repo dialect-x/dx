@@ -10,17 +10,19 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | [--files | --api] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-stubs [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --import-declarations [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --export-stubs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit --dependency NICKNAME [--candidate FILE] [--target NAME] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit [--dependency NICKNAME [--candidate FILE]] [--target NAME] (--api | --compare-api FILE) [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --check-component FILE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit --candidate FILE [--target NAME] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit [--dependency NICKNAME] [--candidate FILE] [--target NAME] (--api | --compare-api FILE) [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] [--candidate FILE] --target NAME --check-component FILE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] [--target NAME] --export DEST [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --export DEST --docs [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --export-adapters MODULE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--print-contract [--docs] | --write-contract | --check-contract) [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--write-adapters | --check-adapters) MODULE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --write-adapters MODULE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --check-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --provider-variants NAME TARGET ID [--select TRIPLE PROFILE]... FILE ...'
     'dx deps [--compiler FILE.wasm] [--json] --compare-plan BEFORE AFTER'
     'dx deps --bundle DIR --json'
@@ -152,6 +154,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'For a generated target, add --docs after DEST to verify the selected contract and include summaries for functions and records.' \
       'To inspect, export or check the WIT contract of a direct dependency, add --dependency NICKNAME immediately after --wit.' \
       'After the dependency name, add --candidate FILE to inspect a proposed lock offline or use - for stdin.' \
+      'After --wit, use --candidate FILE to review the client world, component or generated adapters without writing.' \
       'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
       'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
       'Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.' \
@@ -558,6 +561,7 @@ Use --wit [--target NAME] --export DEST to copy the checked WIT package and its 
 For a generated target, add --docs after DEST to verify the selected contract and include summaries for functions and records.
 To inspect, export or check the WIT contract of a direct dependency, add --dependency NICKNAME immediately after --wit.
 After the dependency name, add --candidate FILE to inspect a proposed lock offline or use - for stdin.
+After --wit, use --candidate FILE to review the client world, component or generated adapters without writing.
 Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.
 Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
 Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.

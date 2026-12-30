@@ -181,6 +181,26 @@
       ((Err "Expected a direct dependency named color.") true)
       (_ false))))
 
+(test "a proposed WIT graph resolves the client entry and every indirect package path"
+  (let load (lambda [(file text/T)]
+    (match file
+      ("app/lib.dx" (variant (result/T text/T text/T) Ok (text/format
+        "(library \"app\" (depend render (path \"../kit\")) (wit (depend render)) "
+        "(target client (component \"temp/entry.dx\") (world \"demo:kit/read@1.0.0\" (from render))))")))
+      ("kit/lib.dx" (variant _ Ok "(library \"tiles\" (depend color (path \"../ink\")) (wit (depend color)))"))
+      (_ (dependency-files file))))
+    (and
+      (match (library-input/project-wit "app" "/repo" "client" load (variant _ None))
+        ((Ok (:array "temp/entry.dx" "demo:kit/read@1.0.0" "../kit/wit" "../ink/wit")) true)
+        (_ false))
+      (match (library-input/project-wit "app" "/repo" "" load (variant _ None))
+        ((Ok (:array "wit" "../kit/wit" "../ink/wit")) true)
+        (_ false))
+      (result/is-err (library-input/project-wit "app" "/repo" "missing" load (variant _ None)))
+      (match (library-input/project-wit "app" "/repo" "client" load (variant _ Some "{"))
+        ((Err why) (text/contains why "dx.lock"))
+        (_ false)))))
+
 (fn documentation [(file text/T)] (result/T text/T text/T)
   (match file
     ("kit/lib.dx" (variant _ Ok "(library \"tiles\" (expose shape/rect paint) (source \"src\"))"))

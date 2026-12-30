@@ -58,6 +58,19 @@ For a generated contract, `--export DEST --docs` reads the matching `wasm.dx` fr
 This does not expose that module to dX imports.
 The command refuses requests to update a dependency's contract or adapters.
 
+### Previewing a client's WIT dependencies
+
+On the development checkout, use `dx deps --wit --candidate FILE --target NAME` to inspect the client's own world with a [proposed lock](dependencies.md#preparing-a-candidate-lock).
+Use `-` for a lock on stdin.
+The client can select its own WIT or use `(from NAME)` to select a dependency's WIT.
+The proposal applies to every package reached through those declarations and the command leaves `dx.lock` untouched.
+Omit `--target NAME` for the root package and its declared WIT dependencies.
+
+Use the index, `--api` or `--compare-api FILE` to [compare signatures](../guide/library.md#review-a-proposed-update).
+On a named target, use `--check-component FILE` to test an existing component and `--check-adapters MODULE` to check the generated dX files.
+Preview the source with `--type-declarations`, `--import-declarations`, `--export-adapters MODULE` or `--export-stubs`.
+[Accept the lock](dependencies.md#preparing-a-candidate-lock) before writing adapters or a new contract.
+
 The [WIT index](../../.claude/skills/dx/references/commands/dependencies.md#wit-package-index) reads regular `.wit` files in `DIR/wit/` with `dx deps --wit [DIR]`.
 For a directory with a library declaration, it also stages the root package's declared WIT dependencies.
 With `--target NAME`, it uses the selected world’s package and declared dependencies, including pinned snapshots.

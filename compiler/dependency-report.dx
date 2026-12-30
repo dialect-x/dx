@@ -21,6 +21,8 @@
       (print-lines (library-input/target-lines name root :dir dir)))
     ((:array root dir "--help-sources" nickname :rest options)
       (print-report (library-input/help-input dir root nickname options)))
+    ((:array root dir "--project-wit" target :rest options)
+      (print-report (library-input/project-wit-input dir root target options)))
     ((:array root dir "--dependency-wit" nickname target (:as (:or "plain" "docs") mode) :rest options)
       (print-report (library-input/dependency-wit-input dir root nickname target (text/= mode "docs") options) :raw true))
     ((:array root dir "--root-wit")

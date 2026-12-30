@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Reviews an imported record from a project whose provider world does not use it.
+set -euCo pipefail
+unset CDPATH
+repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+dx=${1:-$repo/dx}
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx client review XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd -P -- "$work"
+
+mkdir -p kit/wit app/src/view app/wit
+cat >kit/lib.dx <<'DX'
+(library "supply"
+  (target provider (component "provider.dx") (world "demo:review/provider@1.0.0")))
+DX
+cat >app/wit/lib.wit <<'WIT'
+package demo:project@1.0.0;
+
+world audit {
+  import demo:review/settings@1.0.0;
+}
+WIT
+cat >app/src/view/logic.dx <<'DX'
+(import view/incoming)
+
+; Applies the setting to the source reading.
+(export/fn root--run [] i32/T
+  (+ (incoming/source--read) (get (incoming/settings--get) offset)))
+DX
+cat >kit/wit/lib.wit <<'WIT'
+package demo:review@1.0.0;
+
+interface source {
+  read: func() -> s32;
+}
+
+interface settings {
+  record config {
+    offset: s32,
+  }
+  get: func() -> config;
+}
+
+world provider {
+  export source;
+}
+
+world client {
+  import source;
+  import settings;
+  export run: func() -> s32;
+}
+WIT
+git init --quiet --template= kit
+choose_revision() {
+  git -C kit add lib.dx wit
+  git -C kit -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm "$1"
+  local pin
+  pin=$(git -C kit rev-parse HEAD)
+  cat >|app/lib.dx <<DX
+(library "app"
+  (source "src")
+  (depend rules (git "../kit" "$pin"))
+  (wit (depend rules))
+  (target viewer (component "src/view/adapter.dx") (world "demo:review/client@1.0.0" (from rules))))
+DX
+}
+choose_revision original
+"$dx" fetch app
+cp app/dx.lock original.lock
+"$dx" deps --json --wit --dependency rules --target provider --api app >provider.json
+"$dx" deps --json --wit --target viewer --api app >viewer.json
+"$dx" deps --json --wit --api app >package.json
+"$dx" deps --wit --target viewer --write-adapters view/logic app
+(cd app; "$dx" build --target viewer -o ../client.wasm)
+"$dx" deps --wit --target viewer --check-component client.wasm app
+cp -R app/src saved
+sed 's/offset: s32/offset: s64/' kit/wit/lib.wit >changed.wit
+mv changed.wit kit/wit/lib.wit
+choose_revision update
+"$dx" fetch --print-lock app >'candidate lock'
+cmp original.lock app/dx.lock
+mv kit offline
+mkdir blocked
+printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' >blocked/git
+chmod +x blocked/git
+export PATH="$PWD/blocked:$PATH"
+
+project() {
+  "$dx" deps --wit --candidate 'candidate lock' --target viewer "$@" app
+}
+reject() {
+  local wanted=$1 why=$2 status=0
+  shift 2
+  "$@" >|output 2>|error || status=$?
+  test "$status" = "$wanted"
+  grep -Fq "$why" error
+}
+
+# The provider exports only source, while the client also imports the changed settings.
+"$dx" deps --json --wit --dependency rules --candidate 'candidate lock' --target provider --api app | cmp - provider.json
+"$dx" deps --wit --candidate - --target viewer --compare-api viewer.json app <'candidate lock' >change
+cmp change <(printf '%s\n' '(wit-api-changes' \
+  '  (import "demo:review/settings@1.0.0" changed' \
+  '    (type "config"' \
+  '      (before "record config { offset: s32 }")' \
+  '      (after "record config { offset: s64 }"))))')
+"$dx" deps --workspace . --wit --candidate 'candidate lock' --compare-api package.json app >package-change
+grep -Fq '(world "demo:project/audit@1.0.0" changed' package-change
+grep -Fq '(after "record config { offset: s64 }")' package-change
+reject 1 'does not satisfy WIT world demo:review/client@1.0.0' project --check-component client.wasm
+reject 1 'Outdated generated module:' project --check-adapters view/logic
+grep -Fq '/view/wit-type.dx' error
+grep -Fq '/view/incoming.dx' error
+project --type-declarations >types
+project --import-declarations >imports
+project --export-adapters view/logic >exports
+project --export-stubs >stubs
+grep -Fq '(export/struct record--config [(offset i64/T)])' types
+grep -Fq '"get" [] i64/T)' imports
+
+# Inspection cannot fall back to the installed lock or replace files under review.
+reject 2 'Usage:' project --write-adapters view/logic
+reject 2 'Usage:' project --write-contract
+reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --target viewer --api app
+reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --api app
+cmp original.lock app/dx.lock
+diff -r saved app/src
+mv app/dx.lock hidden
+"$dx" deps --workspace . --json --wit --candidate 'candidate lock' --target viewer --api app >proposed.json
+"$dx" deps --wit --candidate 'candidate lock' app >index
+test ! -e app/dx.lock
+mv hidden app/dx.lock
+"$dx" fetch --accept-lock 'candidate lock' app
+cmp 'candidate lock' app/dx.lock
+"$dx" deps --wit app | cmp - index
+"$dx" deps --wit --compare-api package.json app | cmp - package-change
+"$dx" deps --wit --target viewer --compare-api viewer.json app | cmp - change
+"$dx" deps --json --wit --target viewer --api app | cmp - proposed.json
+"$dx" deps --wit --target viewer --export-stubs app | cmp - stubs
+"$dx" deps --wit --target viewer --write-adapters view/logic app
+cmp types app/src/view/wit-type.dx
+cmp imports app/src/view/incoming.dx
+cmp exports app/src/view/adapter.dx
+test ! -e blocked/calls
