@@ -1,5 +1,0 @@
-; Uses verified offline copies of the editor's protocol, analysis and archive libraries.
-(library "editor"
-  (depend facts (path "../../support/vendor/analysis"))
-  (depend lsp (path "../../support/vendor/lsp"))
-  (depend tar (path "../../support/vendor/tar")))

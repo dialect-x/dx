@@ -1,4 +1,4 @@
-(import facts/call)
+(import analysis/call)
 (import lsp/document)
 (import lsp/navigation)
 (import std/array)

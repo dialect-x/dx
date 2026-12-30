@@ -28,7 +28,7 @@ jobs:
           tools/seed.sh
           ./dx build compiler/vendor.dx -o "$RUNNER_TEMP/vendor.wasm"
           wasmtime run -W gc=y,function-references=y,tail-call=y --dir support::. "$RUNNER_TEMP/vendor.wasm" check
-          ./dx test --workspace . compiler/editor.test.dx plugins/vscode/protocol.test.dx support/vendor/lsp support/vendor/tar
+          ./dx test compiler/editor.test.dx support/editor-protocol.test.dx support/vendor/lsp support/vendor/tar
       - name: Build and test both hosts
         working-directory: plugins/vscode
         run: |

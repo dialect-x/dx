@@ -8,8 +8,9 @@ cp "$root/plugins/dx-language/skills/dx/SKILL.md" skills/dx/
 cp "$root/LICENSE" LICENSE
 (
   cd "$root"
-  for source in compiler/editor plugins/vscode/{kit,protocol}; do
-    ./dx build --workspace . --module "$source.dx" -o "plugins/vscode/dist/${source##*/}.wasm"
+  ./dx build --module compiler/editor.dx -o plugins/vscode/dist/editor.wasm
+  for name in kit protocol; do
+    ./dx build --module "support/editor-$name.dx" -o "plugins/vscode/dist/$name.wasm"
   done
   standard=()
   for file in std/*.dx; do

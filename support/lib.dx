@@ -1,5 +1,7 @@
-; Connects the analysis, documentation and HTML libraries to the project tools.
+; Connects vendored libraries to documentation, analysis and editor tools.
 (library "manual"
   (depend analysis (path "vendor/analysis"))
   (depend doc (path "vendor/documentation"))
-  (depend html (path "vendor/html")))
+  (depend html (path "vendor/html"))
+  (depend lsp (path "vendor/lsp"))
+  (depend tar (path "vendor/tar")))

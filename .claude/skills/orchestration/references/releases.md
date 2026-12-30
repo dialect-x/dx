@@ -55,6 +55,10 @@ The [roadmap check](../../../../tests/release-downloads.sh) must run before the 
 
 ## Upgrades and portability
 
+When adding a suite in a new library, run `./dx test FILE` with the default grants and check its name in [portable discovery](../../../../tests/checkout-portable.sh) before tagging.
+An explicit workspace can hide a dependency outside the library and the clean bootstrap copies only selected directories.
+Run `tests/checkout-portable.sh --test --jobs 3` in a clean tree and verify the new names as well as the final summary.
+
 When a release adds fields to [registry listings](../../../../docs/spec/dependencies.md#discovering-packages), check each new field against its declaration.
 Then omit only those fields and compare the remaining records in order with the previous toolchain on the same collection.
 

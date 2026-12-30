@@ -17,6 +17,8 @@ The compiler and its release archives build without a checkout of the [standalon
 The [Git pins](pins/lib.dx) select the packages and the [lockfile](pins/dx.lock) records their exact contents.
 The [vendor directory](vendor) contains those sources and tests so a fresh checkout can build the help reader, run the linter and test the examples offline.
 The [tool manifest](lib.dx) uses ordinary path dependencies.
+The [editor protocol](editor-protocol.dx) and [compiler archive reader](editor-kit.dx) build as Wasm modules for the [language server](../plugins/vscode/README.md#build-from-source).
+Their tests can read every dependency inside this library's directory.
 Run `./dx test support` from the checkout root.
 
 - [Analysis](vendor/analysis) reads binding and call snapshots.

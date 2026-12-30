@@ -1,4 +1,4 @@
-(import protocol)
+(import editor-protocol :as protocol)
 (import std/result)
 (import std/text)
 
