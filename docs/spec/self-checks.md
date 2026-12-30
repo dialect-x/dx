@@ -242,8 +242,11 @@ Use the [clock example](../../releases/v0.8.0.md) to check that only the deadlin
 Check the complete diagnostic for a missing permission and run the native program with and without the clock grant.
 The [order example](../../releases/v0.12.0.md) uses an imported factory at two intermediate types.
 Compare the complete effect report and output, then forbid printing and check the path to the host operation.
-On Linux amd64 with multiple CPUs, both jobs run at once with separate temporary homes and caches.
-Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to request parallel execution.
+Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to run the installer and project checks in separate temporary homes with independent caches.
+Linux amd64 uses two jobs by default when multiple CPUs are available.
+With two jobs, the installer worker unpacks a fresh archive after the upgrade checks to test [cache reuse](../../tests/portable-cache.sh), [suite discovery](../../tests/portable-suite.sh) and the [test runner](../../tests/portable-test.sh).
+The project worker can then exercise the installed tools and reset its cache without sharing files with those tests.
+Running `bash tests/release-project.sh release` directly keeps all three tests in the project check.
 Run `tests/release-node.sh release --native` to include the reference comparisons on Linux amd64 with the Wasmtime C API installed.
 The project check covers source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
 The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.

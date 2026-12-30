@@ -2,6 +2,12 @@
 set -EeuC -o pipefail
 trap 'echo "Packaged project check failed at ${BASH_SOURCE[0]}:$LINENO (status $?) while running $BASH_COMMAND" >&2' ERR
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
+# Parallel release checks unpack a separate bundle for the cache and suite tests.
+part=all
+case ${1-} in
+  --cache-tests) part=cache; shift ;;
+  --project) part=project; shift ;;
+esac
 release=$(cd -- "$1" && pwd)
 source "$tests/../tools/scratch.sh"
 work=$(scratch_directory release-project)
@@ -26,19 +32,30 @@ BLOCK
   ln -s node "$work/no-node/npx"
   export PATH="$work/no-node:$PATH"
 fi
-# Compare a pristine archive before any command creates its own cache.
-bash "$tests/../tools/bootstrap.sh" --check-package "$bundle" "$release/dx.wasm"
-bash "$tests/offline-help.sh" --package "$bundle" "${@:2}"
-if "$portable"; then
-  bash "$tests/portable-check.sh" "$bundle"
+if [[ $part != cache ]]; then
+  # Compare a pristine archive before any command creates its own cache.
+  bash "$tests/../tools/bootstrap.sh" --check-package "$bundle" "$release/dx.wasm"
+  bash "$tests/offline-help.sh" --package "$bundle" "${@:2}"
+  if "$portable"; then bash "$tests/portable-check.sh" "$bundle"; fi
+fi
+if "$portable" && [[ $part != project ]]; then
   bash "$tests/portable-cache.sh" "$bundle"
   bash "$tests/portable-suite.sh" "$bundle"
   bash "$tests/portable-test.sh" "$bundle"
+fi
+if "$portable" && [[ $part != cache ]]; then
   bash "$tests/markdown-discovery.sh" "$bundle"
   bash "$tests/markdown-input.sh" "$bundle"
   bash "$tests/guest-output.sh" "$bundle" "$work/guest-output"
 fi
 [[ ! -e $bundle/_build && ! -e $bundle/.local && ! -e $bundle/compiler/lookup.dx && ! -e $bundle/tools/bootstrap.sh ]] || exit 1
+check_no_node() {
+  if [[ -s $work/no-node/calls ]]; then
+    cat "$work/no-node/calls" >&2
+    exit 1
+  fi
+}
+if [[ $part == cache ]]; then check_no_node; exit 0; fi
 # Exercise the installed bundle’s own cache even when the caller redirects builds.
 unset DX_COMPILER DX_CACHE_DIR
 export WASMTIME_C_API=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
@@ -168,8 +185,5 @@ if [[ ${2-} == --native ]]; then
   dx build main.dx --format native -o main
   PATH='' expect 42 ./main
 fi
-if [[ -s $work/no-node/calls ]]; then
-  cat "$work/no-node/calls" >&2
-  exit 1
-fi
+check_no_node
 echo 'Packaged dX passed external project and cache reset checks'
