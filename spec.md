@@ -215,21 +215,18 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.34.0 milestone](docs/spec/milestones.md#v0340-release-milestone) lets a library choose which dX types to share with a replaceable Wasm implementation.
-Use `export/type` in `wasm.dx` to [name a portable value](docs/spec/components.md#generating-type-aliases) and share that type across interfaces.
-[Select a type](docs/spec/components.md#selecting-a-type-from-another-module) from the same library and check its definition after an edit or a transfer.
-Use [the constructors already in the library](docs/spec/components.md#generating-enums-and-variants) in a provider and keep WIT case names stable for clients.
-The [market](docs/guide/shared-types.md) shares its dX price and error declarations while an existing client runs with the previous provider, the new one and a Rust implementation.
-Use [`--write-contract --adapters`](docs/spec/components.md#generating-wit-from-dx) to update the WIT and dX bindings together or `--check-contract --adapters` to verify both.
-The [release examples](releases/v0.34.0.md) change the Market provider without rebuilding the client and add a record to the Limits component.
-When [upgrading from v0.33.0](docs/guide/installation.md#upgrading-from-v0330), check both generated outputs after changing the model.
-Next, verify the [installed upgrade](docs/spec/self-checks.md#release-checks) on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [v0.35.0 milestone](docs/spec/milestones.md#v0350-release-milestone) takes a package update from selected revisions to a working installation.
+Next, prepare an independent copy of both project files and validate a reviewed pair offline before replacing either one.
 
-[Review an update](releases/v0.33.0.md) to a working project with the [v0.33.0 release](https://github.com/dialect-x/dx/releases/tag/v0.33.0).
-Keep the proposed `lib.dx` and its optional `dx.lock` in a [separate directory](docs/spec/dependencies.md#keeping-the-current-project-usable).
-Use `dx fetch --plan --candidate DIR` before resolving any new Git requests and `dx fetch --print-lock --candidate DIR` to write a new lock after approval.
-[Check a caller](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) and [run its tests and examples together](docs/spec/tests.md#testing-a-proposed-lock) with the same `--candidate DIR`.
-The [shop upgrade](docs/guide/package-updates.md) builds a preview while the original caller keeps working and sends only the missing files to a second project.
+[Share a library's types](releases/v0.34.0.md) with a replaceable Wasm component in [v0.34.0](https://github.com/dialect-x/dx/releases/tag/v0.34.0).
+Use `export/type` in `wasm.dx` to [select public data](docs/spec/components.md#selecting-a-type-from-another-module) and choose a WIT name.
+Keep [the library's constructors](docs/spec/components.md#generating-enums-and-variants) inside dX while the WIT contract stays stable for clients.
+Use [`--check-contract --adapters`](docs/spec/components.md#generating-wit-from-dx) to verify both outputs.
+The [market example](docs/guide/shared-types.md) uses the same client with the previous provider, a dX library and a Rust implementation.
+When [upgrading from v0.33.0](docs/guide/installation.md#upgrading-from-v0330), check both generated outputs after changing the model.
+
+In [v0.33.0](releases/v0.33.0.md), [review a package update](docs/guide/package-updates.md) in a separate directory.
+Use `--candidate DIR` to check the caller, run tests and build a preview while ordinary commands continue using the accepted files.
 When [upgrading from v0.32.0](docs/guide/installation.md#upgrading-from-v0320), keep existing locks and update the launcher and compiler together.
 
 In [v0.32.0](releases/v0.32.0.md), several interfaces in a component can [share a type](docs/spec/components.md#sharing-a-type-between-generated-interfaces).
