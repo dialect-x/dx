@@ -98,8 +98,10 @@ fetch_export() (
     options+=(--plan)
   fi
   if [[ -n $unpack ]]; then options+=("$unpack_mode" "$unpack"); fi
+  if [[ -n $candidate ]]; then options+=(--candidate); fi
   if [[ -n $input_flag ]]; then options+=("$input_flag"); fi
   grants+=(--dir "$root::project")
+  if [[ -n $candidate ]]; then grants+=(--dir "$work/proposal::proposal"); fi
   # Keep the original single-project export protocol for older compilers.
   if [[ -z $export_to || $# -gt 1 ]]; then
     if [[ -n $workspace ]]; then options+=(--workspace)
@@ -132,7 +134,7 @@ if [[ $query == fetch-export ]]; then
 else
   # A private reply pipe keeps repository names and binary payloads out of the command grammar.
   mkfifo "$work/replies"
-  local -a grants=(--dir "$root::.")
+  local -a grants=(--dir "$root::.") options=()
   if [[ $query == fetch-offline ]]; then
     local directory index=0
     for directory in "${restore_from[@]}"; do
@@ -140,8 +142,13 @@ else
       ((index+=1))
     done
   fi
-  fetch_prepare "${grants[@]}"
+  if [[ -n $candidate ]]; then
+    grants+=(--dir "$work/proposal::proposal")
+    options+=(--candidate)
+  fi
   # Keep the original single-source request for older compilers.
-  if (( ${#restore_from[@]} > 1 )); then invocation+=(-- --sources "${restore_from[@]}"); fi
+  if (( ${#restore_from[@]} > 1 )); then options+=(--sources "${restore_from[@]}"); fi
+  fetch_prepare "${grants[@]}"
+  if (( ${#options[@]} )); then invocation+=(-- "${options[@]}"); fi
   "${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"
 fi

@@ -2342,10 +2342,21 @@ dependencies() {
           else
             shift
           fi
-          if [[ ${1-} == --since-lock ]]; then
-            input_flag=$1
-            shift
-          fi
+        fi
+        if [[ $query == fetch-offline || ( $query == fetch-export && -z $unpack ) ]]; then
+          while [[ ${1-} == --candidate || ${1-} == --since-lock ]]; do
+            [[ -n ${2-} && ( $2 != -* || ( $2 == - && $candidate != - && $fetch_input != - ) ) ]] || { usage; exit 2; }
+            if [[ $1 == --candidate && -z $candidate ]]; then
+              candidate=$2
+            elif [[ $1 == --since-lock && $query == fetch-export && -z $fetch_input ]]; then
+              input_flag=$1
+              fetch_input=$2
+            else
+              usage
+              exit 2
+            fi
+            shift 2
+          done
         fi ;;
       --accept-lock)
         query=publish-lock
@@ -2360,14 +2371,14 @@ dependencies() {
           shift
         fi ;;
     esac
-    if [[ -n $input_flag ]]; then
+    if [[ -n $input_flag && -z $fetch_input ]]; then
       [[ -n ${1-} && ( $1 == - || $1 != -* ) ]] || { usage; exit 2; }
       fetch_input=$1
       shift
-      if [[ $fetch_input != - && ( ! -f $fetch_input || ! -r $fetch_input ) ]]; then
-        echo "Expected a readable $input_flag file or - for stdin." >&2
-        exit 1
-      fi
+    fi
+    if [[ -n $fetch_input && $fetch_input != - && ( ! -f $fetch_input || ! -r $fetch_input ) ]]; then
+      echo "Expected a readable $input_flag file or - for stdin." >&2
+      exit 1
     fi
     if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
       source "$repo/tools/command-help.sh" direct fetch
@@ -2644,7 +2655,7 @@ dependencies() {
     fi
     [[ -n $artifact_triple || ${#provider_targets[@]} == 0 ]] || { usage; exit 2; }
   fi
-  [[ $# -le 1 || ( $query == fetch-export && -z $unpack ) ]] || { usage; exit 2; }
+  [[ $# -le 1 || ( $query == fetch-export && -z $unpack && -z $candidate ) ]] || { usage; exit 2; }
   local project
   for project in "$@"; do
     [[ $project != -* ]] || { usage; exit 2; }
@@ -2659,7 +2670,12 @@ dependencies() {
   resolve_library_directory "${1-.}"
   # Read a proposed lock relative to the caller before entering the client directory.
   local -a inspection=()
-  if [[ -n $candidate && -z $baseline ]]; then
+  if [[ -n $candidate && $mode == fetch ]]; then
+    # Keep the proposal separate from a baseline on stdin and the host reply pipe.
+    if [[ -z $work ]]; then stream_work; fi
+    mkdir "$work/proposal"
+    cat -- "$candidate" >"$work/proposal/dx.lock"
+  elif [[ -n $candidate && -z $baseline ]]; then
     if [[ $candidate != - ]]; then exec < "$candidate"; fi
     inspection=(--candidate)
   fi

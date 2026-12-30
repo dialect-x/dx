@@ -146,6 +146,21 @@
     ((Err (Io 44)) (variant _ Ok (variant _ None)))
     (_ (raise "Cannot read dx.lock"))))
 
+; A transfer can need stdin for a baseline or replies from the snapshot host.
+; Its final directory grant then supplies only the proposed lock.
+(enum LockSource (Accepted) (Stdin) (Proposal i32/T))
+
+(fn locked [(dir text/T) (grant i32/T) (source LockSource)] (result/T text/T text/T)
+  (match source
+    ((Accepted) (result/of-option (try/result (previous dir grant)) "--locked requires dx.lock"))
+    ((Stdin) (library-input/candidate-text (cli/read-stdin-text)))
+    ((Proposal index) (library-input/candidate-text (cli/read-file-text-at index "dx.lock" :follow false)))))
+
+(fn proposal [(options (array/T text/T))] (pair/T bool/T (array/T text/T))
+  (match options
+    ((:array "--candidate" :rest rest) (pair/make true rest))
+    (_ (pair/make false options))))
+
 (fn restore-missing [(host Host) (items (array/T lock/Snapshot))] (result/T unit/T text/T)
   (let/* [
     (cache (get host cache))
@@ -161,19 +176,20 @@
 ; Restores the reviewed graph from ordered snapshot grants and reports the same pins as a locked fetch.
 (export/fn offline [(dir text/T) (options (array/T text/T) :default (array/literal _))] (result/T (array/T text/T) text/T)
   (let/* [
-    (count (match options
+    ([proposed rest] (proposal options))
+    (count (match rest
       ((:array) 1)
       ((:array "--sources" :rest labels) :when (> (array/length labels) 1) (array/length labels))
       (_ (raise "Invalid snapshot source list"))))
-    (old (try/result (previous dir)))
-    (input (match old ((Some raw) raw) (_ (raise "--locked requires dx.lock"))))
+    (source (if proposed (variant LockSource Proposal (+ 4 count)) (variant _ Accepted)))
+    (input (try/result (locked dir 3 source)))
     (cache (path/resolve dir "_build/dx-deps"))
     (plan (try/result (restore/plan dir cache input read count)))
     (items (get plan copies))
     (_ (if (> (array/length items) 0)
       (do
         (try/result (restore-missing (new Host cache (cli/stdin-lines) (variant _ None)) items))
-        (try/result (library/resolve dir read old :pinned (restore/reader 3)))
+        (try/result (library/resolve dir read (variant _ Some input) :pinned (restore/reader 3)))
         ()) ()))]
     (variant _ Ok (array/prepend "done" (get plan report)))))
 
@@ -191,16 +207,13 @@
           (if (text/= mode "--workspace") first (+ first i)))))))
     (_ (raise "Invalid snapshot project list"))))
 
-(fn verified [(project Project) (candidate bool/T :default false)] (result/T library/Graph text/T)
+(fn verified [(project Project) (source LockSource)] (result/T library/Graph text/T)
   (let/* [
     (dir (get project dir))
     (grant (get project grant))
-    (old (if candidate
-      (variant _ Some (try/result (library-input/candidate-text (cli/read-stdin-text))))
-      (try/result (previous dir grant))))
-    (_ (match old ((Some _) ()) (_ (raise "--locked requires dx.lock"))))
+    (input (try/result (locked dir grant source)))
     (load (lambda [(file text/T)] (read-at grant file)))]
-    (library/resolve dir load old :pinned (restore/reader grant))))
+    (library/resolve dir load (variant _ Some input) :pinned (restore/reader grant))))
 
 (struct Export [(cache text/T) (plan restore/Plan)])
 
@@ -212,11 +225,11 @@
 (fn unpack [(dir text/T) (nickname text/T) (tree bool/T) (flags (array/T text/T))]
   (result/T (array/T text/T) text/T)
   (let/* [
-    (candidate (match flags
-      ((:array) false)
-      ((:array "--candidate") true)
+    (source (match flags
+      ((:array) (variant LockSource Accepted))
+      ((:array "--candidate") (variant _ Stdin))
       (_ (raise "Invalid unpack options"))))
-    (graph (try/result (verified (new Project dir dir 4) :candidate candidate)))
+    (graph (try/result (verified (new Project dir dir 4) source)))
     (_ (if (manifest/has-pin (library/root-manifest graph) nickname) ()
       (raise (text/format "Expected a direct Git dependency named " nickname "."))))
     (package (try/result (library/direct-package graph nickname)))
@@ -241,15 +254,23 @@
         (return (unpack dir nickname (text/= mode "--unpack-tree") flags)))
       (_ ())))
     ([preview flags] (match options ((:array "--plan" :rest more) (pair/make true more)) (_ (pair/make false options))))
-    ([since-lock rest] (match flags ((:array "--since-lock" :rest more) (pair/make true more)) (_ (pair/make false flags))))
-    (inputs (try/result (projects dir rest (if preview 3 4))))
+    ([proposed remaining] (proposal flags))
+    ([since-lock rest] (match remaining
+      ((:array "--since-lock" :rest more) (pair/make true more))
+      (_ (pair/make false remaining))))
+    (first (if preview 3 4))
+    (inputs (try/result (projects dir rest first)))
+    (source (match proposed
+      (false (variant LockSource Accepted))
+      (true :when (= (array/length inputs) 1) (variant _ Proposal (+ first 1)))
+      (_ (raise "A proposed lock requires exactly one project"))))
     (skip (if since-lock
       (try/result (lock-change/snapshot-digests (try/result (cli/read-stdin-text)
         :map-error (lambda [why] (text/format "baseline dx.lock: " (library-input/read-error why))))))
       (set/create)))
     (state (transfer/create skip))
     (check (lambda [(project Project)]
-      (result/map-error (verified project) (lambda [why]
+      (result/map-error (verified project source) (lambda [why]
         (if (= (array/length inputs) 1) why (text/format (get project label) ": " why))))))]
     (if preview
       (do

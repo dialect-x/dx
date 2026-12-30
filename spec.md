@@ -221,7 +221,9 @@ The [v0.32.0 milestone](docs/spec/milestones.md#v0320-release-milestone) shares 
 The [exchange check](tests/commands/component-sharing.sh) passes a record between interfaces, recovers it from a typed failure and rebuilds a provider from the exported WIT.
 Run it with `--rust` to link a second implementation to the same client.
 [Export the client's proposed WIT](docs/spec/components.md#previewing-a-clients-wit-dependencies) with `dx deps --wit --candidate FILE --export DEST` or select a named world with `--target NAME` before `--export`.
-Next, catch a shared type change in a transitive dependency and rehearse the review after an offline transfer.
+[Transfer a proposed lock](docs/spec/dependencies.md#transferring-a-proposed-lock) between projects with `--candidate FILE` on the locked plan, export and restore commands.
+Each project can keep its accepted lock in place while the reviewer inspects the proposed WIT offline.
+Next, check a shared type in a transitive dependency with a client compiled before the upgrade.
 
 The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.

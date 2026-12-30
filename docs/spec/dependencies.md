@@ -405,6 +405,41 @@ The `transfer` totals count only included snapshots.
 An [earlier lock](#skipping-snapshots-the-receiver-already-has) can reduce these totals to zero.
 Counts exclude directory metadata and the projects' own files.
 
+### Transferring a proposed lock
+
+With a development checkout, add `--candidate FILE` to plan, export or restore a single project's [proposed lock](#preparing-a-candidate-lock).
+The command checks the current manifest against that file without reading or replacing the project's `dx.lock`.
+The sender needs the proposed snapshots in its cache.
+The receiver needs the matching manifest and any editable sources, including its local WIT files.
+
+For example, suppose `app/dx.lock` still matches the receiver's accepted lock.
+Save the earlier snapshots as `base` before editing the manifest or use the receiver's intact cache.
+After editing `app/lib.dx`, run these commands on the sender.
+
+```sh
+dx fetch --print-lock app > proposed.lock
+dx fetch --locked --plan --candidate proposed.lock --since-lock app/dx.lock app
+dx fetch --locked --export changes --candidate proposed.lock --since-lock app/dx.lock app
+```
+
+Send `changes`, the updated manifest and `proposed.lock` to the reviewer.
+Keep the proposal separate from the receiver's accepted lock.
+With the earlier snapshots in `base`, review the [client's WIT](components.md#previewing-a-clients-wit-dependencies) offline.
+
+```sh
+dx fetch --locked --from changes --from base --candidate proposed.lock app
+dx deps --wit --candidate proposed.lock --export preview app
+```
+
+Omit `--from base` if the earlier snapshots are still in the receiver's cache.
+To include every snapshot in `changes`, omit `--since-lock` from both sender commands.
+The two flags may appear in either order before the project path.
+Use `-` for one input on stdin.
+After the last `--from` directory, only `--candidate` applies.
+
+The [transfer checks](../../tests/commands/git-transfer.sh) cover a stale proposal, a missing snapshot and a receiver without an installed lock.
+An offline restore can populate the cache but only [explicit acceptance](#accepting-a-reviewed-lock) installs the proposed lock.
+
 ### Unpacking one dependency
 
 With dX v0.31.0 or later, run `dx fetch --locked --unpack NICKNAME DEST [DIR]` to copy one direct Git dependency into a new directory.
@@ -516,13 +551,13 @@ The command reports the full current pin list and creates an empty destination i
 
 The earlier lock is a claim about available files.
 It cannot authorize a repository, establish the age of a pin or replace the receiving project's own checks.
-Use `--from` as usual with the new manifest and lock.
+Use `--from` with the new manifest and lock or [review the proposal](#transferring-a-proposed-lock) without installing it.
 If an omitted snapshot is absent, request a full export.
 An existing damaged snapshot still fails verification and must be repaired before retrying.
 
 ### Restoring snapshots without Git
 
-`dx fetch --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [DIR]` uses the receiving project's `lib.dx` and `dx.lock` as the authority.
+By default, `dx fetch --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [DIR]` uses the receiving project's `lib.dx` and `dx.lock` as the authority.
 `SNAPSHOTS` names an [export](#exporting-reviewed-snapshots) or another project's `_build/dx-deps` directory.
 All paths start in the caller’s working directory.
 The [launcher](../../tools/fetch.sh) grants each source separately from the project workspace.

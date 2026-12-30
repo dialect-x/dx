@@ -124,6 +124,52 @@ cp "$second"/{dx.lock,lib.dx} ../copy/
 cp -R "$cache/." '../original files/'
 cp -R "$second/$cache" ../later-files
 tail -n 2 ../pins > ../new-pins
+
+# The updated manifest can travel with a proposal while both sides retain their accepted locks.
+check 0 fetch --locked --plan --since-lock dx.lock "$second"
+cp ../out ../one-plan
+mv "$second/dx.lock" '../proposed lock'
+cp ../base "$second/dx.lock"
+check 0 fetch --workspace .. --locked --plan --candidate - --since-lock dx.lock "$second" < '../proposed lock'
+cmp ../one-plan ../out
+check 0 fetch --locked --export ../changes --since-lock - --candidate '../proposed lock' "$second" < dx.lock
+cmp ../out ../new-pins
+diff -r ../delta ../changes
+check 0 fetch --locked --export ../whole --candidate '../proposed lock' "$second"
+cmp ../out ../new-pins
+diff -r ../later-files ../whole
+check 2 fetch --locked --plan --candidate ../later --candidate ../later
+check 2 fetch --locked --plan --candidate ../later . "$second"
+check 2 fetch --locked --plan --candidate - --since-lock -
+check 2 fetch --locked --export ../refused --since-lock - --candidate -
+check 2 fetch --locked --from ../changes --since-lock dx.lock
+check 2 fetch --locked --from ../changes --candidate
+check 1 fetch --locked --export ../refused --candidate ../base "$second"
+[[ ! -s ../out && ! -e ../refused ]]
+printf '\377' | check 1 fetch --locked --plan --candidate - "$second"
+grep -Fq 'candidate dx.lock:' ../err
+cmp "$second/dx.lock" ../base
+mv '../proposed lock' "$second/dx.lock"
+
+mkdir ../review
+cp "$second/lib.dx" ../review/
+cp ../base ../review/dx.lock
+check 1 fetch --locked --from ../whole --candidate ../base ../review
+[[ ! -s ../out && ! -e ../review/$cache ]]
+check 1 fetch --locked --from ../changes --candidate ../later ../review
+[[ ! -s ../out && ! -e ../review/$cache ]]
+cmp ../review/dx.lock ../base
+check 0 fetch --workspace .. --locked --from ../changes --from '../original files' --candidate - ../review < ../later
+cmp ../out ../new-pins
+diff -r ../later-files "../review/$cache"
+cmp ../review/dx.lock ../base
+mv ../review/dx.lock ../review/accepted
+check 0 fetch --locked --from ../empty --candidate ../later ../review
+cmp ../out ../new-pins
+[[ ! -e ../review/dx.lock && ! -e ../blocked/called ]]
+check 0 fetch --accept-lock ../later ../review
+cmp ../review/dx.lock ../later
+
 refuse_restore() {
   local why=$1
   shift

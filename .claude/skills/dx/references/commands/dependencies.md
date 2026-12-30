@@ -268,6 +268,9 @@ Use [`--locked --unpack-tree NICKNAME DEST`](../../../../../docs/spec/dependenci
 Add [`--candidate FILE`](../../../../../docs/spec/dependencies.md#unpacking-a-proposed-lock) after either destination to check the proposed sources without replacing `dx.lock`.
 [Preview](../../../../../docs/spec/dependencies.md#planning-a-snapshot-transfer) with `./dx fetch --locked --plan [DIR ...]` and [export](../../../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) with `./dx fetch --locked --export SNAPSHOTS [DIR ...]`.
 A current checkout verifies every selected project separately and copies shared snapshots once.
+For one project, [transfer a proposal](../../../../../docs/spec/dependencies.md#transferring-a-proposed-lock) by adding `--candidate FILE` after `--plan`, the export path or the last restore source.
+Use `--since-lock` on the sender to omit snapshots the receiver already has.
+Keep the old lock until the reviewer accepts the proposal.
 Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.
 If a receiver still holds its earlier snapshots, [export only the missing digests](../../../../../docs/guide/package-updates.md#send-only-new-snapshots) with `--locked --export DIR --since-lock OLD`.
 Use the receiver's earlier lock for `OLD` or pass `-` for stdin.

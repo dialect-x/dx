@@ -1,0 +1,22 @@
+(import fetch)
+(import std/array)
+
+(test "one proposed lock cannot apply to multiple projects even under one workspace"
+  (and
+    (match (fetch/export-snapshots "." :options (array/literal text/T
+      "--candidate" "--projects" "first" "." "second" "."))
+      ((Err "A proposed lock requires exactly one project") true)
+      (_ false))
+    (match (fetch/export-snapshots "." :options (array/literal text/T
+      "--plan" "--candidate" "--since-lock" "--workspace" "first" "a" "second" "b"))
+      ((Err "A proposed lock requires exactly one project") true)
+      (_ false))))
+
+(test "a duplicate proposal cannot become a snapshot source or project"
+  (and
+    (match (fetch/offline "." :options (array/literal text/T "--candidate" "--candidate"))
+      ((Err "Invalid snapshot source list") true)
+      (_ false))
+    (match (fetch/export-snapshots "." :options (array/literal text/T "--candidate" "--candidate"))
+      ((Err "Invalid snapshot project list") true)
+      (_ false))))

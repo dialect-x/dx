@@ -4,8 +4,10 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS]... | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [--candidate FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) --candidate FILE [--since-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--unpack | --unpack-tree) NICKNAME DEST [--candidate FILE] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
@@ -120,7 +122,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --locked --plan to print the verified pins and distinct file and byte counts as JSON.' \
       'Use --locked --export SNAPSHOTS to copy the verified packages into a new directory.' \
       'Both forms accept several project directories and count shared snapshots once.' \
-      'Add --since-lock FILE to either form to skip snapshots in an earlier lock, or - for stdin.' ;;
+      'Add --since-lock FILE to either form to skip snapshots in an earlier lock, or - for stdin.' \
+      'For one project, add --candidate FILE after --plan, the export path or the last --from path to transfer a proposal without installing its lock.' \
+      'Only one of --candidate and --since-lock can read from stdin.' ;;
     size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
       'Read stdin when FILE is omitted or -. Use --json for one JSON object per row.' \
       'Use --functions to list core function body sizes.' ;;
