@@ -37,11 +37,6 @@ support/app/dusk/bridge.dx dusk frame-page packaging
 support/app/dusk/ferry.dx dusk frame-page packaging
 support/app/dusk/harbor.dx dusk frame-page packaging
 support/app/dusk/lib.dx dusk frame-page packaging
-support/app/dusk/navigation/lib.dx dusk frame-page packaging
-support/app/dusk/navigation/pilot.dx dusk frame-page packaging
-support/app/dusk/navigation/pilot.test.dx dusk packaging
-support/app/dusk/navigation/voyage.dx dusk frame-page packaging
-support/app/dusk/navigation/voyage.test.dx dusk packaging
 support/app/dusk/play.md packaging
 support/app/dusk/record.dx dusk packaging
 support/app/dusk/replay.dx dusk frame-page packaging
@@ -105,6 +100,11 @@ support/app/market/wit/lib.wit component-sharing packaging
 support/app/median.dx median
 support/app/motion/lib.dx component motion provider
 support/app/motion/motion.dx component motion provider
+support/app/navigation/lib.dx dusk frame-page packaging
+support/app/navigation/pilot.dx dusk frame-page packaging
+support/app/navigation/pilot.test.dx dusk packaging
+support/app/navigation/voyage.dx dusk frame-page packaging
+support/app/navigation/voyage.test.dx dusk packaging
 support/app/number-lines.dx lines
 support/app/offers/choose.dx component-sharing packaging
 support/app/offers/lib.dx component-sharing packaging

@@ -112,10 +112,10 @@ The command does not follow redirects.
 ## Record a ferry voyage
 
 [Play in a browser](dusk/play.md) or steer between five lanterns with one of two pilots.
-The [simulation](dusk/navigation/voyage.dx) advances at 60 ticks per second and ends after 1,500 ticks.
+The [simulation](navigation/voyage.dx) advances at 60 ticks per second and ends after 1,500 ticks.
 To light a lantern, spend 24 consecutive ticks within seven pixels of it at a speed of at most a quarter pixel per tick.
 A last delivery on tick 1,500 counts.
-Use `dx test app/dusk/navigation` to check the pilots and simulation without the renderer.
+Use `dx test app/navigation` to check the pilots and simulation without the renderer.
 
 Use a [gliding pilot](dusk/wasm.dx) or a [braking pilot](dusk/brake.dx) to record a trip.
 Both implement the same [WIT interface](dusk/wit/lib.wit).
@@ -596,7 +596,7 @@ Start at the application repository root.
 dx deps --workspace . app/outline
 cd app/outline
 dx check --workspace ../.. --target outline
-dx run --workspace ../.. --target outline < ../dusk/navigation/voyage.dx
+dx run --workspace ../.. --target outline < ../navigation/voyage.dx
 ```
 
 The compiler needs the shared workspace to follow the package dependency.

@@ -81,16 +81,22 @@ done
 "$repo/dx" example dusk 'night shift'
 (
   cd 'night shift'
-  for file in app/dusk/{navigation/lib.dx,play.md,wit/lib.wit} host/gpu/web/{asset.dx,dusk.dx,dusk.html,frame.mjs,voyage.mjs} \
+  for file in app/navigation/lib.dx app/dusk/{play.md,wit/lib.wit} host/gpu/web/{asset.dx,dusk.dx,dusk.html,frame.mjs,voyage.mjs} \
       vendor/frame/lib.dx wit/frame/0.1.0/scene.wit; do
     if [[ $file == host/* ]]; then cmp "$repo/$file" "$file"
     else cmp "$repo/support/$file" "$file"
     fi
   done
   [[ ! -e host/gpu/web/frame.test.mjs && ! -e app/change.dx ]] || exit 1
-  "$repo/dx" test app/dusk > discovery
+  # Registry traversal stops at a manifest, so each local library must be discoverable on its own.
+  "$repo/dx" deps --registry --affected app/navigation --print0 . |
+    cmp - <(printf '%s\0' app/dusk app/navigation)
+  "$repo/dx" deps --registry --affected vendor/frame --print0 . |
+    cmp - <(printf '%s\0' app/dusk vendor/frame)
+  "$repo/dx" test > discovery
   grep -Fq 'both pilots reach all five lights' discovery
   grep -Fq 'an invalid extension decision never becomes thrust' discovery
+  grep -Fxq '18 passed, 0 failed, 0 file errors' discovery
   "$repo/dx" deps --workspace . --wit --target glide --check-contract --adapters app/dusk
   "$repo/dx" build --workspace . --module app/dusk/ferry.dx -o ferry.wasm
   (cd app/dusk && "$repo/dx" build --workspace ../.. --target dusk -o ../../scene.wasm)

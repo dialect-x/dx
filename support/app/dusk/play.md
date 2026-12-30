@@ -13,7 +13,7 @@ The page builder reads the three modules and the browser assets in that director
 ```sh
 (
   set -euC
-  dx test --workspace . app/dusk app/dusk/harbor.dx app/dusk/waterfront.dx vendor/frame
+  dx test --workspace . app/navigation app/dusk/harbor.dx app/dusk/waterfront.dx vendor/frame
   mkdir build
   cp host/gpu/web/{dusk.html,frame.mjs,voyage.mjs} build/
   dx build --workspace . --module app/dusk/ferry.dx -o build/ferry.wasm
@@ -39,8 +39,8 @@ Choose **Watch pilot** and steer partway through to take over.
 
 ## Exchange recordings
 
-Generate one recording for each [pilot](navigation/pilot.dx) and play them back with the same [ferry](ferry.dx).
-The [interface](wit/lib.wit) lets the pilots take turns without recompiling either the [recorder](record.dx) or the [simulation](navigation/voyage.dx).
+Generate one recording for each [pilot](../navigation/pilot.dx) and play them back with the same [ferry](ferry.dx).
+The [interface](wit/lib.wit) lets the pilots take turns without recompiling either the [recorder](record.dx) or the [simulation](../navigation/voyage.dx).
 
 ```sh
 (

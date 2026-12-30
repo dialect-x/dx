@@ -478,7 +478,7 @@ describe example 'Copy an installed example into a new directory.' \
 Try dx example extension edit to copy the guest, its tests and the C host into edit.
 Use dx example service relay to copy a local change feed, its clients and tests.
 Use dx example dusk harbor to copy a game, both pilots and the offline browser host.
-In harbor, run dx test app/dusk or follow app/dusk/play.md to play.'
+In harbor, run dx test or follow app/dusk/play.md to play.'
 describe run 'Run a script, build target or Wasm command.' \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.

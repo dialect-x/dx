@@ -129,9 +129,10 @@ With the corresponding installed tools, run these commands outside the checkout.
 ```sh
 dx example dusk harbor
 cd harbor
-dx test app/dusk
+dx test
 ```
 
+Use `dx deps --registry --affected app/navigation .` to see which application needs rebuilding after a pilot change.
 Follow [the play guide](../../support/app/dusk/play.md) in `app/dusk/play.md` inside the copy.
 It builds `build/index.html` from the included sources, browser host and frame library.
 Open that file in a browser with WasmGC to steer the boat, save a voyage or try the two pilots.

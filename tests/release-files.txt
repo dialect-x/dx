@@ -65,11 +65,6 @@ support/app/dusk/bridge.dx
 support/app/dusk/ferry.dx
 support/app/dusk/harbor.dx
 support/app/dusk/lib.dx
-support/app/dusk/navigation/lib.dx
-support/app/dusk/navigation/pilot.dx
-support/app/dusk/navigation/pilot.test.dx
-support/app/dusk/navigation/voyage.dx
-support/app/dusk/navigation/voyage.test.dx
 support/app/dusk/play.md
 support/app/dusk/record.dx
 support/app/dusk/replay.dx
@@ -99,6 +94,11 @@ support/app/market/price.dx
 support/app/market/wasm.dx
 support/app/market/wit-type.dx
 support/app/market/wit/lib.wit
+support/app/navigation/lib.dx
+support/app/navigation/pilot.dx
+support/app/navigation/pilot.test.dx
+support/app/navigation/voyage.dx
+support/app/navigation/voyage.test.dx
 support/app/offers/choose.dx
 support/app/offers/lib.dx
 support/app/offers/wit/lib.wit
