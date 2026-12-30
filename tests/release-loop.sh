@@ -691,11 +691,14 @@ prepare_shared_source() (
   local pin
   mkdir "$work/shared source"
   cd "$work/shared source"
-  mkdir -p registry/tools/kit/share app
+  mkdir -p registry/tools/{kit,basis}/share app
   git init --quiet --template= registry
-  printf '%s\n' '(library "kit" (expose fee))' >registry/tools/kit/lib.dx
-  printf '%s\n' '(export/fn base [] i32/T 37) ; Returns the base fee.' >registry/tools/kit/fee.dx
-  printf '#define EXTRA 5\r\n' >registry/tools/kit/share/value.h
+  printf '%s\n' '(library "basis" (expose amount))' >registry/tools/basis/lib.dx
+  printf '%s\n' '(export/fn base [] i32/T 37) ; Returns the base fee.' >registry/tools/basis/amount.dx
+  printf '%s\n' '#define TAX 2' >registry/tools/basis/share/tax.h
+  printf '%s\n' '(library "kit" (depend prices (path "../basis")) (expose fee))' >registry/tools/kit/lib.dx
+  printf '%s\n' '(import prices/amount)' '(export/fn base [] i32/T (amount/base)) ; Returns the base fee.' >registry/tools/kit/fee.dx
+  printf '%s\r\n' '#include "../../basis/share/tax.h"' '#define EXTRA (TAX + 3)' >registry/tools/kit/share/value.h
   git -C registry add tools
   git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm original
   pin=$(git -C registry rev-parse HEAD)
@@ -721,6 +724,7 @@ check_shared_source() (
   else
     dx deps --json --compare-lock original.lock --candidate first.lock --files app >addition
     grep -Fq '"added":["share/value.h"],"removed":[],"modified":[]' addition
+    grep -Fq '"added":["share/tax.h"],"removed":[],"modified":[]' addition
     expect_status 1 dx deps --compare-lock original.lock --candidate first.lock --min-age 2d \
       --as-of 2026-01-04T00:00:00Z --observations history app >missing 2>reason
     cmp /dev/null missing
@@ -735,7 +739,9 @@ check_shared_source() (
   dx fetch --locked --unpack rates initial app
   cmp registry/tools/kit/share/value.h initial/share/value.h
   old=$(git -C registry rev-parse HEAD)
-  printf '#define EXTRA 6\r\n' >|registry/tools/kit/share/value.h
+  expect "$(printf 'basis %s\nkit %s' "$old" "$old")" dx fetch --locked --unpack-tree rates before-tree app
+  cmp initial/share/value.h before-tree/tools/kit/share/value.h
+  printf '%s\r\n' '#include "../../basis/share/tax.h"' '#define EXTRA (TAX + 4)' >|registry/tools/kit/share/value.h
   git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qam update
   pin=$(git -C registry rev-parse HEAD)
   sed "s/$old/$pin/" app/lib.dx >updated
@@ -753,19 +759,22 @@ check_shared_source() (
   cp app/{lib.dx,dx.lock,fee.test.dx,generate.dx} receiver/
   dx fetch --locked --from snapshots receiver
   dx test receiver/fee.test.dx
-  expect "kit $pin" dx fetch --locked --unpack rates tool receiver
-  cmp unavailable/tools/kit/share/value.h tool/share/value.h
-  printf '#define EXTRA 5\r\n' | cmp - initial/share/value.h
+  expect "$(printf 'basis %s\nkit %s' "$pin" "$pin")" dx fetch --locked --unpack-tree rates after-tree receiver
+  cmp unavailable/tools/kit/share/value.h after-tree/tools/kit/share/value.h
+  cmp unavailable/tools/basis/share/tax.h after-tree/tools/basis/share/tax.h
+  printf '%s\r\n' '#include "../../basis/share/tax.h"' '#define EXTRA (TAX + 3)' | cmp - initial/share/value.h
   cmp receiver/dx.lock next.lock
   dx run receiver/generate.dx >base.h
   printf '#define BASE 37\n' | cmp - base.h
-  if [[ ${1-} == --native ]]; then
+  # The header check needs only a C compiler, including on hosts without the Wasmtime SDK.
+  if [[ ${1-} == --native ]] || command -v "${CC:-cc}" >/dev/null; then
     printf '%s\n' '#include "base.h"' '#include "value.h"' \
       'int main(void) { return (BASE + EXTRA == 43) ? 0 : 1; }' >quote.c
-    "${CC:-cc}" -std=c11 -Iinitial/share quote.c -o before
+    "${CC:-cc}" -std=c11 -Ibefore-tree/tools/kit/share quote.c -o before
     expect_status 1 ./before
-    "${CC:-cc}" -std=c11 -Itool/share quote.c -o quote
+    "${CC:-cc}" -std=c11 -Iafter-tree/tools/kit/share quote.c -o quote
     ./quote
+    echo 'Verified the native caller against both offline package trees'
   fi
   [[ ! -e blocked/calls ]] || exit 1
 )

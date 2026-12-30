@@ -365,6 +365,7 @@ It uses its own files after the transfers have moved.
 The [first directory found](../spec/dependencies.md#restoring-snapshots-without-git) for a snapshot must contain the complete, correct copy.
 If validation fails, replace the damaged copy before trying again.
 Try the [session report](session-report.md) to repeat the transfer with published packages and a streaming application.
+[Build a guest and native host](native-host.md) to use the transferred sources with a C compiler.
 
 ## Check what a lock leaves out
 

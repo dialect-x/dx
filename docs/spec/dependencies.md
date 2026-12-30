@@ -457,6 +457,7 @@ The tree contains only listed files.
 It has no Git metadata, project lock or compiled dependencies.
 A Git edge to another repository or commit still needs a separate resolution.
 Use a [snapshot transfer](#exporting-reviewed-snapshots) to reproduce the complete locked project.
+[Build a guest and native host](../guide/native-host.md) to try both steps with four packages from one pin.
 
 ### Exporting reviewed snapshots
 

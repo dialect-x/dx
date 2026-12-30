@@ -193,12 +193,13 @@ After the upgrade, a proposed update widens one case of a variant without changi
 Check that the [offline review](components.md#previewing-a-clients-wit-dependencies) names the changed type, the generated bindings are stale and the old client rejects the changed component.
 Restore the original pin and run the same binary with the dX provider, keeping the original lock unchanged.
 
-The [shared source check](dependencies.md#reviewing-new-files-at-the-same-commit) pins a package with a C header.
+The [shared source check](dependencies.md#reviewing-new-files-at-the-same-commit) pins a package whose C header includes a header from a sibling library.
 If the installed seed omitted the header, review the new digest at the same commit and require a fresh observation before acceptance.
 A second revision edits only the header.
 With Git blocked, verify the file comparison, test the original dX caller and restore the accepted snapshot in another project.
-Unpack both revisions separately and generate a base fee header from the restored dX library.
-In native mode, check that the same C caller rejects the old total and accepts the new one.
+[Unpack both trees](dependencies.md#unpacking-a-package-with-its-siblings) separately and generate a base fee header from the restored dX library.
+With a C compiler available, check that the same caller rejects the old total and accepts the new one.
+Native mode requires this check.
 
 The [package update example](../guide/package-updates.md) changes a price without changing either package's declarations.
 A saved price assertion must still fail against the proposal.

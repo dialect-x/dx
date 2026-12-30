@@ -565,8 +565,8 @@ Use the same verified sources on each machine.
   Keep imported data and WIT selection explicit and detect a header edit that leaves the dX API unchanged.
 - [Review additions at an unchanged pin](dependencies.md#reviewing-new-files-at-the-same-commit) after verifying all earlier paths and their digest.
   Require a fresh [observation](dependencies.md#checking-the-age-of-git-pins) for the expanded package and preserve the old lock until acceptance.
-- [Unpack a direct dependency](dependencies.md#unpacking-one-dependency) or its sibling packages offline.
-  Preserve paths, fail before publication on an incomplete graph and build a native host and guest from a pinned registry example.
+- [Unpack a direct dependency](dependencies.md#unpacking-one-dependency) or [its sibling packages](dependencies.md#unpacking-a-package-with-its-siblings) offline.
+  Preserve paths, fail before publication on an incomplete graph and [build a native host and guest](../guide/native-host.md) from a pinned registry example.
 - Exercise the [installed upgrade](self-checks.md#release-checks) from v0.30.0, restore in a clean project and verify native builds on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone

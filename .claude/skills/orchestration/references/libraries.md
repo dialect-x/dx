@@ -183,6 +183,9 @@ For an expected guest error, check the diagnostic stream as well as the exit sta
 The [command host](https://github.com/dialect-x/pkg/blob/65fdbf4df8cd5dfc9eaac13bc1f62590cce6a3aa50d0b0f300c2769d20327d28/incubator/tooling/wit-c/native/wit-command.c) returns status one for both a guest error and a trap.
 When a provider returns owned handles in a collection, [fail after allocation](https://github.com/dialect-x/pkg/blob/65fdbf4df8cd5dfc9eaac13bc1f62590cce6a3aa50d0b0f300c2769d20327d28/incubator/tooling/wit-c/tools/test-host.sh) and compare the release counts with a successful call.
 
+When probing a wrong optional handle, make the same destructor accept the probe handle in both runs.
+Require the guest to reject the unexpected value and check that weakening its pattern admits the value without a trap.
+
 Test early owner drops, explicit close errors and teardown after a trap.
 When several child resources can [block an operation on their parent](https://github.com/dialect-x/pkg/blob/5cbdf23a8f80268245ab6230c7eceea9445083ebe112f547a343634ba78a3403/incubator/vendor/sqlite/tools/check.dx.in), test each one alone.
 Retry after closing the children explicitly while retaining their wrappers.

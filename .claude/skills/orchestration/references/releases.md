@@ -107,6 +107,7 @@ Run a supported group with `--native --jobs 2` on both because the runner forwar
 
 On a [final release tag](../../../../docs/spec/self-checks.md#checking-the-final-tag), inspect the verification summary before classifying skipped jobs.
 For reused results, match its run ID to the numbered candidate, check all native jobs on that run and compare both archives against the local package.
+A skipped matrix can appear as one unexpanded job, so count the individual suites on the candidate run.
 When changing the [GitHub check](../../../../.github/checked-candidate.sh), run the [offline fixture](../../../../.github/test-checked-candidate.sh) with the workflow matrix.
 Reject a changed download even when its archive has a valid digest.
 
