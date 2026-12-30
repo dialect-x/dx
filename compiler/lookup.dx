@@ -118,7 +118,7 @@
 
 (fn libraries [(entry text/T) (files (option/T (vector/T InputFile))) (ancestors bool/T :default false)
   (owner (option/T text/T) :default (variant _ None))
-  (candidate (option/T text/T) :default (variant _ None))]
+  (candidate (option/T library-input/Candidate) :default (variant _ None))]
   (result/T (option/T library/Graph) text/T)
   (let/* [
     (dir (path/parent entry))
@@ -144,7 +144,7 @@
       (_ (library-input/load dir "." record :candidate candidate)))))
 
 (struct Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
-  (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T) (candidate (option/T text/T))])
+  (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T) (candidate (option/T library-input/Candidate))])
 
 ; Listings report decoding errors against the stream even when imports have a named entry.
 (fn stream-source [(input Input)] (result/T text/T text/T)
@@ -1553,13 +1553,16 @@
 (fn accepts-import [(entry Input) (owner (option/T text/T))] bool/T
   (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block)) (option/is-none owner)))
 
-; A Markdown fence keeps its normal input stream and receives a separate copy of the proposed lock.
-(fn proposed-input [(entry Input) (owner (option/T text/T))] (result/T Input text/T)
+; Grant five holds a proposal or a Markdown fence with a separate proposed lock.
+(fn proposed-input [(entry Input) (owner (option/T text/T)) (mode text/T)] (result/T Input text/T)
   (if (and (get entry library) (get entry separate) (option/is-some (get entry entry)) (option/is-none owner))
-    (let lock (try/result (library-input/candidate-text (if (get entry block)
-      (cli/read-file-text-at 5 "candidate" :follow false)
-      (compile-host/source (get entry host)))))
-      (variant _ Ok (with entry {candidate (variant _ Some lock)})))
+    (let review (if (text/= mode "--proposal")
+      (try/result (library-input/proposal 5))
+      (let lock (try/result (library-input/candidate-text (if (get entry block)
+        (cli/read-file-text-at 5 "candidate" :follow false)
+        (compile-host/source (get entry host)))))
+        (new library-input/Candidate (variant _ None) (variant _ Some lock))))
+      (variant _ Ok (with entry {candidate (variant _ Some review)})))
     (raise "--candidate requires a named library source check or test")))
 
 ; Listings read the suite directly unless the stream carries a change to its dependencies.
@@ -1617,11 +1620,11 @@
         (match options
           ((:array) true)
           ((:array "--import-buffer" _) (accepts-import entry owner))
-          ((:array "--candidate") (! (get entry block)))
+          ((:array (:or "--candidate" "--proposal")) (! (get entry block)))
           (_ false)))
       (let/* [
         (input (match options
-          ((:array "--candidate") (try/result (proposed-input entry owner)))
+          ((:array (:as (:or "--candidate" "--proposal") mode)) (try/result (proposed-input entry owner mode)))
           (_ entry)))
         (change (match options ((:array _ file) (variant option/T Some file)) (_ (variant _ None))))
         (reply (display-tests (with input {test-label (variant _ Some label)}) owner filter change))]
@@ -1673,11 +1676,10 @@
         (match query ((CheckInputs) true) (_ false)))
       (library-check entry root standard compiler false))
     ; A silent compiler cannot certify a successful check, even for a file without functions.
-    ((:array (:as (:or "--status" "--candidate") mode) root standard)
+    ((:array (:as (:or "--status" "--candidate" "--proposal") mode) root standard)
       :when (and (option/is-some (get entry entry)) (match query ((Check) true) (_ false)))
-      (let request (if (text/= mode "--candidate")
-        (try/result (proposed-input entry owner))
-        entry)
+      (let request (if (text/= mode "--status") entry
+        (try/result (proposed-input entry owner mode)))
         (do
           (try/result (show-diagnostic request (locations root standard false)
             (batch request owner query (array/literal text/T))))
@@ -2204,7 +2206,7 @@
       (option/is-none owner)
       (match names
         ((:array "--stream" _ _ _ "--import-buffer" _) (accepts-import entry owner))
-        ((:array "--stream" _ _ _ "--candidate") (and (get entry library) (option/is-some (get entry entry))))
+        ((:array "--stream" _ _ _ (:or "--candidate" "--proposal")) (and (get entry library) (option/is-some (get entry entry))))
         ((:array "--stream" _ _ _) (if (get entry block) (option/is-some (get entry entry))
           (and (option/is-none (get entry entry)) (! (get entry library)))))
         ((:array "--stream" _ _ _ "--save-library" _ _ _)
@@ -2219,8 +2221,8 @@
         (filter (array/get names 3))
         ; A proposed lock or buffered dependency belongs only to this invocation.
         (reply (match names
-          ((:array _ _ _ _ "--candidate")
-            (result/and-then (proposed-input input owner) (lambda [review]
+          ((:array _ _ _ _ (:as (:or "--candidate" "--proposal") mode))
+            (result/and-then (proposed-input input owner mode) (lambda [review]
               (batch review owner query (array/literal text/T) :test-filter filter))))
           (_ (let change (if (= (array/length names) 6) (variant option/T Some (array/get names 5)) (variant _ None))
             (batch input owner query (array/literal text/T) :test-filter filter :import-file change)))))
@@ -2315,10 +2317,10 @@
     ((TestList) :when (and (get entry block) (option/is-some (get entry entry)) (option/is-none owner)
       (match names
         ((:array (:or "--display-blocks" "--partial-blocks") _ _) true)
-        ((:array "--display-blocks" _ _ "--candidate") (and (get entry library) (get entry separate)))
+        ((:array "--display-blocks" _ _ (:or "--candidate" "--proposal")) (and (get entry library) (get entry separate)))
         (_ false)))
       (let input (if (= (array/length names) 4)
-        (match (proposed-input entry owner)
+        (match (proposed-input entry owner (array/get names 3))
           ((Ok review) review)
           ((Err why) (do (cli/eprintln why) (return (cli/exit 3)))))
         entry)

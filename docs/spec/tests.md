@@ -247,13 +247,17 @@ dx test --jobs 2 --candidate proposed.lock shop/README.md
 ```
 
 Use a file relative to the calling directory or `-` for standard input.
-The runner resolves the current manifest against the proposed snapshots and leaves `dx.lock` untouched.
+A lock file keeps the current manifest.
+In a current checkout, pass a [proposal directory](dependencies.md#keeping-the-current-project-usable) to run or list the tests with a different manifest.
+For example, `dx test --candidate ../proposal shop/quote.test.dx` looks up the imports from the shop using the proposed `lib.dx`.
+Include a `dx.lock` in the proposal exactly when the new manifest has Git pins.
+The runner leaves both accepted files untouched.
 A missing or damaged snapshot fails the request even when a saved result exists.
 Listing and running both skip saved test records.
 The suite can include marked `@example` tests and use the usual filter, seed and case count.
 Use `--workspace DIR` and `--find-library` or `--as-module` as for a [saved caller](commands.md#checking-a-caller-before-accepting-a-lock).
 
-For Markdown the runner snapshots the proposed lock and the page once per request.
+For Markdown the runner snapshots the proposed files and the page once per request.
 Each [Markdown fence](../guide/package-updates.md#see-the-effect-of-one-edit) gets separate declarations and keeps its original path and positions.
 Use `--workspace DIR --find-library` when the README is in a subdirectory of the library.
 Use `--as-module` only for dX files.

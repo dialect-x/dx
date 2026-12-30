@@ -136,6 +136,12 @@ Compare the published generation before and after each rejected import.
 
 ## Paths and grants
 
+For a [manifest proposal](../../../../tests/commands/manifest-review.sh), put different working dependencies at the paths relative to the project and to the proposal.
+Keep the same proposal path, change its dependency twice and repeat the second review with a fresh cache.
+Check the ordinary result after each review.
+A local-only graph must omit `dx.lock`.
+Run [the Git cases](../../../../tests/commands/git-libraries.sh) too so a missing proposed lock cannot fall back to the live one.
+
 When resolving a parent link for [saved tests](../../../../tests/commands/test-filter.sh), switch the link between suites with equal file sizes, timestamps and imports.
 Change one name and the outcome of a shared test, then compare both the listing and assertion report under the original label.
 Run `node tests/local-compiler.mjs --compiler FILE.wasm --explicit` to catch extra workers when a batch includes a link to the compiler directory.

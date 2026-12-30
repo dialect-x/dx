@@ -149,7 +149,7 @@ test_request() {
         unsaved=page
         input_page=1
       fi
-      readable_candidate "$test_candidate" || exit 1
+      readable_candidate "$test_candidate" --proposal || exit 1
     fi
   elif (( resident )); then
     [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage
@@ -359,7 +359,11 @@ test_change_layout() {
     workspace_entry --saved-test "$label: " || { echo "Cannot read entry: $label" >&2; exit 1; }
     [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
     change=(--candidate)
-    if [[ $test_candidate != - ]]; then exec <"$test_candidate" || exit 1; fi
+    if [[ $test_candidate != - && -d $test_candidate ]]; then
+      change=(--proposal)
+      exec </dev/null
+    elif [[ $test_candidate != - ]]; then exec <"$test_candidate" || exit 1
+    fi
   fi
   workspace=$dir
 }
@@ -387,7 +391,11 @@ run_input_snapshot() (
   mkdir -- "$work/stream" || exit 1
   # Keep exactly the suite the compiler sees for failure locations, even if it changes during execution.
   if [[ $suite_snapshot == suite ]]; then cat <"$entry" >"$work/stream/suite" || exit 1; fi
-  cat >"$work/stream/input" || exit 1
+  if [[ ${change[0]-} == --proposal ]]; then
+    stage_proposal "$test_candidate" "$work/stream" || exit 1
+  else
+    cat >"$work/stream/input" || exit 1
+  fi
   local snapshot=$work/stream/$suite_snapshot
   # Markdown fences already have their own scope and padded source coordinates.
   if [[ $label != *.[mM][dD] ]] && ! file_excludes '@example' "$snapshot"; then
@@ -835,7 +843,12 @@ list_input() {
     fi
   fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
-  "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
+  local -a grants=(--dir "$root::." --dir "$repo/std::std")
+  if [[ ${change[0]-} == --proposal ]]; then
+    mkdir "$work/proposal" && stage_proposal "$test_candidate" "$work/proposal" || exit 1
+    grants+=(--dir "$work/proposal::proposal")
+  fi
+  "${plain_compiler[@]}" "${grants[@]}" "$compiler" --std-preopen \
     ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" \
     ${change[@]+"${change[@]}"} 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi
@@ -943,7 +956,9 @@ list_test_file() (
   page_entry || exit 2
   if [[ -n $page_lock ]]; then
     grant=(--dir "$page_lock::stream")
-    change=(--candidate)
+    if [[ -f $page_lock/lib.dx ]]; then change=(--proposal)
+    else change=(--candidate)
+    fi
   fi
   read_page --examples >"$work/$2.blocks" || exit $?
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} "$test_compiler" --std-preopen \
@@ -1160,7 +1175,9 @@ page_request() (
     page_lock=$work/proposal
     mkdir -- "$page_lock" || exit 1
     cat <"$entry" >"$page_input" || exit 1
-    cat >"$page_lock/candidate" || exit 1
+    if [[ ${change[0]-} == --proposal ]]; then stage_proposal "$test_candidate" "$page_lock" || exit 1
+    else cat >"$page_lock/candidate" || exit 1
+    fi
   elif (( input_page )); then
     page_input=$work/document
     cat >"$page_input" || exit 1
@@ -1335,8 +1352,13 @@ prepare_input_fence() {
   source+=(--test-block)
   mkdir -- "$work/stream" && cp -- "$2" "$work/stream/input" || return 2
   if [[ -n $page_lock ]]; then
-    cp -- "$page_lock/candidate" "$work/stream/candidate" || return 2
-    change=(--candidate)
+    if [[ -f $page_lock/lib.dx ]]; then
+      stage_proposal "$page_lock" "$work/stream" || return 2
+      change=(--proposal)
+    else
+      cp -- "$page_lock/candidate" "$work/stream/candidate" || return 2
+      change=(--candidate)
+    fi
   fi
   prepare_stream_suite "$dir" ${change[@]+"${change[@]}"} || status=$?
   if [[ $status == 1 && -s $work/log ]]; then

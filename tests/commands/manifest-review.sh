@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -eu -o pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$repo/tests/commands/git-fixture.sh"
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx manifest review XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+mkdir -p "$work/project"/{a/{app,bridge},b/{proposal,bridge}}
+cd "$work/project"
+proposal=b/proposal
+suite=a/app/price.test.dx
+mkdir a/app/notes
+page=a/app/notes/prices.md
+
+# Both plausible base directories have working libraries with different prices.
+price() {
+  printf '(library "%s" (expose quote))\n' "$2" > "$1/lib.dx"
+  printf '(export/fn amount [] i32/T %s) ; Returns the price.\n' "$3" > "$1/quote.dx"
+}
+price a original 1
+price b replacement 4
+price b/bridge decoy 3
+printf '(library "bridge" (expose quote) (depend fees (path "../../a")))\n' > a/bridge/lib.dx
+cat > a/bridge/quote.dx <<'DX'
+(import fees/quote :as base)
+(export/fn amount [] i32/T (+ 10 (base/amount))) ; Adds ten to the original price.
+(export/fn delivery [] i32/T 2) ; Returns the delivery fee.
+DX
+printf '(library "shop" (depend fees (path "../../a")))\n' > a/app/lib.dx
+cp a/app/lib.dx ../accepted
+cat > "$suite" <<'DX'
+(import fees/quote)
+(test "original" (= (quote/amount) 1))
+(test "first" (= (quote/amount) 4))
+(test "second" (= (quote/amount) 11))
+DX
+cat > "$page" <<'DOC'
+```dx
+(import fees/quote)
+(test "delivery" (= (quote/delivery) 2))
+```
+
+```dx
+(import fees/quote)
+(test "total" (= (+ (quote/amount) (quote/delivery)) 13))
+```
+DOC
+printf '(import fees/quote)\n(fn total [] i32/T (+ (quote/amount) (quote/delivery)))\n' > a/app/total.dx
+
+# Reuse one proposal path and repeat the second review with a fresh cache.
+expect_price() {
+  check 0 test --workspace . --filter "$1" "${@:2}" "$suite"
+  grep -Fq "$suite · $1" ../out
+  grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
+}
+expect_price original
+printf '(library "shop" (depend fees (path "../../b/../b")))\n' > "$proposal/lib.dx"
+expect_price first --candidate "$proposal"
+printf '(library "shop" (depend fees (path "../bridge")))\n' > "$proposal/lib.dx"
+expect_price second --candidate "$proposal"
+expect_price original
+(
+  export DX_CACHE_DIR="$work/other-cache"
+  expect_price second --candidate "$proposal"
+  expect_price original
+)
+check 0 test --workspace . --list --filter second --candidate "$proposal" "$suite"
+grep -Fxq "$suite:4:16 second" ../out
+check 1 check --workspace . a/app/total.dx
+grep -Fq delivery ../err
+check 0 check --workspace . --candidate "$proposal" a/app/total.dx
+check 1 check --workspace . a/app/total.dx
+grep -Fq delivery ../err
+
+# The nearest library owns both fences and each worker receives the same proposed files.
+check 0 test --workspace . --find-library --list --candidate "$proposal" "$page"
+grep -Fq "$page:3:" ../out
+grep -Fq "$page:8:" ../out
+check 0 test --workspace . --find-library --jobs 2 --candidate "$proposal" "$page"
+grep -Fxq '2 passed, 0 failed, 0 file errors' ../out
+check 1 test --workspace . --find-library "$page"
+grep -Fq delivery ../err
+
+# An empty lock is stale when there are no Git requests.
+printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' > "$proposal/dx.lock"
+check 1 test --workspace . --candidate "$proposal" "$suite"
+grep -Fq 'remove stale dx.lock' ../err
+cmp a/app/lib.dx ../accepted
+[[ ! -e a/app/dx.lock ]]

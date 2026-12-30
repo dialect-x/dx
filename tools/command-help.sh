@@ -500,6 +500,7 @@ describe check 'Check types and diagnostics.' "$source_note" \
 'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
 Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.
 Use --candidate LOCK FILE.dx to check a caller offline against a proposed lock without installing it.
+Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
 Use - for LOCK to read the proposal from stdin.
 Use --find-library to check nested entries in the closest library within the workspace.
 Use --as-module to check a named .dx file under its import name in that library.
@@ -537,6 +538,7 @@ Use --stdin-file FILE.dx or --stdin-file FILE.md to resolve imports as if the bu
 A dX buffer includes marked @example tests alongside ordinary tests.
 Use --stdin-import MODULE.dx SUITE.dx to run or list a saved suite with one revised dependency.
 Use --candidate LOCK SUITE.dx or --candidate LOCK FILE.md to run or list one saved library file before accepting a proposed lock.
+Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
 Use - for a proposed lock on stdin.
 Markdown tests keep their original line numbers and run without changing the saved page.
 Use --stdio FILE.dx to send test, list or results on separate lines and read one JSON reply per request.

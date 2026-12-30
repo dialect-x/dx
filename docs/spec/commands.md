@@ -169,7 +169,14 @@ Put `--workspace` and any `--find-library` or `--as-module` option before `--can
 The normal directory grants still apply.
 A loose file or the library declaration itself cannot serve as the caller.
 
-The checker resolves the current manifest against the proposed snapshots and reports errors at the caller's usual source locations.
+In a current checkout, use `dx check --candidate ../proposal client/main.dx` to check the same caller against a [separate manifest](dependencies.md#keeping-the-current-project-usable).
+The proposal directory supplies `lib.dx` and, for Git dependencies, `dx.lock`.
+For a project without Git dependencies, leave the lock absent.
+The command uses the selected library's original location for relative paths and the verified package cache.
+A missing proposed lock never selects the project's lock.
+
+A lock file alone selects the current manifest.
+The checker reports errors at the caller's usual source locations.
 It does a fresh check without reading or saving a successful check record.
 It leaves the project lock untouched, even when the lock is absent.
 A missing or stale proposal fails the check even when an ordinary check succeeds.

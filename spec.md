@@ -218,7 +218,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.33.0 milestone](docs/spec/milestones.md#v0330-release-milestone) keeps the accepted project usable during a package review.
 Compare a [proposed root declaration](docs/spec/dependencies.md#keeping-the-current-project-usable) with `dx fetch --plan --candidate DIR` before approving its Git requests.
 After review, use `dx fetch --print-lock --candidate DIR` to resolve that manifest at the project root and write the output to a new `DIR/dx.lock`.
-Next, check callers and run the saved suites with the proposed manifest and lock together.
+Pass the [directory](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) to `dx check --candidate DIR main.dx` and [run the saved suites](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate DIR README.md`.
+A local-only proposal omits the lock and a Git proposal must supply its own.
+Next, compare the proposed files and public declarations, check the age of changed pins and inspect the proposed library help.
 
 The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.

@@ -46,6 +46,18 @@
   (result/map-error (cli/read-file-text-at grant "lib.dx" :follow false)
     (lambda [why] (text/format "candidate lib.dx: " (read-error why)))))
 
+; Represents a one-shot review, including a manifest that removes the last Git pin.
+(export/struct Candidate [(manifest (option/T text/T)) (lock (option/T text/T))])
+
+; Reads only the staged files and leaves an absent proposal lock absent for graph validation.
+(export/fn proposal [(grant i32/T)] (result/T Candidate text/T)
+  (let/* [
+    (manifest (try/result (candidate-manifest grant)))
+    (lock (match (cli/read-file-text-at grant "dx.lock" :follow false)
+      ((Err (Io 44)) (variant option/T None))
+      ((:as _ input) (variant _ Some (try/result (candidate-text input))))))]
+    (variant _ Ok (new Candidate (variant _ Some manifest) lock))))
+
 ; Substitutes only the selected project's declaration and keeps all other reads in its workspace.
 (export/fn manifest-reader [(dir text/T) (manifest (option/T text/T)) (load source/Loader)] source/Loader
   (match manifest
@@ -55,15 +67,16 @@
         (lambda [path] (if (text/= path file) (variant _ Ok data) (apply load path)))))))
 
 ; Records discovery inputs even when a sibling lib.dx contains ordinary source.
-; A one-shot review supplies the proposed lock and never records it as a project input.
+; A review supplies its own lock state and never records it as a project input.
 (export/fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))
   (manifest (option/T text/T) :default (variant _ None))
-  (candidate (option/T text/T) :default (variant _ None))] (result/T (option/T library/Graph) text/T)
+  (candidate (option/T Candidate) :default (variant _ None))] (result/T (option/T library/Graph) text/T)
   (let/* [
-    (load (manifest-reader dir manifest read))
+    (proposed (option/and-then candidate (lambda [item] (get item manifest))))
+    (load (manifest-reader dir (option/or-else proposed (lambda [] manifest)) read))
     (file (path/resolve dir "dx.lock"))
     (input (match candidate
-      ((Some _) candidate)
+      ((Some item) (get item lock))
       (_ (let current (try/result (lockfile file)) (do (apply record file current) current)))))]
     (library/discover-root dir (lambda [(path text/T)] (result/T text/T text/T)
       (let data (try/result (apply load path))
@@ -78,7 +91,7 @@
 ; Finds the closest library declaration without reading above the workspace preopen.
 ; Records missing candidates and ordinary modules as discovery inputs.
 (export/fn discover [(dir text/T) (record (-> text/T (option/T text/T) unit/T))
-  (candidate (option/T text/T) :default (variant _ None))]
+  (candidate (option/T Candidate) :default (variant _ None))]
   (result/T (option/T library/Graph) text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))

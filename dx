@@ -361,8 +361,26 @@ if [[ $mode == locate || $mode == size ]]; then
     set -- "$reader" "$@"
   fi
 fi
+# Check the two inputs before opening a compiler or reading a pipe.
+readable_manifest() {
+  [[ -f $1/lib.dx && ! -L $1/lib.dx && -r $1/lib.dx ]] && return 0
+  echo 'Expected a readable lib.dx in the --candidate directory.' >&2
+  return 1
+}
+# Copy only the two reviewed files into an existing private grant.
+stage_proposal() {
+  readable_manifest "$1" && cat <"$1/lib.dx" >"$2/lib.dx" || return 1
+  if [[ -e $1/dx.lock || -L $1/dx.lock ]]; then
+    if [[ ! -f $1/dx.lock || -L $1/dx.lock || ! -r $1/dx.lock ]]; then
+      echo 'Expected a readable dx.lock in the --candidate directory.' >&2
+      return 1
+    fi
+    cat <"$1/dx.lock" >"$2/dx.lock" || return 1
+  fi
+}
 # Validate the explicit input before selecting a host or opening stdin.
 readable_candidate() {
+  if [[ ${2-} == --proposal && $1 != - && -d $1 ]]; then readable_manifest "$1"; return; fi
   [[ $1 == - || ( -f $1 && -r $1 ) ]] && return 0
   echo 'Expected a readable --candidate file or - for stdin.' >&2
   return 1
@@ -2423,10 +2441,7 @@ dependencies() {
     shift 2
   fi
   if [[ -n $candidate && ( $query == fetch-plan || $query == fetch-print-lock ) ]]; then
-    if [[ ! -f $candidate/lib.dx || -L $candidate/lib.dx || ! -r $candidate/lib.dx ]]; then
-      echo 'Expected a readable lib.dx in the --candidate directory.' >&2
-      exit 1
-    fi
+    readable_manifest "$candidate" || exit 1
   elif [[ -n $candidate ]] && ! readable_candidate "$candidate"; then
     [[ -z $dx_help_reader ]] || exit 2
     exit 1
@@ -2834,7 +2849,7 @@ check_candidate=
 if [[ $mode == check && ${1-} == --candidate ]]; then
   [[ $# == 3 && -n $2 && ( $2 != -* || $2 == - ) && -n $3 && $3 != -* ]] || { usage; exit 2; }
   check_candidate=$2
-  readable_candidate "$check_candidate" || exit 1
+  readable_candidate "$check_candidate" --proposal || exit 1
   if [[ $standalone != /* ]]; then standalone=$PWD/$standalone; fi
   shift 2
 fi
@@ -3295,9 +3310,17 @@ check_file() (
   if [[ -n $check_candidate ]]; then
     local reply
     [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
-    if [[ $check_candidate != - ]]; then exec < "$check_candidate" || exit 1; fi
-    reply=$("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen \
-      "${source[@]}" check -- --candidate "$dir" "$repo") || exit 1
+    local selection=--candidate
+    local -a grants=(--dir "$dir::." --dir "$repo/std::std")
+    if [[ $check_candidate != - && -d $check_candidate ]]; then
+      if [[ -z $work ]]; then stream_work || exit 1; fi
+      mkdir "$work/proposal" && stage_proposal "$check_candidate" "$work/proposal" || exit 1
+      grants+=(--dir "$work/proposal::proposal")
+      selection=--proposal
+    elif [[ $check_candidate != - ]]; then exec < "$check_candidate" || exit 1
+    fi
+    reply=$("${plain_compiler[@]}" "${grants[@]}" "$session_image" --std-preopen \
+      "${source[@]}" check -- "$selection" "$dir" "$repo") || exit 1
     [[ $reply == ok ]] || exit 2
     exit 0
   fi

@@ -376,6 +376,29 @@ PY
   grep -Fq '(text/= (api/message) "pinned 🙂")' ../err
   cp ../out ../page-out
   cp ../err ../page-error
+  # The accepted lock must never fill in for a missing lock in the proposal.
+  local proposal="../next graph-$format"
+  mkdir "$proposal"
+  cp lib.dx "$proposal/lib.dx"
+  plan "$first"
+  reject 'missing dx.lock' check --candidate "$proposal" "$entry"
+  ln -s "../second-$format" "$proposal/dx.lock"
+  reject 'Expected a readable dx.lock' test --list --candidate "$proposal" "$page"
+  rm "$proposal/dx.lock"
+  cp "../second-$format" "$proposal/dx.lock"
+  check 0 check --candidate "$proposal" "$entry"
+  check 0 test --list --candidate "$proposal" "$page"
+  cmp ../proposed-list ../out
+  check 1 test --jobs 2 --candidate "$proposal" "$page"
+  cmp ../page-out ../out
+  cmp ../page-error ../err
+  check 1 test --candidate "$proposal" app.test.dx
+  cmp ../proposed-out ../out
+  cmp ../proposed-failure ../err
+  check 0 test app.test.dx
+  check 0 test "$page"
+  cmp dx.lock ../original
+  cp "$proposal/lib.dx" lib.dx
   reject 'candidate lock' test --list --candidate "../candidate-$format" "$page"
   cmp /dev/null ../out
   reject 'stale Git dependency' check "$entry"
