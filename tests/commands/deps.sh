@@ -695,6 +695,32 @@ expect_stdout one
 invoke 0 build "${compiler[@]}" ./ -o project.wasm
 parity first.dx
 cmp project.wasm "$output"
+# A command in the library root needs the same output checks as a nested target.
+cp lib.dx "$checks/original.dx"
+ln lib.dx manifest-link
+ln -s . self
+invoke 2 build "${compiler[@]}" . -o lib.dx
+expect_text "$stderr" 'Invalid output path: lib.dx'
+invoke 2 build "${named[@]}" -o manifest-link
+expect_text "$stderr" 'Invalid output path: manifest-link'
+invoke 2 build "${compiler[@]}" first.dx -o self/dx.lock
+expect_text "$stderr" 'Invalid output path: self/dx.lock'
+test ! -e dx.lock
+invoke 2 build "${compiler[@]}" --stdin-file first.dx -o self/lib.dx
+expect_text "$stderr" 'Invalid output path: self/lib.dx'
+printf '%s\n' stale >dx.lock
+ln dx.lock lock-link
+invoke 2 build "${compiler[@]}" . -o lock-link
+expect_text "$stderr" 'Invalid output path: lock-link'
+test dx.lock -ef lock-link
+printf '%s\n' stale | cmp - dx.lock
+rm dx.lock lock-link
+cmp lib.dx "$checks/original.dx"
+cmp manifest-link lib.dx
+# The same basename in a different directory is outside the library.
+invoke 0 build "${compiler[@]}" . -o "$checks/dx.lock"
+cmp "$checks/dx.lock" "$output"
+rm self manifest-link
 invoke 0 run "${named[@]}"
 expect_stdout one
 greeting two >first.dx

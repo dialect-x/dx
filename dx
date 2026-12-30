@@ -3500,6 +3500,14 @@ check_file() (
   fi
   exit 2
 )
+# Reserve the library's metadata even when the lockfile has yet to be created.
+reserved_library_path() {
+  local path=$1 dir=${DX_TARGET_LIBRARY:-${entry%/*}}
+  [[ $entry != - && -f $dir/lib.dx ]] || return 1
+  if [[ $path != /* ]]; then path=$PWD/$path; fi
+  [[ $path -ef $dir/lib.dx || $path -ef $dir/dx.lock ||
+     ( ${path##*/} == dx.lock && ${path%/*}/ -ef $dir ) ]]
+}
 # Select a compiler and both import roots before consuming a source stream.
 prepare_stdin() {
   local snapshot requested=$workspace
@@ -3526,6 +3534,10 @@ prepare_stdin() {
     requested=$dir
     if [[ $mode == build && -n $output ]]; then
       local parent=. path
+      if reserved_library_path "$output"; then
+        echo "Invalid output path: $output" >&2
+        exit 2
+      fi
       if [[ $output == */* ]]; then parent=${output%/*}/; fi
       # Check both proposed and saved inputs, including names that do not exist yet.
       for path in "$entry" ${buffer_import:+"${dir%/}/$buffer_import"}; do
@@ -3783,10 +3795,7 @@ case $mode in
     elif [[ $entry -ef $output || -d $output || $protected_seed -ef $output || $standalone -ef $output ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
-    elif [[ -n ${DX_TARGET_LIBRARY-} ]] &&
-         { [[ $output -ef $DX_TARGET_LIBRARY/lib.dx || $output -ef $DX_TARGET_LIBRARY/dx.lock ]] ||
-           [[ ${output##*/} == dx.lock && ${output%/*}/ -ef $DX_TARGET_LIBRARY ]] ||
-           [[ $output == dx.lock && . -ef $DX_TARGET_LIBRARY ]]; }; then
+    elif (( ! stdio )) && reserved_library_path "$output"; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi ;;
@@ -4196,13 +4205,7 @@ run_file() {
 }
 # The library publisher sees a private Wasm output while the linker writes the executable.
 native_destination() {
-  local path=$1 dir=${DX_TARGET_LIBRARY:-${entry%/*}}
-  if [[ $path != /* ]]; then path=$PWD/$path; fi
-  [[ ! -L $path ]] && check_destination "$path" || return 1
-  if [[ $entry != - && -f $dir/lib.dx ]]; then
-    [[ ! $path -ef $dir/lib.dx && ! $path -ef $dir/dx.lock &&
-       ( ${path##*/} != dx.lock || ! ${path%/*} -ef $dir ) ]] || return 1
-  fi
+  [[ ! -L $1 ]] && check_destination "$1" && ! reserved_library_path "$1"
 }
 # Bind portable library runs to the compiler bytes, entry and both directory grants.
 library_run_key() {
@@ -4386,7 +4389,8 @@ fi
 replace_core() {
   local source=$1 destination=$2
   if [[ -L $destination || ( -e $destination && ( ! -f $destination || ! -w $destination ||
-        $entry -ef $destination || $protected_seed -ef $destination || $standalone -ef $destination ) ) ]]; then
+        $entry -ef $destination || $protected_seed -ef $destination || $standalone -ef $destination ) ) ]] ||
+      reserved_library_path "$destination"; then
     echo "Invalid output path: $output" >&2
     exit 2
   fi
