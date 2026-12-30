@@ -1,0 +1,7 @@
+package wasi:cli@0.2.6;
+
+/// Declares the WASI command entry point.
+interface run {
+  /// Returns success or failure.
+  run: func() -> result;
+}

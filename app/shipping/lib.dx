@@ -1,0 +1,4 @@
+; Offers a choice of shipping services through a generated interface.
+(library "shipping"
+  (target carrier (component "adapter.dx")
+    (world "example:shipping/carrier@1.0.0")))

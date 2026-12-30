@@ -1,0 +1,6 @@
+; Checks service fees and typed errors against a shipping provider.
+(library "checkout"
+  (depend shipping (path "../shipping"))
+  (wit (depend shipping))
+  (target report (component "adapter.dx")
+    (world "example:checkout/report@1.0.0" (depend (path "cli")))))

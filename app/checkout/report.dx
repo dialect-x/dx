@@ -30,3 +30,7 @@
         (_ false))
       (i64/= (amount (variant _ case-priority) 2 large) (i64/literal "8589935302"))
       (i64/= (amount (variant _ case-pickup) 1 large) large))))
+
+; Returns the result of the same checks as a WASI command.
+(export/fn run--run [] (result/T unit/T unit/T)
+  (if (root--exercise) (variant _ Ok ()) (variant _ Err ())))

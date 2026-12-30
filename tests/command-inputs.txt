@@ -3,6 +3,13 @@ app/batch-plan.dx batch-plan
 app/batch-plan.test.dx batch-plan
 app/check-config.dx codec json-directory
 app/check-directory.dx json-directory
+app/checkout/adapter.dx component-choices packaging
+app/checkout/cli/run.wit component-choices packaging
+app/checkout/incoming.dx component-choices packaging
+app/checkout/lib.dx component-choices packaging
+app/checkout/report.dx component-choices packaging
+app/checkout/wit-type.dx component-choices packaging
+app/checkout/wit/lib.wit component-choices packaging
 app/checksum.dx compression
 app/csv-columns.dx formats packaging
 app/csv-json.dx csv-json packaging
@@ -81,6 +88,13 @@ app/shared/input.dx formats csv-json locate size json-directory packaging
 app/shared/json-file.dx json-directory formats
 app/shared/json-input.dx formats csv-json locate size json-directory packaging
 app/shared/json-update.dx json-directory formats
+app/shipping/adapter.dx component-choices packaging
+app/shipping/lib.dx component-choices packaging
+app/shipping/native/provider.c component-choices packaging
+app/shipping/other.wat component-choices packaging
+app/shipping/wasm.dx component-choices packaging
+app/shipping/wit-type.dx component-choices packaging
+app/shipping/wit/lib.wit component-choices packaging
 app/time.dx clock
 app/uuid.dx codec
 app/viewer/adapter.dx component-contract packaging
@@ -189,9 +203,6 @@ tests/comment.test.dx guide-examples
 tests/component-string.c component-string
 tests/dx-test.mjs dx-test
 tests/fixtures/bound-method.dx packed-view
-tests/fixtures/choice-exchange/checkout.dx component-choices
-tests/fixtures/choice-exchange/other.wat component-choices
-tests/fixtures/choice-exchange/shipping.dx component-choices
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values
@@ -323,8 +334,8 @@ tests/stdio-session.sh checkout-build checkout-check checkout-session compile-se
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
-tools/example.sh offline-help packaging extension component-contract component-records
-tools/examples.txt offline-help packaging extension component-contract component-records
+tools/example.sh offline-help packaging extension component-contract component-records component-choices
+tools/examples.txt offline-help packaging extension component-contract component-records component-choices
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
 tools/migrate-exports.dx packed-view

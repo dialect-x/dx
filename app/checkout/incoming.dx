@@ -1,0 +1,20 @@
+; @module
+; Declares imports for `example:checkout/report@1.0.0`.
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+
+; Imports `example:shipping/rate@1.0.0#estimate`.
+(export/import/fn raw--rate--estimate "example:shipping/rate@1.0.0" "estimate" [i32/T i32/T i64/T i32/T] unit/T)
+
+; Calls `example:shipping/rate@1.0.0#estimate` with typed values.
+(export/fn rate--estimate [(argument-0 wit-types/record--parcel)] (result/T i64/T wit-types/variant--problem)
+  (let/* [
+    (area (wit-types/acquire-area 24))
+    (address (+ area 0))]
+    (do
+      (raw--rate--estimate (wit-types/ordinal--service (get argument-0 via)) (get argument-0 pieces) (get argument-0 cents) address)
+      (wit-types/release-area area 24)
+      (match (memory/load-byte wit-types/abi-memory :offset 0 address) (0 (variant (result/T i64/T wit-types/variant--problem) Ok (memory/load-i64 wit-types/abi-memory :offset 8 address))) (1 (variant (result/T i64/T wit-types/variant--problem) Err (match (memory/load-byte wit-types/abi-memory :offset 8 address) (0 (variant wit-types/variant--problem case-empty)) (1 (variant wit-types/variant--problem case-count (memory/load-i32 wit-types/abi-memory :offset 16 address))) (2 (variant wit-types/variant--problem case-price (memory/load-i64 wit-types/abi-memory :offset 16 address))) (_ (trap))))) (_ (trap))))))

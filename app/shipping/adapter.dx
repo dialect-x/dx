@@ -1,0 +1,61 @@
+; @module
+; Adapts exports for `example:shipping/carrier@1.0.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import wasm :as wit-implementation)
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+
+; Adapts the WIT export `example:shipping/rate@1.0.0#estimate`.
+(fn rate--estimate [(argument-0-0 i32/T) (argument-0-1 i32/T) (argument-0-2 i64/T)] i32/T
+  (do
+    (wit-result-ready)
+    (let value (as (result/T i64/T wit-types/variant--problem) (wit-implementation/rate--estimate (new wit-types/record--parcel (wit-types/of-ordinal--service argument-0-0) argument-0-1 argument-0-2)))
+      (do
+        (wit-result-ready)
+        (match value
+          ((Ok case-value)
+            (do
+              (memory/store-byte wit-types/abi-memory 0 0)
+              (memory/store-i64 wit-types/abi-memory 8 case-value)))
+          ((Err case-value)
+            (do
+              (memory/store-byte wit-types/abi-memory 0 1)
+              (match case-value
+                ((case-empty)
+                  (do
+                    (memory/store-byte wit-types/abi-memory 8 0)))
+                ((case-count case-value)
+                  (do
+                    (memory/store-byte wit-types/abi-memory 8 1)
+                    (memory/store-i32 wit-types/abi-memory 16 case-value)))
+                ((case-price case-value)
+                  (do
+                    (memory/store-byte wit-types/abi-memory 8 2)
+                    (memory/store-i64 wit-types/abi-memory 16 case-value)))))))
+        (global/set wit-result-owner 1)
+        0))))
+; Exports `example:shipping/rate@1.0.0#estimate` through the canonical ABI.
+(export "example:shipping/rate@1.0.0#estimate" rate--estimate)
+
+(fn wit-post--rate--estimate [(pointer i32/T)] unit/T
+  (wit-result-post pointer 1))
+; Releases the result of `example:shipping/rate@1.0.0#estimate` after the caller has read it.
+(export/values "cabi_post_example:shipping/rate@1.0.0#estimate" wit-post--rate--estimate)
+
+; Exports the memory that holds canonical values.
+(export "memory" (memory wit-types/abi-memory))
+
+(global (mut wit-result-owner) i32/T 0)
+
+(fn wit-result-ready [] unit/T
+  (if (= (global/get wit-result-owner) 0) () (trap)))
+
+(fn wit-result-post [(pointer i32/T) (owner i32/T)] unit/T
+  (if (and (= pointer 0) (= (global/get wit-result-owner) owner))
+    (global/set wit-result-owner 0)
+    (trap)))

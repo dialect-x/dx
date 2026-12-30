@@ -1,0 +1,26 @@
+; @module
+; Adapts exports for `example:checkout/report@1.0.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import report :as wit-implementation)
+
+(import std/option)
+(import std/result)
+
+(import wit-type :as wit-types)
+
+; Adapts the WIT export `exercise`.
+(fn root--exercise [] bool/T
+  (as bool/T (wit-implementation/root--exercise)))
+; Exports `exercise` through the canonical ABI.
+(export "exercise" root--exercise)
+
+; Adapts the WIT export `wasi:cli/run@0.2.6#run`.
+(fn run--run [] i32/T
+  (match (as (result/T unit/T unit/T) (wit-implementation/run--run)) ((Ok case-value) 0) ((Err case-value) 1)))
+; Exports `wasi:cli/run@0.2.6#run` through the canonical ABI.
+(export "wasi:cli/run@0.2.6#run" run--run)
+
+; Exports the memory that holds canonical values.
+(export "memory" (memory wit-types/abi-memory))

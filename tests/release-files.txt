@@ -1,5 +1,12 @@
 AUTHORS.md
 LICENSE
+app/checkout/adapter.dx
+app/checkout/cli/run.wit
+app/checkout/incoming.dx
+app/checkout/lib.dx
+app/checkout/report.dx
+app/checkout/wit-type.dx
+app/checkout/wit/lib.wit
 app/csv-columns.dx
 app/csv-json.dx
 app/distance/adapter.dx
@@ -32,6 +39,13 @@ app/shapes/wit/lib.wit
 app/shared/csv-input.dx
 app/shared/input.dx
 app/shared/json-input.dx
+app/shipping/adapter.dx
+app/shipping/lib.dx
+app/shipping/native/provider.c
+app/shipping/other.wat
+app/shipping/wasm.dx
+app/shipping/wit-type.dx
+app/shipping/wit/lib.wit
 app/viewer/adapter.dx
 app/viewer/incoming.dx
 app/viewer/lib.dx

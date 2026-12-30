@@ -387,7 +387,7 @@ Run `bash tests/commands/component-records.sh "$PWD/dx" --rust` to include the R
 
 ### Generating enums and variants
 
-On the development checkout, declare a public `enum` in [`wasm.dx`](../../tests/fixtures/choice-exchange/shipping.dx) for a choice that crosses the component boundary.
+On the development checkout, declare a public `enum` in [`wasm.dx`](../../app/shipping/wasm.dx) for a choice that crosses the component boundary.
 Give each constructor the same `case-NAME` spelling that a [WIT client](#sharing-nominal-types-between-adapters) uses.
 The WIT case keeps the part after `case-`.
 
@@ -426,8 +426,9 @@ A native dX module exposed through `lib.dx` can still use its own names, methods
 Case order assigns the numeric values exchanged by the two components.
 After a change, run `--write-contract` before `--write-adapters wasm`.
 The provider uses aliases of the original declarations and needs no derived traits.
-The [client](../../tests/fixtures/choice-exchange/checkout.dx) gets its own bindings from WIT.
-The [exchange check](../../tests/commands/component-choices.sh) calls both dX and [WebAssembly text](../../tests/fixtures/choice-exchange/other.wat) implementations and rejects a provider with two cases reversed.
+The [client](../../app/checkout/report.dx) gets its own bindings from WIT.
+Use `dx example shipping demo` to [run the same client with a native C provider](../guide/typed-errors.md#serve-the-same-client-from-c).
+The [exchange check](../../tests/commands/component-choices.sh) calls both dX and [WebAssembly text](../../app/shipping/other.wat) implementations and rejects a provider with two cases reversed.
 
 ## Generating all adapter modules
 

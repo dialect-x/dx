@@ -541,7 +541,7 @@ The [release example](../../releases/v0.29.0.md) links one client twice and dete
 - Generate documented WIT enums and variants from public declarations in `wasm.dx`.
   Preserve case order and payloads, reject private types and generate independent bindings for a client.
 - Exchange the same requests with dX, WebAssembly and native C providers.
-  Generate C bindings from the shared contract and check signed 64-bit errors on repeated calls.
+  Run [`dx example shipping demo`](../guide/typed-errors.md), generate C bindings from the shared contract and check signed 64-bit errors on repeated calls.
 - Review a proposed dependency update [offline](components.md#previewing-a-clients-wit-dependencies).
   Report incompatible cases, reject the changed provider and rerun the original client with its lock intact.
 - Check the packaged example and an [installed upgrade](self-checks.md#release-checks) from v0.29.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.

@@ -1,0 +1,49 @@
+; @module
+; Defines the WIT types used by `example:checkout/report@1.0.0`.
+
+(import std/equal)
+(import std/hash)
+
+; Represents WIT enum `service` in case order.
+(export/enum enum--service (case-ground) (case-priority) (case-pickup) :derive [equal/Eq hash/Hash])
+
+; Returns the canonical ordinal, which is the hash of a case without a payload.
+(export/fn ordinal--service [(value enum--service)] i32/T (hash/of value))
+
+; Decodes a canonical ordinal and traps on an invalid value.
+(export/fn of-ordinal--service [(ordinal i32/T)] enum--service
+  (match ordinal
+    (0 (variant enum--service case-ground))
+    (1 (variant enum--service case-priority))
+    (2 (variant enum--service case-pickup))
+    (_ (trap))))
+
+; Represents WIT record `parcel` in field order.
+(export/struct record--parcel [(via enum--service) (pieces i32/T) (cents i64/T)])
+
+; Represents WIT variant `problem` in case order.
+(export/enum variant--problem (case-empty) (case-count i32/T) (case-price i64/T))
+
+; Provides canonical memory for indirect parameters and results.
+(export/memory abi-memory 1)
+
+(global (mut area-cursor) i32/T 8)
+
+; Reserves an aligned area for canonical parameters or results.
+(export/fn acquire-area [(size i32/T)] i32/T
+  (let/* [
+    (offset (global/get area-cursor))
+    (_ (if (and (> size 0) (= (i32/& size 7) 0) (<= size (- 2147483647 offset))) () (trap)))
+    (end (+ offset size))
+    (pages (+ 1 (i32/>>> (- end 1) 16)))
+    (grow (- pages (memory/size abi-memory)))]
+    (do
+      (if (and (> grow 0) (= (memory/grow abi-memory grow) -1)) (trap) ())
+      (global/set area-cursor end)
+      offset)))
+
+; Releases the most recent canonical area.
+(export/fn release-area [(offset i32/T) (size i32/T)] unit/T
+  (if (and (>= offset 8) (> size 0) (= size (- (global/get area-cursor) offset)))
+    (global/set area-cursor offset)
+    (trap)))

@@ -1,0 +1,8 @@
+package example:checkout@1.0.0;
+
+/// Checks one implementation as a component or as a WASI command.
+world report {
+  import example:shipping/rate@1.0.0;
+  export exercise: func() -> bool;
+  export wasi:cli/run@0.2.6;
+}

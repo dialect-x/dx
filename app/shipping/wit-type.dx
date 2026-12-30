@@ -1,0 +1,31 @@
+; @module
+; Defines the WIT types used by `example:shipping/carrier@1.0.0`.
+
+(import wasm :as wit-implementation)
+
+; Shares the enum declared in `wasm.dx`.
+(export/type enum--service wit-implementation/rate--service)
+
+; Returns the ordinal in WIT declaration order.
+(export/fn ordinal--service [(value enum--service)] i32/T
+  (match value
+    ((case-ground) 0)
+    ((case-priority) 1)
+    ((case-pickup) 2)))
+
+; Decodes a canonical ordinal and traps on an invalid value.
+(export/fn of-ordinal--service [(ordinal i32/T)] enum--service
+  (match ordinal
+    (0 (variant enum--service case-ground))
+    (1 (variant enum--service case-priority))
+    (2 (variant enum--service case-pickup))
+    (_ (trap))))
+
+; Shares the record declared in `wasm.dx`.
+(export/type record--parcel wit-implementation/rate--parcel)
+
+; Shares the variant declared in `wasm.dx`.
+(export/type variant--problem wit-implementation/rate--problem)
+
+; Provides canonical memory for indirect parameters and results.
+(export/memory abi-memory 1)

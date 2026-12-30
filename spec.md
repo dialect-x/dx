@@ -219,7 +219,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.30.0 milestone](docs/spec/milestones.md#v0300-release-milestone) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.
 The [exchange check](tests/commands/component-choices.sh) runs one client with dX and WebAssembly providers and rejects a change in case order.
-Next, serve the same requests from C and review an incompatible change before accepting an update.
+Run [`dx example shipping demo`](docs/guide/typed-errors.md) to try the same client with a native C provider.
+Next, review a changed error payload from a pinned checkout before accepting an update.
 
 The [v0.29.0 milestone](docs/spec/milestones.md#v0290-release-milestone) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
 Define [portable records](docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
