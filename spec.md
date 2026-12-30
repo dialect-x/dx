@@ -216,6 +216,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
+The [v0.30.0 milestone](docs/spec/milestones.md#v0300-release-milestone) will exchange typed errors between component implementations.
+Start with public dX enums for service choices and errors with different payloads.
+Use one client with dX, WebAssembly and native C providers and check an incompatible change before accepting an update.
+
 The [v0.29.0 milestone](docs/spec/milestones.md#v0290-release-milestone) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
 Define [portable records](docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
 The [client check](tests/commands/component-records.sh) links the same binary to a dX implementation and an independent WebAssembly implementation.
@@ -223,7 +227,6 @@ The [client check](tests/commands/component-records.sh) links the same binary to
 Use [`dx deps --wit --candidate FILE --target NAME`](docs/spec/components.md#previewing-a-clients-wit-dependencies) to compare a client's own world and check the existing adapters and binary before accepting a lock.
 The [installed upgrade](docs/spec/self-checks.md#release-checks) checks a v0.28.0 client against both providers and compares four offline reports across acceptance.
 Run [`dx example shapes demo`](docs/guide/record-exchange.md) to link the same client to dX, Rust and WebAssembly text providers.
-Next, verify the packaged examples and upgrades on all three native release hosts.
 [WIT identifiers](.claude/skills/dx/references/standard-library/identity.md#wit-identifiers) such as `step-2d` and `read-512` now work in component targets and saved API comparisons.
 
 With [v0.28.0](releases/v0.28.0.md), review changes to a library’s two public interfaces independently.
