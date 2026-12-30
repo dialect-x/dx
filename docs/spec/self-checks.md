@@ -195,21 +195,25 @@ Restore the original pin and run the same binary with the dX provider, keeping t
 
 The [market review](../guide/shared-types.md#review-a-change-to-the-price) starts with a component built by the installed seed.
 After the upgrade, run that client with the new dX implementation and change a shared price from `s64` to `u64` in the transitive WIT package.
-[Transfer the proposal](dependencies.md#transferring-a-proposed-lock) with just the changed snapshot and verify both clients export the same WIT.
+[Send the proposed manifest and lock](dependencies.md#sending-a-manifest-with-its-lock) with just the changed snapshot and verify both clients export the same WIT.
 The existing adapters still match because the storage is identical.
-Check that the component fails at `amount`, both accepted locks and the original component stay unchanged and restoring the original manifest makes the old component pass again.
+Check that the component fails at `amount` and both clients keep their original manifests, locks and component.
+Run the ordinary component check on both machines without restoring any files.
 
 The [shared source check](dependencies.md#reviewing-new-files-at-the-same-commit) pins a package whose C header includes a header from a sibling library.
 If the installed seed omitted the header, review the new digest at the same commit and require a fresh observation before acceptance.
 A second revision edits only the header.
-With Git blocked, verify the file comparison, test the original dX caller and [unpack the proposal](dependencies.md#unpacking-a-proposed-lock) without changing the accepted lock.
+With Git blocked, check the file comparison at the age threshold, test the original dX caller and [unpack the proposal](dependencies.md#sending-a-manifest-with-its-lock) without replacing the accepted manifest or lock.
+Compare the dependency graph and compiled header generator before and after acceptance.
 With a C compiler available, check that the same caller rejects the old total and accepts the proposed one.
 Native mode requires this check.
 After acceptance, restore the snapshots in another project and compare its complete tree with the preview.
 Check that the restored dX library still generates the original base fee header.
 
 The [package update example](../guide/package-updates.md) changes a price without changing either package's declarations.
-A saved price assertion must still fail against the proposal.
+A saved price assertion must pass before and after failing against the proposal.
+On the receiving machine, run the [preview](commands.md#building-a-caller-before-accepting-a-lock) at `7 CHF` while the installed shop still quotes `5 CHF`.
+After acceptance, compare the preview with both the updated shop and a clean Git build.
 A missing baseline snapshot must fail without printing a partial comparison.
 
 The [deployment check](../../tests/deployment.sh) publishes four pinned components and verifies the original plan before the upgrade.

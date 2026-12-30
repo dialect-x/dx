@@ -59,7 +59,9 @@ Then omit only those fields and compare the remaining records in order with the 
 For [package upgrades](../../../../tests/release-loop.sh), save the lock and dependency report with the old toolchain before switching.
 Use the upgraded toolchain to compare a fresh fetch with offline reuse of the old cache, including the built programs.
 
-Before running the installer after a change to the [shipping example](../../../../docs/guide/package-updates.md), run both phases in one temporary directory.
+Before running the installer after a change to a [package review](../../../../docs/guide/package-updates.md), run the affected preparation and check in one temporary directory.
+For a proposal, test the ordinary caller immediately after the preview and before copying either file.
+Compare the accepted binary with the preview and a fresh build.
 The transfer phase also checks failures that reuse earlier paths.
 Set `OLD` and `NEW` to the absolute directories containing each unpacked `dx` and run this from the checkout in Bash.
 
@@ -67,7 +69,8 @@ Set `OLD` and `NEW` to the absolute directories containing each unpacked `dx` an
 (
   set -euCo pipefail
   [[ $OLD = /* && -x $OLD/dx && $NEW = /* && -x $NEW/dx ]]
-  source "$PWD/tests/release-loop.sh"
+  repo=$PWD
+  source "$repo/tests/release-loop.sh"
   work=$(mktemp -d "${TMPDIR:-/tmp}/dx-package-review-XXXXXXXX")
   work=$(cd -P -- "$work" && pwd)
   trap 'rm -rf -- "$work"' EXIT
@@ -77,6 +80,9 @@ Set `OLD` and `NEW` to the absolute directories containing each unpacked `dx` an
   PATH="$NEW:$PATH" check_package_transfer
 )
 ```
+
+For client WIT, substitute `prepare_market_review` and `check_market_review`.
+For native package files, use `prepare_shared_source` and `check_shared_source --native` with a C compiler.
 
 For an [installer change](../../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
 Keep one checker open across those failures and verify that it sees a dependency error and its repair.

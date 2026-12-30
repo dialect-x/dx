@@ -7,10 +7,9 @@ The fee changes in a dependency of the shipping library.
 Update that library while keeping the currency at its original commit.
 Review exactly what changed, try a waiting period and rebuild the shop from the accepted lock.
 
-Use [dX v0.20.0](../../releases/v0.20.0.md) or later with Git and Bash.
-With dX v0.17.0 through v0.19.0, follow the [invoice example](../../releases/v0.17.0.md) to compare locks after a fetch.
+Use a current dX checkout with Wasmtime, Git and Bash.
 Run the blocks in order in the same shell with `dx` on your path.
-The [optional repeat transfer](#send-only-new-snapshots) requires [dX v0.21.0](../../releases/v0.21.0.md) or later.
+For a lock comparison with a released compiler, see the [invoice example](../../releases/v0.17.0.md).
 To use a [development checkout](compiler.md#select-a-checkout-compiler), run `export PATH="$PWD:$PATH"` from its root first.
 The example creates a temporary directory and uses local repositories only.
 
@@ -67,14 +66,14 @@ Shipping pulls in `rates` through its sibling path, so both will use the same re
 
 ```sh
 pin_shipping() {
-  cat >| lib.dx <<DX
+  cat <<DX
 (library "shop"
   (depend billing (git "../registry" "$1" "stable/shipping"))
   (depend preview (git "../registry" "$1" "stable/shipping"))
   (depend currency (git "../registry" "$first" "stable/currency")))
 DX
 }
-pin_shipping "$first"
+pin_shipping "$first" > lib.dx
 cat > main.dx <<'DX'
 (import billing/quote)
 (import currency/label)
@@ -102,26 +101,38 @@ Keep them and any timing evidence outside the proposed change.
 
 ## See the effect of one edit
 
-Save the proposed lock separately so the shop keeps its accepted lock during review.
+Keep the accepted manifest and lock together.
+Prepare a second manifest in a [proposal directory](../spec/dependencies.md#keeping-the-current-project-usable) and review its new Git requests before fetching anything.
 
 ```sh
 echo '(export/fn base [] i32/T 7) ; Returns the base fee.' >| ../registry/stable/rates/table.dx
 GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z \
   git -C ../registry commit -qam "Change the base fee"
 second=$(git -C ../registry rev-parse HEAD)
-pin_shipping "$second"
-dx fetch --plan --compare ../review/lib.dx
-dx fetch --print-lock > ../review/candidate.lock
-cmp dx.lock ../review/dx.lock
-review=(--compare-lock ../review/dx.lock --candidate ../review/candidate.lock)
-dx deps "${review[@]}" --files
-dx deps --json "${review[@]}" > ../review/proposal
+mkdir ../proposal
+pin_shipping "$second" > ../proposal/lib.dx
+git -C ../registry diff "$first" "$second" -- stable
+diff -u lib.dx ../proposal/lib.dx || test "$?" = 1
+dx fetch --plan --candidate ../proposal
 ```
 
 The [direct plan](../spec/dependencies.md#comparing-root-fetch-plans) shows both nicknames for shipping and the two revisions now allowed for this repository.
-The [fetch](../spec/dependencies.md#preparing-a-candidate-lock) installs verified snapshots and prints the proposed lock.
-The current `dx.lock` still has the old pins.
-Ordinary builds will reject the changed manifest until you accept the proposed lock or restore the original manifest.
+Inspect the edit to `table.dx` and the manifest separately.
+Review any new `allow-git` grants and editable paths even when a lock comparison would be empty.
+
+After approving the Git requests, resolve the proposal and save the resulting lock alongside its manifest.
+The [fetch](../spec/dependencies.md#keeping-the-current-project-usable) adds verified snapshots to the shop's cache.
+The shop keeps using its accepted files.
+
+```sh
+(set -C && dx fetch --print-lock --candidate ../proposal > ../proposal/dx.lock)
+cmp lib.dx ../review/lib.dx
+cmp dx.lock ../review/dx.lock
+review=(--compare-lock ../review/dx.lock --candidate ../proposal)
+dx deps "${review[@]}" --files
+dx deps --json "${review[@]}" > ../review/proposal
+dx deps --json --candidate ../proposal > ../review/graph
+```
 
 The [comparison](../spec/dependencies.md#comparing-git-locks) runs offline.
 It reports `shipping` once with a new commit and the same digest.
@@ -130,34 +141,32 @@ The [file comparison](../spec/dependencies.md#finding-modified-files) reports `(
 Both versions are still in the shop’s cache, so this works without access to the registry.
 The pinned currency and the nickname bindings are unchanged.
 
-Inspect the edit to `table.dx` and check the manifest separately.
-Review any new `allow-git` grants and editable paths even when a lock comparison is empty.
-
-```sh
-git -C ../registry diff "$first" "$second" -- stable
-diff -u ../review/lib.dx lib.dx || test "$?" = 1
-```
-
-With [dX v0.27.0](../../releases/v0.27.0.md) or later, you can also check the caller before accepting the update.
 The fee changes without a change to the function's name or type.
-Check the program and add a test for the price the shop expects to charge.
+Check the program and try the new fee in a separate test file.
+Keep the existing suite in place until you accept the proposal.
 
 ```sh
-dx help --library . --dependency billing --candidate ../review/candidate.lock --search amount
-dx check --candidate ../review/candidate.lock main.dx
-cat >> quote.test.dx <<'DX'
+dx help --library . --dependency billing --candidate ../proposal --search amount
+dx check --candidate ../proposal main.dx
+cp quote.test.dx quote-preview.dx
+cat >> quote-preview.dx <<'DX'
 (test "shipping costs seven" (= (quote/amount) 7))
 DX
-dx test --candidate ../review/candidate.lock quote.test.dx
+dx test --candidate ../proposal quote-preview.dx
+dx build --candidate ../proposal main.dx -o ../review/preview.wasm
+wasmtime ../review/preview.wasm
+dx test quote.test.dx
+dx run main.dx
+cmp lib.dx ../review/lib.dx
 cmp dx.lock ../review/dx.lock
 ```
 
 The catalog still lists `billing/quote/amount`.
 The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock) follows the shipping library to the new `rates` snapshot.
 The [tests](../spec/tests.md#testing-a-proposed-lock) confirm that both nicknames quote the same price and that the new fee is seven.
-The installed lock still records the original fee's revision.
+The [preview](../spec/commands.md#building-a-caller-before-accepting-a-lock) prints `7 CHF` and the ordinary command still prints `5 CHF`.
 
-With [dX v0.28.0](../../releases/v0.28.0.md) or later you can also run examples in the shop's README against the proposal.
+You can also run examples in the shop's README against the proposal.
 A saved page can contain several independent [test fences](../spec/tests.md#testing-a-proposed-lock).
 
 ```sh
@@ -176,8 +185,8 @@ The proposed fee is seven.
 (test "the fee is seven" (= (quote/amount) 7))
 ~~~
 MD
-dx test --list --candidate ../review/candidate.lock README.md
-dx test --candidate - README.md < ../review/candidate.lock
+dx test --list --candidate ../proposal README.md
+dx test --jobs 2 --candidate ../proposal README.md
 cmp dx.lock ../review/dx.lock
 ```
 
@@ -218,18 +227,29 @@ See [evidence for a waiting period](../spec/package-policy.md#opt-in-waiting-per
 
 ## Replay the accepted lock
 
-Check that the original lock is still in place and [accept the reviewed file](../spec/dependencies.md#accepting-a-reviewed-lock).
-Acceptance verifies the local graph again, preserves the candidate file and installs the same bytes without contacting Git.
-Keep the reviewed inputs unchanged between approval and acceptance.
+Check both accepted files before replacing the manifest.
+[Accept the matching lock](../spec/dependencies.md#accepting-a-reviewed-lock) while the reviewed inputs are unchanged.
+The command verifies the graph offline and installs the same lock bytes.
+Pause other writers during these two steps and restore the old manifest if the lock check fails.
 
 Copy the accepted inputs into a fresh project.
 The locked fetch in this new directory can contact Git.
 Move the registry away before testing, building and running.
 
 ```sh
-cmp dx.lock ../review/dx.lock
-dx fetch --accept-lock ../review/candidate.lock
-cmp dx.lock ../review/candidate.lock
+(
+  set -e
+  cmp lib.dx ../review/lib.dx
+  cmp dx.lock ../review/dx.lock
+  cp ../proposal/lib.dx lib.dx
+  if ! dx fetch --accept-lock ../proposal/dx.lock; then
+    cp ../review/lib.dx lib.dx
+    exit 1
+  fi
+)
+cmp dx.lock ../proposal/dx.lock
+mv quote-preview.dx quote.test.dx
+dx deps --json | cmp - ../review/graph
 dx deps --json --compare-lock ../review/dx.lock | cmp - ../review/proposal
 mkdir ../replay
 cp lib.dx dx.lock main.dx quote.test.dx ../replay/
@@ -239,11 +259,12 @@ mv ../registry ../offline
 dx deps
 dx test quote.test.dx
 dx build main.dx -o shop.wasm
+cmp shop.wasm ../review/preview.wasm
 dx run main.dx
 cmp dx.lock ../shop/dx.lock
 ```
 
-The fresh shop prints `7 CHF` and keeps the accepted lock byte for byte.
+The fresh shop prints `7 CHF` and reproduces the preview and accepted lock byte for byte.
 Replaying an accepted lock needs no age check.
 
 ## Test the affected libraries
@@ -297,7 +318,7 @@ If a dependency supplies a component, [transfer the provider build](deployment.m
 
 ## Share one copy across projects
 
-With a current checkout, two projects can send their packages in the same directory.
+Two projects can send their packages in the same directory.
 From `replay`, [preview the transfer](../spec/dependencies.md#planning-a-snapshot-transfer) and export both copies of the shop.
 
 ```sh
@@ -313,7 +334,6 @@ A receiver can restore either project with `dx fetch --locked --from ../shared` 
 
 ## Send only new snapshots
 
-This optional step requires dX v0.21.0 or later.
 Simulate another shop that already has the first lock and its three packages.
 Restore them from the original shop's cache while the registry is offline.
 
@@ -329,19 +349,23 @@ Only the rates snapshot has to travel.
 Currency kept its pin and shipping moved to a new commit with the same files.
 
 ```sh
-dx fetch --locked --export ../changes --since-lock ../update/dx.lock ../shop
-cp lib.dx dx.lock main.dx ../update/
-dx fetch --locked --from ../changes ../update
-dx build ../update/main.dx -o ../update/shop.wasm
+dx fetch --locked --export ../changes --candidate ../proposal --since-lock ../update/dx.lock ../shop
+cp main.dx ../update/
+dx fetch --locked --from ../changes --candidate ../proposal ../update
+dx build --candidate ../proposal ../update/main.dx -o ../update/shop.wasm
 cmp shop.wasm ../update/shop.wasm
+dx run ../update/main.dx
+cmp ../update/dx.lock ../review/dx.lock
 ```
 
 The receiver checks the new rates alongside its cached currency and shipping files.
+The preview matches the accepted shop while the receiver still prints `5 CHF`.
+To update the receiver, repeat the [acceptance steps](#replay-the-accepted-lock) there.
 If the receiver has lost the currency snapshot, supply the earlier export as well or use the [full export](#restore-from-another-project).
 
 ## Start a new project from both transfers
 
-With a current checkout, you can use the two transfers directly in a clean project.
+You can use the two transfers directly in a clean project.
 To try this from `replay`, export the first set of packages from the original shop's cache using the earlier lock in `review`.
 Run [the previous step](#send-only-new-snapshots) first to create `changes`.
 
@@ -370,22 +394,23 @@ Try the [session report](session-report.md) to repeat the transfer with publishe
 ## Check what a lock leaves out
 
 An empty comparison can accompany a new repository grant or an editable dependency.
-Try both edits in a disposable copy while the registry is still offline.
+Try both edits in another proposal while the registry is still offline.
+The editable path is relative to the project even though the declaration lives in a separate directory.
 
 ```sh
-cp -R ../replay ../draft
-cd ../draft
-mkdir discount
+mkdir ../draft discount
 echo '(library "discount")' > discount/lib.dx
-sed '1s|$| (allow-git "../extra") (depend local (path "discount"))|' ../replay/lib.dx >| lib.dx
-dx deps --compare-lock ../replay/dx.lock
-dx fetch --plan
-dx fetch --plan --compare ../replay/lib.dx
+sed '1s|$| (allow-git "../extra") (depend local (path "discount"))|' lib.dx > ../draft/lib.dx
+cp dx.lock ../draft/
+dx deps --compare-lock dx.lock --candidate ../draft
+dx fetch --plan --candidate ../draft
+dx deps --candidate ../draft
+cmp lib.dx ../replay/lib.dx
 cmp dx.lock ../replay/dx.lock
 ```
 
 The lock comparison prints `(lock-changes)` because the Git pins and their bindings have stayed the same.
-The [direct plan](../spec/dependencies.md#resolving-dependencies) lists `../extra` in `allowed` and the new `local` nickname for `discount` in `paths`.
+The [complete graph](../spec/dependencies.md#resolving-dependencies) shows the new `local` nickname for `discount`.
 The [plan comparison](../spec/dependencies.md#comparing-root-fetch-plans) lists only these additions.
 The new dependency has `kind` set to `path` and the new repository has `allowGit` set to `true` with no direct commits.
 Both entries have a `null` value for `before`.
