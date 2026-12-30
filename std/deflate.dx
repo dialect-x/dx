@@ -84,7 +84,9 @@
         (variant _ Ok ())))))
 
 ; Canonical codes are ordered first by width and then by symbol.
-(struct Tree [(counts (array/T i32/T)) (symbols (array/T i32/T)) (depth i32/T)])
+; The table holds short symbols above four width bits, with zero for an unresolved prefix.
+(struct Tree [(counts (array/T i32/T)) (symbols (array/T i32/T)) (depth i32/T)
+  (table (array/T i32/T)) (mask i32/T) (short-count i32/T) (first-long-prefix i32/T)])
 (enum Codes (Fixed) (Dynamic Tree Tree))
 (enum Alphabet (Lengths) (Literals) (Distances))
 
@@ -92,7 +94,7 @@
   (if (= start end) depth
     (let n (array/get widths start)
       (do
-        (array/set counts n (+ (array/get counts n) 1))
+        (if (> n 0) (array/set counts n (+ (array/get counts n) 1)) ())
         (tally widths (+ start 1) end counts (if (> n depth) n depth))))))
 
 ; Count available nodes at each depth before assigning any symbol.
@@ -116,6 +118,25 @@
               (array/set positions n (+ at 1)))) ())
         (assign widths start symbols positions (+ i 1))))))
 
+; Replicates a short code over every suffix in a least-significant-bit-first table.
+(fn repeat-code [(table (array/T i32/T)) (at i32/T) (step i32/T) (entry i32/T)] unit/T
+  (if (>= at (array/length table)) ()
+    (do
+      (array/set table at entry)
+      (repeat-code table (+ at step) step entry))))
+
+; Advances through the canonical codes in units of table slots before reversing each prefix.
+; Returns the first prefix left for codes wider than the table.
+(fn prefixes [(widths (array/T i32/T)) (start i32/T) (symbols (array/T i32/T)) (table (array/T i32/T))
+  (bits i32/T) (i i32/T) (end i32/T) (at i32/T)] i32/T
+  (if (= i end) at
+    (let/* [
+      (value (array/get symbols i))
+      (width (array/get widths (+ start value)))]
+      (do
+        (repeat-code table (i32/>>> (i32/reverse-bits at) (- 32 bits)) (i32/<< 1 width) (+ (* 16 value) width))
+        (prefixes widths start symbols table bits (+ i 1) end (+ at (i32/<< 1 (- bits width))))))))
+
 (fn tree [(kind Alphabet) (widths (array/T i32/T)) (start i32/T) (end i32/T)] (result/T Tree Error)
   (let/* [
     (counts (array/new-default i32/T 16))
@@ -132,19 +153,25 @@
           ((Distances) (> depth 1)))))
         (raise (variant Error InvalidTree)) ())
       (assign widths start symbols positions 0)
-      (variant _ Ok (new Tree counts symbols depth)))))
+      (let/* [
+        (width (if (< depth 8) depth 8))
+        ; After assignment each position is the number of symbols through that width.
+        (short-count (array/get positions width))
+        (table (array/new-default i32/T (i32/<< 1 width)))
+        (first-long-prefix (prefixes widths start symbols table width 0 short-count 0))]
+        (variant _ Ok (new Tree counts symbols depth table (- (array/length table) 1) short-count first-long-prefix))))))
 
 ; A code arrives most significant bit first within the little-endian bit stream.
 ; Keep the unread suffix local until the symbol is complete.
-(fn symbol [(r Input) (t Tree) (word i32/T) (left i32/T)
-  (width i32/T :default 1) (index i32/T :default 0) (offset i32/T :default 0)] (result/T i32/T Error)
-  (if (> width (get t depth)) (raise (variant Error InvalidSymbol))
+(fn walk-suffix [(r Input) (t Tree) (word i32/T) (left i32/T)
+  (width i32/T) (index i32/T) (offset i32/T)] i32/T
+  (if (> width (get t depth)) -2
     (if (= left 0)
       (let at (get r at)
-        (if (= at (get r end)) (raise (variant Error Incomplete))
+        (if (= at (get r end)) -1
           (do
             (set r at (+ at 1))
-            (symbol r t (byte-array/get (get r data) at) 8 width index offset))))
+            (walk-suffix r t (byte-array/get (get r data) at) 8 width index offset))))
       (let/* [
         (code (+ (* 2 index) (i32/& word 1)))
         (n (array/get (get t counts) width))
@@ -153,8 +180,42 @@
           (do
             (set r word rest)
             (set r available (- left 1))
-            (variant _ Ok (array/get (get t symbols) (+ offset code))))
-          (symbol r t rest (- left 1) (+ width 1) (- code n) (+ offset n)))))))
+            (array/get (get t symbols) (+ offset code)))
+          (walk-suffix r t rest (- left 1) (+ width 1) (- code n) (+ offset n)))))))
+
+; If a padded prefix is outside the short codes, every completion is also outside them.
+; Continue the canonical walk with the first eight bits already accounted for.
+(fn long-symbol [(r Input) (t Tree) (word i32/T) (left i32/T)] i32/T
+  (if (<= (get t depth) 8) -2
+    (do
+      (set r word word)
+      (set r available left)
+      (let prefix (take r 8)
+        (if (< prefix 0) -1
+          (let index (- (i32/>>> (i32/reverse-bits prefix) 24) (get t first-long-prefix))
+            (walk-suffix r t (get r word) (get r available) 9 index (get t short-count))))))))
+
+; Try the prefix with the available bits padded by zeroes.
+; Fetch the next byte only if no complete symbol can fit in the remaining bits.
+(fn symbol [(r Input) (t Tree) (word i32/T) (left i32/T)] i32/T
+  (let/* [
+    (entry (array/get (get t table) (i32/& word (get t mask))))
+    (width (i32/& entry 15))]
+    (if (= width 0) (long-symbol r t word left)
+      (if (<= width left)
+        (do
+          (set r word (i32/>>> word width))
+          (set r available (- left width))
+          (i32/>>> entry 4))
+        (let at (get r at)
+          (if (= at (get r end)) -1
+            (do
+              (set r at (+ at 1))
+              (symbol r t (i32/| word (i32/<< (byte-array/get (get r data) at) left)) (+ left 8)))))))))
+
+; The code readers return -1 for missing bits and -2 for an unused code.
+(fn symbol-error [(code i32/T)] Error
+  (if (= code -1) (variant Error Incomplete) (variant Error InvalidSymbol)))
 
 (fn fixed-width [(symbol i32/T)] i32/T
   (match symbol
@@ -180,8 +241,9 @@
       (_ (let last (take r 1)
         (if (< last 0) -1 (- (+ (* 2 eight) last) 256)))))))
 
-(fn fixed-distance [(r Input)] (result/T i32/T Error)
-  (variant _ Ok (i32/>>> (i32/reverse-bits (try/result (bits r 5))) 27)))
+(fn fixed-distance [(r Input)] i32/T
+  (let code (take r 5)
+    (if (< code 0) -1 (i32/>>> (i32/reverse-bits code) 27))))
 
 (fn read-order [(r Input) (order (array/T i32/T)) (widths (array/T i32/T)) (i i32/T) (n i32/T)]
   (result/T Tree Error)
@@ -193,7 +255,9 @@
 ; The repeat sequence may cross the boundary between the two alphabets.
 (fn read-widths [(r Input) (t Tree) (widths (array/T i32/T)) (i i32/T)] (result/T unit/T Error)
   (if (= i (array/length widths)) (variant _ Ok ())
-    (let code (try/result (symbol r t (get r word) (get r available)))
+    (let/* [
+      (code (symbol r t (get r word) (get r available)))
+      (_ (if (< code 0) (raise (symbol-error code)) ()))]
       (if (< code 16)
         (do (array/set widths i code) (read-widths r t widths (+ i 1)))
         (let/* [
@@ -247,12 +311,12 @@
 
 (fn tokens [(r Input) (out Output) (codes Codes)] (result/T unit/T Error)
   (let code (match codes
-    ((Fixed) (let value (take-fixed r)
-      (if (< value 0) (raise (variant Error Incomplete)) value)))
-    ((Dynamic literal _) (try/result (symbol r literal (get r word) (get r available)))))
+    ((Fixed) (take-fixed r))
+    ((Dynamic literal _) (symbol r literal (get r word) (get r available))))
     (if (= code 256) (variant _ Ok ())
       (do
-        (if (< code 256)
+        ; Negative errors and length codes both take the nonliteral branch.
+        (if (i32/less-unsigned code 256)
           (let at (get out size)
             (do
               ; Capacity cannot exceed the output limit.
@@ -260,10 +324,12 @@
               (byte-array/set (get out data) at code)
               (set out size (+ at 1))))
           (let/* [
+            (_ (if (< code 0) (raise (symbol-error code)) ()))
             (n (try/result (length r code)))
-            (d (try/result (match codes
+            (d (match codes
               ((Fixed) (fixed-distance r))
-              ((Dynamic _ distances) (symbol r distances (get r word) (get r available))))))
+              ((Dynamic _ distances) (symbol r distances (get r word) (get r available)))))
+            (_ (if (< d 0) (raise (symbol-error d)) ()))
             (back (try/result (distance r d)))]
             (try/result (copy-match out back n))))
         (tokens r out codes)))))

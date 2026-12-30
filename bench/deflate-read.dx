@@ -29,4 +29,8 @@
       (batch "fixed-eight" 32 (text/format "63" (text/repeat "60" 4095) "0000") zeros)
       (batch "fixed-nine" 32 (text/format "fb" (text/repeat "ff" 4607) "0700") (byte-array/repeat 255 4096))
       (batch "dynamic-literal" 32 (text/format "05c181000000000010ffd5" (text/repeat "00" 512) "08") zeros)
+      ; Each FGPG group uses seven, eight, nine and eight bits before the nine-bit end marker.
+      (batch "dynamic-boundary" 32
+        (text/format "05c0098e24400cc3b0b7514ef5ecbdfbffd72c3e" (text/repeat "5fffbe3e" 1023) "5fffbefe03")
+        (bytes (text/repeat "46475047" 1024)))
       (batch "dynamic-match" 32 "edc1010d000000c2a0e6cf6e0f0714000000d0b901" (byte-array/repeat 126 4096)))))
