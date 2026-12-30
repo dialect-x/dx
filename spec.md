@@ -226,7 +226,9 @@ Run it with `--rust` to link a second implementation to the same client.
 Each project can keep its accepted lock in place while the reviewer inspects the proposed WIT offline.
 The [upgrade check](docs/spec/self-checks.md#release-checks) transfers one changed snapshot and rejects a signedness change in the actual component even when its dX bindings match.
 Use [`--check-adapters MODULE --check-component FILE`](docs/spec/components.md#previewing-a-clients-wit-dependencies) together to read a proposal once and validate both against one copy of the WIT.
-Next, verify the installed market example and the complete offline review on all three native hosts.
+The [release example](releases/v0.32.0.md) catches a change in a transitive package without modifying the original client.
+When [upgrading from v0.31.0](docs/guide/installation.md#upgrading-from-v0310), keep existing locks and compare the component as well as its bindings.
+Next, verify the v0.32.0 package and upgrade on all three native hosts.
 
 The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.

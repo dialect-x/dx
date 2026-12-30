@@ -181,7 +181,7 @@ cmp sender/dx.lock receiver/dx.lock
 ```
 
 Here the client report prints `(wit-api-changes)` and both checks succeed.
-With a development checkout, use `dx deps --wit --candidate proposed.lock --target viewer --export viewer-wit sender` to pass the proposed client package to another tool.
+With dX v0.32.0 or later, use `dx deps --wit --candidate proposed.lock --target viewer --export viewer-wit sender` to pass the proposed client package to another tool.
 After acceptance, export to a second directory without `--candidate proposed.lock` and compare the two directories.
 An [update to another interface](../../tests/commands/component-review.sh) can leave the provider world unchanged while breaking a client that imports both.
 
@@ -298,7 +298,7 @@ Put the portable entry points in `wasm.dx` beside the future `adapter.dx`.
 The public function name pairs the WIT interface with its member.
 Use `root--NAME` for a function exported directly by the world.
 To pass an interval as a single value, [declare a record](../spec/components.md#generating-records) in a named interface.
-With a development checkout, [share that record](../spec/components.md#sharing-a-type-between-generated-interfaces) across interfaces in one generated world.
+With dX v0.32.0 or later, [share that record](../spec/components.md#sharing-a-type-between-generated-interfaces) across interfaces in one generated world.
 For a choice of operations or a typed failure, [declare an enum or variant](../spec/components.md#generating-enums-and-variants) using `export/enum`.
 
 ```dx

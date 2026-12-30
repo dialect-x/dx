@@ -407,7 +407,7 @@ Counts exclude directory metadata and the projects' own files.
 
 ### Transferring a proposed lock
 
-With a development checkout, add `--candidate FILE` to plan, export or restore a single project's [proposed lock](#preparing-a-candidate-lock).
+With dX v0.32.0 or later, add `--candidate FILE` to plan, export or restore a single project's [proposed lock](#preparing-a-candidate-lock).
 The command checks the current manifest against that file without reading or replacing the project's `dx.lock`.
 The sender needs the proposed snapshots in its cache.
 The receiver needs the matching manifest and any editable sources, including its local WIT files.

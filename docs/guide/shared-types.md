@@ -1,6 +1,6 @@
 # Pass one price between two interfaces
 
-Use `dx example market` from a development checkout to try the [market library](../../app/market/lib.dx).
+Use `dx example market` with dX v0.32.0 or later to try the [market library](../../app/market/lib.dx).
 A dX buyer can choose between offers of its own type.
 A component client can pass a price from a catalog to a sale and recover a rejected price from an error.
 You can replace the market with Rust without recompiling that client.

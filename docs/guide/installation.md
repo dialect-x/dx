@@ -111,7 +111,7 @@ With dX v0.29.0 or later, use `dx example shapes demo` to [pass a rectangle betw
 You can also run that client with the WebAssembly text implementation without installing Rust.
 With dX v0.30.0 or later, `dx example shipping demo` copies a [shipping client, two components and a native C provider](typed-errors.md).
 
-With the development checkout, use `dx example market demo` to [share one price between two interfaces](shared-types.md).
+With dX v0.32.0 or later, use `dx example market demo` to [share one price between two interfaces](shared-types.md).
 
 To modify a filter, run `dx example csv-json reports` from the parent directory.
 It copies `csv-json.dx` and its two shared modules into `reports`.
@@ -229,6 +229,13 @@ Use the archive digest saved when you accepted the build.
 You can also look up the archive digest in the third column of the [download records](../../releases/downloads.txt).
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
+
+## Upgrading from v0.31.0
+
+Keep your existing locks, snapshots and WIT files.
+Update the launcher and compiler together and restart any open sessions.
+For new [shared interface types](../spec/components.md#sharing-a-type-between-generated-interfaces), regenerate the contract and bindings together.
+The [release example](../../releases/v0.32.0.md) shows why a component still needs checking when its dX bindings match.
 
 ## Upgrading from v0.30.0
 

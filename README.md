@@ -33,7 +33,7 @@ With dX v0.23.0 or later, `dx run --list-examples` lists the [installed CSV and 
 With dX v0.24.0 or later, [copy an editable project](docs/guide/installation.md#copy-an-example-to-edit) with `dx example extension edit`.
 With dX v0.26.0 or later, try [one library with two public interfaces](docs/guide/library.md#try-both-implementations) with `dx example limits demo`.
 With dX v0.29.0 or later, use `dx example shapes demo` to [replace a dX library with Rust](docs/guide/record-exchange.md) while keeping the same client binary.
-With the development checkout, use `dx example market demo` to [pass one price between two interfaces](docs/guide/shared-types.md) and try a Rust implementation.
+With dX v0.32.0 or later, use `dx example market demo` to [pass one price between two interfaces](docs/guide/shared-types.md) and try a Rust implementation.
 With dX v0.30.0 or later, use `dx example shipping demo` to [exchange typed errors with a native C provider](docs/guide/typed-errors.md).
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 
