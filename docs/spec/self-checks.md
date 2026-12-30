@@ -193,6 +193,12 @@ After the upgrade, a proposed update widens one case of a variant without changi
 Check that the [offline review](components.md#previewing-a-clients-wit-dependencies) names the changed type, the generated bindings are stale and the old client rejects the changed component.
 Restore the original pin and run the same binary with the dX provider, keeping the original lock unchanged.
 
+The [market review](../guide/shared-types.md#review-a-change-to-the-price) starts with a component built by the installed seed.
+After the upgrade, run that client with the new dX implementation and change a shared price from `s64` to `u64` in the transitive WIT package.
+[Transfer the proposal](dependencies.md#transferring-a-proposed-lock) with just the changed snapshot and verify both clients export the same WIT.
+The existing adapters still match because the storage is identical.
+Check that the component fails at `amount`, both accepted locks and the original component stay unchanged and restoring the original manifest makes the old component pass again.
+
 The [shared source check](dependencies.md#reviewing-new-files-at-the-same-commit) pins a package whose C header includes a header from a sibling library.
 If the installed seed omitted the header, review the new digest at the same commit and require a fresh observation before acceptance.
 A second revision edits only the header.

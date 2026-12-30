@@ -106,6 +106,10 @@ For [nested WIT records](../../../../tests/commands/component-records.sh), run o
 Use 64-bit values with nonzero high words after 32-bit fields and repeat the call.
 A misplaced store can pass component validation and still return the wrong value.
 
+For [a proposed WIT change](../../../../docs/guide/shared-types.md#review-a-change-to-the-price), change a signed field to its unsigned counterpart of the same width.
+Check the generated modules and the existing component separately.
+The bindings can stay identical even though the old component fails the new contract.
+
 For [shared interface types](../../../../tests/commands/component-sharing.sh), inspect the final component's WIT for unexpected imports.
 Pass a value returned by one interface directly to another and check its payload after an error.
 Include a local member with the same name as an imported type and a second type whose plain name matches the expected alias.

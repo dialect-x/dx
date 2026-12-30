@@ -224,7 +224,8 @@ Run it with `--rust` to link a second implementation to the same client.
 [Export the client's proposed WIT](docs/spec/components.md#previewing-a-clients-wit-dependencies) with `dx deps --wit --candidate FILE --export DEST` or select a named world with `--target NAME` before `--export`.
 [Transfer a proposed lock](docs/spec/dependencies.md#transferring-a-proposed-lock) between projects with `--candidate FILE` on the locked plan, export and restore commands.
 Each project can keep its accepted lock in place while the reviewer inspects the proposed WIT offline.
-Next, check a shared type in a transitive dependency with a client compiled before the upgrade.
+The [upgrade check](docs/spec/self-checks.md#release-checks) transfers one changed snapshot and rejects a signedness change in the actual component even when its dX bindings match.
+Next, check the adapters and component together against one verified copy of the WIT package.
 
 The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.
