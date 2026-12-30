@@ -105,8 +105,13 @@
 (fn component [(id text/T) (dir text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\") (world \"" id "\" (path \"" dir "\"))))"))
 
-(test "component world identifiers require words starting with a letter"
-  (match (manifest/target (component "dx:motion/step-2d@1.2.3" "../wit") "step")
+(test "component world identifiers accept digits after hyphens in every path segment"
+  (match (manifest/target (component "dx-1:motion-3/step-2d@1.2.3" "../wit") "step")
+    ((Ok {world (Some {id "dx-1:motion-3/step-2d@1.2.3"})}) true)
+    (_ false)))
+
+(test "a component world name must still start with a letter"
+  (match (manifest/target (component "dx:motion/2d-step@1.2.3" "../wit") "step")
     ((Err why) (text/contains why "namespace:package/world@version"))
     (_ false)))
 

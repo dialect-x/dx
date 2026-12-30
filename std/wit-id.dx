@@ -10,22 +10,22 @@
 ; The path includes the namespace and package but excludes the `@` and version.
 (export/struct T [(path text/T) (version semver/T)])
 
-; Case 0 starts a word, 1 requires lowercase and 2 requires uppercase.
+; Case 0 starts a fragment, 1 requires lowercase, 2 requires uppercase and 3 has only digits.
 (fn scan [(s text/T) (i i32/T) (case i32/T) (allow-upper bool/T)] bool/T
   (if (= i (text/code-unit-length s)) (> case 0)
     (match (text/code-unit-at s i)
       ((:range 97 122) (and (!= case 2) (scan s (+ i 1) 1 allow-upper)))
       ((:range 65 90) (and allow-upper (!= case 1) (scan s (+ i 1) 2 allow-upper)))
-      ((:range 48 57) (and (> case 0) (scan s (+ i 1) case allow-upper)))
+      ((:range 48 57) (and (> i 0) (scan s (+ i 1) (if (= case 0) 3 case) allow-upper)))
       (45 (and (> case 0) (scan s (+ i 1) 0 allow-upper)))
       (_ false))))
 
-; Checks a lowercase identifier with hyphen-separated words that start with a letter.
+; Checks a lowercase identifier that starts with a letter and can have digits after hyphens.
 (export/fn is-identifier [(name text/T)] bool/T
   (scan name 0 0 false))
 
 ; Checks a WIT label for a type, field, case or function, such as `status-code` or `DNS-error`.
-; Each hyphen-separated word is entirely lowercase or entirely uppercase and starts with a letter.
+; A label starts with a letter and each hyphen-separated fragment uses at most one letter case.
 (export/fn is-label [(name text/T)] bool/T
   (scan name 0 0 true))
 

@@ -2,6 +2,10 @@
 
 [Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
 
+Use lowercase [WIT identifiers](../../.claude/skills/dx/references/standard-library/identity.md#wit-identifiers) for the namespace, package, world and interface of a dX target.
+A name starts with a letter and later fragments can begin with digits, as in `demo-1:grid-3d/step-2d@1.0.0`.
+A [member label](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Text.md#import-and-export-definitions) such as `read-512` or `HTTP-2` keeps its spelling through generation, component validation and API comparison.
+
 Component targets accept `bool/T` for WIT Boolean parameters and results.
 Use `export/values` when the WIT function returns no values.
 The [component checks](../../tests/commands/component-boolean.sh) exercise both Boolean inputs and call through a typed dX reference.

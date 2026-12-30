@@ -557,6 +557,23 @@ printf '\n(export/fn root--answer [] i32/T false)\n' >>limits/wasm.dx
 contract --check-contract
 (cd limits; reject 'wasm.dx:' "$dx" check --target provider)
 
+# Check numeric fragments through generation, component encoding and both report readers.
+mkdir coordinate
+(
+  cd coordinate
+  printf '%s\n' '(library "grid" (target draw (component "entry.dx") (world "demo-1:grid-3d/step-2d@1.0.0")))' >lib.dx
+  printf '%s\n' '(export/fn view-2d--read-512 [(value-2 i32/T)] i32/T value-2)' >wasm.dx
+  "$dx" deps --wit --target draw --write-contract
+  grep -Fq 'read-512: func(value-2: s32) -> s32;' wit/lib.wit
+  "$dx" deps --wit --target draw --write-adapters wasm
+  "$dx" build --target draw -o grid.wasm
+  "$dx" deps --wit --target draw --check-component grid.wasm
+  "$dx" deps --json --wit --api >package.json
+  "$dx" deps --json --wit --target draw --api >world.json
+  "$dx" deps --wit --compare-api package.json | cmp - <(printf '%s\n' '(wit-package-api-changes)')
+  "$dx" deps --wit --target draw --compare-api world.json | cmp - <(printf '%s\n' '(wit-api-changes)')
+)
+
 # A malformed sibling or a handwritten destination must survive a failed update.
 cp original.dx limits/wasm.dx
 printf 'world broken {\n' >limits/wit/bad.wit

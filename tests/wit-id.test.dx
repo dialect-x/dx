@@ -15,7 +15,7 @@
 
 (test "function names accept resource members and reject incomplete forms"
   (and
-    (array/all (array/literal _ "read" "[constructor]file" "[method]output-stream.check-write" "[static]file.open"
+    (array/all (array/literal _ "read" "[method]stream-2.read-512" "[constructor]file" "[method]output-stream.check-write" "[static]file.open"
       "[method]HTTP-request.set-URI")
       wit-id/is-function-name)
     (array/all (array/literal _ "" "[method]file" "[method]file.read.all" "[constructor]file.new" "[static].open"
@@ -47,14 +47,14 @@
 
 (test "each word of a label uses one case"
   (and
-    (array/all (array/literal _ "read" "DNS-timeout" "HTTP-request-URI-too-long" "TLS13-alert" "A") wit-id/is-label)
-    (array/all (array/literal _ "" "Dns-timeout" "dNS" "HTTP-" "-HTTP" "HTTP-2" "HTTP_2" "É")
+    (array/all (array/literal _ "read" "DNS-timeout" "HTTP-2" "a1-2-3" "HTTP-request-URI-too-long" "TLS13-alert" "A") wit-id/is-label)
+    (array/all (array/literal _ "" "Dns-timeout" "dNS" "HTTP-" "-HTTP" "2-HTTP" "HTTP_2" "É")
       (lambda [name] (! (wit-id/is-label name))))))
 
-(test "each lowercase word starts with a letter"
+(test "only the first fragment of a lowercase identifier must start with a letter"
   (and
-    (wit-id/is-identifier "html5-view")
-    (array/all (array/literal _ "" "-a" "a-" "a--b" "a-2" "2" "a_b" "π" "A" "a/b" "a.b")
+    (array/all (array/literal _ "html5-view" "step-2d" "read-512" "a-2-3") wit-id/is-identifier)
+    (array/all (array/literal _ "" "-a" "a-" "a--b" "a-2-" "a-2--3" "2" "2d" "a_b" "π" "A" "a/b" "a.b")
       (lambda [name] (! (wit-id/is-identifier name))))))
 
 (test "digits preserve the case of a word and hyphens reset it"
@@ -65,7 +65,10 @@
     (! (wit-id/is-label "A0b"))
     (! (wit-id/is-label "a0B"))
     (! (wit-id/is-label "A0--B"))
-    (! (wit-id/is-label "a0-1B"))))
+    (wit-id/is-label "a0-1B")
+    (! (wit-id/is-identifier "a0-1B"))
+    (! (wit-id/is-label "a0-1bC"))
+    (! (wit-id/is-label "a0-1Bc"))))
 
 (test "an unpaired surrogate cannot start or continue a word"
   (and

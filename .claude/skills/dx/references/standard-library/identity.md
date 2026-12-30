@@ -62,7 +62,9 @@ Use `text/of` on the error for a diagnostic as in [latest](../../../../../app/la
 
 Use `wit-id/parse` to check the exact interface and world identifiers in [component targets](../commands/targets.md#named-components).
 It returns `None` for a missing version or invalid name.
-Each word in a dX WIT identifier starts with a lowercase ASCII letter and may continue with lowercase letters or digits.
+A dX WIT identifier starts with a lowercase ASCII letter and uses lowercase letters, digits and single hyphens between nonempty fragments.
+Later fragments can start with digits, as in `step-2d` and `read-512`.
+For [member labels](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Text.md#import-and-export-definitions), `wit-id/is-label` also accepts uppercase fragments such as `HTTP-2` and rejects mixed case within a fragment.
 Use `wit-id/is-identifier` to check a single hyphenated identifier.
 
 ```dx
