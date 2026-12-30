@@ -62,15 +62,40 @@ world selected {
 world other { export probe: func() -> u32; }
 WIT
   "$dx" deps --json --wit --target api --api >before
+  "$dx" deps --json --wit --api >package
+  reject 'Expected a dx-wit-package-api-v1 report' "$dx" deps --wit --compare-api before
+  reject 'Expected a dx-wit-api-v1 report' "$dx" deps --wit --target api --compare-api package
   sed 's/probe: func() -> u32/probe: func() -> string/' wit/api.wit >next
   mv next wit/api.wit
   "$dx" deps --wit --target api --compare-api before | cmp - <(printf '%s\n' '(wit-api-changes)')
+  "$dx" deps --json --wit --compare-api package >changed
+  grep -Fq '"interfaces":[],"worlds":[{"name":"test:review/other@1.0.0","status":"changed"' changed
+  grep -Fq '"name":"probe","before":"() -> u32","after":"() -> string"' changed
+  if grep -Fq 'selected' changed; then exit 1; fi
   sed 's/limit: u32/limit: string/;s/offer: func(x: u32)/offer: func(x: s32)/' wit/api.wit >next
   mv next wit/api.wit
   "$dx" deps --json --wit --target api --compare-api before >edits
   grep -Fq '"name":"options","before":"record options { limit: u32 }","after":"record options { limit: string }"' edits
   grep -Fq '"name":"offer","before":"(x: u32) -> bool","after":"(x: s32) -> bool"' edits
   if grep -Eq 'probe|ping' edits; then exit 1; fi
+)
+# Two files may define public interfaces without any worlds or dX manifest.
+(
+  mkdir -p record/wit
+  cd record
+  printf '%s\n' 'package test:records@1.0.0;' 'interface label { type value = string; }' >wit/lib.wit
+  printf '%s\n' 'interface data { use label.{value}; record options { limit: u32, name: value } }' >wit/data.wit
+  "$dx" deps --json --wit --api >recorded
+  grep -Fq '"worlds":{}' recorded
+  grep -Fq '"value":"type value = test:records/label@1.0.0#value"' recorded
+  "$dx" deps --wit --compare-api recorded | cmp - <(printf '%s\n' '(wit-package-api-changes)')
+  printf '%s\n' 'interface data { use label.{value}; record options { limit: s32, name: value } }' >|wit/data.wit
+  "$dx" deps --wit --compare-api recorded | cmp - <(printf '%s\n' \
+    '(wit-package-api-changes' \
+    '  (interface "test:records/data@1.0.0" changed' \
+    '    (type "options"' \
+    '      (before "record options { limit: u32, name: value }")' \
+    '      (after "record options { limit: s32, name: value }"))))')
 )
 # The published example includes both the generated package and the bindings.
 contract --check-contract

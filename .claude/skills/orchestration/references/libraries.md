@@ -34,6 +34,9 @@ The installed dX files omit the C adapter.
 If the host needs guest memory, inspect the module exports and exercise a transfer across a page boundary.
 Check the explicit memory export in the [declaring namespace](../../../../docs/spec/wasm-imports.md) as well as the memory itself.
 
+For a [borrowed byte range](https://github.com/dialect-x/pkg/blob/b830bf0e96b28be70e91cc8c8485853f17e8f5133a263c0810d02ac5f66738f0/incubator/tooling/wit-c/README.md#borrow-a-byte-range), give the generated callback a test packer that returns synthetic lengths without allocating the payload.
+Place the boundary on the second argument, check equality and the first rejected length and repeat with the full-width count type.
+
 For a SQLite transaction helper, check the stored rows and [autocommit state](https://www.sqlite.org/c3ref/get_autocommit.html) after each failure.
 Exercise cleanup both when a savepoint is still active and when SQLite has already rolled back the transaction.
 
@@ -50,6 +53,8 @@ Check the [declared package dependencies](../../../../docs/spec/components.md#de
 Select the target's own WIT package and let the resolver find its imports.
 Listing a dependency as an extra root can hide a missing edge.
 Compare `dx deps --wit` with `dx deps --wit --target app` when both commands select the same package and dependencies.
+Test the [package report](../../../../docs/spec/components.md#comparing-a-wit-package) with an interface that no world uses and compare the [selected world](../../../../docs/spec/components.md#comparing-a-wit-world) after changing only a sibling world.
+Check the difference again before and after accepting a lock with the upstream repository offline.
 
 For [generated WIT](../../../../docs/spec/components.md#generating-wit-from-dx), check a selected world alongside a handwritten world in another file of the same package.
 Give their implementations the same function name and different results.

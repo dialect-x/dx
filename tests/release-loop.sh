@@ -450,11 +450,13 @@ check_interface_review() (
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' >blocked/git
   chmod +x blocked/git
   export PATH="$PWD/blocked:$PATH"
+  dx deps --json --wit --dependency limits --api viewer >package.json
   dx deps --json --wit --dependency limits --target provider --api viewer >original.json
   dx deps --wit --dependency limits --target provider --check-component "$provider" viewer
   for change in source world; do
     cp "$change.manifest" viewer/lib.dx
     dx deps --compare-lock viewer/dx.lock --candidate "$change.lock" --api viewer >"$change.dx-report"
+    dx deps --wit --dependency limits --candidate "$change.lock" --compare-api package.json viewer >"$change.package-report"
     dx deps --wit --dependency limits --candidate "$change.lock" --target provider --compare-api original.json viewer >"$change.wit-report"
     dx test --candidate "$change.lock" viewer/overlap.dx | cmp - original.test
     if [[ $change == source ]]; then
@@ -462,11 +464,14 @@ check_interface_review() (
       grep -F '(member ' source.dx-report | cmp - <(printf '%s\n' '      (member "span/empty"')
       grep -Fq '(after (fn empty [(span Range)] bool/T))' source.dx-report
       printf '%s\n' '(wit-api-changes)' | cmp - source.wit-report
+      printf '%s\n' '(wit-package-api-changes)' | cmp - source.package-report
     else
       grep -Fq '(modified "adapter.dx" "wasm.dx" "wit/lib.wit")' world.dx-report
       grep -Fq '(api)' world.dx-report
       printf '%s\n' '(wit-api-changes' '  (export "example:limits/bounds@1.0.0" changed' \
         '    (function "empty"' '      (after "(lower: s32, upper: s32) -> bool"))))' | cmp - world.wit-report
+      printf '%s\n' '(wit-package-api-changes' '  (interface "example:limits/bounds@1.0.0" changed' \
+        '    (function "empty"' '      (after "(lower: s32, upper: s32) -> bool"))))' | cmp - world.package-report
       expect_status 1 dx deps --wit --dependency limits --candidate world.lock --target provider --check-component "$provider" viewer \
         > rejected.out 2> rejected.err
       cmp /dev/null rejected.out
@@ -478,6 +483,7 @@ check_interface_review() (
     dx fetch --accept-lock "$change.lock" viewer
     cmp "$change.lock" viewer/dx.lock
     dx deps --compare-lock "$old.lock" --api viewer | cmp - "$change.dx-report"
+    dx deps --wit --dependency limits --compare-api package.json viewer | cmp - "$change.package-report"
     dx deps --wit --dependency limits --target provider --compare-api original.json viewer | cmp - "$change.wit-report"
     dx deps --wit --dependency limits --target provider --check-component "$provider" viewer
     dx test viewer/overlap.dx | cmp - original.test

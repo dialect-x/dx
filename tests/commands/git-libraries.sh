@@ -64,6 +64,13 @@ exercise() (
   printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' |
     check 0 deps --compare-lock - --candidate "../candidate-$format"
   grep -Fq '(package "messages"' ../out
+  check 0 deps --json --wit --dependency n --candidate - --api < "../candidate-$format"
+  grep -Fq '"functions":{"message":"() -> string"}' ../out
+  grep -Fq '"exports":{"dx:messages/greeting@1.0.0":null}' ../out
+  mv ../out "../package-$format.json"
+  check 0 deps --wit --dependency n --candidate "../candidate-$format" --compare-api "../package-$format.json"
+  printf '%s\n' '(wit-package-api-changes)' | cmp - ../out
+  test ! -e dx.lock
   # Check the caller and a nested module without installing the proposed lock.
   check 0 check --candidate "../candidate-$format" "$entry"
   cmp /dev/null ../out
@@ -224,6 +231,8 @@ MD
 
   # Offline verification covers both WIT files even for a pure dX consumer.
   printf changed > "$cached/wit/api.wit"
+  reject 'differs from dx.lock' deps --wit --dependency n --candidate "../candidate-$format" --compare-api "../package-$format.json"
+  cmp /dev/null ../out
   reject 'differs from dx.lock' "${index[@]}"
   reject 'differs from dx.lock' check --candidate "../candidate-$format" "$entry"
   reject 'differs from dx.lock' test --candidate "../candidate-$format" app.test.dx

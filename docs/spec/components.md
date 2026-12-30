@@ -66,6 +66,36 @@ The target form additionally requires the selected world to occur in the root li
 
 Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
 
+## Comparing a WIT package
+
+Use `dx deps --wit --api [DIR]` to review the public interfaces and worlds of the root WIT package.
+The package can span multiple files and have no worlds or component targets.
+For example, a library may publish a set of records or a native host interface.
+
+```sh
+dx deps --json --wit --dependency catalog --api client > catalog.json
+dx deps --wit --dependency catalog --candidate proposed.lock --compare-api catalog.json client
+```
+
+The commands resolve the root's [declared dependencies](#declaring-wit-dependencies).
+When a target supplies extra WIT paths, select that [world](#comparing-a-wit-world) to include its paths.
+Use the same scope for both commands.
+A package comparison rejects a world report and a world comparison rejects a package report.
+
+The `dx-wit-package-api-v1` report stores the versioned `package` and two objects keyed by versioned names.
+
+- `interfaces` contains each root interface's `types` and `functions` once, even if no world mentions it.
+- `worlds` contains each world's `imports` and `exports`.
+  A `null` value refers to a definition in `interfaces`.
+  Other entries contain the types and functions of inline or external interfaces or of the world's own `$root` declarations.
+
+The comparison prints `(wit-package-api-changes)` when the reports agree.
+With `--json`, `dx-wit-package-api-changes-v1` gives the package names `before` and `after` and sorted lists of changes in `interfaces` and `worlds`.
+Each changed world has a `name`, a `status` and separate lists of changed `imports` and `exports`.
+A change to a shared interface appears once under `interfaces`.
+Moving its name from imports to exports appears under the affected world.
+The [library guide](../guide/library.md#expose-the-operation-to-wasm) shows how the two views catch different changes.
+
 ## Comparing a WIT world
 
 Use `--api` after `--target NAME` to list the imports, exports and public types of the selected world.
@@ -93,6 +123,8 @@ A reference to another interface includes the interface name and a `#` before th
 
 Give `--compare-api FILE` a saved JSON report in a readable regular file relative to the calling directory.
 A symbolic link, invalid report or duplicate key stops the comparison.
+For both saved report formats, JSON object order and spacing can change.
+Unknown fields, malformed member names and dangling local references fail before the command prints any comparison.
 Add `--json` to get a `dx-wit-api-changes-v1` report.
 
 | Field | Meaning |

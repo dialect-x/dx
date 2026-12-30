@@ -15,7 +15,7 @@
     "{'name':'probe','kind':'freestanding','params':[],'result':'" other "'}}}},"
     "{'name':'selected','package':0,'imports':{'logger':{'interface':{'id':1}}},"
     "'exports':{'interface-0':{'interface':{'id':0}}}}],"
-    "'packages':[{'name':'test:review@1.0.0'}],"
+    "'packages':[{'name':'test:review@1.0.0','interfaces':{'api':0},'worlds':{'selected':1,'other':0}}],"
     "'interfaces':[{'name':'api','package':0,'types':{'options':" (if padding "1" "0") "},"
     "'functions':{'ping':{'name':'ping','kind':'freestanding','params':[]}}},"
     "{'name':null,'types':{},'functions':{}}],'types':["
@@ -96,7 +96,109 @@
       (reject "")
       (reject (text/format before "\u0000{}"))
       (reject (text/replace before "dx-wit-api-v1" "dx-wit-api-v2"))
+      (reject (text/replace before "\"types\":" "\"extra\":false,\"types\":"))
+      (reject (text/replace before "\"ping\":" "\"not a name\":"))
       (reject (text/replace before "\"world\"" "\"unknown\""))
       (reject (text/replace before "\"options\":" "\"options\":\"x\",\"options\":"))
       (reject (text/replace before "\"ping\":\"()\"" "\"ping\":true"))
       (reject (text/replace before (selected) "unversioned")))))
+
+(fn package-data [(limit text/T) (other text/T) (padding bool/T)] wit/Package
+  (match (wit/package-api (source limit other padding) "test:review@1.0.0")
+    ((Ok data) data)
+    (_ (trap))))
+
+(fn saved-package [] text/T
+  (match (world-report/describe-package (package-data "u32" "u32" false) true)
+    ((Ok value) value)
+    (_ (trap))))
+
+(test "only the named root declares interfaces and both readers reject duplicates or foreign owners"
+  (let/* [
+    (root "test:review@1.0.0")
+    (graph (lambda [(entries text/T)] (parse (text/format
+      "{'worlds':[],'types':[],'packages':[{'name':'test:other@1.0.0','interfaces':{'api':0},'worlds':{}},"
+      "{'name':'test:review@1.0.0','interfaces':{" entries "},'worlds':{}}],"
+      "'interfaces':[{'name':'api','package':0,'types':{},'functions':{}},"
+      "{'name':'api','package':1,'types':{},'functions':{}}]}"))))
+    (reject (lambda [(input json/T)]
+      (and (result/is-err (wit/index root input)) (result/is-err (wit/package-api input root)))))]
+    (and
+      (match (wit/package-api (graph "'api':1") root)
+        ((Ok value) (match (world-report/describe-package value false)
+          ((Ok "(wit-package-api \"test:review@1.0.0\"\n  (interface \"test:review/api@1.0.0\"))") true)
+          (_ false)))
+        (_ false))
+      (reject (graph "'api':0"))
+      (reject (graph "'api':1,'api':1"))
+      (reject (graph "'alias':1")))))
+
+(test "the root defines each shared interface once and keeps the other world"
+  (let/* [
+    (before (saved-package))
+    (same (package-data "u32" "u32" true))
+    (edit (package-data "string" "u32" true))
+    (other (package-data "u32" "string" false))]
+    (and
+      (text/contains before "\"exports\":{\"test:review/api@1.0.0\":null}")
+      (match (world-report/describe-package same true) ((Ok value) (text/= value before)) (_ false))
+      (match (world-report/compare-package before same false) ((Ok "(wit-package-api-changes)") true) (_ false))
+      (match (world-report/compare-package before edit false)
+        ((Ok value) (text/= value (text/format "(wit-package-api-changes"
+          "\n  (interface \"test:review/api@1.0.0\" changed"
+          "\n    (type \"options\""
+          "\n      (before \"record options { limit: u32 }\")"
+          "\n      (after \"record options { limit: string }\"))))")))
+        (_ false))
+      (match (world-report/compare-package before other true)
+        ((Ok value) (text/contains value (text/format
+          "\"interfaces\":[],\"worlds\":[{\"name\":\"test:review/other@1.0.0\",\"status\":\"changed\","
+          "\"imports\":[],\"exports\":[{\"name\":\"$root\",\"status\":\"changed\",\"types\":[],"
+          "\"functions\":[{\"name\":\"probe\",\"before\":\"() -> u32\",\"after\":\"() -> string\"}]}]}]}")))
+        (_ false)))))
+
+(test "a removed empty world stays visible and a new world shows both directions"
+  (let before (text/format "{\"format\":\"dx-wit-package-api-v1\",\"package\":\"test:review@1.0.0\","
+    "\"interfaces\":{},\"worlds\":{\"test:review/old@1.0.0\":{\"imports\":{},\"exports\":{}}}}")
+    (match (world-report/compare-package before (package-data "u32" "u32" false) false)
+      ((Ok value)
+        (and (text/contains value "(world \"test:review/old@1.0.0\" removed)")
+          (text/contains value (text/format "(world \"test:review/selected@1.0.0\" added"
+            "\n    (import \"logger\" added)\n    (export \"test:review/api@1.0.0\" added))"))))
+      (_ false))))
+
+(test "a saved package accepts reordered fields, inline labels and versioned or unversioned dependency names"
+  (let/* [
+    (before (saved-package))
+    (data (package-data "u32" "u32" false))
+    (compare (lambda [(key text/T)]
+      (world-report/compare-package (text/replace before "\"logger\"" (json/quote key)) data false)))]
+    (and
+      (result/is-ok (compare "LOG"))
+      (result/is-ok (compare "test:external/LOG@1.0.0"))
+      (result/is-ok (compare "test:external/log"))
+      (match (world-report/compare-package
+        (text/replace before "\"types\":{},\"functions\":{}" "\"functions\":{}, \"types\":{}") data false)
+        ((Ok "(wit-package-api-changes)") true)
+        (_ false)))))
+
+(test "a saved package rejects foreign members, duplicate fields and dangling or repeated definitions"
+  (let/* [
+    (before (saved-package))
+    (data (package-data "u32" "u32" false))
+    (reject (lambda [(s text/T)] (result/is-err (world-report/compare-package s data true))))]
+    (and
+      (reject (baseline))
+      (reject (text/replace before "dx-wit-package-api-v1" "dx-wit-package-api-v2"))
+      (reject (text/replace before "\"worlds\":" "\"extra\":false,\"worlds\":"))
+      (reject (text/replace before "\"exports\":" "\"extra\":false,\"exports\":"))
+      (reject (text/replace before "\"logger\"" "\"test:review/missing@1.0.0\""))
+      (reject (text/replace before "\"logger\"" "\"_!@\""))
+      (reject (text/replace before "\"logger\"" "\"test:other/log@1\""))
+      (reject (text/replace before "\"worlds\":" "\"worlds\":{},\"worlds\":"))
+      (reject (text/replace before "test:review@1.0.0" "test:review"))
+      (reject (text/replace before (selected) "other:owner/selected@1.0.0"))
+      (reject (text/replace before "test:review/api@1.0.0" "test:review/api@1.0.1"))
+      (reject (text/replace before "\"test:review/api@1.0.0\":null" "\"test:review/missing@1.0.0\":null"))
+      (reject (text/replace before ":null" ":{\"types\":{},\"functions\":{}}"))
+      (result/is-err (world-report/compare before (api (source "u32" "u32" false)) true)))))

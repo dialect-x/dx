@@ -2493,7 +2493,7 @@ dependencies() {
   fi
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
-  if [[ $query == wit* && -n $name && ${1-} == --api ]]; then
+  if [[ $query == wit* && ${1-} == --api ]]; then
     selection=("$1" --)
     shift
   elif [[ $query == wit && -n $name &&
@@ -2512,7 +2512,7 @@ dependencies() {
     selection=("$1" "$2" --)
     shift 2
   elif [[ ( $query == wit && ( ${1-} == --export || ( -n $name && ${1-} == --check-component ) ) ) ||
-      ( $query == wit* && -n $name && ${1-} == --compare-api ) ]]; then
+      ( $query == wit* && ${1-} == --compare-api ) ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     local artifact_path=$2
     [[ $artifact_path == /* ]] || artifact_path=$PWD/$artifact_path

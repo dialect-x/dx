@@ -38,23 +38,29 @@
 ; Lists the fully qualified interfaces and worlds declared by one package.
 (export/struct Index [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))] :derive [json/Decode json/Encode])
 
+(struct PackageGraph [(doc Graph) (interfaces (map/T text/T json/T)) (worlds (map/T text/T json/T))])
+
 (fn package-members [(id wit-id/Package) (owner i32/T) (table json/T) (items (array/T json/T))]
-  (result/T (array/T text/T) text/T)
+  (result/T (map/T text/T json/T) text/T)
   (match table
     ((Object fields)
-      (let names (try/result (array/try-map fields (lambda [(row json/Member)] (result/T text/T text/T)
-        (let/* [
-          (key (get row key))
-          (item (try/result (lookup items (get row value))))
-          (package (try/result (json/decode-i32 (field item "package")) :map-error (lambda [_] "Invalid WIT owner")))]
-          (if (and (= package owner) (wit-id/is-identifier key) (text/= (try/result (name item)) key))
-            (variant _ Ok (text/format (get id path) "/" key "@" (get id version)))
-            (raise (text/format "Invalid WIT package member " key)))))))
-        (do (array/sort names) (variant _ Ok names))))
+      (let entries ((map/create text/T json/T))
+        (do
+          (try/result (array/try-for-each fields (lambda [row]
+            (let/* [
+              (key (get row key))
+              (item (try/result (lookup items (get row value))))
+              (package (try/result (json/decode-i32 (field item "package")) :map-error (lambda [_] "Invalid WIT owner")))
+              (label (text/format (get id path) "/" key "@" (get id version)))]
+              (if (and (= package owner) (wit-id/is-identifier key) (text/= (try/result (name item)) key)
+                (! (map/contains entries label)))
+                (variant _ Ok (map/put entries label item))
+                (raise (text/format "Invalid WIT package member " key)))))))
+          (variant _ Ok entries))))
     (_ (raise "Expected a WIT package member map"))))
 
 ; Selects the canonical root by name because graph order can put dependencies first.
-(export/fn index [(root text/T) (graph json/T)] (result/T Index text/T)
+(fn package-graph [(root text/T) (graph json/T)] (result/T PackageGraph text/T)
   (let/* [
     (id (try/result (result/of-option (wit-id/parse-package root) "Expected a versioned WIT package")))
     (doc (try/result ((json/decode Graph) graph) :map-error text/of))
@@ -67,7 +73,12 @@
     (package (array/get packages owner))
     (interfaces (try/result (package-members id owner (field package "interfaces") (get doc interfaces))))
     (worlds (try/result (package-members id owner (field package "worlds") (get doc worlds))))]
-    (variant _ Ok (new Index root interfaces worlds))))
+    (variant _ Ok (new PackageGraph doc interfaces worlds))))
+
+; Lists the canonical names of the interfaces and worlds declared by the selected root package.
+(export/fn index [(root text/T) (graph json/T)] (result/T Index text/T)
+  (let data (try/result (package-graph root graph))
+    (variant _ Ok (new Index root (map/keys (get data interfaces)) (map/keys (get data worlds))))))
 
 ; Anonymous inline interfaces take the key written in the world.
 (fn module-name [(graph Graph) (interface json/T) (key text/T)] (result/T text/T text/T)
@@ -600,7 +611,7 @@
         (public-type graph module out (get row key) (get row value)))))
       (_ (raise "expected WIT interface types")))))
 
-(enum Collect (Public (map/T text/T Interface)) (Interfaces (vector/T text/T)) (Functions (vector/T Function))
+(enum Collect (Public (map/T text/T Interface) (map/T text/T Interface)) (Interfaces (vector/T text/T)) (Functions (vector/T Function))
   (AdapterFunctions (vector/T wit-binding/Function)) (CheckTypes) (CheckStructure))
 
 ; Names stream and future operations after the first function that uses each type.
@@ -641,7 +652,7 @@
   (match out
     ((:or (Interfaces _) (CheckStructure)) (variant _ Ok ()))
     ((Functions rows) (add graph rows module item))
-    ((Public items)
+    ((Public items _)
       (let item (try/result (describe-function graph module item true))
         (variant _ Ok (map/put (get (group items module) functions) (get item name) (get item signature)))))
     ((AdapterFunctions rows) (add-adapter graph defined rows module prefix item))
@@ -710,6 +721,24 @@
         (map/put defined module (array/any imported (lambda [other] (text/= module other))))))
       (variant _ Ok defined))))
 
+(fn visit-interface [(graph Graph) (defined Defined) (out Collect) (module text/T) (prefix text/T)
+  (item json/T) (exported bool/T)] (result/T unit/T text/T)
+  (do
+    (match out
+      ((Public items declared)
+        ; Reuse a package definition when multiple worlds refer to the same interface.
+        (match (map/get declared module)
+          ((Some body) (return (variant _ Ok (map/put items module body))))
+          (_ (try/result (public-types graph module items item)))))
+      (_ (if exported (try/result (visit-exported-resources graph defined out module prefix item)) ())))
+    (match out
+      ((Interfaces names) (variant _ Ok (vector/push names module)))
+      (_
+        (match (field item "functions")
+          ((Object members) (array/try-for-each members
+            (lambda [row] (visit-function graph defined out module prefix (get row value)))))
+          (_ (raise "expected WIT interface functions")))))))
+
 ; Visits an entry of a world.
 ; Functions of an exported interface refer to this component's own resources, while world-level functions refer to imports.
 (fn visit [(graph Graph) (defined Defined) (out Collect) (entry json/Member) (exported bool/T)] (result/T unit/T text/T)
@@ -718,23 +747,14 @@
       (visit-function graph ((map/create text/T bool/T)) out "$root" "root" item))
     ((Object (:array {key "type" value value}))
       (match out
-        ((Public items) (public-type graph "$root" (group items "$root") (get entry key) value))
+        ((Public items _) (public-type graph "$root" (group items "$root") (get entry key) value))
         (_ (variant _ Ok ()))))
     ((Object (:array {key "interface" value ref}))
       (let/* [
         (item (try/result (lookup (get graph interfaces) (field ref "id"))))
         (module (try/result (module-name graph item (get entry key))))
-        (prefix (match (field item "name") ((String value) value) (_ (get entry key))))
-        (_ (match out
-          ((Public items) (try/result (public-types graph module items item)))
-          (_ (if exported (try/result (visit-exported-resources graph defined out module prefix item)) ()))))]
-        (match out
-          ((Interfaces names) (variant _ Ok (vector/push names module)))
-          (_
-            (match (field item "functions")
-              ((Object members) (array/try-for-each members
-                (lambda [row] (visit-function graph defined out module prefix (get row value)))))
-              (_ (raise "expected WIT interface functions")))))))
+        (prefix (match (field item "name") ((String value) value) (_ (get entry key))))]
+        (visit-interface graph defined out module prefix item exported)))
     (_ (raise "unsupported WIT import"))))
 
 (fn exported-interface [(doc Graph) (entries (array/T json/Member)) (wanted text/T) (at i32/T)]
@@ -880,9 +900,47 @@
   (let/* [
     ({:doc :selected} (try/result (adapter-world graph world "")))
     (api (new World "dx-wit-api-v1" world (map/create) (map/create)))
-    (_ (try/result (collect-world doc selected (variant _ Public (get api imports)))))
-    (_ (try/result (collect-world doc selected (variant _ Public (get api exports)) :side "exports")))]
+    (_ (try/result (collect-world doc selected (variant _ Public (get api imports) (map/create)))))
+    (_ (try/result (collect-world doc selected (variant _ Public (get api exports) (map/create)) :side "exports")))]
     (variant _ Ok api)))
+
+; A missing body refers to a named interface declared in the same package.
+(export/type PackageSide (map/T text/T (option/T Interface)))
+
+; Describes the imports and exports of one package world, including inline declarations.
+(export/struct PackageWorld [(imports PackageSide) (exports PackageSide)] :derive [json/Decode json/Encode])
+
+; Lists the public interfaces and worlds of the selected root, including packages with no worlds.
+(export/struct Package [(format text/T) (package text/T) (interfaces (map/T text/T Interface))
+  (worlds (map/T text/T PackageWorld))] :derive [json/Decode json/Encode])
+
+(fn package-side [(doc Graph) (world json/T) (side text/T) (declared (map/T text/T Interface))]
+  (result/T PackageSide text/T)
+  (let/* [
+    (values ((map/create text/T Interface)))
+    (_ (try/result (collect-world doc world (variant _ Public values declared) :side side)))
+    (items ((map/create text/T (option/T Interface))))]
+    (do
+      (array/for-each (map/entries-unsorted values) (lambda [[key body]]
+        (map/put items key (if (map/contains declared key) (variant _ None) (variant _ Some body)))))
+      (variant _ Ok items))))
+
+; Includes all root interfaces even when no world imports or exports them.
+(export/fn package-api [(graph json/T) (root text/T)] (result/T Package text/T)
+  (let/* [
+    ({:doc :interfaces :worlds} (try/result (package-graph root graph)))
+    (declared ((map/create text/T Interface)))
+    (selected ((map/create text/T PackageWorld)))
+    (out (variant Collect Public declared (map/create)))
+    (defined ((map/create text/T bool/T)))
+    (_ (try/result (array/try-for-each (map/entries interfaces) (lambda [[module item]]
+      (visit-interface doc defined out module "" item false)))))
+    (_ (try/result (array/try-for-each (map/entries worlds) (lambda [[label item]]
+      (let/* [
+        (imports (try/result (package-side doc item "imports" declared)))
+        (exports (try/result (package-side doc item "exports" declared)))]
+        (variant _ Ok (map/put selected label (new PackageWorld imports exports))))))))]
+    (variant _ Ok (new Package "dx-wit-package-api-v1" root declared selected))))
 
 (fn adapter-functions [(input AdapterWorld) (side text/T)] (result/T (array/T wit-binding/Function) text/T)
   (let rows ((vector/create wit-binding/Function))

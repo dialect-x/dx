@@ -5,6 +5,7 @@
 (import std/map)
 (import std/option)
 (import std/result)
+(import std/semver)
 (import std/text)
 (import std/wit-id)
 
@@ -31,17 +32,50 @@
 (struct Report [(format text/T) (before text/T) (after text/T)
   (imports (array/T Change)) (exports (array/T Change))] :derive [json/Encode])
 
-(fn read [(source text/T)] (result/T wit/World text/T)
+(fn (read-input (Item json/Encode)) [(source text/T) (format text/T) (decode (json/Decoder Item))]
+  (result/T Item text/T)
   (let/* [
     (value (try/result (json/read source) :map-error (lambda [at] (text/format "Invalid WIT API JSON at offset " at))))
-    (_ (try/result (json/check-unique value 8) :map-error (lambda [why]
+    (_ (match (json/field value "format")
+      ((Some (String tag)) :when (text/= tag format) ())
+      (_ (raise (text/format "Expected a " format " report")))))
+    (data (try/result (apply decode value) :map-error text/of))
+    ; The decoder checks required fields and the round trip rejects fields it would drop.
+    (exact (try/result (json/equivalent value (json/of data) 8) :map-error (lambda [why]
       (match why
         ((DuplicateKey key) (text/format "Duplicate WIT API field " (json/quote key)))
-        ((DepthLimit) "WIT API exceeds eight levels")))))
-    (_ (match (json/field value "format")
-      ((Some (String "dx-wit-api-v1")) ())
-      (_ (raise "Expected a dx-wit-api-v1 report"))))
-    (world (try/result ((json/decode wit/World) value) :map-error text/of))]
+        ((DepthLimit) "WIT API exceeds eight levels")))))]
+    (if exact (variant _ Ok data) (raise "Unexpected field in WIT API report"))))
+
+; Dependencies can use unversioned packages and labels with uppercase words.
+(fn interface-key [(key text/T)] bool/T
+  (or (text/= key "$root") (wit-id/is-label key)
+    (match (text/split-once key "/")
+      ((Some [package suffix])
+        (and
+          (match (text/split-once package ":")
+            ((Some [ns name]) (and (wit-id/is-label ns) (wit-id/is-label name)))
+            (_ false))
+          (match (text/split-once suffix "@")
+            ((Some [name version]) (and (wit-id/is-label name) (result/is-ok (semver/try-parse version))))
+            (_ (wit-id/is-label suffix)))))
+      (_ false))))
+
+(fn check-body [(key text/T) (item wit/Interface)] (result/T unit/T text/T)
+  (if (and (interface-key key)
+    (array/all (map/keys (get item types)) wit-id/is-label)
+    (array/all (map/keys (get item functions)) wit-id/is-function-name))
+    (variant _ Ok ())
+    (raise (text/format "Invalid WIT interface or member name in " (json/quote key)))))
+
+(fn check-interfaces [(items (map/T text/T wit/Interface))] (result/T unit/T text/T)
+  (array/try-for-each (map/entries-unsorted items) (lambda [[key body]] (check-body key body))))
+
+(fn read [(source text/T)] (result/T wit/World text/T)
+  (let/* [
+    (world (try/result (read-input source "dx-wit-api-v1" (lambda [item] ((json/decode wit/World) item)))))
+    (_ (try/result (check-interfaces (get world imports))))
+    (_ (try/result (check-interfaces (get world exports))))]
     (if (option/is-some (wit-id/parse (get world world))) (variant _ Ok world)
       (raise "Expected a versioned WIT world in the saved API"))))
 
@@ -53,6 +87,13 @@
       (if (equal/same before after) (variant option/T None)
         (variant _ Some (new Member key before after)))))))
 
+(fn membership [(before bool/T) (after bool/T)] text/T
+  (if (! before) "added" (if (! after) "removed" "changed")))
+
+(fn renamed [(before text/T) (after text/T)] text/T
+  (if (text/= before after) ""
+    (text/format "\n  (before " (json/quote before) ")\n  (after " (json/quote after) ")")))
+
 (fn differences [(left (map/T text/T wit/Interface)) (right (map/T text/T wit/Interface))] (array/T Change)
   (let empty (new wit/Interface (map/create) (map/create))
     (array/filter-map (map/keys (map/union left right)) (lambda [module]
@@ -61,8 +102,7 @@
         (b (map/get-or right module empty))
         (types (changed (get a types) (get b types)))
         (functions (changed (get a functions) (get b functions)))
-        (status (if (! (map/contains left module)) "added"
-          (if (! (map/contains right module)) "removed" "changed")))]
+        (status (membership (map/contains left module) (map/contains right module)))]
         (if (and (text/= status "changed") (= (array/length types) 0) (= (array/length functions) 0))
           (variant option/T None)
           (variant _ Some (new Change module status types functions))))))))
@@ -94,6 +134,95 @@
       (result/map-error (json/write (new Report "dx-wit-api-changes-v1" before after imports exports))
         (lambda [_] "Cannot encode WIT API changes"))
       (variant _ Ok (text/format "(wit-api-changes"
-        (if (text/= before after) ""
-          (text/format "\n  (before " (json/quote before) ")\n  (after " (json/quote after) ")"))
+        (renamed before after)
         (describe-side "import" imports) (describe-side "export" exports) ")")))))
+
+; A root interface is recorded once, even if several worlds use it.
+(fn side-items [(items wit/PackageSide)] (map/T text/T wit/Interface)
+  (let/* [
+    (empty (new wit/Interface (map/create) (map/create)))
+    (out ((map/create text/T wit/Interface)))]
+    (do
+      (array/for-each (map/entries-unsorted items) (lambda [[key body]] (map/put out key (option/value-or body empty))))
+      out)))
+
+(fn indent [(body text/T)] text/T (text/replace body "\n" "\n  "))
+
+; Lists the definitions of all root interfaces and how each world uses them.
+(export/fn describe-package [(api wit/Package) (structured bool/T)] (result/T text/T text/T)
+  (if structured
+    (result/map-error (json/write api) (lambda [_] "Cannot encode WIT package API"))
+    (let worlds (array/map (map/entries (get api worlds)) (lambda [[key world]]
+      (text/format "\n  (world " (json/quote key)
+        (indent (side "import" (side-items (get world imports))))
+        (indent (side "export" (side-items (get world exports)))) ")")))
+      (variant _ Ok (text/format "(wit-package-api " (json/quote (get api package))
+        (side "interface" (get api interfaces)) (text/join worlds "") ")")))))
+
+(fn root-member [(id wit-id/Package) (key text/T)] bool/T
+  (and (text/starts-with key (text/format (get id path) "/"))
+    (text/ends-with key (text/format "@" (get id version)))))
+
+(fn check-side [(id wit-id/Package) (declared (map/T text/T wit/Interface)) (items wit/PackageSide)]
+  (result/T unit/T text/T)
+  (array/try-for-each (map/entries-unsorted items) (lambda [[key body]]
+    (match body
+      ((None) :when (map/contains declared key) (variant _ Ok ()))
+      ((Some item) :when (! (root-member id key)) (check-body key item))
+      (_ (raise (text/format "Invalid WIT interface reference " (json/quote key))))))))
+
+(fn read-package [(source text/T)] (result/T wit/Package text/T)
+  (let/* [
+    (api (try/result (read-input source "dx-wit-package-api-v1" (lambda [item] ((json/decode wit/Package) item)))))
+    (id (try/option (wit-id/parse-package (get api package)) :error "Expected a versioned WIT package in the saved API"))
+    (check-name (lambda [(key text/T)] (result/T unit/T text/T)
+      (if (and (root-member id key) (option/is-some (wit-id/parse key)))
+        (variant _ Ok ())
+        (raise (text/format "Invalid WIT package member " (json/quote key))))))
+    (interfaces (get api interfaces))
+    (_ (try/result (array/try-for-each (map/keys interfaces) check-name)))
+    (_ (try/result (check-interfaces interfaces)))
+    (_ (try/result (array/try-for-each (map/entries (get api worlds)) (lambda [[key world]]
+      (do
+        (try/result (apply check-name key))
+        (try/result (check-side id interfaces (get world imports)))
+        (check-side id interfaces (get world exports)))))))]
+    (variant _ Ok api)))
+
+(struct WorldChange [(name text/T) (status text/T)
+  (imports (array/T Change)) (exports (array/T Change))] :derive [json/Encode])
+
+(struct PackageChanges [(format text/T) (before text/T) (after text/T)
+  (interfaces (array/T Change)) (worlds (array/T WorldChange))] :derive [json/Encode])
+
+(fn changed-worlds [(left (map/T text/T wit/PackageWorld)) (right (map/T text/T wit/PackageWorld))]
+  (array/T WorldChange)
+  (let empty (new wit/PackageWorld (map/create) (map/create))
+    (array/filter-map (map/keys (map/union left right)) (lambda [key]
+      (let/* [
+        (a (map/get-or left key empty))
+        (b (map/get-or right key empty))
+        (imports (differences (side-items (get a imports)) (side-items (get b imports))))
+        (exports (differences (side-items (get a exports)) (side-items (get b exports))))
+        (status (membership (map/contains left key) (map/contains right key)))]
+        (if (and (text/= status "changed") (= (array/length imports) 0) (= (array/length exports) 0))
+          (variant option/T None)
+          (variant _ Some (new WorldChange key status imports exports))))))))
+
+; Compares a saved package with the root declarations and world membership of a new one.
+(export/fn compare-package [(baseline text/T) (api wit/Package) (structured bool/T)] (result/T text/T text/T)
+  (let/* [
+    (old (try/result (read-package baseline)))
+    (before (get old package))
+    (after (get api package))
+    (interfaces (differences (get old interfaces) (get api interfaces)))
+    (worlds (changed-worlds (get old worlds) (get api worlds)))]
+    (if structured
+      (result/map-error (json/write (new PackageChanges "dx-wit-package-api-changes-v1" before after interfaces worlds))
+        (lambda [_] "Cannot encode WIT package API changes"))
+      (variant _ Ok (text/format "(wit-package-api-changes" (renamed before after)
+        (describe-side "interface" interfaces)
+        (text/join (array/map worlds (lambda [{:name :status :imports :exports}]
+          (text/format "\n  (world " (json/quote name) " " status
+            (indent (describe-side "import" imports)) (indent (describe-side "export" exports)) ")"))) "")
+        ")")))))

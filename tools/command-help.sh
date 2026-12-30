@@ -13,7 +13,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-stubs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit --dependency NICKNAME [--candidate FILE] [--target NAME] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME (--api | --compare-api FILE) [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit [--dependency NICKNAME [--candidate FILE]] [--target NAME] (--api | --compare-api FILE) [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --check-component FILE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] [--target NAME] --export DEST [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --export DEST --docs [DIR]'
@@ -144,8 +144,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
       'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
       'Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.' \
+      'Use --wit --api to list the interfaces and worlds of the root package, even without a component target.' \
       'Use --wit --target NAME --api to list the imports, exports and public types of one world.' \
-      'Use --compare-api FILE to compare that world with a saved --json --wit --target NAME --api report.' \
+      'Use --compare-api FILE to compare a package or world with its saved --json report.' \
       'Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.' \
       'Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.' \
       'For a generated target, add --docs after DEST to verify the selected contract and include function summaries.' \
@@ -549,8 +550,9 @@ Use --wit to list interfaces and worlds in DIR/wit or the package selected by --
 The --wit report lists the selected WIT package and does not require the guest source.
 Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.
 Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.
+Use --wit --api to list the interfaces and worlds of the root package, even without a component target.
 Use --wit --target NAME --api to list the imports, exports and public types of one world.
-Use --compare-api FILE to compare that world with a saved --json --wit --target NAME --api report.
+Use --compare-api FILE to compare a package or world with its saved --json report.
 Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.
 Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.
 For a generated target, add --docs after DEST to verify the selected contract and include function summaries.

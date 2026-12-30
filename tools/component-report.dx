@@ -85,14 +85,19 @@
       (text/append out ")")
       (text/of-builder out))))
 
-(fn read-index [(header text/T) (world text/T) (source text/T)]
-  (result/T provider/Contract text/T)
+(fn read-package [(header text/T) (source text/T)] (result/T (pair/T text/T json/T) text/T)
   (let/* [
     (root (match (text/split header " ")
       ((:array "package" id) :when (text/ends-with id ";")
         (text/replace (text/slice id 0 (- (text/code-unit-length id) 1)) "%" ""))
       (_ (raise "Invalid WIT package header"))))
-    (graph (try/result (json/read source) :map-error text/of))
+    (graph (try/result (json/read source) :map-error text/of))]
+    (variant _ Ok (pair/make root graph))))
+
+(fn read-index [(header text/T) (world text/T) (source text/T)]
+  (result/T provider/Contract text/T)
+  (let/* [
+    ([root graph] (try/result (read-package header source)))
     (info (try/result (wit/index root graph)))
     (_ (if (or (text/= world "") (array/any (get info worlds) (lambda [name] (text/= name world)))) ()
       (raise (text/format "Expected WIT world " world " in " root))))]
@@ -952,12 +957,20 @@
           (match (text/split-once source "\u0000")
             ((Some [graph baseline]) (pair/make graph (variant _ Some baseline)))
             (_ (raise "Missing saved WIT API")))))
-        ({:graph} (try/result (read-index header world input)))
-        (api (try/result (wit/world-api graph world)))
         (structured (text/= format "wit-json"))
-        (output (try/result (match saved
-          ((Some baseline) (world-report/compare baseline api structured))
-          (_ (world-report/describe api structured)))))]
+        (output (try/result (if (text/= world "")
+          (let/* [
+            ([root graph] (try/result (read-package header input)))
+            (api (try/result (wit/package-api graph root)))]
+            (match saved
+              ((Some baseline) (world-report/compare-package baseline api structured))
+              (_ (world-report/describe-package api structured))))
+          (let/* [
+            ({:graph} (try/result (read-index header world input)))
+            (api (try/result (wit/world-api graph world)))]
+            (match saved
+              ((Some baseline) (world-report/compare baseline api structured))
+              (_ (world-report/describe api structured)))))))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array (:as (:or "--import-declarations" "--export-stubs" "--type-declarations") action) "wit" header world prefix)
       (let/* [

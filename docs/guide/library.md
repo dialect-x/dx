@@ -155,13 +155,16 @@ With a development checkout, compare both interfaces while the receiver still ha
 
 ```sh
 dx deps --compare-lock sender/dx.lock --candidate proposed.lock --api sender
+dx deps --json --wit --dependency limits --api receiver > accepted-package.json
 dx deps --json --wit --dependency limits --target provider --api receiver > accepted-api.json
+dx deps --wit --dependency limits --candidate proposed.lock --compare-api accepted-package.json sender
 dx deps --wit --dependency limits --candidate proposed.lock --target provider --compare-api accepted-api.json sender
 ```
 
 The [dX comparison](../spec/dependencies.md#comparing-public-dx-declarations) shows the new signature `(fn empty [(span Range)] bool/T)` under `span/empty`.
 The documentation edit in `wasm.dx` appears only in the file list.
-The [WIT comparison](../spec/components.md#comparing-a-wit-world) prints `(wit-api-changes)` because the component still exposes the same interface.
+The [package comparison](../spec/components.md#comparing-a-wit-package) prints `(wit-package-api-changes)` and the [provider comparison](../spec/components.md#comparing-a-wit-world) prints `(wit-api-changes)`.
+Both WIT reports ignore the documentation edit.
 
 If you approve the change, install the reviewed file and compare the exported interfaces.
 
@@ -175,7 +178,7 @@ diff -r proposed-wit accepted-wit
 
 ### Expose the operation to Wasm
 
-Continue in `demo` with the development command and the `accepted-api.json` you saved above.
+Continue in `demo` with the development command and the two WIT reports you saved above.
 The dX library already has `span/empty`.
 To offer the same operation to component clients, copy the sources and add a wrapper in `wasm.dx`.
 
@@ -190,15 +193,20 @@ cat >> extended/wasm.dx <<'DX'
 DX
 dx deps --wit --target provider --write-contract extended
 dx deps --wit --target provider --compare-api accepted-api.json extended
+dx deps --wit --compare-api accepted-package.json extended
 ```
 
-Only the WIT interface gains a function.
+Both reports show the new `empty` function on `bounds`.
+The package comparison also catches the missing `viewer` world because we copied only the dX sources.
+Restore its file before publishing so callers can still build that client.
 The [exposed module](#expose-a-dx-module) in `span.dx` is unchanged.
 The original replacement now lacks `empty`, so `dx deps --wit --target provider --check-component other.wasm extended` fails.
 
 Build the extended provider and try it with the client you built before the change.
 
 ```sh
+cp limits/wit/viewer.wit extended/wit/
+dx deps --wit --compare-api accepted-package.json extended
 dx deps --wit --target provider --write-adapters wasm extended
 (cd extended && dx build --target provider -o ../extended.wasm)
 dx deps --wit --target provider --check-component extended.wasm extended
