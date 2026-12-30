@@ -1,0 +1,31 @@
+(import wit-case)
+(import std/map)
+(import std/result)
+(import std/text)
+
+(test "constructor labels separate words while preserving acronyms and trailing digits"
+  (let same (lambda [(input text/T) (expected text/T)]
+    (match (wit-case/label input)
+      ((Some value) (text/= value expected))
+      (_ false)))
+    (and (same "Pixels" "pixels") (same "PortInUse" "port-in-use")
+      (same "HTTPServer" "http-server") (same "BadUTF8" "bad-utf8")
+      (same "RGBA8Pixel" "rgba8-pixel") (same "A" "a") (same "Type" "type"))))
+
+(test "only unambiguous ASCII constructor spellings can reach a generated provider"
+  (let invalid (lambda [(value text/T)] (match (wit-case/label value) ((None) true) (_ false)))
+    (and (invalid "badName") (invalid "") (invalid "A_1") (invalid "École")
+      (invalid "8Bytes") (invalid "Missing-Field") (invalid "case-left")
+      (invalid "Next)") (invalid "A B"))))
+
+(test "constructor names from a verified provider stay bound to the original labels"
+  (let prefix "{\"view--error\":{\"bad-id\":\"BadID\"}}"
+    (and
+      (match (wit-case/read prefix)
+        ((Ok table) (match (map/get table "view--error")
+          ((Some row) (text/= (map/get-or row "bad-id" "") "BadID"))
+          (_ false)))
+        (_ false))
+      (result/is-err (wit-case/read (text/replace prefix "bad-id" "other")))
+      (result/is-err (wit-case/read (text/replace prefix "BadID" "Wrong Name")))
+      (result/is-err (wit-case/read "[]")))))

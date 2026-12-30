@@ -118,6 +118,92 @@ reject 'expected a regular module file' wit --check-contract
 rm src/model
 mv src/real src/model
 
+cd ..
+# Two source spellings of the same wire case stay distinct in direct arguments and list memory.
+mkdir symbols
+cd symbols
+cat >lib.dx <<'DX'
+(library "symbols"
+  (target draw (component "adapter.dx")
+    (world "example:symbols/draw@1.0.0")))
+DX
+cat >palette.dx <<'DX'
+; Selects one of three color spaces.
+(export/enum Mode (TrueColor) (RGB) (case-grey))
+
+; Signals an error in the first display.
+(export/enum Mark (NewLine) (HTTPError i32/T))
+
+; Signals an error in the second display.
+(export/enum Accent (case-new-line) (HttpError i32/T))
+DX
+cat >wasm.dx <<'DX'
+(import palette)
+(import std/array)
+
+; Selects the display mode.
+(export/type paint--mode palette/Mode)
+
+; Describes a primary symbol.
+(export/type paint--symbol palette/Mark)
+
+; Describes a secondary symbol.
+(export/type accent--symbol palette/Accent)
+
+; Returns the requested mode.
+(export/fn paint--show [(value paint--mode)] paint--mode value)
+
+; Returns a primary symbol.
+(export/fn paint--echo [(value paint--symbol)] paint--symbol value)
+
+; Returns a secondary symbol.
+(export/fn accent--highlight [(value accent--symbol)] accent--symbol value)
+
+; Returns a batch of symbols.
+(export/fn paint--batch [(values (array/T paint--symbol))] (array/T paint--symbol) values)
+DX
+draw() {
+  "$dx" deps --wit --target draw "$@"
+}
+draw --write-contract
+draw --write-adapters wasm
+draw --check-contract
+draw --check-adapters wasm
+draw --type-declarations | cmp - wit-type.dx
+"$dx" build --target draw -o draw.wasm
+draw --check-component draw.wasm
+draw --export-adapters wasm | cmp - adapter.dx
+draw --export-adapters other >independent.dx
+grep -Fq 'case-http-error' independent.dx
+if grep -Eq 'HTTPError|HttpError' independent.dx; then exit 1; fi
+grep -Fq 'enum mode { true-color, rgb, grey }' wit/lib.wit
+grep -Fq '((HTTPError case-value)' adapter.dx
+grep -Fq '((HttpError case-value)' adapter.dx
+grep -Fq '((TrueColor) 0)' wit-type.dx
+grep -Fq '((RGB) 1)' wit-type.dx
+for arg in 'true-color' 'rgb' 'grey'; do
+  wasmtime run -W "$features" --invoke "show($arg)" draw.wasm | cmp - <(printf '%s\n' "$arg")
+done
+wasmtime run -W "$features" --invoke 'echo(http-error(513))' draw.wasm | cmp - <(printf 'http-error(513)\n')
+wasmtime run -W "$features" --invoke 'highlight(http-error(-51))' draw.wasm | cmp - <(printf 'http-error(-51)\n')
+wasmtime run -W "$features" --invoke 'batch([new-line, http-error(314)])' draw.wasm | cmp - <(printf '[new-line, http-error(314)]\n')
+
+# A spelling edit can leave WIT unchanged while the dX adapter needs regeneration.
+cp wit/lib.wit saved.wit
+cp palette.dx original.dx
+sed 's/HTTPError/HttpError/' original.dx >|palette.dx
+draw --check-contract
+reject 'Outdated generated module' draw --check-adapters wasm
+draw --write-adapters wasm
+draw --export-adapters wasm | cmp - adapter.dx
+"$dx" check --target draw
+sed 's/(RGB)/(RGB) (Rgb)/' original.dx >|palette.dx
+reject 'Duplicate WIT case' draw --write-contract
+grep -Fq 'palette.dx:2:' err
+cmp saved.wit wit/lib.wit
+cd ..
+
+cd kit
 # A hand-written world sharing a package with a generated provider owns no provider aliases.
 (
   mkdir -p ../owner/base ../owner/child/wit

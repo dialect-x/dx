@@ -1,3 +1,4 @@
+(import wit-case)
 (import wit-doc)
 (import std/array)
 (import std/declaration)
@@ -33,7 +34,7 @@
 
 (struct Source [(origin Origin) (summaries (map/T i32/T text/T))
   (types (set/T text/T)) (owner text/T) (uses (map/T text/T Uses))
-  (selected (map/T Key text/T)) (definitions (map/T text/T Definition))])
+  (selected (map/T Key text/T)) (definitions (map/T text/T Definition)) (constructors wit-case/Names)])
 
 (fn problem [(source Source) (form reader/Form) (message text/T)] text/T
   (let origin (get source origin)
@@ -158,12 +159,15 @@
 (struct Member [(signature text/T) (summary text/T)])
 (struct Exports [(names (set/T text/T)) (groups (map/T text/T (vector/T Member)))])
 
-(fn case-name [(source Source) (seen (set/T text/T)) (token reader/Form) (name text/T)] (result/T text/T text/T)
-  (match (text/split-once name "-")
-    ((Some ["case" member]) :when (wit-id/is-label member)
-      (if (set/insert seen member) (variant _ Ok (label member))
-        (raise (problem source token "Duplicate WIT case"))))
-    (_ (raise (problem source token "Expected case-NAME with a WIT case name")))))
+(fn case-name [(source Source) (seen (set/T text/T)) (names (map/T text/T text/T))
+  (token reader/Form) (name text/T)] (result/T text/T text/T)
+  (let member (match (text/split-once name "-")
+    ((Some ["case" member]) :when (wit-id/is-label member) member)
+    (_ (match (wit-case/label name)
+      ((Some field) (do (map/put names field name) field))
+      (_ (raise (problem source token "Expected case-NAME with a WIT case name or an ASCII PascalCase constructor"))))))
+    (if (set/insert seen member) (variant _ Ok (label member))
+      (raise (problem source token "Duplicate WIT case")))))
 
 ; The declaration order determines the discriminants on the component boundary.
 (fn choice [(source Source) (token reader/Form) (member text/T) (parts (array/T reader/Form))]
@@ -176,15 +180,18 @@
       (option/value-or (array/slice parts 0 (- n 2)) parts) parts))
     (_ (if (> (array/length cases) 0) () (raise (problem source token "Expected at least one WIT case"))))
     (seen ((set/create text/T)))
+    (names ((map/create text/T text/T)))
     (entries (try/result (array/try-map cases (lambda [entry]
       (match (get entry value)
         ((Group 40 (:array (:as {value (Symbol name)} head) :rest payload))
-          (let key (try/result (case-name source seen head name))
+          (let key (try/result (case-name source seen names head name))
             (match payload
               ((:array) (variant _ Ok key))
               ((:array type) (variant _ Ok (text/format key "(" (try/result (value source type)) ")")))
               (_ (raise (problem source entry "A WIT case accepts at most one payload"))))))
-        (_ (raise (problem source entry "Expected (case-NAME) or (case-NAME TYPE)"))))))))
+        (_ (raise (problem source entry "Expected (CASE) or (CASE TYPE)"))))))))
+    (_ (if (= (map/size names) 0) ()
+      (map/put (get source constructors) (text/format (get source owner) "--" member) names)))
     (payloads (array/any cases (lambda [entry] (match (get entry value) ((Group 40 (:array _ _)) true) (_ false)))))]
     (variant _ Ok (text/format (if payloads "variant " "enum ") (label member) " { " (text/join entries ", ") " }"))))
 
@@ -414,16 +421,18 @@
 
 ; Generates the component package for one versioned world from the public signatures in wasm.dx.
 ; The optional NUL-separated input frame supplies only the modules selected by public type aliases.
+; Records provider constructor names by interface and type when the adapter must preserve their original spelling.
 ; With `docs`, includes declaration summaries and omits the local regeneration marker.
 ; When given the path and bytes of a checked-in contract, verifies it against the same signatures first.
 (export/fn generate [(world text/T) (path text/T) (text text/T) (docs bool/T :default false)
-  (against (option/T (pair/T text/T text/T)) :default (variant _ None))] (result/T text/T text/T)
+  (against (option/T (pair/T text/T text/T)) :default (variant _ None))
+  (constructors (option/T wit-case/Names) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (id (try/result (result/of-option (wit-id/parse world) "Expected a versioned WIT world")))
     ([text inputs] (try/result (split-input text)))
     (origin (new Origin "" path text (map/create)))
     (source (new Source origin (if docs (wit-doc/of-source text) (map/create))
-      (set/create) "" (map/create) (map/create) (map/create)))
+      (set/create) "" (map/create) (map/create) (map/create) (option/value-or constructors (map/create))))
     (declarations (try/result (declarations source)))
     ([types functions] (array/partition declarations (lambda [form]
       (match (get form value) ((Group 40 (:array {value (Symbol (:or "struct" "enum" "type/alias"))} :rest)) true) (_ false)))))

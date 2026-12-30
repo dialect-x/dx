@@ -439,11 +439,11 @@ component_generated_contract() {
 
 # Share type identities only with the adjacent implementation of the checked generated world.
 component_implementation_bindings() {
-  local file=${root%/}/$entry wit=$work/wit/$contract_file selected
+  local file=${root%/}/$entry wit=$work/wit/$contract_file
   [[ ${packages[0]} == "${PWD%/}/wit" && -e ${file%/*}/wasm.dx && -f $wit ]] || return 0
   component_generated_contract "$wit" || return 0
-  selected=$(component_contract_source --source-types)
-  if [[ $selected == generated ]]; then plan+=(generated); fi
+  component_contract_source --source-types >"$work/constructors" || return 1
+  if [[ -s $work/constructors ]]; then plan+=(generated); fi
 }
 
 # A verified source list identifies the active implementation even on a cache hit.
@@ -1055,7 +1055,9 @@ component_command() (
     fi
     if [[ $action == --adapters && -n $contract_action ]]; then
       plan+=(generated)
-    elif [[ $action == --type-declarations || ( $action == --adapters && ${plan[1]-} == "${prefix}wasm" ) ]]; then
+    elif [[ $action == --type-declarations ||
+        ( $action == --export-adapters && ${plan[0]-} == "${prefix}wasm" ) ||
+        ( $action == --adapters && ${plan[1]-} == "${prefix}wasm" ) ]]; then
       component_implementation_bindings
     fi
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
@@ -1071,6 +1073,10 @@ component_command() (
         for path in ${selection[@]+"${selection[@]}"}; do component_manifest "$path"; done
       fi
       cat "$work/contract"
+      if [[ -s $work/constructors ]]; then
+        printf '\0'
+        cat "$work/constructors"
+      fi
       if [[ -n $api_baseline ]]; then
         printf '\0'
         cat -- "$api_baseline"

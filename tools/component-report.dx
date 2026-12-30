@@ -12,6 +12,7 @@
 (import std/map)
 (import std/wasm)
 (import wit)
+(import wit-case)
 (import wit-contract)
 (import world-report)
 (import std/wit-id)
@@ -102,6 +103,17 @@
     (_ (if (or (text/= world "") (array/any (get info worlds) (lambda [name] (text/= name world)))) ()
       (raise (text/format "Expected WIT world " world " in " root))))]
     (variant _ Ok (new provider/Contract graph info))))
+
+; Only the adjacent implementation of a verified generated world supplies constructor names.
+(fn binding-index [(header text/T) (world text/T) (source text/T) (generated bool/T)]
+  (result/T (pair/T json/T (option/T wit-case/Names)) text/T)
+  (let/* [
+    ([input names] (match (text/split-once source "\u0000")
+      ((Some [graph names]) :when generated
+        (pair/make graph (variant option/T Some (try/result (wit-case/read names)))))
+      (_ (pair/make source (variant _ None)))))
+    ({:graph} (try/result (read-index header world input)))]
+    (variant _ Ok (pair/make graph names))))
 
 (struct DependencyOwner [(nickname text/T) (library text/T) (directory text/T)] :derive [json/Encode])
 (struct DependencyIndex [(dependency DependencyOwner) (package text/T) (interfaces (array/T text/T))
@@ -949,13 +961,15 @@
         ([encoded rest] (try/option (text/split-once source "\u0000") :error invalid))
         ([contract implementation] (try/option (text/split-once rest "\u0000") :error invalid))
         (binding (text/= action "--source-types"))
+        (names ((map/create text/T (map/T text/T text/T))))
         (selected (try/result (uses-implementation world encoded binding)))
         (_ (if selected
-          (let generated (try/result (wit-contract/generate world file implementation))
+          (let generated (try/result (wit-contract/generate world file implementation :constructors (variant _ Some names)))
             (if (same-contract contract generated) () (raise (text/format "Outdated WIT contract: " destination))))
           ()))]
         (variant _ Ok (new provider-report/Reply true
-          (if (and selected binding) "generated" "")))))
+          (if (and selected binding)
+            (try/result (json/write names) :map-error (lambda [_] "Cannot encode WIT constructor names")) "")))))
     ((:array "--compare-plan" (:as (:or "text" "json") format))
       (let/* [
         (input (iter/of-array (text/split source "\n")))
@@ -987,22 +1001,25 @@
     ((:array (:as (:or "--import-declarations" "--export-stubs" "--type-declarations") action) "wit" header world prefix :rest options)
       :when (match options ((:array) true) ((:array "generated") (text/= action "--type-declarations")) (_ false))
       (let/* [
-        ({:graph} (try/result (read-index header world source)))
+        (generated (> (array/length options) 0))
+        ([graph names] (try/result (binding-index header world source generated)))
         (output (try/result (match action
-          ("--type-declarations" (wit/type-declarations graph world :prefix prefix :generated (> (array/length options) 0)))
+          ("--type-declarations" (wit/type-declarations graph world :prefix prefix :generated generated :constructors names))
           ("--export-stubs" (wit/export-stubs graph world :prefix prefix))
           (_ (wit/import-declarations graph world :prefix prefix)))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--export-adapters" "wit" header world implementation prefix)
+    ((:array "--export-adapters" "wit" header world implementation prefix :rest options)
+      :when (match options ((:array) true) ((:array "generated") (text/= implementation (text/format prefix "wasm"))) (_ false))
       (let/* [
-        ({:graph} (try/result (read-index header world source)))
-        (output (try/result (wit/export-adapters graph world implementation :prefix prefix)))]
+        ([graph names] (try/result (binding-index header world source (> (array/length options) 0))))
+        (output (try/result (wit/export-adapters graph world implementation :prefix prefix :constructors names)))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--adapters" "wit" header world entry implementation prefix :rest options)
       :when (match options ((:or (:array) (:array "generated")) true) (_ false))
       (let/* [
-        ({:graph} (try/result (read-index header world source)))
-        (rows (try/result (wit/adapters graph world entry implementation :prefix prefix :generated (> (array/length options) 0))))]
+        (generated (> (array/length options) 0))
+        ([graph names] (try/result (binding-index header world source generated)))
+        (rows (try/result (wit/adapters graph world entry implementation :prefix prefix :generated generated :constructors names)))]
         (variant _ Ok (new provider-report/Reply true
           (text/join (array/map rows (lambda [[name module]] (text/format name "\u0000" module "\u0000"))) "")))))
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)

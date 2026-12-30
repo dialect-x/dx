@@ -218,7 +218,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.34.0 milestone](docs/spec/milestones.md#v0340-release-milestone) lets a library choose which dX types to share with a replaceable Wasm implementation.
 Use `export/type` in `wasm.dx` to [name a portable value](docs/spec/components.md#generating-type-aliases) and share that type across interfaces.
 [Select a type](docs/spec/components.md#selecting-a-type-from-another-module) from the same library and check its definition after an edit or a transfer.
-Next, preserve the names of a dX enum’s constructors while generating the WIT cases and adapters.
+Use [the constructors already in the library](docs/spec/components.md#generating-enums-and-variants) in a provider and keep WIT case names stable for clients.
+Next, compare the same client with two independent implementations of a library that uses records and variants together.
 
 [Review an update](releases/v0.33.0.md) to a working project with the [v0.33.0 release](https://github.com/dialect-x/dx/releases/tag/v0.33.0).
 Keep the proposed `lib.dx` and its optional `dx.lock` in a [separate directory](docs/spec/dependencies.md#keeping-the-current-project-usable).

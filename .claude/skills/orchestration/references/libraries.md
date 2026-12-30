@@ -117,6 +117,11 @@ Use [the client review](../../../../tests/commands/component-review.sh) to confi
 For a proposed manifest, give a target a name absent from the live project.
 Check its exported WIT and adapter locations together because the target resolver and adapter generator each read the manifest.
 
+For [provider constructors](../../../../tests/commands/component-model.sh), give two types the same WIT case with different source spellings.
+Compare `--export-adapters MODULE` with the saved adapter and run both types through it.
+Change just one source spelling while preserving the WIT and require the adapter check to detect it.
+Check that an independent client still uses `case-NAME`.
+
 For [shared interface types](../../../../tests/commands/component-sharing.sh), inspect the final component's WIT for unexpected imports.
 Pass a value returned by one interface directly to another and check its payload after an error.
 Include a local member with the same name as an imported type and a second type whose plain name matches the expected alias.

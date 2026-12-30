@@ -44,7 +44,7 @@
     (check (lambda [(id text/T) (input text/T)]
       (component-report/process (array/literal _ "--source-types" id "wasm.dx" "wit/lib.wit") input)))]
     (and
-      (match (check "dx:view/draw@1.0.0" source) ((Ok {output "generated"}) true) (_ false))
+      (match (check "dx:view/draw@1.0.0" source) ((Ok {output "{}"}) true) (_ false))
       (match (check "dx:view/other@1.0.0" (text/format prefix wit "\u0000(")) ((Ok {output ""}) true) (_ false))
       (result/is-err (check "dx:view/draw@1.0.0" (text/replace source "i32/T" "i64/T"))))))
 
@@ -62,7 +62,11 @@
         (run (lambda [(value text/T)]
           (component-report/process (array/literal _ "--source-types" world "wasm.dx" "wit/lib.wit") value)))]
         (and
-          (match (run input) ((Ok {output "generated"}) true) (_ false))
+          (match (run input) ((Ok {output "{}"}) true) (_ false))
+          (match (run (text/replace input "case-up" "Up"))
+            ((Ok {output "{\"area--mode\":{\"up\":\"Up\"}}"}) true)
+            (_ false))
+          (result/is-err (run (text/replace input "case-up" "Down")))
           (match (run (text/replace input "case-up" "case-down"))
             ((Err "Outdated WIT contract: wit/lib.wit") true)
             (_ false))))))]

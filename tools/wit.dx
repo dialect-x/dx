@@ -1,4 +1,5 @@
 (import wit-binding)
+(import wit-case)
 (import wit-doc)
 (import std/array)
 (import std/iter)
@@ -24,11 +25,12 @@
 ; The wire graph numbers types across every world in the package.
 ; Only adapter generation needs a table of suffixes for colliding names in one world.
 (struct Graph [(worlds (array/T json/T)) (interfaces (array/T json/T))
-  (packages (array/T json/T)) (types (array/T json/T)) (suffixes (map/T text/T i32/T))])
+  (packages (array/T json/T)) (types (array/T json/T)) (suffixes (map/T text/T i32/T))
+  (constructors wit-case/Names)])
 
 (fn decode-graph [(input json/T)] (result/T Graph text/T)
   (let {:worlds :interfaces :packages :types} (try/result ((json/decode Document) input) :map-error text/of)
-    (variant _ Ok (new Graph worlds interfaces packages types (map/create)))))
+    (variant _ Ok (new Graph worlds interfaces packages types (map/create) (map/create)))))
 
 ; Provider signatures expand referenced types while a world report lists each named definition once.
 (struct Scope [(graph Graph) (module text/T) (out text/Builder) (references bool/T)])
@@ -320,6 +322,12 @@
     (suffix (map/get (get graph suffixes) id))]
     (variant _ Ok (match suffix ((Some local) (text/format label "--" local)) (_ label)))))
 
+; The owning type ID distinguishes equal case labels from different interfaces.
+(fn constructor [(graph Graph) (id text/T) (name text/T)] text/T
+  (match (map/get (get graph constructors) id)
+    ((Some names) (map/get-or names name (text/format "case-" name)))
+    (_ (text/format "case-" name))))
+
 (fn named-type [(graph Graph) (id text/T) (item json/T) (tag text/T) (body json/T)]
   (result/T wit-binding/NominalType text/T)
   (let/* [
@@ -329,7 +337,9 @@
     (_ (if (array/all members wit-id/is-label) () (raise (text/format "invalid WIT " tag " name"))))
     (_ (if (or enumeration (and (> (array/length members) 0) (<= (array/length members) 32))) ()
       (raise "expected between 1 and 32 WIT flags")))
-    (kind (if enumeration (variant wit-binding/NominalKind Enumeration members) (variant wit-binding/NominalKind Flags members)))]
+    (kind (if enumeration
+      (variant wit-binding/NominalKind Enumeration (array/map members (lambda [member] (constructor graph id member))))
+      (variant wit-binding/NominalKind Flags members)))]
     (variant _ Ok (new wit-binding/NominalType kind local))))
 
 (fn scalar-type [(graph Graph) (value json/T)] (result/T wit-binding/Value text/T)
@@ -407,7 +417,7 @@
             (payload (match (try/option (json/field row "type") :error "missing WIT type")
               ((Null) (variant (option/T wit-binding/Value) None))
               ((:as _ value) (variant _ Some (try/result (adapter-value graph budget value (+ depth 1)))))))]
-            (variant _ Ok (wit-binding/variant-case name payload)))))))
+            (variant _ Ok (new wit-binding/ChoiceCase (constructor graph id name) payload)))))))
       (_ (raise "expected nonempty WIT variant cases"))))]
     (let value (variant wit-binding/Value Choice (variant _ Named label) cases)
       (variant _ Ok (if (holds-exported value) (variant _ Choice (variant _ Named (exported-label label)) cases) value)))))
@@ -1080,7 +1090,8 @@
 
 ; Only the selected generated world's own interfaces can refer to declarations in wasm.dx.
 ; Resolve names across both sides of this world so aliases agree with generated signatures.
-(fn implementation-aliases [(input AdapterWorld)] (result/T (map/T text/T text/T) text/T)
+(fn implementation-aliases [(input AdapterWorld) (names (option/T wit-case/Names))]
+  (result/T (map/T text/T text/T) text/T)
   (let/* [
     (doc (get input doc))
     (aliases ((map/create text/T text/T)))
@@ -1098,19 +1109,27 @@
                 (definition (try/result (lookup (get doc types) index)))]
                 (match (pair/make index (implementation-kind definition))
                   ([(Number id) (Some tag)]
-                    (let local (try/result (local-type-name doc id definition tag))
-                      (variant _ Ok (map/put aliases (text/format tag "--" local)
-                        (text/format prefix "--" (get member key))))))
+                    (let/* [
+                      (local (try/result (local-type-name doc id definition tag)))
+                      (target (text/format prefix "--" (get member key)))
+                      (_ (match names
+                        ((Some table) :when (or (text/= tag "enum") (text/= tag "variant"))
+                          (match (map/get table target)
+                            ((Some row) (map/put (get doc constructors) id row))
+                            (_ ())))
+                        (_ ())))]
+                      (variant _ Ok (map/put aliases (text/format tag "--" local) target))))
                   (_ (variant _ Ok ()))))))))
         (_ (variant _ Ok ())))))))]
     (variant _ Ok aliases)))
 
-(fn bindings [(input AdapterWorld) (generated bool/T)] (result/T Bindings text/T)
-  (let exported (try/result (adapter-functions input "exports"))
+(fn bindings [(input AdapterWorld) (generated bool/T) (constructors (option/T wit-case/Names))] (result/T Bindings text/T)
+  (let/* [
+    (aliases (if generated (try/result (implementation-aliases input constructors)) ((map/create text/T text/T))))
+    (exported (try/result (adapter-functions input "exports")))]
     (match (adapter-functions input "imports")
       ((Ok imported)
-        (let aliases (if generated (try/result (implementation-aliases input)) ((map/create text/T text/T)))
-          (variant _ Ok (new Bindings imported exported (abi-area imported (map/create)) aliases))))
+        (variant _ Ok (new Bindings imported exported (abi-area imported (map/create)) aliases)))
       ; A malformed import table takes precedence over an invalid import signature.
       ((Err message)
         (do
@@ -1118,10 +1137,10 @@
           (raise message))))))
 
 (fn component-bindings [(graph json/T) (world text/T) (implementation text/T) (prefix text/T)
-  (generated bool/T :default false)]
+  (generated bool/T :default false) (constructors (option/T wit-case/Names) :default (variant _ None))]
   (result/T Bindings text/T)
   (if (wit-binding/implementation-module implementation)
-    (bindings (try/result (adapter-world graph world prefix)) generated)
+    (bindings (try/result (adapter-world graph world prefix)) generated constructors)
     (raise "Expected a dX implementation module name")))
 
 (fn render-entry [(b Bindings) (world text/T) (implementation text/T) (prefix text/T)] (result/T text/T text/T)
@@ -1133,8 +1152,12 @@
       (get incoming payload-result) (array/any imported wit-binding/arrives) prefix)))
 
 ; Generates a component entry forwarding supported WIT exports to a typed dX implementation.
-(export/fn export-adapters [(graph json/T) (world text/T) (implementation text/T) (prefix text/T :default "")] (result/T text/T text/T)
-  (render-entry (try/result (component-bindings graph world implementation prefix)) world implementation prefix))
+; Uses the source spellings only for the implementation of a verified generated contract.
+(export/fn export-adapters [(graph json/T) (world text/T) (implementation text/T) (prefix text/T :default "")
+  (constructors (option/T wit-case/Names) :default (variant _ None))] (result/T text/T text/T)
+  (let b (try/result (component-bindings graph world implementation prefix
+    :generated (option/is-some constructors) :constructors constructors))
+    (render-entry b world implementation prefix)))
 
 (fn nominal-types [(b Bindings)] (map/T text/T wit-binding/NominalType)
   (let items ((map/create text/T wit-binding/NominalType))
@@ -1161,13 +1184,14 @@
 
 ; Generates the shared nominal types used by the world's import and export adapters.
 ; @param generated Shares the types declared by the adjacent verified wasm.dx.
+; @param constructors Preserves verified constructor names for those types.
 (export/fn type-declarations [(graph json/T) (world text/T) (prefix text/T :default "")
-  (generated bool/T :default false)] (result/T text/T text/T)
+  (generated bool/T :default false) (constructors (option/T wit-case/Names) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (input (try/result (adapter-world graph world prefix)))
     (doc (get input doc))
     (selected (get input selected))]
-    (match (bindings input generated)
+    (match (bindings input generated constructors)
       ((Ok b) (variant _ Ok (render-types b world prefix)))
       ; Report unsupported types before contextual function errors in the standalone type generator.
       ((Err message)
@@ -1182,8 +1206,9 @@
 ; @param entry names the target's entry file, which the other modules sit beside.
 ; @param prefix gives their source-relative directory with a trailing slash or the empty string at the source root.
 ; @param generated Shares the types declared by the adjacent verified wasm.dx.
+; @param constructors Preserves verified constructor names for those types.
 (export/fn adapters [(graph json/T) (world text/T) (entry text/T) (implementation text/T) (prefix text/T :default "")
-  (generated bool/T :default false)]
+  (generated bool/T :default false) (constructors (option/T wit-case/Names) :default (variant _ None))]
   (result/T (array/T (pair/T text/T text/T)) text/T)
   (let/* [
     (reserved (array/literal _ "wit-type.dx" "incoming.dx"))
@@ -1194,7 +1219,7 @@
       (raise (text/format "The implementation module cannot be " implementation " because that file is generated")) ()))
     (_ (if (and generated (! (text/= implementation (text/format prefix "wasm"))))
       (raise "Generated type aliases require the adjacent wasm.dx") ()))
-    (b (try/result (component-bindings graph world implementation prefix :generated generated)))
+    (b (try/result (component-bindings graph world implementation prefix :generated generated :constructors constructors)))
     (exports (try/result (render-entry b world implementation prefix)))
     (functions (get b imported))
     (imports (wit-binding/imports world functions prefix))

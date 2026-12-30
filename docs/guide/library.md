@@ -403,6 +403,9 @@ The original three-argument `contains` remains available to existing clients.
 
 Run `dx help --library . --search overlaps` to see the dX operation that stays out of the component.
 Adding a field to `span/Range` would now change the WIT contract.
+A public `enum` can travel the same way.
+For example, a `Basis` with constructors `Pixels`, `Share` and `Percent` keeps those names in dX and exposes [`pixels`, `share` and `percent`](../spec/components.md#generating-enums-and-variants) to the component client.
+
 If the public data should evolve separately, [define the component record](../spec/components.md#generating-records) in `wasm.dx` and convert it at the boundary.
 
 ## Replace the implementation

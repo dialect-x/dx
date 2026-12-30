@@ -56,10 +56,6 @@
   (variant _ Choice (variant _ Outcome) (array/literal _
     (new ChoiceCase "Ok" (variant _ Some ok)) (new ChoiceCase "Err" (variant _ Some err)))))
 
-; Names the dX constructor for a WIT variant case.
-(export/fn variant-case [(name text/T) (payload (option/T Value))] ChoiceCase
-  (new ChoiceCase (text/format "case-" name) payload))
-
 ; Describes a WIT tuple with dX field names in element order.
 (export/fn tuple [(items (array/T Value))] Value
   (let two (= (array/length items) 2)
@@ -1278,12 +1274,11 @@
   (text/append out (text/format "\n; Shares the " kind " declared in `wasm.dx`.\n(export/type "
     (type-name item) " wit-implementation/" name ")\n")))
 
-(fn write-enum [(out text/Builder) (item NominalType) (cases (array/T text/T)) (source (option/T text/T))] unit/T
+(fn write-enum [(out text/Builder) (item NominalType) (constructors (array/T text/T)) (source (option/T text/T))] unit/T
   (let/* [
     (name (get item name))
     (type (text/format "enum--" name))
-    (constructors (array/map cases (lambda [label] (text/format "case-" label))))
-    (indices (array/init (array/length cases) (lambda [at] at)))]
+    (indices (array/init (array/length constructors) (lambda [at] at)))]
     (do
       (match source
         ; A public dX enum may have no derives or supply its own hash.
@@ -1299,10 +1294,10 @@
           (do
             (text/append out (text/format "\n; Represents WIT enum `" name "` in case order.\n(export/enum " type))
             (array/for-each constructors (lambda [label] (text/append out (text/format " (" label ")"))))
-            (text/append out (text/format (if (lists-cases cases) " :derive [enum/Values equal/Eq hash/Hash]" " :derive [equal/Eq hash/Hash]")
+            (text/append out (text/format (if (lists-cases constructors) " :derive [enum/Values equal/Eq hash/Hash]" " :derive [equal/Eq hash/Hash]")
               ")\n\n; Returns the canonical ordinal, which is the hash of a case without a payload.\n(export/fn ordinal--"
               name " [(value " type ")] i32/T (hash/of value))\n")))))
-      (if (and (option/is-none source) (lists-cases cases))
+      (if (and (option/is-none source) (lists-cases constructors))
         (text/append out (text/format "\n; Holds every case in ordinal order after the first decode.\n"
           "(global (mut cases--" name ") (array/T " type ") (array/literal " type "))\n"
           "\n; Decodes a canonical ordinal and traps on an invalid value.\n(export/fn of-ordinal--" name " [(ordinal i32/T)] " type "\n  (do\n"

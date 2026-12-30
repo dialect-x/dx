@@ -1,0 +1,53 @@
+(import std/array)
+(import std/ascii)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/wit-id)
+
+; Keeps each dX constructor under the WIT label and type that own its discriminant.
+(export/type Names (map/T text/T (map/T text/T text/T)))
+
+(fn upper [(code i32/T)] bool/T
+  (match code ((:range 65 90) true) (_ false)))
+
+(fn lower [(code i32/T)] bool/T
+  (match code ((:range 97 122) true) (_ false)))
+
+; Breaks before the last capital in an acronym when a lowercase letter follows it.
+(fn words [(s text/T) (out text/Builder) (start i32/T) (i i32/T)] (option/T text/T)
+  (let n (text/code-unit-length s)
+    (if (= i n)
+      (do
+        (text/append out (text/slice-code-units s start i))
+        (variant _ Some (ascii/lowercase (text/of-builder out))))
+      (let code (text/code-unit-at s i)
+        (if (upper code)
+          (if (or (! (upper (text/code-unit-at s (- i 1))))
+            (and (< (+ i 1) n) (lower (text/code-unit-at s (+ i 1)))))
+            (do
+              (text/append out (text/slice-code-units s start i))
+              (text/append out "-")
+              (words s out i (+ i 1)))
+            (words s out start (+ i 1)))
+          (if (or (lower code) (ascii/is-digit code)) (words s out start (+ i 1))
+            (variant _ None)))))))
+
+; Maps an ASCII PascalCase constructor to a lowercase WIT label.
+(export/fn label [(name text/T)] (option/T text/T)
+  (if (and (> (text/code-unit-length name) 0) (upper (text/code-unit-at name 0)))
+    (words name (text/builder) 0 1) (variant _ None)))
+
+; Checks the source spellings before inserting them into generated dX modules.
+(export/fn read [(input text/T)] (result/T Names text/T)
+  (let/* [
+    (raw (try/result (json/read input) :map-error text/of))
+    (names (try/result ((json/decode Names) raw) :map-error text/of))
+    (valid (array/all (map/values-unsorted names) (lambda [items]
+      (array/all (map/entries items) (lambda [[member constructor]]
+        (match (label constructor)
+          ((Some value) (and (wit-id/is-label member) (text/= member value)))
+          (_ false)))))))]
+    (if valid (variant _ Ok names) (raise "Invalid constructor for a WIT case"))))

@@ -537,8 +537,8 @@ With a Rust toolchain for `wasm32-unknown-unknown`, run `bash tests/commands/com
 ### Generating enums and variants
 
 With dX v0.30.0 or later, declare a public `enum` in [`wasm.dx`](../../app/shipping/wasm.dx) for a choice that crosses the component boundary.
-Give each constructor the same `case-NAME` spelling that a [WIT client](#sharing-nominal-types-between-adapters) uses.
-The WIT case keeps the part after `case-`.
+Use `case-NAME` to spell each WIT case explicitly.
+The [WIT client](#sharing-nominal-types-between-adapters) uses this form for its own constructors.
 
 ```dx
 (import std/result)
@@ -566,6 +566,16 @@ interface rate {
   variant problem { empty, count(s32) }
 }
 ```
+
+In the development checkout a provider can also use its existing ASCII PascalCase constructors.
+This works for a declaration in `wasm.dx` and for an [enum selected from another module](#selecting-a-type-from-another-module).
+For example, `Pixels`, `HTTPError` and `BadUTF8` become `pixels`, `http-error` and `bad-utf8`.
+A capital starts a word after a lowercase letter or digit and the final capital in a run starts a word when followed by a lowercase letter.
+Two constructors in one type must have distinct WIT names, so `HttpError` and `case-http-error` cannot appear together.
+
+The provider adapter uses the original constructors of each type.
+Changing `HTTPError` to `HttpError` leaves the WIT and the client unchanged.
+Run `--check-adapters wasm` after the rename and regenerate the affected bindings with `--write-adapters wasm`.
 
 Use a [record](#generating-records) or a pair when a case needs several fields.
 [Share named types](#sharing-a-type-between-generated-interfaces) across interfaces by using their full dX names, including in a list, record, option or result.
@@ -697,7 +707,8 @@ After upgrading from v0.28.0, regenerate adapters and check references to any na
 
 ### Enums
 
-A WIT enum named `state` becomes `wit-type/enum--state` and its `idle` case becomes `case-idle`.
+For an independent client, a WIT enum named `state` becomes `wit-type/enum--state` and its `idle` case becomes `case-idle`.
+A [generated provider](#generating-enums-and-variants) can use its own constructor names.
 Aliases share the type of the original declaration.
 The wrappers lower and lift ordinals in WIT case order and trap if a core caller or provider supplies an invalid ordinal.
 Independent enum declarations derive `equal/Eq` and `hash/Hash`, so programs can compare cases with `equal/same` and use them as map keys.

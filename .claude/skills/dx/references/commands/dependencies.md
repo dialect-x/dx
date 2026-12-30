@@ -178,7 +178,8 @@ Use `--write-contract` to generate `wit/lib.wit` from `wasm.dx` or `--check-cont
 Define [records](../../../../../docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
 Use `export/type INTERFACE--NAME` to [name a portable value](../../../../../docs/spec/components.md#generating-type-aliases) or [select an existing public type](../../../../../docs/spec/components.md#selecting-a-type-from-another-module) from a module in the library.
 Give every referenced type its own name and check the contract after changing any of those modules.
-Use `export/enum INTERFACE--NAME` with `case-NAME` constructors to [generate an enum or a variant](../../../../../docs/spec/components.md#generating-enums-and-variants).
+Use `export/enum INTERFACE--NAME` with `case-NAME` or ASCII PascalCase constructors to [generate an enum or a variant](../../../../../docs/spec/components.md#generating-enums-and-variants).
+After renaming a constructor, check the adapters even when the WIT spelling stayed the same.
 Keep the cases in wire order and use a record for a payload that needs several fields.
 To [share a type between generated interfaces](../../../../../docs/spec/components.md#sharing-a-type-between-generated-interfaces), write its full `INTERFACE--NAME` in each signature and avoid cycles between owners.
 For [several local worlds](../../../../../docs/spec/components.md#several-worlds-in-one-library), use separate entry directories and check each `wit/world-NAME.wit` with its own target.
