@@ -226,7 +226,9 @@ The [installed upgrade](docs/spec/self-checks.md#release-checks) checks the new 
 Use [`--locked --unpack-tree`](docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) to keep sibling paths intact in a new directory.
 [Build a guest and host offline](docs/guide/native-host.md) with SQLite, memory mapping and the C binding generator from one reviewed pin.
 Pass [`--candidate FILE`](docs/spec/dependencies.md#unpacking-a-proposed-lock) after either unpack destination to test native changes before accepting the lock.
-Next, verify the package workflow across an installed upgrade on each native platform.
+The [release example](releases/v0.31.0.md) tests a header from a second package before acceptance.
+When [upgrading from v0.30.0](docs/guide/installation.md#upgrading-from-v0300), keep existing locks and review additions to an earlier snapshot.
+Next, check the v0.31.0 candidate and the installed upgrade on all three native platforms.
 
 The [v0.30.0 release](releases/v0.30.0.md) exchanges typed errors between component implementations.
 Declare [public enums](docs/spec/components.md#generating-enums-and-variants) in `wasm.dx` to generate a WIT enum for plain choices or a variant for cases with payloads.

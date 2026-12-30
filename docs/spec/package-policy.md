@@ -240,7 +240,7 @@ Never merge nominal identities solely because two files have matching contents.
 Cargo's [links field](https://doc.rust-lang.org/cargo/reference/build-scripts.html#the-links-manifest-key) also prevents competing providers of the same linked native library.
 [Python's platform tags](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/) distinguish glibc and musl and specify minimum compatible versions.
 
-On the development checkout, [`share/`](dependencies.md#sharing-source-files-with-other-tools) lets a single source pin supply a generator, its C headers and its portable C implementation.
+With dX v0.31.0 or later, [`share/`](dependencies.md#sharing-source-files-with-other-tools) lets a single source pin supply a generator, its C headers and its portable C implementation.
 [Unpack the package](dependencies.md#unpacking-one-dependency) before explicitly invoking the generator or compiling a host.
 The snapshot holds the same source bytes across platforms.
 A compiled library still needs a target-specific selection.

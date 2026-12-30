@@ -285,7 +285,7 @@ A locked fetch skips publication and needs write access only to the dependency c
 
 ### Sharing source files with other tools
 
-On the development checkout, put portable UTF-8 files such as C headers, runtime sources or templates in `share/` next to the package's `lib.dx`.
+With dX v0.31.0 or later, put portable UTF-8 files such as C headers, runtime sources or templates in `share/` next to the package's `lib.dx`.
 This works with a package at the root of a repository or in any [package directory](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries).
 For example, a package in `tools/binding` can ship `tools/binding/share/include/types.h` even when its dX sources live under `tools/binding/src`.
 The lock records `share/include/types.h`.
@@ -407,7 +407,7 @@ Counts exclude directory metadata and the projects' own files.
 
 ### Unpacking one dependency
 
-On a development checkout, run `dx fetch --locked --unpack NICKNAME DEST [DIR]` to copy one direct Git dependency into a new directory.
+With dX v0.31.0 or later, run `dx fetch --locked --unpack NICKNAME DEST [DIR]` to copy one direct Git dependency into a new directory.
 Use its nickname in the root `lib.dx`, even if the library has a different name.
 The project needs verified snapshots and either an accepted lock or a [proposed lock](#unpacking-a-proposed-lock).
 The command works offline and prints the selected library's name and commit after publication.

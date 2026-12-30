@@ -259,7 +259,7 @@ Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared
 The directory defaults to the current directory.
 Both forms contact Git unless you select an offline operation.
 Use `./dx fetch --compiler dx.wasm [--workspace DIR]` before the remaining options to choose a compiler.
-On a development checkout, [unpack one pin](../../../../../docs/spec/dependencies.md#unpacking-one-dependency) with `./dx fetch --locked --unpack NICKNAME DEST [DIR]`.
+With dX v0.31.0 or later, [unpack one pin](../../../../../docs/spec/dependencies.md#unpacking-one-dependency) with `./dx fetch --locked --unpack NICKNAME DEST [DIR]`.
 Select its direct Git nickname to copy all its locked files, including `share/`, without its dependencies or a digest directory.
 Use [`--locked --unpack-tree NICKNAME DEST`](../../../../../docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) to keep the original repository paths and include reachable siblings at the selected revision.
 Add [`--candidate FILE`](../../../../../docs/spec/dependencies.md#unpacking-a-proposed-lock) after either destination to check the proposed sources without replacing `dx.lock`.
@@ -306,7 +306,7 @@ To select a different package, add a repository-relative directory as the third 
 
 The snapshot includes that manifest, the package's committed `.dx` files, its declared WIT files, its `host/<id>/provider.json` manifests, [shared text](../../../../../docs/spec/dependencies.md#sharing-source-files-with-other-tools) and data files imported by exposed namespaces or their local dependencies.
 All selected files must be regular UTF-8 files.
-On the development checkout, place portable sources for other tools under `share/` beside `lib.dx`.
+With dX v0.31.0 or later, place portable sources for other tools under `share/` beside `lib.dx`.
 The snapshot includes these files recursively while `.wit` files still follow their declared directories.
 Each provider’s [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV tables](../../../../../docs/spec/csv-imports.md) are private and use its own source directory.
 Other files stay out of the snapshot.

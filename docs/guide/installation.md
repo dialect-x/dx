@@ -228,6 +228,13 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.30.0
+
+Keep `dx.lock` and the snapshots in `_build/dx-deps`.
+If a fresh fetch reports new `share/` files at an existing pin, [review the expanded package](../spec/dependencies.md#reviewing-new-files-at-the-same-commit) before accepting it.
+[Unpack the proposed sources](../spec/dependencies.md#unpacking-a-proposed-lock) to check a native build while keeping the accepted lock.
+The [local registry example](../../releases/v0.31.0.md) shows how to keep sibling paths intact across two projects.
+
 ## Upgrading from v0.26.0
 
 For a managed installation, run `dx upgrade` and restart open sessions.

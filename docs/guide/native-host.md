@@ -6,7 +6,7 @@ One Git pin supplies a dX command, two native providers and the generator that c
 The command creates a SQLite database and reads its header through a file mapping.
 You can build both sides on a second machine without a registry checkout.
 
-Use a dX command with [`--unpack-tree`](../spec/dependencies.md#unpacking-a-package-with-its-siblings).
+Use dX v0.31.0 or later for [`--unpack-tree`](../spec/dependencies.md#unpacking-a-package-with-its-siblings).
 For the offline build, install Bash, wasm-tools 1.264.0, a C11 compiler, SQLite development files for version 3.37 or later and the [Wasmtime 48 C API](scripts.md#native-build-tools) with component and WASI support.
 Set `WASMTIME_C_API` to the SDK directory containing `include` and `lib`.
 

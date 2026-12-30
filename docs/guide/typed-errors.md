@@ -8,7 +8,7 @@ On failure it can distinguish an empty parcel, a rejected quantity and a rejecte
 
 Build the checkout once and run it against three implementations of the same [interface](../../app/shipping/wit/lib.wit).
 The first two work offline with dX v0.30.0 or later, `wasm-tools` and Wasmtime.
-The optional C host uses a development build of dX, Git, a C11 compiler and the [Wasmtime C SDK](scripts.md#native-build-tools).
+The optional C host uses dX v0.31.0 or later, Git, a C11 compiler and the [Wasmtime C SDK](scripts.md#native-build-tools).
 For dX v0.30.0, follow [the original C build](https://github.com/dialect-x/dx/blob/6992bfd320d787740de7730f089340c3da9a160adad3ebab73e546ac3ae89549/docs/guide/typed-errors.md#serve-the-same-client-from-c).
 
 ## Start with the contract
