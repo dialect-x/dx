@@ -118,7 +118,11 @@ For [native flags](https://github.com/dialect-x/pkg/blob/48be015c0b0b2c3693e10aa
 For a [Clang importer](https://github.com/dialect-x/pkg/blob/b6e4f04f07d31feeb03e0b32e88e484b15a842d95df02468ebce3aee3be88d84/incubator/tooling/wit-c/tools/test-clang.sh), give the fixture author a small C header and run the extractor on it.
 Include a variadic function and an array parameter with a static bound because `functionSignature` can omit the tail and show only a pointer.
 Check the declaration fragments and test more than one Clang version for differences such as `**` and `* *`.
+Clang can emit the same symbols in a different order.
+Compare copies sorted by complete symbol records, preserving duplicates and the order of declaration fragments and parameters.
+Run the importer on the original graphs and compare the WIT and generated headers byte for byte.
 For a borrowed handle, reject a numeric typedef and compile the generated header against a deliberately different struct tag.
+For a returned handle, expose the resource only through aliases and check that the C tag and destructor slot still belong to the original resource.
 
 For a C integer typedef, compile the generated header with the host warning flags on both Clang and GCC.
 Keep the prototype and typedef consistent while varying the signedness and width, so the range check must catch the mismatch.

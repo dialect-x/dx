@@ -39,6 +39,8 @@ When timing the same Wasm gives different results across runs, repeat both versi
 For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
 Set `-C cache-config=FILE` on each `wasmtime run` and verify that each configured directory receives its own modules.
 Changing `DX_CACHE_DIR` alone leaves the engine cache shared.
+Give a Wasmtime wrapper an absolute configuration path because [compile-time evaluation](../../../../tools/scalar-exchange.sh) preserves only `PATH`.
+Before a full replay, run `env -i PATH="$PATH" wasmtime run --invoke value FILE.wat` on a module that returns a known integer.
 If system CPU time rises while a command waits for input, sample the process and check for a cache worker scanning files.
 
 If an unchanged workload appears to regress, include a second copy of the original build with its own warm cache.
