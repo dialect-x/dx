@@ -26,7 +26,8 @@ jobs:
       - name: Check the compiler and protocol adapters
         run: |
           tools/seed.sh
-          ./dx run --read-dir support compiler/vendor.dx check
+          ./dx build compiler/vendor.dx -o "$RUNNER_TEMP/vendor.wasm"
+          wasmtime run -W gc=y,function-references=y,tail-call=y --dir support::. "$RUNNER_TEMP/vendor.wasm" check
           ./dx test --workspace . compiler/editor.test.dx plugins/vscode/protocol.test.dx support/vendor/lsp support/vendor/tar
       - name: Build and test both hosts
         working-directory: plugins/vscode
