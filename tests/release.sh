@@ -52,10 +52,14 @@ if (( jobs == 1 )); then
   bash "$tests/release-project.sh" "$@"
   exit 0
 fi
-bash "$tests/install.sh" "${install[@]}" >"$work/install" 2>"$work/install-error" &
+# Use the shorter installer job for the independent cache and suite tests.
+(
+  bash "$tests/install.sh" "${install[@]}" &&
+    bash "$tests/release-project.sh" --cache-tests "$@"
+) >"$work/install" 2>"$work/install-error" &
 installer=$!
 project_status=0
-bash "$tests/release-project.sh" "$@" >"$work/project" 2>"$work/project-error" || project_status=$?
+bash "$tests/release-project.sh" --project "$@" >"$work/project" 2>"$work/project-error" || project_status=$?
 install_status=0
 wait "$installer" || install_status=$?
 installer=

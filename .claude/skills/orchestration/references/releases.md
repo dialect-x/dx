@@ -41,6 +41,9 @@ Run [archive checks](../../../../tests/release.sh) from a clean copy of the arti
 The runner loads child scripts as it goes and a newer test can call a helper missing from the archive.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
 
+When rescheduling archive checks, compare the names and invocation counts with `--jobs 1`, `--jobs 2` and a direct project run.
+Fail each worker in turn and check its status, the Node blocker log and scratch cleanup after both workers finish.
+
 Rehearse the first [verification job](../../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.
 Extract a fresh archive before each portable installation trial because an earlier directory grant can leave a working native host in the unpacked copy.
 
@@ -93,6 +96,10 @@ Change the provider without rebuilding the command and check that `dx run` still
 When dividing [command checks](../../../../tools/release-group.dx) across runners, compare the combined names with `tests/commands.sh --native --list` on the platform that assigns the groups.
 Keep all emission groups in one job.
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
+
+When comparing a candidate and final tag, confirm that both runs used the same commit.
+Verify each `compiler` artifact against its own digest, then compare the four files inside.
+GitHub's ZIP timestamps can differ across runs even when all release files match.
 
 When changing a group's [platform selection](../../../../tests/command-groups.txt), compare the Bash and Node lists on both a supported and an excluded host.
 Run a supported group with `--native --jobs 2` on both because the runner forwards the worker count after filtering its groups.
