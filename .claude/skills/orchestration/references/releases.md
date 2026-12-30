@@ -23,6 +23,8 @@ The [release workflow](../../../../.github/workflows/compiler-release.yml) check
 
 If a [timed command run](../../../../tests/commands.mjs) finishes with failures, check its group timings and failure lines against `tests/commands.sh --native --list`.
 When only one test fixture changes and every other group passed, use `node tests/bootstrap.mjs COMMAND.wasm --commands-only GROUP` with the same compiler for the affected checks.
+That runner requests native checks even when the group also has a portable path.
+For the portable path, run `tests/commands.sh --compiler COMMAND.wasm GROUP` without the SDK and compare results.
 Confirm which groups use that fixture and compare the packaged bytes before reusing the earlier results.
 An incomplete log or a changed compiler needs wider checks.
 

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 set -euC -o pipefail
 unset CDPATH
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+root=$repo
 package=false
 if [[ ${1-} == --package ]]; then
-  [[ ( $# == 2 || ( $# == 3 && $3 == --native ) ) && -n $2 ]] || exit 2
+  [[ -n ${2-} ]] || exit 2
+  root=$(cd -- "$2" && pwd)
   package=true
-  shift
+  shift 2
 fi
-repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-root=$(cd -- "${1:-$repo}" && pwd)
+[[ $# == 0 || ( $# == 1 && $1 == --native ) ]] || exit 2
 source "$repo/tools/scratch.sh"
 work=$(scratch_directory offline-help)
 trap 'wait; rm -rf -- "$work"' EXIT
@@ -529,10 +531,10 @@ fi
 # The verifier gets its own working compiler after the offline invocations have finished.
 if [[ $# != 0 ]]; then export DX_COMPILER="$root/lib/dx.wasm"; fi
 export DX_CACHE_DIR="$work/verify"
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] && { ! $package || [[ ${2-} == --native ]]; }; then
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ${1-} == --native ]]; then
   "$root/dx" run --read-dir "$work/pages" "$repo/verify/help.dx" ${pages[@]+"${pages[@]}"}
 else
-  # The portable archive can verify the same pages with the standalone Wasmtime command.
+  # Check the same pages with Wasmtime when the native directory runner is optional.
   "$root/dx" build "$repo/verify/help.dx" -o "$work/help.wasm"
   wasmtime run --dir "$work/pages::." "$work/help.wasm" ${pages[@]+"${pages[@]}"}
 fi

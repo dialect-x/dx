@@ -153,7 +153,7 @@ all paste script tests/commands/paste.sh --native
 all locate script tests/commands/locate.sh
 all size script tests/commands/size.sh
 all rename-edits script tests/commands/rename-edits.sh
-all offline-help script tests/offline-help.sh
+all offline-help script tests/offline-help.sh --native
 all completion script tests/completion.bash
 all test-stdin script tests/commands/test-stdin.sh --compiler
 all test-buffer script tests/commands/test-buffer.sh --compiler

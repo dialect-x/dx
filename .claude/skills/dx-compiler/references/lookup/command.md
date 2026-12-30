@@ -45,6 +45,7 @@ When adding a numbered example to [the generator](../../../../../support/operati
 The checkout reader expands the same templates in memory.
 Check that a template edit with an unchanged timestamp reaches both the module and library search without recompiling the reader.
 When changing the help command’s imports, check its `build-inputs` report with [the dX unpacker](../../../../../tools/help-build.dx).
+Use `tests/commands.sh offline-help` to check the pages with Wasmtime and no C SDK.
 Run `tests/commands.sh --native offline-help` to exercise concurrent starts, reuse after unrelated source edits and invalidation after a reader edit.
 Capture new help cases in [offline-help.sh](../../../../../tests/offline-help.sh) and check the pages in [the dX verifier](../../../../../verify/help.dx).
 Use [the shared inputs](../../../../../tests/help-inputs.sh) for edits that compare help locations with selector spans and type queries.
