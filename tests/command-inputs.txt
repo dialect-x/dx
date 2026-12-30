@@ -8,6 +8,11 @@ app/csv-columns.dx formats packaging
 app/csv-json.dx csv-json packaging
 app/csv-row.dx formats
 app/deflate.dx compression
+app/distance/adapter.dx component-records packaging
+app/distance/incoming.dx component-records packaging
+app/distance/lib.dx component-records packaging
+app/distance/logic.dx component-records packaging
+app/distance/wit-type.dx component-records packaging
 app/extension-host.c extension packaging
 app/extension.dx extension packaging
 app/extension.test.dx extension packaging
@@ -61,6 +66,16 @@ app/query.dx codec
 app/read-integers.dx lines
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
+app/rust-shapes/Cargo.lock component-records packaging
+app/rust-shapes/Cargo.toml component-records packaging
+app/rust-shapes/src/lib.rs component-records packaging
+app/shapes/lib.dx component-records packaging
+app/shapes/other.wat component-records packaging
+app/shapes/src/server/adapter.dx component-records packaging
+app/shapes/src/server/wasm.dx component-records packaging
+app/shapes/src/server/wit-type.dx component-records packaging
+app/shapes/wit/client.wit component-records packaging
+app/shapes/wit/lib.wit component-records packaging
 app/shared/csv-input.dx formats csv-json packaging
 app/shared/input.dx formats csv-json locate size json-directory packaging
 app/shared/json-file.dx json-directory formats
@@ -215,13 +230,7 @@ tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/position-queries.dx position-queries
 tests/fixtures/provider-chain.dx provider
 tests/fixtures/query-file.dx position-queries select-calls select-data select-directory select-output select-patch select-resident select-session select-tree selector-rpc type-query type-reports
-tests/fixtures/record-exchange/client.wit component-records
-tests/fixtures/record-exchange/other.wat component-records
 tests/fixtures/record-exchange/scale.dx component-records
-tests/fixtures/record-exchange/shapes/lib.dx component-records
-tests/fixtures/record-exchange/shapes/src/server/wasm.dx component-records
-tests/fixtures/record-exchange/viewer/lib.dx component-records
-tests/fixtures/record-exchange/viewer/logic.dx component-records
 tests/fixtures/recover-format.wat recover-format
 tests/fixtures/rpc-edit.dx selector-rpc
 tests/fixtures/rpc-exchange.dx selector-rpc
@@ -311,8 +320,8 @@ tests/stdio-session.sh checkout-build checkout-check checkout-session compile-se
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
-tools/example.sh offline-help packaging extension component-contract
-tools/examples.txt offline-help packaging extension component-contract
+tools/example.sh offline-help packaging extension component-contract component-records
+tools/examples.txt offline-help packaging extension component-contract component-records
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
 tools/migrate-exports.dx packed-view

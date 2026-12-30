@@ -1,4 +1,4 @@
-(library "viewer"
+(library "distance"
   (depend shapes (path "../shapes"))
-  (target viewer (component "adapter.dx")
+  (target distance (component "adapter.dx")
     (world "example:shapes/client@1.0.0" (from shapes))))

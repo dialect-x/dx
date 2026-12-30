@@ -1,0 +1,17 @@
+; @module
+; Adapts exports for `example:shapes/client@1.0.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import logic :as wit-implementation)
+
+(import wit-type :as wit-types)
+
+; Adapts the WIT export `distance`.
+(fn root--distance [] i32/T
+  (as i32/T (wit-implementation/root--distance)))
+; Exports `distance` through the canonical ABI.
+(export "distance" root--distance)
+
+; Exports the memory that holds canonical values.
+(export "memory" (memory wit-types/abi-memory))

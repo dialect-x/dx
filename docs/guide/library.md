@@ -6,6 +6,7 @@ A dX caller can construct a range and ask whether two ranges overlap.
 A Wasm caller only needs to know whether a number lies inside a range.
 Here the library publishes one dX module and one smaller WIT interface.
 The two entry points share an implementation.
+To exchange nested data with a Rust implementation, try the separate [record example](record-exchange.md).
 
 Use dX v0.26.0 or later with `wasm-tools` and Wasmtime on your path.
 The [v0.25.0 guide](https://github.com/dialect-x/dx/blob/v0.25.0/docs/guide/library.md) uses the previous declaration syntax.

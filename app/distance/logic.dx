@@ -2,7 +2,13 @@
 (import wit-type :as w)
 (import std/i64)
 
-; Reads the right edge after two calls and checks all other fields.
+(fn preserved [(value w/record--box) (low i64/T) (high i64/T)] bool/T
+  (and
+    (i64/= (get (get value min) y) low)
+    (i64/= (get (get value max) y) high)
+    (= (- (get (get value max) x) (get (get value min) x)) 4)))
+
+; Reads the right edge after two calls and checks the vertical coordinates and width after each.
 (export/fn root--distance [] i32/T
   (let/* [
     (low (i64/literal "-4294967295"))
@@ -10,10 +16,6 @@
     (start (new w/record--box (new w/record--point 1 low) (new w/record--point 5 high)))
     (left (incoming/bounds--move start -3))
     (right (incoming/bounds--move left 1))]
-    (if (and
-      (i64/= (get (get left min) y) low)
-      (i64/= (get (get right max) y) high)
-      (= (- (get (get left max) x) (get (get left min) x)) 4)
-      (= (- (get (get right max) x) (get (get right min) x)) 4))
+    (if (and (preserved left low high) (preserved right low high))
       (get (get right max) x)
       (trap))))

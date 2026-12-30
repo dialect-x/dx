@@ -1,0 +1,17 @@
+; @module
+; Declares imports for `example:shapes/client@1.0.0`.
+
+(import wit-type :as wit-types)
+
+; Imports `example:shapes/bounds@1.0.0#move`.
+(export/import/fn raw--bounds--move "example:shapes/bounds@1.0.0" "move" [i32/T i64/T i32/T i64/T i32/T i32/T] unit/T)
+
+; Calls `example:shapes/bounds@1.0.0#move` with typed values.
+(export/fn bounds--move [(argument-0 wit-types/record--box) (argument-1 i32/T)] wit-types/record--box
+  (let/* [
+    (area (wit-types/acquire-area 32))
+    (address (+ area 0))]
+    (do
+      (raw--bounds--move (get (get argument-0 min) x) (get (get argument-0 min) y) (get (get argument-0 max) x) (get (get argument-0 max) y) argument-1 address)
+      (wit-types/release-area area 32)
+      (new wit-types/record--box (new wit-types/record--point (memory/load-i32 wit-types/abi-memory :offset 0 address) (memory/load-i64 wit-types/abi-memory :offset 8 address)) (new wit-types/record--point (memory/load-i32 wit-types/abi-memory :offset 16 address) (memory/load-i64 wit-types/abi-memory :offset 24 address))))))

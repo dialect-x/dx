@@ -8,15 +8,13 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx records XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd -P -- "$work"
 features=gc=y,function-references=y,tail-call=y
-cp -R "$repo/tests/fixtures/record-exchange/." .
+"$dx" example shapes demo
+cd demo
 geometry() {
   "$dx" deps --wit --target geometry "$@" shapes
 }
 
-geometry --write-contract
-cp client.wit shapes/wit/
 geometry --check-contract
-geometry --write-adapters server/wasm
 geometry --check-adapters server/wasm
 geometry --type-declarations | cmp - shapes/src/server/wit-type.dx
 grep -Fxq '(export/type record--point wit-implementation/bounds--point)' shapes/src/server/wit-type.dx
@@ -27,13 +25,13 @@ geometry --check-component first.wasm
 # The WAT provider takes the same arguments and writes the two aligned points to linear memory.
 geometry --export shared --docs
 grep -Fxq '  /// Describes a rectangle by its two corners.' shared/lib.wit
-wasm-tools component embed --world layout shared other.wat -o other.wasm
+wasm-tools component embed --world layout shared shapes/other.wat -o other.wasm
 wasm-tools component new other.wasm -o second.wasm
 geometry --check-component second.wasm
 
 # The second implementation translates each corner twice as far.
-"$dx" deps --workspace . --wit --target viewer --write-adapters logic viewer
-(cd viewer; "$dx" build --workspace .. --target viewer -o ../client.wasm)
+"$dx" deps --workspace . --wit --target distance --check-adapters logic distance
+(cd distance; "$dx" build --workspace .. --target distance -o ../client.wasm)
 cp client.wasm saved.wasm
 for provider in first second; do
   "$dx" compose client.wasm --with "$provider.wasm" -o "$provider-linked.wasm"
@@ -43,14 +41,25 @@ cmp saved.wasm client.wasm
 cmp first.result <(printf '3\n')
 cmp second.result <(printf '1\n')
 
+# The optional Rust component uses bindings generated from the library's WIT.
+if [[ ${2-} == --rust ]]; then
+  cargo build --manifest-path rust-shapes/Cargo.toml --target wasm32-unknown-unknown \
+    --locked --release --target-dir "$work/rust"
+  wasm-tools component new "$work/rust/wasm32-unknown-unknown/release/rust_shapes.wasm" -o rust.wasm
+  geometry --check-component rust.wasm
+  "$dx" compose client.wasm --with rust.wasm -o rust-linked.wasm
+  wasmtime run -W "$features" --invoke 'distance()' rust-linked.wasm | cmp first.result -
+  cmp saved.wasm client.wasm
+fi
+
 # A client that imports only bounds must keep its names when another interface introduces point.
 cp -R shapes original
 printf '\n' >>shapes/src/server/wasm.dx
-cat scale.dx >>shapes/src/server/wasm.dx
+cat "$repo/tests/fixtures/record-exchange/scale.dx" >>shapes/src/server/wasm.dx
 geometry --write-contract
 geometry --write-adapters server/wasm
-"$dx" deps --workspace . --wit --target viewer --check-adapters logic viewer
-(cd viewer; "$dx" build --workspace .. --target viewer -o ../rebuilt.wasm)
+"$dx" deps --workspace . --wit --target distance --check-adapters logic distance
+(cd distance; "$dx" build --workspace .. --target distance -o ../rebuilt.wasm)
 cmp saved.wasm rebuilt.wasm
 
 # An earlier world can shift the graph indices of both records without changing either binding.
@@ -67,7 +76,7 @@ world arith {
 }
 WIT
 geometry --check-adapters server/wasm
-"$dx" deps --workspace . --wit --target viewer --check-adapters logic viewer
+"$dx" deps --workspace . --wit --target distance --check-adapters logic distance
 (cd shapes; "$dx" build --target geometry -o ../extended.wasm)
 geometry --check-component extended.wasm
 "$dx" compose saved.wasm --with extended.wasm -o extended-linked.wasm

@@ -1,0 +1,13 @@
+; @module
+; Defines the WIT types used by `example:shapes/layout@1.0.0`.
+
+(import server/wasm :as wit-implementation)
+
+; Shares the record declared in `wasm.dx`.
+(export/type record--box wit-implementation/bounds--box)
+
+; Shares the record declared in `wasm.dx`.
+(export/type record--point wit-implementation/bounds--point)
+
+; Provides canonical memory for indirect parameters and results.
+(export/memory abi-memory 1)

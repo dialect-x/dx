@@ -4,3 +4,4 @@ extension project extension.dx extension.test.dx extension-host.c
 json-csv command json-csv.dx shared/input.dx shared/json-input.dx
 json-patch command json-patch.dx shared/input.dx shared/json-input.dx
 limits project limits/adapter.dx limits/lib.dx limits/other.wat limits/span.dx limits/wasm.dx limits/wit/lib.wit limits/wit/viewer.wit viewer/adapter.dx viewer/incoming.dx viewer/lib.dx viewer/logic.dx viewer/overlap.dx
+shapes project distance/adapter.dx distance/incoming.dx distance/lib.dx distance/logic.dx distance/wit-type.dx rust-shapes/Cargo.lock rust-shapes/Cargo.toml rust-shapes/src/lib.rs shapes/lib.dx shapes/other.wat shapes/src/server/adapter.dx shapes/src/server/wasm.dx shapes/src/server/wit-type.dx shapes/wit/client.wit shapes/wit/lib.wit

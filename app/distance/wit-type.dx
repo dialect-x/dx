@@ -1,0 +1,32 @@
+; @module
+; Defines the WIT types used by `example:shapes/client@1.0.0`.
+
+; Represents WIT record `box` in field order.
+(export/struct record--box [(min record--point) (max record--point)])
+
+; Represents WIT record `point` in field order.
+(export/struct record--point [(x i32/T) (y i64/T)])
+
+; Provides canonical memory for indirect parameters and results.
+(export/memory abi-memory 1)
+
+(global (mut area-cursor) i32/T 8)
+
+; Reserves an aligned area for canonical parameters or results.
+(export/fn acquire-area [(size i32/T)] i32/T
+  (let/* [
+    (offset (global/get area-cursor))
+    (_ (if (and (> size 0) (= (i32/& size 7) 0) (<= size (- 2147483647 offset))) () (trap)))
+    (end (+ offset size))
+    (pages (+ 1 (i32/>>> (- end 1) 16)))
+    (grow (- pages (memory/size abi-memory)))]
+    (do
+      (if (and (> grow 0) (= (memory/grow abi-memory grow) -1)) (trap) ())
+      (global/set area-cursor end)
+      offset)))
+
+; Releases the most recent canonical area.
+(export/fn release-area [(offset i32/T) (size i32/T)] unit/T
+  (if (and (>= offset 8) (> size 0) (= size (- (global/get area-cursor) offset)))
+    (global/set area-cursor offset)
+    (trap)))

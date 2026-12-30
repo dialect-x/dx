@@ -526,6 +526,7 @@ The public compiler reproduced the archive byte for byte.
   Include nested fields and reject references to private types.
 - Share each record with its implementation and generate independent types for a client.
   Exercise [several worlds](components.md#several-worlds-in-one-library) and interfaces with identically named records.
+  Run [`dx example shapes demo`](../guide/record-exchange.md) and check a Rust replacement built from the shared WIT.
 - Link one compiled client to a dX provider and an independent implementation.
   Check [aligned fields](components.md#record-results) across repeated calls, reject an incompatible field and preserve working files on failure.
 - Review the [WIT changes](components.md#comparing-a-wit-package) from a pinned client before and after accepting the proposed lock.

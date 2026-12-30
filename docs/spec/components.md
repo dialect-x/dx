@@ -380,8 +380,9 @@ For the checked generated world, `wit-type/record--range` aliases `wasm/bounds--
 Declare the struct in `wasm.dx` without importing `wit-type` back into it.
 With a different implementation module or a WIT package shared using `--export DEST --docs`, the generator creates independent [record types](#record-parameters).
 
-The [record exchange test](../../tests/commands/component-records.sh) builds a [client](../../tests/fixtures/record-exchange/viewer/logic.dx) once and links it to a [dX implementation](../../tests/fixtures/record-exchange/shapes/src/server/wasm.dx) and a [WebAssembly implementation](../../tests/fixtures/record-exchange/other.wat).
-It checks nested fields with different alignments across two calls.
+The [record exchange example](../guide/record-exchange.md) builds one [client](../../app/distance/logic.dx) and links it to [dX](../../app/shapes/src/server/wasm.dx), [Rust](../../app/rust-shapes/src/lib.rs) and [WebAssembly text](../../app/shapes/other.wat) implementations.
+The [command check](../../tests/commands/component-records.sh) exercises nested fields with different alignments across two calls.
+Run `bash tests/commands/component-records.sh "$PWD/dx" --rust` to include the Rust provider.
 
 ## Generating all adapter modules
 
@@ -494,7 +495,7 @@ Import it in the implementation when defining or calling those functions.
 
 The generator resolves names across the imports and exports of the selected world.
 If two definitions of the same kind have the same name, both gain a numeric suffix based on their positions among that world's types.
-For example, a [client](../../tests/fixtures/record-exchange/viewer/logic.dx) importing only `bounds` keeps `record--point` when another interface adds its own `point`.
+For example, a [client](../../app/distance/logic.dx) importing only `bounds` keeps `record--point` when another interface adds its own `point`.
 A world using both records gets a distinct name for each.
 Adding unrelated worlds leaves [the generated modules](../../tests/commands/component-records.sh) unchanged.
 After upgrading from v0.28.0, regenerate adapters and check references to any names that previously depended on the whole package.

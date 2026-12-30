@@ -4,6 +4,7 @@ Run a loose command from the repository root with `./dx run app/hello.dx "Hello!
 Use [`./dx example extension edit`](../docs/guide/installation.md#copy-an-example-to-edit) to copy a guest, its tests and a host into a new directory.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx` and [edit a series of documents](../docs/guide/wasm.md#edit-several-documents) in one host process.
 Use `./dx example limits demo` to [run a client with two providers](../docs/guide/library.md#try-both-implementations) and try the [source API](limits/span.dx) directly from dX.
+Use `./dx example shapes demo` to [pass nested records](../docs/guide/record-exchange.md) between a dX client and providers written in dX, Rust and WebAssembly text.
 The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
 Build [one offline HTML file](../host/README.md#offline-scene-player) to play, pause and inspect its frames.
 

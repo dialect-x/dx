@@ -107,6 +107,9 @@ Use `dx example limits demo` to copy the library, a client and both implementati
 From `demo`, run `dx run --workspace . viewer/overlap.dx` to try the source API.
 The [locked copy](library.md#try-a-locked-copy) uses the same dependency for dX imports and the Wasm contract.
 
+On the development checkout, use `dx example shapes demo` to [pass a rectangle between dX and Rust](record-exchange.md).
+You can also run that client with the WebAssembly text implementation without installing Rust.
+
 To modify a filter, run `dx example csv-json reports` from the parent directory.
 It copies `csv-json.dx` and its two shared modules into `reports`.
 Run the edited version with `dx run reports/csv-json.dx`.

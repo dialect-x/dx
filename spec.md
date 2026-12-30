@@ -222,7 +222,8 @@ The [client check](tests/commands/component-records.sh) links the same binary to
 [Generated names](docs/spec/components.md#sharing-nominal-types-between-adapters) now depend on the selected world's types, so adding another world with its own `point` leaves existing client bindings intact.
 Use [`dx deps --wit --candidate FILE --target NAME`](docs/spec/components.md#previewing-a-clients-wit-dependencies) to compare a client's own world and check the existing adapters and binary before accepting a lock.
 The [installed upgrade](docs/spec/self-checks.md#release-checks) checks a v0.28.0 client against both providers and compares four offline reports across acceptance.
-Next, package a runnable record example and verify the exchange with a Rust implementation.
+Run [`dx example shapes demo`](docs/guide/record-exchange.md) to link the same client to dX, Rust and WebAssembly text providers.
+Next, verify the packaged examples and upgrades on all three native release hosts.
 [WIT identifiers](.claude/skills/dx/references/standard-library/identity.md#wit-identifiers) such as `step-2d` and `read-512` now work in component targets and saved API comparisons.
 
 With [v0.28.0](releases/v0.28.0.md), review changes to a library’s two public interfaces independently.
