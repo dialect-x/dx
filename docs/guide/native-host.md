@@ -24,15 +24,25 @@ cat > client/lib.dx <<'DX'
       "68fbfa94663e224eb826674e87e4748ace2de484b4a05596c40ad2e053a5e7a0"
       "incubator/tooling/wasi-host")))
 DX
-dx fetch client
-dx fetch --locked --export snapshots client
+dx fetch --print-lock client > proposed.lock
+dx fetch --locked --unpack-tree kit preview --candidate proposed.lock client
 ```
 
-Inspect `client/dx.lock`.
+Inspect `proposed.lock` and the [preview](../spec/dependencies.md#unpacking-a-proposed-lock) under `preview/incubator/`.
 Its SHA-256 should be `3c3cf0d7826364e78a8d649c7df7e4260c108be0d2b39500e1eaf7b7dcec4ad6`.
 The root names one dependency, `kit`.
 The lock lists `wasi-host`, `mapped-file`, `sqlite` and `wit-c` at the same commit.
 It covers the [shared C sources](../spec/dependencies.md#sharing-source-files-with-other-tools), headers and shell script alongside the dX modules and WIT files.
+
+Review the native sources and build script before accepting the lock.
+You can try the [build commands](#run-the-command) in `preview/incubator/tooling/wasi-host` first.
+Return to the project directory to accept the original bytes and prepare a transfer.
+
+```sh
+dx fetch --accept-lock proposed.lock client
+cmp proposed.lock client/dx.lock
+dx fetch --locked --export snapshots client
+```
 
 ## Restore a workspace
 

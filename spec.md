@@ -225,6 +225,7 @@ Use [`dx fetch --locked --unpack NICKNAME DEST`](docs/spec/dependencies.md#unpac
 The [installed upgrade](docs/spec/self-checks.md#release-checks) checks the new digest's waiting period, a header edit and an offline build with the accepted header.
 Use [`--locked --unpack-tree`](docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) to keep sibling paths intact in a new directory.
 [Build a guest and host offline](docs/guide/native-host.md) with SQLite, memory mapping and the C binding generator from one reviewed pin.
+Pass [`--candidate FILE`](docs/spec/dependencies.md#unpacking-a-proposed-lock) after either unpack destination to test native changes before accepting the lock.
 Next, verify the package workflow across an installed upgrade on each native platform.
 
 The [v0.30.0 release](releases/v0.30.0.md) exchanges typed errors between component implementations.

@@ -6,7 +6,7 @@ command_forms() {
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS]... | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--unpack | --unpack-tree) NICKNAME DEST [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--unpack | --unpack-tree) NICKNAME DEST [--candidate FILE] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | [--files | --api] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
@@ -116,6 +116,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Repeat --from to search in order and use the first directory for each snapshot.' \
       'Use --locked --unpack NICKNAME DEST to copy one direct Git dependency into a new directory offline.' \
       'Use --locked --unpack-tree NICKNAME DEST to preserve repository paths and include dependencies at the same revision.' \
+      'Add --candidate FILE after the destination to unpack a proposed lock offline, or - for stdin.' \
       'Use --locked --plan to print the verified pins and distinct file and byte counts as JSON.' \
       'Use --locked --export SNAPSHOTS to copy the verified packages into a new directory.' \
       'Both forms accept several project directories and count shared snapshots once.' \

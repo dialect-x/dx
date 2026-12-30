@@ -191,11 +191,13 @@
           (if (text/= mode "--workspace") first (+ first i)))))))
     (_ (raise "Invalid snapshot project list"))))
 
-(fn verified [(project Project)] (result/T library/Graph text/T)
+(fn verified [(project Project) (candidate bool/T :default false)] (result/T library/Graph text/T)
   (let/* [
     (dir (get project dir))
     (grant (get project grant))
-    (old (try/result (previous dir grant)))
+    (old (if candidate
+      (variant _ Some (try/result (library-input/candidate-text (cli/read-stdin-text))))
+      (try/result (previous dir grant))))
     (_ (match old ((Some _) ()) (_ (raise "--locked requires dx.lock"))))
     (load (lambda [(file text/T)] (read-at grant file)))]
     (library/resolve dir load old :pinned (restore/reader grant))))
@@ -207,9 +209,14 @@
     (restore/stage (get (get snapshot entry) digest) (get item cache) snapshot))))
 
 ; Grant three is the empty output directory and grant four contains the project.
-(fn unpack [(dir text/T) (nickname text/T) (tree bool/T)] (result/T (array/T text/T) text/T)
+(fn unpack [(dir text/T) (nickname text/T) (tree bool/T) (flags (array/T text/T))]
+  (result/T (array/T text/T) text/T)
   (let/* [
-    (graph (try/result (verified (new Project dir dir 4))))
+    (candidate (match flags
+      ((:array) false)
+      ((:array "--candidate") true)
+      (_ (raise "Invalid unpack options"))))
+    (graph (try/result (verified (new Project dir dir 4) :candidate candidate)))
     (_ (if (manifest/has-pin (library/root-manifest graph) nickname) ()
       (raise (text/format "Expected a direct Git dependency named " nickname "."))))
     (package (try/result (library/direct-package graph nickname)))
@@ -230,8 +237,8 @@
   (result/T (array/T text/T) text/T)
   (let/* [
     (_ (match options
-      ((:array "--unpack" nickname) (return (unpack dir nickname false)))
-      ((:array "--unpack-tree" nickname) (return (unpack dir nickname true)))
+      ((:array (:as (:or "--unpack" "--unpack-tree") mode) nickname :rest flags)
+        (return (unpack dir nickname (text/= mode "--unpack-tree") flags)))
       (_ ())))
     ([preview flags] (match options ((:array "--plan" :rest more) (pair/make true more)) (_ (pair/make false options))))
     ([since-lock rest] (match flags ((:array "--since-lock" :rest more) (pair/make true more)) (_ (pair/make false flags))))

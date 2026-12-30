@@ -22,6 +22,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
 | [Unpack one package](dependencies.md#unpacking-one-dependency) | `dx fetch --locked --unpack NICKNAME DEST DIR` | Copies one direct Git dependency after verifying the graph offline. |
 | [Restore sibling paths](dependencies.md#unpacking-a-package-with-its-siblings) | `dx fetch --locked --unpack-tree NICKNAME DEST DIR` | Restores a direct package and its dependencies at the same repository revision. |
+| [Try a proposed package](dependencies.md#unpacking-a-proposed-lock) | `dx fetch --locked --unpack-tree NICKNAME DEST --candidate FILE DIR` | Copies verified proposed sources offline before acceptance. |
 | [Export reviewed packages](dependencies.md#exporting-reviewed-snapshots) | `dx fetch --locked --export SNAPSHOTS DIR` | Writes a new directory containing just the locked inventories. |
 | [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |

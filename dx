@@ -2323,12 +2323,16 @@ dependencies() {
             shift 2
           done
         elif [[ ${1-} == --unpack || ${1-} == --unpack-tree ]]; then
-          [[ ( $# == 3 || $# == 4 ) && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
+          [[ $# -ge 3 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
           query=fetch-export
           unpack_mode=$1
           unpack=$2
           export_to=$3
           shift 3
+          if [[ ${1-} == --candidate ]]; then
+            input_flag=$1
+            shift
+          fi
         elif [[ ${1-} == --export || ${1-} == --plan ]]; then
           query=fetch-export
           if [[ $1 == --export ]]; then
@@ -2640,7 +2644,7 @@ dependencies() {
     fi
     [[ -n $artifact_triple || ${#provider_targets[@]} == 0 ]] || { usage; exit 2; }
   fi
-  [[ $# -le 1 || $query == fetch-export ]] || { usage; exit 2; }
+  [[ $# -le 1 || ( $query == fetch-export && -z $unpack ) ]] || { usage; exit 2; }
   local project
   for project in "$@"; do
     [[ $project != -* ]] || { usage; exit 2; }

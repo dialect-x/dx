@@ -741,6 +741,8 @@ check_shared_source() (
   old=$(git -C registry rev-parse HEAD)
   expect "$(printf 'basis %s\nkit %s' "$old" "$old")" dx fetch --locked --unpack-tree rates before-tree app
   cmp initial/share/value.h before-tree/tools/kit/share/value.h
+  dx run app/generate.dx >base.h
+  printf '#define BASE 37\n' | cmp - base.h
   printf '%s\r\n' '#include "../../basis/share/tax.h"' '#define EXTRA (TAX + 4)' >|registry/tools/kit/share/value.h
   git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qam update
   pin=$(git -C registry rev-parse HEAD)
@@ -752,6 +754,17 @@ check_shared_source() (
   dx deps --json --compare-lock first.lock --candidate next.lock --files app >edit
   grep -Fq '"added":[],"removed":[],"modified":["share/value.h"]' edit
   dx test --candidate next.lock app/fee.test.dx
+  expect "$(printf 'basis %s\nkit %s' "$pin" "$pin")" dx fetch --locked --unpack-tree rates preview --candidate next.lock app
+  # The header check needs only a C compiler, including on hosts without the Wasmtime SDK.
+  if [[ ${1-} == --native ]] || command -v "${CC:-cc}" >/dev/null; then
+    printf '%s\n' '#include "base.h"' '#include "value.h"' \
+      'int main(void) { return (BASE + EXTRA == 43) ? 0 : 1; }' >quote.c
+    "${CC:-cc}" -std=c11 -Ibefore-tree/tools/kit/share quote.c -o before
+    expect_status 1 ./before
+    "${CC:-cc}" -std=c11 -Ipreview/tools/kit/share quote.c -o quote
+    ./quote
+    echo 'Verified the native caller against both offline package trees'
+  fi
   cmp app/dx.lock first.lock
   dx fetch --accept-lock next.lock app
   dx fetch --locked --export snapshots app
@@ -764,18 +777,8 @@ check_shared_source() (
   cmp unavailable/tools/basis/share/tax.h after-tree/tools/basis/share/tax.h
   printf '%s\r\n' '#include "../../basis/share/tax.h"' '#define EXTRA (TAX + 3)' | cmp - initial/share/value.h
   cmp receiver/dx.lock next.lock
-  dx run receiver/generate.dx >base.h
-  printf '#define BASE 37\n' | cmp - base.h
-  # The header check needs only a C compiler, including on hosts without the Wasmtime SDK.
-  if [[ ${1-} == --native ]] || command -v "${CC:-cc}" >/dev/null; then
-    printf '%s\n' '#include "base.h"' '#include "value.h"' \
-      'int main(void) { return (BASE + EXTRA == 43) ? 0 : 1; }' >quote.c
-    "${CC:-cc}" -std=c11 -Ibefore-tree/tools/kit/share quote.c -o before
-    expect_status 1 ./before
-    "${CC:-cc}" -std=c11 -Iafter-tree/tools/kit/share quote.c -o quote
-    ./quote
-    echo 'Verified the native caller against both offline package trees'
-  fi
+  diff -r preview after-tree
+  dx run receiver/generate.dx | cmp - base.h
   [[ ! -e blocked/calls ]] || exit 1
 )
 

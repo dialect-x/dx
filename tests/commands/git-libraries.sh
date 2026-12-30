@@ -93,8 +93,12 @@ exercise() (
   check_shared_upgrade "$format" "$before_share" "$first"
   check 0 fetch --print-lock .
   cmp ../out ../with-share
-  [[ ! -e dx.lock && ! -e dx.lock.dx-stage ]] || exit 1
   mv ../out "../candidate-$format"
+  # A first proposal can supply the only lock without publishing it.
+  check 0 fetch --locked --unpack n "../first preview-$format" --candidate "../candidate-$format" .
+  printf 'messages %s\n' "$first" | cmp - ../out
+  printf '#define VALUE 42\r\n' | cmp - "../first preview-$format/share/include/greeting.h"
+  [[ ! -e dx.lock && ! -e dx.lock.dx-stage ]] || exit 1
   printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' |
     check 0 deps --compare-lock - --candidate "../candidate-$format"
   grep -Fq '(package "messages"' ../out
@@ -339,6 +343,11 @@ PY
   check 0 fetch --print-lock
   mv ../out "../second-$format"
   check 0 check --candidate "../second-$format" "$entry"
+  check 0 fetch --locked --unpack n "../next preview-$format" --candidate - < "../second-$format"
+  printf 'messages %s\n' "$second" | cmp - ../out
+  printf '#define VALUE 43\r\n' | cmp - "../next preview-$format/share/include/greeting.h"
+  printf '#define VALUE 42\r\n' | cmp - "../unpacked-$format/share/include/greeting.h"
+  cmp dx.lock ../original
   # Only the exposed namespace in src contributes to the API, even when an internal export changes.
   check 0 deps --json --compare-lock ../original --candidate - --api < "../second-$format"
   grep -Fq '"modified":["share/include/greeting.h","src/value.dx"],"api":{"exposed":[],"hidden":[],"members":[]}' ../out

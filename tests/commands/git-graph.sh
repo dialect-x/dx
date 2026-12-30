@@ -657,9 +657,28 @@ python3 -I -c 'import json,sys
 packages = json.load(sys.stdin)["packages"]
 assert packages["client"]["targets"]["widget"]["world"] == "demo:client/widget@1.0.0"
 assert packages["events"]["interfaces"] == ["demo:events/values@1.0.0"]' <../out
+# Check the entire proposed graph even when a valid installed lock could supply the same nickname.
+check 1 fetch --locked --unpack-tree caller ../unexpected --candidate ../wrong-directory.lock
+grep -Fq 'stale Git dependency' ../err
+[[ ! -s ../out && ! -e ../unexpected ]] || exit 1
+check 1 fetch --locked --unpack-tree caller ../unexpected --candidate - </dev/null
+[[ ! -s ../out && ! -e ../unexpected ]] || exit 1
+printf '\377' | check 1 fetch --locked --unpack direct ../unexpected --candidate -
+grep -Fq 'candidate dx.lock: invalid UTF-8' ../err
+check 2 fetch --locked --unpack caller ../unexpected --candidate
+check 2 fetch --locked --unpack-tree caller ../unexpected --candidate - . .
+check 2 fetch --locked --unpack-tree caller ../unexpected --candidate - --candidate -
+check 1 fetch --locked --unpack caller ../unexpected --candidate ../absent.lock
+grep -Fq 'Expected a readable --candidate file' ../err
+[[ ! -e ../unexpected ]] || exit 1
+if compgen -G '../.dx-export-*'; then exit 1; fi
+cmp dx.lock ../subdirectory.lock
 cp ../wrong-directory.lock dx.lock
 check 1 check "$entry"
 grep -Fq 'stale Git dependency' ../err
+PATH="$work/blocked:$PATH" check 0 fetch --workspace .. --locked --unpack-tree caller ../preview --candidate - . < ../subdirectory.lock
+diff -r '../client tree' ../preview
+cmp dx.lock ../wrong-directory.lock
 cp ../subdirectory.lock dx.lock
 
 # Editable imports may share an exact root pin without changing the lock or reading a second one.

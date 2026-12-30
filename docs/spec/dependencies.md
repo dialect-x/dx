@@ -409,7 +409,7 @@ Counts exclude directory metadata and the projects' own files.
 
 On a development checkout, run `dx fetch --locked --unpack NICKNAME DEST [DIR]` to copy one direct Git dependency into a new directory.
 Use its nickname in the root `lib.dx`, even if the library has a different name.
-The project needs its accepted lock and verified snapshots.
+The project needs verified snapshots and either an accepted lock or a [proposed lock](#unpacking-a-proposed-lock).
 The command works offline and prints the selected library's name and commit after publication.
 
 For example, if `client/lib.dx` pins a package as `bindings`, extract its [shared files](#sharing-source-files-with-other-tools) and its generator together.
@@ -458,6 +458,27 @@ It has no Git metadata, project lock or compiled dependencies.
 A Git edge to another repository or commit still needs a separate resolution.
 Use a [snapshot transfer](#exporting-reviewed-snapshots) to reproduce the complete locked project.
 [Build a guest and native host](../guide/native-host.md) to try both steps with four packages from one pin.
+
+### Unpacking a proposed lock
+
+Add `--candidate FILE` immediately after the destination of `--unpack` or `--unpack-tree` to [review a proposed lock](#preparing-a-candidate-lock) before accepting it.
+Use `-` for standard input.
+For example, after updating a pin in `app/lib.dx`, try the new package with its siblings.
+
+```sh
+dx fetch --print-lock app > proposed.lock
+dx fetch --locked --unpack-tree caller preview --candidate proposed.lock app
+dx check --workspace preview preview/pkg/client/api.dx
+```
+
+Only the first step needs Git.
+The unpack step verifies the proposed graph against the current manifest and cached snapshots.
+It leaves `app/dx.lock` alone and works on a first install without one.
+A missing file, empty input or stale proposal fails without publishing the destination or falling back to the accepted lock.
+
+Review the extracted sources before compiling or running them.
+After the checks pass, run `dx fetch --accept-lock proposed.lock app` to verify the proposal again and install it.
+Edits under `preview/` never change the package being accepted.
 
 ### Exporting reviewed snapshots
 

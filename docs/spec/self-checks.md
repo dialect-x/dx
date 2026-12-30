@@ -196,10 +196,11 @@ Restore the original pin and run the same binary with the dX provider, keeping t
 The [shared source check](dependencies.md#reviewing-new-files-at-the-same-commit) pins a package whose C header includes a header from a sibling library.
 If the installed seed omitted the header, review the new digest at the same commit and require a fresh observation before acceptance.
 A second revision edits only the header.
-With Git blocked, verify the file comparison, test the original dX caller and restore the accepted snapshot in another project.
-[Unpack both trees](dependencies.md#unpacking-a-package-with-its-siblings) separately and generate a base fee header from the restored dX library.
-With a C compiler available, check that the same caller rejects the old total and accepts the new one.
+With Git blocked, verify the file comparison, test the original dX caller and [unpack the proposal](dependencies.md#unpacking-a-proposed-lock) without changing the accepted lock.
+With a C compiler available, check that the same caller rejects the old total and accepts the proposed one.
 Native mode requires this check.
+After acceptance, restore the snapshots in another project and compare its complete tree with the preview.
+Check that the restored dX library still generates the original base fee header.
 
 The [package update example](../guide/package-updates.md) changes a price without changing either package's declarations.
 A saved price assertion must still fail against the proposal.
