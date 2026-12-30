@@ -102,6 +102,25 @@ DX
   grep -Fq 'requires --allow-clock' err
 fi
 if [[ ${1-} != --native ]]; then exit 0; fi
+# Only the proposed dependency reads the clock.
+(
+  mkdir shop previous replacement proposal
+  printf '%s\n' '(library "shop" (depend n (path "../previous")))' > shop/lib.dx
+  printf '%s\n' '(library "shop" (depend n (path "../replacement")))' > proposal/lib.dx
+  printf '%s\n' '(library "price" (expose quote))' > previous/lib.dx
+  cp previous/lib.dx replacement/lib.dx
+  printf '%s\n' '(export/fn amount [] i32/T 42) ; Returns the price.' > previous/quote.dx
+  printf '%s\n' '(import std/clock)' '(export/fn amount [] i32/T (do (clock/now) 43)) ; Reads the current price.' > replacement/quote.dx
+  printf '%s\n' '(import std/cli)' '(import n/quote)' '(fn main [] unit/T (cli/println (quote/amount)))' > shop/main.dx
+  "$dx" build --workspace . shop/main.dx --format native -o accepted
+  if "$dx" build --workspace . --candidate proposal shop/main.dx --format native -o preview 2>err; then exit 1; fi
+  grep -Fq 'requires --allow-clock' err
+  [[ ! -e preview ]]
+  "$dx" build --workspace . --allow-clock --candidate proposal shop/main.dx --format native -o preview
+  [[ $(PATH='' ./preview) == 43 && $(PATH='' ./accepted) == 42 ]]
+  "$dx" build --workspace . shop/main.dx --format native -o current
+  [[ $(PATH='' ./current) == 42 ]]
+)
 if "$dx" build clock.dx --format native -o denied 2>err; then exit 1; fi
 grep -Fq 'requires --allow-clock' err
 [[ ! -e denied ]] || exit 1

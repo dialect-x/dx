@@ -44,7 +44,7 @@ cat > "$page" <<'DOC'
 (test "total" (= (+ (quote/amount) (quote/delivery)) 13))
 ```
 DOC
-printf '(import fees/quote)\n(fn total [] i32/T (+ (quote/amount) (quote/delivery)))\n' > a/app/total.dx
+printf '(import fees/quote)\n(export/fn total [] i32/T (compile (+ (quote/amount) (quote/delivery)))) ; Returns the total.\n' > a/app/total.dx
 
 # Reuse one proposal path and repeat the second review with a fresh cache.
 expect_price() {
@@ -69,6 +69,21 @@ check 1 check --workspace . a/app/total.dx
 grep -Fq delivery ../err
 check 0 check --workspace . --candidate "$proposal" a/app/total.dx
 check 1 check --workspace . a/app/total.dx
+grep -Fq delivery ../err
+
+# A module built for review must use the proposed exports and leave the normal output alone.
+printf 'accepted\n' > a/app/total.wasm
+check 0 build --workspace . --module --candidate "$proposal" a/app/total.dx
+cp ../out ../preview.wasm
+printf 'accepted\n' | cmp - a/app/total.wasm
+check 2 build --workspace . --module --candidate "$proposal" a/app/total.dx -o a/app/total.wasm
+grep -Fq 'new output path' ../err
+printf 'accepted\n' | cmp - a/app/total.wasm
+check 2 build --workspace . --module --candidate "$proposal" a/app/total.dx -o a/app/dx.lock
+check 0 build --workspace . --find-library --module --candidate "$proposal" a/app/total.dx --format wat
+grep -Fq '(export "total"' ../out
+grep -Fq 'i32.const 13' ../out
+check 1 build --workspace . --module a/app/total.dx -o -
 grep -Fq delivery ../err
 
 # Both edges named fees belong to the proposed graph even though neither project uses Git.
@@ -103,6 +118,10 @@ grep -Fq delivery ../err
 printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' > "$proposal/dx.lock"
 check 1 test --workspace . --candidate "$proposal" "$suite"
 grep -Fq 'remove stale dx.lock' ../err
+check 1 build --workspace . --module --candidate "$proposal" a/app/total.dx -o ../invalid.wasm
+grep -Fq 'remove stale dx.lock' ../err
+[[ ! -e ../invalid.wasm ]]
+cmp /dev/null ../out
 check 1 deps --workspace . --json --candidate "$proposal" a/app
 grep -Fq 'remove stale dx.lock' ../err
 cmp /dev/null ../out
@@ -113,3 +132,5 @@ cmp a/app/lib.dx ../accepted
 cp "$proposal/lib.dx" a/app/lib.dx
 check 0 deps --workspace . --json a/app
 cmp ../out ../new-graph
+check 0 build --workspace . --module a/app/total.dx -o -
+cmp ../out ../preview.wasm

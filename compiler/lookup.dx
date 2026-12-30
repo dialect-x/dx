@@ -1563,7 +1563,7 @@
         (compile-host/source (get entry host)))))
         (new library-input/Candidate (variant _ None) (variant _ Some lock))))
       (variant _ Ok (with entry {candidate (variant _ Some review)})))
-    (raise "--candidate requires a named library source check or test")))
+    (raise "--candidate requires a named library source check, build or test")))
 
 ; Listings read the suite directly unless the stream carries a change to its dependencies.
 (fn display-tests [(request Input) (owner (option/T text/T)) (filter text/T) (change (option/T text/T))]
@@ -1687,6 +1687,11 @@
           (try/result (show-diagnostic request (locations root standard false)
             (batch request owner query (array/literal text/T))))
           (variant _ Ok (variant _ Lines (array/literal text/T "ok"))))))
+    ((:array (:as (:or "--candidate" "--proposal") mode) root standard)
+      :when (and (! (get entry block)) (match query ((:or (Build) (Plain)) true) (_ false)))
+      (let request (try/result (proposed-input entry owner mode))
+        (show-diagnostic request (locations root standard false)
+          (batch request owner query (array/literal text/T)))))
     ; Only a loader that reached the selected file can confirm a check against an unsaved import.
     ((:array "--import-buffer" file root standard)
       :when (and (accepts-import entry owner) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
@@ -2092,18 +2097,27 @@
         (_ (cli/exit 2))))
     (_ (cli/exit 2))))
 
+; The build relay appends one proposal flag after the display roots.
+(fn build-input [(entry Input) (names (array/T text/T))] (result/T Input text/T)
+  (match names
+    ((:array _ _ _ (:as (:or "--candidate" "--proposal") mode)) (proposed-input entry (variant _ None) mode))
+    (_ (variant _ Ok entry))))
+
 ; A native packager also needs the retained host imports for commands without cache proofs.
-(fn target-command [(entry Input) (root text/T) (repo text/T) (native bool/T)
-  (buffer bool/T :default false) (import-file (option/T text/T) :default (variant _ None))] unit/T
+(fn target-command [(entry Input) (names (array/T text/T)) (native bool/T)] unit/T
   (let/* [
+    (buffer (text/= (array/get names 0) "--native-buffer"))
+    (import-file (build-import names))
     (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
     (input (if binary (with entry {host (compile-host/open true)}) entry))
     (hosts ((vector/create emit/HostFunction)))
-    (key (if (and native (get entry library) (! buffer) (option/is-none import-file))
-      (cli/env "DX_RUN_KEY") (variant _ None)))
-    (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T)
-      :command-hosts hosts :run-key key :buffer buffer :import-file import-file))
-    (locate (locations root repo (or (option/is-some import-file) (option/is-none (get entry entry)))))]
+    (reply (result/and-then (build-input input names) (lambda [request]
+      (let key (if (and native (get entry library) (! buffer) (option/is-none import-file) (option/is-none (get request candidate)))
+        (cli/env "DX_RUN_KEY") (variant _ None))
+        (batch request (variant _ None) (variant _ Build) (array/literal text/T)
+          :command-hosts hosts :run-key key :buffer buffer :import-file import-file)))))
+    (locate (locations (array/get names 1) (array/get names 2)
+      (or (option/is-some import-file) (option/is-none (get entry entry)))))]
     (if native
       (binary-reply entry locate (match reply
         ((Ok (Bytes bytes))
@@ -2183,16 +2197,16 @@
     ((Build) :when (and (get entry separate) (get entry library) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names ((:array "--command" _ _) true) (_ false)))
-      (target-command entry (array/get names 1) (array/get names 2) false))
+      (target-command entry names false))
     ((Build) :when (and (get entry separate) (! (get entry block)) (option/is-none owner)
       (match names
         ((:array "--native" _ _) true)
         ((:array "--native-buffer" _ _) (option/is-some (get entry entry)))
         ((:array "--native" _ _ "--import-buffer" _) (accepts-import entry owner))
+        ((:array "--native" _ _ (:or "--candidate" "--proposal")) true)
         (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
-      (target-command entry (array/get names 1) (array/get names 2) true
-        :buffer (text/= (array/get names 0) "--native-buffer") :import-file (build-import names)))
+      (target-command entry names true))
     ((Tests) :when (and (get entry table) (get entry separate) (get entry block)
       (option/is-some (get entry entry)) (! (get entry library)) (option/is-none owner)
       (match names ((:array "--fences" _ _ _ _ _ _ _ :rest) true) (_ false)))
@@ -2244,6 +2258,7 @@
           (_ (option/is-none (get entry entry)))))
         ((:array "--buffer" _ _) (and (option/is-some (get entry entry))
           (match query ((ComponentInputs) false) (_ true))))
+        ((:array "--stream" _ _ (:or "--candidate" "--proposal")) (match query ((ComponentInputs) false) (_ true)))
         ((:array "--stream" _ _ "--import-buffer" _) (and (accepts-import entry owner)
           (match query ((ComponentInputs) false) (_ true))))
         (_ false))
@@ -2252,8 +2267,9 @@
         (change (build-import names))
         (locate (locations (array/get names 1) (array/get names 2) (or (option/is-some change) (option/is-none (get entry entry)))))
         (input (with entry {host (compile-host/open true)}))]
-        (binary-reply entry locate (batch input owner query (array/literal text/T)
-          :buffer (text/= (array/get names 0) "--buffer") :import-file change))))
+        (binary-reply entry locate (result/and-then (build-input input names) (lambda [request]
+          (batch request owner query (array/literal text/T)
+            :buffer (text/= (array/get names 0) "--buffer") :import-file change))))))
     ((:or (Mapped) (MappedModule)) :when (and (get entry separate) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names

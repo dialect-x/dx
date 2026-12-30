@@ -225,7 +225,8 @@ Inspect and [check a component target](docs/spec/components.md#previewing-a-clie
 [Send only the changed snapshots](docs/spec/dependencies.md#sending-a-manifest-with-its-lock) beside that pair.
 Use the same directory after `--candidate` to restore the proposal and unpack one package or its siblings offline.
 Preview the entire graph with `dx deps --json --candidate DIR`, including changes to editable dependencies.
-Next, compile the same caller against both graphs and compare the results before accepting an update.
+Use `dx build --candidate DIR main.dx -o preview.wasm` to [compile a separate caller](docs/spec/commands.md#building-a-caller-before-accepting-a-lock) against that graph.
+Next, follow one proposal from a released client to a second offline installation and accept it after checking the replacement.
 
 The [v0.32.0 release](releases/v0.32.0.md) shares types across replaceable component interfaces.
 [Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.

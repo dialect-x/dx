@@ -360,6 +360,13 @@ deps 2 "${compiler[@]}" --candidate "$candidate" --target viewer
 deps 2 "${compiler[@]}" --json --candidate "$candidate" --package-index
 deps 2 "${compiler[@]}" --candidate "$candidate" --registry
 deps 2 "${compiler[@]}" --print0 --candidate "$candidate"
+invoke 2 build "${compiler[@]}" --candidate "$candidate"
+invoke 2 build "${compiler[@]}" --candidate "$candidate" -
+invoke 2 build "${compiler[@]}" --candidate "$candidate" --target share
+invoke 2 build "${compiler[@]}" --candidate "$candidate" lib.dx --source-map
+invoke 2 build "${compiler[@]}" --candidate "$candidate" lib.dx --format native
+invoke 1 build "${compiler[@]}" --candidate "$checks/missing" lib.dx
+expect_text "$stderr" 'readable --candidate file'
 invoke 2 check "${compiler[@]}" --candidate "$candidate"
 invoke 2 check "${compiler[@]}" --candidate "$candidate" -
 invoke 2 check "${compiler[@]}" --candidate "$candidate" --stdio lib.dx

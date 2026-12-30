@@ -343,6 +343,10 @@ PY
   check 0 fetch --print-lock
   mv ../out "../second-$format"
   check 0 check --candidate "../second-$format" "$entry"
+  check 0 build --candidate "../second-$format" "$entry" -o "../preview-$format.wasm"
+  cmp /dev/null ../out
+  check 0 build --candidate - "$entry" < "../second-$format"
+  cmp ../out "../preview-$format.wasm"
   check 0 deps --json --candidate "../second-$format"
   grep -Fq "$second" ../out
   cp ../out ../proposed-graph
@@ -387,6 +391,8 @@ PY
   cp lib.dx "$proposal/lib.dx"
   plan "$first"
   reject 'missing dx.lock' check --candidate "$proposal" "$entry"
+  reject 'missing dx.lock' build --candidate "$proposal" "$entry"
+  cmp /dev/null ../out
   reject 'missing dx.lock' deps --candidate "$proposal"
   cmp /dev/null ../out
   reject 'missing dx.lock' deps --compare-lock dx.lock --candidate "$proposal"
@@ -403,6 +409,12 @@ PY
   check 0 deps --json --compare-lock - --candidate "$proposal" --api < dx.lock
   cmp ../api-review ../out
   check 0 check --candidate "$proposal" "$entry"
+  check 0 build --candidate "$proposal" "$entry"
+  cmp ../out "../preview-$format.wasm"
+  wasmtime run -W gc=y,function-references=y "../preview-$format.wasm" > ../preview-result
+  printf 'new\n' | cmp - ../preview-result
+  check 0 run "$entry"
+  printf 'pinned 🙂\n' | cmp - ../out
   check 0 test --list --candidate "$proposal" "$page"
   cmp ../proposed-list ../out
   check 1 test --jobs 2 --candidate "$proposal" "$page"
@@ -436,6 +448,8 @@ PY
   cmp ../api-review ../out
   reject 'candidate lock: dx.lock: stale Git dependency' test --list --candidate "../candidate-$format" app.test.dx
   cmp /dev/null ../out
+  check 0 build "$entry" -o -
+  cmp ../out "../preview-$format.wasm"
   check 0 run "$entry"
   printf 'new\n' | cmp - ../out
   cp dx.lock ../updated

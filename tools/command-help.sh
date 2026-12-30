@@ -70,6 +70,7 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --build-provider TRIPLE PROFILE ID'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm] [--workspace DIR] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [--module | GRANT ...] --candidate DIR|FILE|- ENTRY.dx [-o NEW] [--format wasm|wat|native]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] --module (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [GRANT ...] (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat|native]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
@@ -478,9 +479,11 @@ describe build 'Compile a command or library with optional Wasm or WAT output to
 Use --example NAME -o OUTPUT to compile a script from dx run --list-examples.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
 Use --stdin-import MODULE.dx ENTRY to build a saved entry with one revised dependency from stdin.
+Use --candidate DIR to build with a proposed lib.dx and its lock, or FILE or - to replace only the lock.
+Write previews to stdout or a new file with -o NEW and give native previews an output file.
 With --stdio FILE, send build for the saved project or build-import PATH_JSON SOURCE_JSON for one draft.
 Each successful request replaces the output file and a failed build leaves it intact.
-For either buffer, put --find-library after the workspace and before --module or any native grants.
+For a buffer or proposal, put --find-library after the workspace and before --module or any native grants.
 Use --module --target NAME for the validated core of a component target.
 Use --target NAME --out-dir DIR for both Wasm files and artifacts.json.
 Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE to link a guest with selected published components.
@@ -495,7 +498,7 @@ Add --inventory-only to check the published files in place and export just artif
 Use --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to copy a published build after checking its Git pin and file digests.
 Add --verify-inventory REVIEWED to check the exact inventory before exporting or importing the files.
 Building FILE.dx writes FILE.wasm, FILE.wat or FILE.bin beside the source by default.
-For Wasm and WAT, -, --stdin-file and --stdin-import write to stdout by default.
+For Wasm and WAT, -, --stdin-file, --stdin-import and --candidate write to stdout by default.
 Use -o FILE to choose a path or -o - to send a one-shot core Wasm or WAT build to stdout.
 Build sessions, source maps, components and native builds require file output.
 Use --workspace DIR for local imports.

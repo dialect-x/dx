@@ -183,6 +183,29 @@ A missing or stale proposal fails the check even when an ordinary check succeeds
 Use [`dx test --candidate LOCK SUITE.dx` or `dx test --candidate LOCK README.md`](tests.md#testing-a-proposed-lock) to exercise the caller’s behavior against the same proposal.
 Review the [two interfaces](../guide/library.md#review-a-proposed-update) and [accept the lock](dependencies.md#accepting-a-reviewed-lock) separately.
 
+### Building a caller before accepting a lock
+
+Compile a saved client with the same proposal you passed to [the checker](#checking-a-caller-before-accepting-a-lock).
+For example, check that the caller produces the expected receipt before changing your project.
+
+```sh
+dx build --candidate ../proposal main.dx -o preview.wasm
+wasmtime preview.wasm
+dx build --module --candidate ../proposal price.dx --format wat
+```
+
+Use a directory for a new manifest and its lock or pass a lock file or `-` to keep the current manifest.
+The compiler reads the saved source and resolves imports from the original project.
+The preview leaves ordinary build and run records alone and uses no previous compiled caller.
+
+Put `--workspace` and `--find-library` before `--module` or the native grants.
+A command or module writes Wasm or WAT to standard output unless you select a new file with `-o`.
+Existing outputs, `lib.dx` and `dx.lock` are reserved.
+Use `--format native -o NEW` for a native command and supply any grants required by the proposed code.
+For instance, use `dx build --allow-clock --candidate ../proposal main.dx --format native -o preview` if the new implementation reads the clock.
+Build previews take one source file and support neither resident sessions nor source maps.
+Review a component target with [the WIT checks](components.md#previewing-a-clients-wit-dependencies).
+
 ### Checking a change to an imported module
 
 Use `dx check --stdin-import MODULE.dx ENTRY` to type-check a saved program against one proposed dependency.

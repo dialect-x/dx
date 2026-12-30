@@ -2874,7 +2874,7 @@ module_flags=()
 if [[ $mode == build && ${1-} == --module ]]; then
   module_flags=(--module)
   shift
-  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target || $1 == --stdin-file || $1 == --stdin-import || $1 == --source-map ) ]] || { usage; exit 2; }
+  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target || $1 == --stdin-file || $1 == --stdin-import || $1 == --candidate || $1 == --source-map ) ]] || { usage; exit 2; }
 fi
 stdio=0
 if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
@@ -3011,13 +3011,23 @@ check_command_target() (
 # A named buffer follows the stdin path through compilation and publication.
 buffer_label=
 buffer_import=
+build_candidate=
 buffer_source=()
 buffer_change=()
-if [[ $mode == build && $find_library == 1 && ${1-} != --stdin-import && ${1-} != --stdin-file ]]; then
-  echo 'Use --find-library with --stdin-file or --stdin-import for a build.' >&2
+if [[ $mode == build && $find_library == 1 && ${1-} != --stdin-import && ${1-} != --stdin-file && ${1-} != --candidate ]]; then
+  echo 'Use --find-library with --candidate, --stdin-file or --stdin-import for a build.' >&2
   exit 2
 fi
-if [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-import ]]; then
+if [[ $mode == build && ${1-} == --candidate ]]; then
+  [[ $# -ge 3 && -n $2 && ( $2 != -* || $2 == - ) && $3 == *.dx && $3 != -* ]] || { usage; exit 2; }
+  build_candidate=$2
+  readable_candidate "$build_candidate" || exit 1
+  buffer_label=$3
+  buffer_change=(--candidate)
+  if [[ $build_candidate != - && -d $build_candidate ]]; then buffer_change=(--proposal); fi
+  shift 3
+  set -- - "$@"
+elif [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-import ]]; then
   [[ $# -ge 3 && $2 == *.dx && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
   buffer_import=$2
   buffer_label=$3
@@ -3399,6 +3409,10 @@ prepare_stdin() {
         exit 1
       }
     fi
+    if [[ -n $build_candidate && ${source[2]-} != --library ]]; then
+      echo 'Expected a library source file for --candidate.' >&2
+      exit 1
+    fi
     buffer_source=("${source[@]}")
     requested=$dir
     if [[ $mode == build && -n $output ]]; then
@@ -3437,9 +3451,19 @@ source_diagnostic() {
   fi
   exit 1
 }
+# The build relay and its fallback must see the same bytes without reopening the proposal.
+stage_stream_input() {
+  mkdir -- "$work/stream" || return 1
+  if [[ ${buffer_change[0]-} == --proposal ]]; then
+    stage_proposal "$build_candidate" "$work/stream" && : > "$work/stream/input"
+  elif [[ -n $build_candidate && $build_candidate != - ]]; then
+    cat < "$build_candidate" > "$work/stream/input"
+  else cat > "$work/stream/input"
+  fi
+}
 query_stdin() {
   local host=$repo/lib/build-host protocol=--stream
-  if [[ -n $buffer_label && -z $buffer_import ]]; then protocol=--buffer; fi
+  if [[ -n $buffer_label && -z ${buffer_change[0]-} ]]; then protocol=--buffer; fi
   local -a relay=()
   if [[ $1 != check && ! -L $repo/tools ]] &&
       { linux_tools || apple_tools; }; then
@@ -3450,12 +3474,13 @@ query_stdin() {
       relay=(bash "$repo/tools/scalar-stream.sh" "$work")
     fi
   fi
-  if [[ -n ${relay[0]-} ]]; then
+  if [[ -n ${relay[0]-} || -n $build_candidate ]]; then
     # Reserve the worker's stdin for scalar replies and keep one snapshot for any fallback.
-    mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
+    stage_stream_input || exit 1
+    if [[ -z ${relay[0]-} ]]; then query_stream "$@" <"$work/stream/input"; return; fi
     # A self-contained source without compile forms cannot request an evaluator.
     # Keep the binary exchange for imports because their dependencies can compute values.
-    if [[ -z $buffer_import && ${relay[0]} == bash ]] && type -P grep >/dev/null; then
+    if [[ -z ${buffer_change[0]-} && ${relay[0]} == bash ]] && type -P grep >/dev/null; then
       if LC_ALL=C grep -aFq -e compile -e import "$work/stream/input"; then :
       elif [[ $? == 1 ]]; then query_stream "$@" < "$work/stream/input"; return
       fi
@@ -3475,12 +3500,14 @@ query_stream() {
   local prefix status message
   local -a args=("${plain_compiler[@]}")
   if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi
-  args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"})
+  args+=(--dir "$root::." --dir "$repo/std::std")
+  if [[ ${buffer_change[0]-} == --proposal ]]; then args+=(--dir "$work/stream::proposal"); fi
+  args+=("$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"})
   args+=("$1")
   if [[ -n $buffer_label ]]; then
     local result=$2
     local -a options=(--buffer)
-    if [[ -n $buffer_import ]]; then
+    if [[ -n ${buffer_change[0]-} ]]; then
       options=("${buffer_change[@]}")
       if [[ $1 == check ]]; then result=$work/result; fi
     fi
@@ -3632,6 +3659,11 @@ case $mode in
       source "$repo/tools/component-command.sh"
       component_bundle "$out_dir" "$standalone" "$workspace" "$entry" "$target_name" bundle -- "${component[@]}"
       exit
+    fi
+    # A review writes to stdout or a new file so it cannot replace a working command or input.
+    if [[ -n $build_candidate && $output != - && ( -e $output || -L $output || ${output##*/} == dx.lock || ${output##*/} == lib.dx ) ]]; then
+      echo "Expected a new output path for --candidate: $output" >&2
+      exit 2
     fi
     if [[ $output == - ]]; then
       if [[ $format == native ]] || (( stdio || ${#map_flags[@]} || ${#component[@]} )); then
@@ -4121,9 +4153,9 @@ compile_source() {
     dir=$root
     if [[ -n $buffer_label ]]; then
       source=("${buffer_source[@]}")
-      if [[ -z $buffer_import ]]; then protocol=--native-buffer; fi
+      if [[ -z ${buffer_change[0]-} ]]; then protocol=--native-buffer; fi
     fi
-    mkdir -- "$work/stream" && cat >"$work/stream/input" || return 1
+    stage_stream_input || return 1
     input=(--dir "$work/stream::stream")
   else
     inspection_file "$workspace" --skip-size || return 1
@@ -4259,7 +4291,14 @@ replace_core() {
     else chmod --reference="$destination" -- "$source" || exit 1
     fi
   fi
-  rename_output "$source" "$destination"
+  if [[ -n $build_candidate ]]; then
+    # Link the staged file exclusively even when another reviewer chose the same output.
+    if apple_tools; then
+      perl -e 'link $ARGV[0], $ARGV[1] or die "Cannot publish $ARGV[1]: $!\n"' -- "$source" "$destination"
+    else ln -T -- "$source" "$destination"
+    fi
+  else rename_output "$source" "$destination"
+  fi
 }
 # A streamed build already owns a workspace outside the output directory.
 copy_core() (
@@ -4275,7 +4314,7 @@ copy_core() (
 )
 publish_core() {
   if [[ -n $output_parent ]]; then replace_core "$1" "$output_parent/${output##*/}"
-  elif linux_tools || apple_tools; then copy_core "$1"
+  elif [[ -n $build_candidate ]] || linux_tools || apple_tools; then copy_core "$1"
   else cp -- "$1" "$output"
   fi
 }

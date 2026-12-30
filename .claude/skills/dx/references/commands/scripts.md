@@ -154,7 +154,10 @@ wasmtime preview.wasm
 
 Both kinds of buffer send Wasm or WAT to stdout by default and require `-o FILE` for a native build.
 Use `--find-library` after the workspace and before `--module` or any native grants to look for an enclosing library.
-This search is available for buffered builds only.
+This search also works with [proposed dependencies](../../../../../docs/spec/commands.md#building-a-caller-before-accepting-a-lock).
+Use `dx build --candidate DIR shop/quote.dx -o preview.wasm` to compile the saved caller with a proposed manifest and lock.
+Pass a lock file or `-` instead to keep the manifest.
+Choose a fresh output path for each preview or omit `-o` for Wasm or WAT on stdout.
 
 ## Building commands and modules
 
