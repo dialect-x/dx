@@ -151,6 +151,14 @@
         (_ false))
       (truncated data 0))))
 
+(test "DEFLATE keeps the short symbol count when no code has the table width"
+  ; Six codes of widths one through six precede seven nine-bit codes and two ten-bit codes.
+  ; G and N start with the first and last unresolved prefixes, 11111100 and 11111111.
+  (let data (bytes "05c0010e20390cc3b0b7514e67777777efffcf39fcf8ef7f0300")
+    (match (raw/decode-prefix data 0 26 2)
+      ((Ok {next 24 data (:bytes 71 78)}) true)
+      (_ false))))
+
 (test "DEFLATE distinguishes an empty distance tree from a missing or unused bit"
   ; Each length ends on a byte boundary before the distance.
   (and

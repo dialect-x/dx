@@ -240,6 +240,7 @@ A faster block setup can hide extra work per literal.
 For dynamic codes, also time a larger stream of standard library sources and a gzip member per file.
 For a prefix table, keep a one-bit control and mix widths below, at and above the cutoff in the same block.
 Include two or more long prefixes so selecting the first group unconditionally cannot pass.
+Also try a [tree with no codes at the cutoff](../../../../tests/deflate.test.dx) and check that resetting the cumulative count at that width breaks the test.
 Alternate the two standalone [decoders](../../../../app/inflate.dx) on identical inputs, verify every decoded byte and include a fixed-code control.
 When sharing a byte writer between compression and decompression, compare a standalone [encoder](../../../../app/deflate.dx) against its parent build and time it if the bytes change.
 Check a byte-aligned end code with a second stream immediately after it and truncate a literal with the output buffer already full.
