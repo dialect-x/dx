@@ -1,5 +1,5 @@
 # Shares the inventory between the launcher and the archive builder.
-# Commands and projects start in support/app and workspaces preserve the application layout.
+# Commands and projects start in examples and workspaces preserve the checkout layout.
 example_inventory() {
   local LC_ALL=C action=$1 requested=${2-} dest=${3-} name kind previous= file part
   local base strip= target seen=' '
@@ -21,14 +21,14 @@ example_inventory() {
       commands) if [[ $kind == command ]]; then printf '%s\n' "$name"; fi ;;
       entry)
         if [[ $kind == command && $name == "$requested" ]]; then
-          example_entry=$repo/support/app/$name.dx
+          example_entry=$repo/examples/$name.dx
           return
         fi ;;
       copy|install)
         if [[ $action == copy && $name != "$requested" ]]; then continue; fi
-        base=support/app/
+        base=examples/
         if [[ $kind == workspace ]]; then base=; fi
-        if [[ $action == copy ]]; then strip=${base:-support/}; fi
+        if [[ $action == copy ]]; then strip=$base; fi
         for file in "${row[@]:2}"; do files+=("$base$file"); done ;;
     esac
   done < "$repo/tools/examples.txt"
@@ -43,7 +43,7 @@ example_inventory() {
 
   # Validate every source before creating the caller's directory.
   for file in "${files[@]}"; do
-    if [[ ! $file =~ ^(host|support/(app|vendor|wit))/([a-z0-9][a-z0-9.-]*/)*[A-Za-z0-9][A-Za-z0-9.-]*$ || ! -f $repo/$file ]]; then
+    if [[ ! $file =~ ^(host|examples|support/vendor)/([a-z0-9][a-z0-9.-]*/)*[A-Za-z0-9][A-Za-z0-9.-]*$ || ! -f $repo/$file ]]; then
       echo "Invalid example file $file" >&2
       return 1
     fi

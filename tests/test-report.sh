@@ -31,9 +31,9 @@ capture() {
 report() { local name=$1; shift; capture "$name" 0 wasmtime run "$work/report.wasm" "$@"; }
 reject() { local name=$1; shift; capture "$name" 2 wasmtime run "$work/report.wasm" "$@"; }
 
-capture greet 0 ./dx run support/app/greet.dx --version
-capture greet-short 2 ./dx run support/app/greet.dx -V
-capture greet-typo 2 ./dx run support/app/greet.dx --hlep
+capture greet 0 ./dx run tests/fixtures/cli/greet.dx --version
+capture greet-short 2 ./dx run tests/fixtures/cli/greet.dx -V
+capture greet-typo 2 ./dx run tests/fixtures/cli/greet.dx --hlep
 capture version 0 ./dx run tools/test-report.dx --version
 report show-version show --version
 report list-version list -V

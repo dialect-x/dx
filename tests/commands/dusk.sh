@@ -7,17 +7,17 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx dusk XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd -P -- "$work" && pwd)
 cd "$repo"
-./dx test --workspace . support/app/navigation support/app/dusk/waterfront.dx
-./dx deps --workspace . --wit --target glide --check-contract --adapters support/app/dusk
-./dx build --workspace . --module support/app/dusk/ferry.dx -o "$work/ferry.wasm"
-./dx build --workspace . support/app/dusk/record.dx -o "$work/record.wasm"
-./dx build --workspace . support/app/dusk/replay.dx -o "$work/replay.wasm"
+./dx test --workspace . examples/navigation examples/dusk/waterfront.dx
+./dx deps --workspace . --wit --target glide --check-contract --adapters examples/dusk
+./dx build --workspace . --module examples/dusk/ferry.dx -o "$work/ferry.wasm"
+./dx build --workspace . examples/dusk/record.dx -o "$work/record.wasm"
+./dx build --workspace . examples/dusk/replay.dx -o "$work/replay.wasm"
 for pilot in glide brake; do
   entry=adapter
   if [[ $pilot == brake ]]; then entry=brake; fi
-  ./dx build --workspace . --module "support/app/dusk/$entry.dx" -o "$work/$pilot.wasm"
-  (cd support/app/dusk && "$repo/dx" build --workspace "$repo" --target "$pilot" -o "$work/component-$pilot.wasm")
-  ./dx deps --workspace . --wit --target glide --check-component "$work/component-$pilot.wasm" support/app/dusk
+  ./dx build --workspace . --module "examples/dusk/$entry.dx" -o "$work/$pilot.wasm"
+  (cd examples/dusk && "$repo/dx" build --workspace "$repo" --target "$pilot" -o "$work/component-$pilot.wasm")
+  ./dx deps --workspace . --wit --target glide --check-component "$work/component-$pilot.wasm" examples/dusk
 done
 
 cd "$work"

@@ -12,7 +12,7 @@ It splits stored blocks at 65,535 bytes.
 The gzip and zlib writers produce deterministic output and include framing in the byte limit.
 Gzip validates optional header checksums, member lengths and CRC-32 across concatenated members.
 Zlib checks the advertised window and Adler-32 and reports unsupported preset dictionaries.
-Run `tests/commands.sh compression` to compare generated streams, check limits and verify that invalid input produces no partial output.
+Run the [application compression checks](https://github.com/dialect-x/app/blob/main/tests/compression.sh) to compare generated streams, check limits and verify that invalid input produces no partial output.
 
 [ZIP archives](../../.claude/skills/dx/references/standard-library/bytes.md#zip-archives) use named byte arrays and a separate limit for the number of entries.
 The reader checks local records, central directory entries and optional trailing descriptors before decompressing any file.

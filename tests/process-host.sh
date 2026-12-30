@@ -34,9 +34,9 @@ cmp native script
 [[ $(./child /bin/echo arg arg) == denied ]] || exit 1
 [[ $(./child /bin/../bin/sh -c 'exit 9') == denied ]] || exit 1
 [[ $(./child "$work/missing" a b) == 258 ]] || exit 1
-if "$repo/dx" run "$repo/support/app/shell.dx" arg 2>err; then exit 1; fi
+if "$repo/dx" run "$repo/tests/fixtures/cli/shell.dx" arg 2>err; then exit 1; fi
 grep -Fxq 'requires --allow-run /bin/sh' err
-[[ $("$repo/dx" run --allow-run /bin/sh "$repo/support/app/shell.dx" '$(false)' 'a b') == $'$(false)\na b' ]] || exit 1
+[[ $("$repo/dx" run --allow-run /bin/sh "$repo/tests/fixtures/cli/shell.dx" '$(false)' 'a b') == $'$(false)\na b' ]] || exit 1
 if "$repo/dx" run --allow-run sh child.dx 2>err; then exit 1; fi
 grep -q 'absolute executable path' err
 if "$repo/dx" build --allow-run /bin/sh child.dx 2>err; then exit 1; fi
@@ -59,12 +59,12 @@ check_script_host() (
   printf 'fresh unset 37\n' | cmp - out
   "$tool" run child.dx /bin/sh -c "$report_env" >out
   printf 'denied\n' | cmp - out
-  "$tool" run --source-map --allow-clock --allow-run /bin/sh "$repo/support/app/time.dx" -- /bin/sh -c 'echo timed' >out 2>err
+  "$tool" run --source-map --allow-clock --allow-run /bin/sh "$repo/tests/fixtures/cli/time.dx" -- /bin/sh -c 'echo timed' >out 2>err
   printf 'timed\n' | cmp - out
   mkdir destination
-  "$tool" run --write-dir destination "$repo/support/app/copy.dx" saved <native
+  "$tool" run --write-dir destination "$repo/tests/fixtures/cli/copy.dx" saved <native
   cmp native destination/saved
-  if "$tool" run --read-dir destination "$repo/support/app/copy.dx" other <native; then exit 1; fi
+  if "$tool" run --read-dir destination "$repo/tests/fixtures/cli/copy.dx" other <native; then exit 1; fi
   [[ ! -e destination/other ]] || exit 1
   "$tool" run --read-dir destination --allow-run /bin/sh --env DX_GRANTED child.dx /bin/sh -c "$report_env" >out
   cmp native out
@@ -77,7 +77,7 @@ check_script_host() (
 )
 if [[ $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ]]; then check_script_host; fi
 
-"$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/printf "$repo/support/app/capture.dx" --format native -o capture
+"$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/printf "$repo/tests/fixtures/cli/capture.dx" --format native -o capture
 ./capture --help >help
 ./capture -h | cmp help -
 ./capture -- /usr/bin/printf default >out

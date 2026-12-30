@@ -24,10 +24,10 @@ Run the test by filename with the same dX installation.
 Compare a distinguishing value from the intended module when the names overlap.
 For a library, start at the workspace root and check the paths against its manifest.
 
-The [batch supervision suite](../../../../support/app/supervise.test.dx) imports its sibling [supervise](../../../../support/app/supervise.dx).
-This example takes only those two files from the pinned applications.
+The [batch supervision suite](https://github.com/dialect-x/app/blob/main/app/supervise.test.dx) imports its sibling [supervise](https://github.com/dialect-x/app/blob/main/app/supervise.dx).
+This example takes only those two files from the application repository.
 It avoids scanning unrelated application manifests.
-Run it with Bash from the dX checkout root with `thin` on your path.
+Run it with Bash from the root of [dialect-x/app](https://github.com/dialect-x/app) with `thin` on your path.
 The commands run offline without a worker.
 Keep thin’s usual compiler for both runs and check the path printed by `thin dx`.
 Changing `DX` can bypass [thin’s cached engine](https://github.com/mirek/thin#run-locally) and require the Wasmtime C API to build from source.
@@ -38,7 +38,7 @@ Changing `DX` can bypass [thin’s cached engine](https://github.com/mirek/thin#
   job=$(mktemp -d "${TMPDIR:-/tmp}/dx-thin.XXXXXXXX")
   printf 'Review files in %s\n' "$job"
   export DX_CACHE_DIR="$job/cache"
-  cd support/app
+  cd app
   export THIN_READ="$PWD"
   thin dx
   thin snapshot --entry supervise.test.dx --list --json

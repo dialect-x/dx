@@ -693,7 +693,8 @@ Steer a ferry in an offline page, exchange recordings with Wasmtime and change t
   Reject an invalid decision before publishing a recording and stop a looping pilot under a budget.
 - Run the same ferry module in the browser and Wasmtime and compare every tick of both recordings.
   Exercise pause, manual takeover, save, import and rejection of a corrupted recording.
-- Build the [applications](https://github.com/dialect-x/app) with an installed compiler and verify the [pinned inputs](../../support/README.md#offline-applications) in an independent compiler checkout.
+- Build the [standalone applications](https://github.com/dialect-x/app) with an installed compiler and build dX without downloading those applications.
+- Open a terminal session with `dx`, keep piped input explicit and provide readable command help and installation diagnostics.
 - Ship an [editable application](../guide/installation.md#play-dusk-ferry) with its browser host, source dependencies and WIT files.
   Build the offline page and replay a recording without Node or Git after an upgrade from v0.36.0 on all three native platforms.
 
@@ -846,7 +847,7 @@ The [website and repository split](organization.md#repository-and-website) have 
 | Remaining instruction and proposal coverage | [v0.3.0 atomics](https://github.com/dialect-x/dx/blob/v0.3.0/tests/atomic-recovery.mjs) and [v0.3.0 SIMD](https://github.com/dialect-x/dx/blob/v0.3.0/tests/simd-recovery.mjs) | Check feature flags and validation for exception handling, bulk memory, memory64, multiple memories, SIMD, atomics, stack switching, wide arithmetic, hints, custom pages and opt-in extensions. |
 | Binary and tooling parity | [v0.10.0 source maps](#v0100-release-milestone) | Assemble, validate, decode and recover dX, WAT and Wasm fixtures with metadata, then check source diagnostics, source maps, editor actions and CLI workflows. |
 | Standard library and packages | [v0.3.0 pipelines and Unicode](../../releases/v0.3.0.md) and [v0.5.1 upgrades](#v051-release-milestone) | Exercise options, results, collections, iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities from client modules with explicit visibility and package dependencies. |
-| [Organization and website](../../spec.md#organization-and-website) | [v0.11.0 toolchain rebuilds](#v0110-release-milestone) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass integration checks with pinned `pkg` and `app` revisions and serve tested examples over HTTPS at `dialect-x.com`. |
+| [Organization and website](../../spec.md#organization-and-website) | [v0.11.0 toolchain rebuilds](#v0110-release-milestone) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass offline integration checks with pinned packages and no application checkout and serve tested examples over HTTPS at `dialect-x.com`. |
 | [Row-polymorphic host effects](../../spec.md#row-polymorphic-host-effects) | [v0.8.0 callback composition](#v080-release-milestone) and [v0.12.0 generic factories](#v0120-release-milestone) | Infer a shared row for a helper and its callback and [specialize it independently at each call across a library boundary](../../verify/helper-rows.md#independent-calls-across-a-library-boundary). |
 | Performance and verification | [v0.7.0 reader heaps](#v070-release-milestone) | Track compiler time, binary size and runtime against the [WasmGC baseline](../../bench/README.md) and verify [integer widening](../../verify/arithmetic.md#integer-widening-proof) and [list constructor laws](../../verify/laws.md#list-constructor-laws). |
 

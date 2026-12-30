@@ -112,10 +112,10 @@
 (fn hosts [(suite Suite)] unit/T
   (let/* [
     (expected (bytes "hello\n"))
-    (capture (fixture suite "support/app/capture.dx"))]
+    (capture (fixture suite "tests/fixtures/cli/capture.dx"))]
     (do
       (launches suite "directory" (array/literal _ "run" "--read-dir" (text/format (get suite work) "/grant dir")
-        (fixture suite "support/app/list-directory.dx")) (bytes "") expected)
+        (fixture suite "tests/fixtures/cli/list-directory.dx")) (bytes "") expected)
       (launches suite "process" (array/literal _ "run" "--allow-run" "/bin/echo" capture
         "/bin/echo" "hello") (bytes "") expected)
       (launches suite "process environment" (array/literal _ "run" "--env" "DX_BENCH_VALUE"
@@ -172,12 +172,12 @@
           (add suite "Wasmtime startup" (new Call runtime (array/literal _ "run" (text/format work "/empty.wasm"))
             (bytes "")) "" (bytes "")) ()))
         (_ (add suite "compiler hash" (new Call hash args (bytes "")) "" (bytes (hash-record shasum digest path))))
-        (_ (script suite "hello" "support/app/hello.dx" (array/literal _ "hello") "" "hello\n"))
+        (_ (script suite "hello" "examples/hello.dx" (array/literal _ "hello") "" "hello\n"))
         (_ (script suite "completion" "tools/test-report.dx" (array/literal _ "--dx-complete" "list" "pro") "" "protocols\u0000"))
         (_ (if (text/= streams "yes")
           (do
-            (script suite "csv-columns" "support/app/csv-columns.dx" (array/literal _ "-c1") "a,\"hello,🙂\"\r\n" "[\"hello,🙂\"]\n")
-            (script suite "json-field" "support/app/json-field.dx" (array/literal _ "k") "{\"k\":\"hello,🙂\"}\n" "\"hello,🙂\"\n")) ()))
+            (script suite "csv-columns" "examples/csv-columns.dx" (array/literal _ "-c1") "a,\"hello,🙂\"\r\n" "[\"hello,🙂\"]\n")
+            (script suite "json-csv" "examples/json-csv.dx" (array/literal _ "--no-header" "k") "{\"k\":\"hello,🙂\"}\n" "\"hello,🙂\"\n")) ()))
         (_ (if (text/= grants "yes") (hosts suite) ()))
         (fields (run-suite suite))]
         (cli/println (text/format "{\"host\":" (json/quote machine) ",\"os\":" (json/quote os)

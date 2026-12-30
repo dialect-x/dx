@@ -82,7 +82,7 @@ The first request changes the parameter and its use to `amount`.
 The second updates two expressions in the same unsaved buffer independently of the first preview.
 
 ```sh
-./dx check --stdio support/app/hello.dx <<'EOF'
+./dx check --stdio examples/hello.dx <<'EOF'
 check-source "(fn add [(x i32/T)] i32/T (+ x 1))" rename --select (inside (form +) (atom x)) amount
 check-source "(fn add [(x i32/T)] i32/T (+ x 1))" patch (replace (atom +) -) (replace (atom 1) 2)
 EOF
@@ -137,7 +137,7 @@ Use `dx type FILE --select '(atom |>)'` to inspect the result of each written pi
 An unconditional early exit leaves the pipeline without a result type.
 A function in a local namespace still points to its own declaration.
 
-With a trusted standalone compiler, try `./dx type --compiler dx.wasm support/app/hello.dx 5 5` and `./dx definition --compiler dx.wasm support/app/hello.dx 6 6`.
+With a trusted standalone compiler, try `./dx type --compiler dx.wasm examples/hello.dx 5 5` and `./dx definition --compiler dx.wasm examples/hello.dx 6 6`.
 This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
 It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
 On a method call, the standalone compiler follows the requested trait separately from the method’s declaring trait.

@@ -19,7 +19,7 @@ Each implementation has a distinct ID even if it shares an interface, target and
 
 ```sh
 ./dx deps --workspace . --json --wit --target widget \
-  --provider host/viewport-native.json --provider host/viewport-browser.json support/app/viewport
+  --provider host/viewport-native.json --provider host/viewport-browser.json tests/fixtures/component/viewport
 ```
 
 Each manifest must name an exact versioned interface in the [root WIT package](components.md#indexing-a-wit-package).
@@ -97,7 +97,7 @@ Run from the checkout root with wasm-tools on `PATH`.
 ```sh
 ./dx deps --workspace . --target widget --resolve browser core \
   --feature function-references --provider host/viewport-browser.json \
-  --grant width support/app/viewport
+  --grant width tests/fixtures/component/viewport
 ```
 
 Omit `--grant width` to see an available provider with a missing permission.
@@ -109,7 +109,7 @@ For example, the widget can choose a package-local provider explicitly.
 
 ```sh
 ./dx deps --target widget --resolve linux-x86-64 component --discover-providers \
-  --feature wasmtime-48 --feature component-model --grant width --select-provider compact support/app/viewport
+  --feature wasmtime-48 --feature component-model --grant width --select-provider compact tests/fixtures/component/viewport
 ```
 
 Use discovery or explicit `--provider FILE` arguments in the same request.
@@ -126,7 +126,7 @@ Use `--json` before `--target` for a machine-readable report.
 ./dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
   --feature wasmtime-48 --feature component-model \
   --provider host/viewport-native.json --provider host/viewport-browser.json \
-  --grant width support/app/viewport
+  --grant width tests/fixtures/component/viewport
 ```
 
 The [component report](../../.claude/skills/dx/references/commands/dependencies.md#component-host-functions) still lists each declared import with its location and retention flag.
@@ -171,7 +171,7 @@ Build the implementation with [`dx build --build-provider`](components.md#runnin
 ```sh
 ./dx deps --json --target widget --resolve linux-x86-64 component --discover-providers \
   --feature wasmtime-48 --feature component-model --grant width --select-provider compact \
-  --artifacts wasm32-unknown-unknown release support/app/viewport
+  --artifacts wasm32-unknown-unknown release tests/fixtures/component/viewport
 ```
 
 A ready report adds an `artifacts` array with one entry for each selected implementation.
@@ -445,7 +445,7 @@ For example, inspect a published viewport provider before building or invoking t
 ```sh
 dx deps --json --target widget --resolve linux-x86-64 component \
   --artifacts wasm32-unknown-unknown release --composition-plan --discover-providers \
-  --feature component-model --feature wasmtime-48 --grant width --select-provider compact support/app/viewport
+  --feature component-model --feature wasmtime-48 --grant width --select-provider compact tests/fixtures/component/viewport
 ```
 
 The report includes the guest entry, the resolution for every required interface and the inventories and files of all selected providers.
@@ -565,7 +565,7 @@ The following example copies the browser manifest under a second ID to demonstra
   sed 's/viewport-browser/compact/' host/viewport-browser.json >"$work/compact.json"
   ./dx deps --workspace . --target widget --resolve browser core \
     --feature function-references --provider host/viewport-browser.json \
-    --provider "$work/compact.json" --select-provider compact --grant width support/app/viewport
+    --provider "$work/compact.json" --select-provider compact --grant width tests/fixtures/component/viewport
 )
 ```
 

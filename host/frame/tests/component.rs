@@ -35,7 +35,7 @@ fn words(frame: &[Rectangle]) -> Vec<(i32, i32, u32, u32, u32)> {
 
 #[test]
 fn lifts_frames_in_paint_order_and_reuses_the_instance() {
-  let mut player = Player::new(&build("support/app/dusk", "dusk")).unwrap();
+  let mut player = Player::new(&build("examples/dusk", "dusk")).unwrap();
   let first = player.render(320, 200, 0).unwrap();
   let expected = words(&first);
   assert_eq!(expected[0], (0, 0, 320, 3, 0xff461714));
@@ -55,11 +55,11 @@ fn lifts_frames_in_paint_order_and_reuses_the_instance() {
 }
 
 #[test]
-fn replays_the_chart_at_every_interval_and_viewport_extreme() {
-  let mut player = Player::new(&build("support/app/chart", "chart")).unwrap();
+fn replays_the_calibration_scene_at_every_tick_and_viewport_extreme() {
+  let mut player = Player::new(&build("support/vendor/frame", "calibration")).unwrap();
   for (width, height) in [(1, 1), (317, 201), (960, 600), (16_384, 16_384)] {
     let first = words(&player.render(width, height, 0).unwrap());
-    for tick in 0..48 {
+    for tick in 0..3 {
       let frame = player
         .render(width, height, tick)
         .unwrap_or_else(|error| panic!("{width} by {height} at tick {tick}: {error:#}"));
@@ -73,13 +73,13 @@ fn replays_the_chart_at_every_interval_and_viewport_extreme() {
         assert_ne!(words(&frame), first);
       }
     }
-    assert_eq!(words(&player.render(width, height, 48).unwrap()), first);
+    assert_eq!(words(&player.render(width, height, 3).unwrap()), first);
   }
 }
 
 #[test]
 fn declines_a_component_with_a_required_viewport_import() {
-  let component = build("support/app/viewport", "widget");
+  let component = build("tests/fixtures/component/viewport", "widget");
   let error = Player::new(&component).err().unwrap();
   assert!(format!("{error:#}").contains("width"), "{error:#}");
 }

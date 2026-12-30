@@ -54,7 +54,7 @@ A missing byte, a start outside the buffer or a value outside 0 through 255 give
 
 `(byte-array/of-array items)` copies the low eight bits of each i32 into a fresh buffer.
 Later mutations of either input or output are independent.
-For checked input, the [UTF-8 decoder](../../../../../support/app/utf8-decode.dx) uses `command/rest-integers` to reject values outside 0 through 255 before packing.
+For checked input, the [UTF-8 decoder](../../../../../tests/fixtures/cli/utf8-decode.dx) uses `command/rest-integers` to reject values outside 0 through 255 before packing.
 
 Use `(byte-array/pack-range-into items start end out at)` to write the low bytes of an integer array directly into an existing buffer.
 The source range includes `start` and excludes `end`.

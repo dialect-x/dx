@@ -1,3 +1,0 @@
-; Shares byte counting, path selection and reporting across the WASI line counters.
-(library "line-counter"
-  (expose counter))

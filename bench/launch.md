@@ -111,7 +111,7 @@ Each run had to reproduce the entire CSV and leave stderr empty.
 | Run a warm installed example | Unavailable | 18.05 ms |
 | Run after changing the source | 144.51 ms | 165.27 ms |
 
-For the source cases, copy `support/app/json-csv.dx` and its imports from the corresponding revision.
+For the source cases, copy the [JSON converter](../examples/json-csv.dx) and its imports from the corresponding revision.
 Pass the absolute script path to `dx run` followed by `id name`.
 For the installed example, use `dx run --example json-csv id name`.
 Send `{"id":9007199254740993,"name":null}` and a newline on stdin.
@@ -164,7 +164,7 @@ A missing memory reading gives `null` for that sample.
 The `usage` control starts the same executable without arguments so it exits before loading any Wasm.
 If its peak overlaps the measured workload, repeat with a warm driver cache and check memory independently.
 
-On Linux amd64 with a Ryzen 9 7950X3D, Wasmtime 48.0.11 and the 4,339-byte [extension](../support/app/extension.dx) at `58d720f2d`, 12 rounds gave these medians.
+On Linux amd64 with a Ryzen 9 7950X3D, Wasmtime 48.0.11 and the 4,339-byte [extension](../examples/extension.dx) at `58d720f2d`, 12 rounds gave these medians.
 
 | Documents | Separate processes | One session | Separate peak | Session peak |
 | --- | ---: | ---: | ---: | ---: |

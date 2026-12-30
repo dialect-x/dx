@@ -1,0 +1,16 @@
+; @module
+; Produces a reference frame for testing coordinate scaling and RGBA order.
+
+(import batch)
+(import canvas)
+(import rectangle)
+
+; Draws red, green and blue bands and moves a translucent white overlay between them.
+(export/fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T
+  (let grid (canvas/create 3 1 width height)
+    (do
+      (canvas/fill grid 0 0 1 1 (rectangle/rgba 255 0 0 255))
+      (canvas/fill grid 1 0 1 1 (rectangle/rgba 0 255 0 255))
+      (canvas/fill grid 2 0 1 1 (rectangle/rgba 0 0 255 255))
+      (canvas/fill grid (i32/rem-unsigned tick 3) 0 1 1 (rectangle/rgba 255 255 255 128))
+      (batch/encode (canvas/rectangles grid)))))

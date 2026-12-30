@@ -218,7 +218,7 @@ See the [output directory convention](../../../../../docs/spec/components.md#com
 The index checks that the selected world belongs to the root package and excludes declarations owned by other packages.
 
 ```sh
-./dx deps --workspace . --json --wit --target widget support/app/viewport
+./dx deps --workspace . --json --wit --target widget tests/fixtures/component/viewport
 ```
 
 ```json
@@ -240,8 +240,8 @@ This form compiles the sources and validates the WIT world with wasm-tools.
 It writes a report without publishing any Wasm.
 
 ```sh
-./dx deps --workspace . --target widget support/app/viewport
-./dx deps --workspace . --json --target widget support/app/viewport
+./dx deps --workspace . --target widget tests/fixtures/component/viewport
+./dx deps --workspace . --json --target widget tests/fixtures/component/viewport
 ```
 
 The JSON object has a `target`, a versioned `world`, an `entry` and an `imports` array.

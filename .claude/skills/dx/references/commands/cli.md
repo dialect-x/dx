@@ -45,7 +45,7 @@ Its result becomes the combined parser's result, so you can nest combinations to
 | `(command/option-or "format" "csv" "f")` | `text/T` with a fallback of `"csv"` |
 | `(command/optional-or "root" ".")` | A positional `text/T` with a fallback of `"."` |
 | `command/option`, `command/optional` | `(option/T text/T)` |
-| `(command/duration "max" "m")` | `(option/T duration/T)`, as in [time](../../../../../support/app/time.dx) |
+| `(command/duration "max" "m")` | `(option/T duration/T)`, as in [time](../../../../../tests/fixtures/cli/time.dx) |
 | `(command/required-duration-option "wait" "w")` | A required `duration/T` |
 | `(command/duration-or "delay" (duration/of-milliseconds 50))` | A `duration/T` with a default of 50 ms |
 | `(command/durations "sample" "s")` | An `(array/T duration/T)` in input order |
@@ -54,22 +54,22 @@ Its result becomes the combined parser's result, so you can nest combinations to
 | `(command/optional-duration-or "step" (duration/of-milliseconds 50))` | A positional `duration/T` with a default of 50 ms |
 | `(command/rest-durations "samples")` | An `(array/T duration/T)` of trailing positional values in input order |
 | `(command/decimal "max" "M")` | `(option/T f64/T)` with `None` for omission |
-| `(command/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../../support/app/in-range.dx) |
-| `(command/decimal-or "factor" (f64/literal 0.5) "f")` | An `f64/T` with a default of 0.5, as in [scale](../../../../../support/app/scale.dx) |
+| `(command/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../../tests/fixtures/cli/in-range.dx) |
+| `(command/decimal-or "factor" (f64/literal 0.5) "f")` | An `f64/T` with a default of 0.5, as in [scale](../../../../../tests/fixtures/cli/scale.dx) |
 | `(command/decimals "limit" "l" :required true)` | An `(array/T f64/T)` of one or more values in input order |
 | `(command/integer "lines" "n" :min 0)` | `(option/T i32/T)` with `None` for omission and `Some 0` for `-n0` |
-| `(command/integers "column" "c" "INDEX" :min 0 :required true)` | `(array/T i32/T)` of one or more explicit values, as in [csv-columns](../../../../../support/app/csv-columns.dx) |
+| `(command/integers "column" "c" "INDEX" :min 0 :required true)` | `(array/T i32/T)` of one or more explicit values, as in [csv-columns](../../../../../examples/csv-columns.dx) |
 | `(command/integer-or "jobs" 4 "j" :min 1)` | `i32/T` with a fallback of 4 |
-| `(command/required-integer-option "count" "n" :min 1)` | `i32/T` from a required named option, as in [repeat](../../../../../support/app/repeat.dx) |
+| `(command/required-integer-option "count" "n" :min 1)` | `i32/T` from a required named option, as in [repeat](../../../../../tests/fixtures/cli/repeat.dx) |
 | `command/optional-integer` | `(option/T i32/T)` from a positional, preserving omission |
-| `(command/optional-integer-or "start" 1 :min 0)` | A positional `i32/T` with a default of 1, as in [number-lines](../../../../../support/app/number-lines.dx) |
+| `(command/optional-integer-or "start" 1 :min 0)` | A positional `i32/T` with a default of 1, as in [number-lines](../../../../../tests/fixtures/cli/number-lines.dx) |
 | `command/required-integer` | `i32/T` from a required positional |
 | `command/rest` | `(array/T text/T)` |
 | `(command/required-decimal "x")` | A required positional `f64/T` |
 | `(command/optional-decimal "y")` | A positional `(option/T f64/T)` |
 | `(command/optional-decimal-or "y" (f64/literal 0.5))` | A positional `f64/T` with a default of 0.5 |
 | `(command/rest-decimals "samples")` | An `(array/T f64/T)` of trailing positional values |
-| `(command/rest-integers "byte" :min 0 :max 255 :required true)` | `(array/T i32/T)` in input order, as in [utf8-decode](../../../../../support/app/utf8-decode.dx) |
+| `(command/rest-integers "byte" :min 0 :max 255 :required true)` | `(array/T i32/T)` in input order, as in [utf8-decode](../../../../../tests/fixtures/cli/utf8-decode.dx) |
 
 Use `command/rest`, `command/rest-choices`, `command/rest-durations`, `command/rest-decimals` or `command/rest-integers` for the last positional declaration.
 Each accepts zero or more values by default.
@@ -93,11 +93,11 @@ Use [command/validate](supplied-arguments.md#validate-combinations) for checks i
 A failure prints the command diagnostic and exits with status 2.
 Try `./dx run compiler/dependency.dx --help`.
 For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`.
-See [greet](../../../../../support/app/greet.dx).
+See [greet](../../../../../tests/fixtures/cli/greet.dx).
 
 For an optional positional argument, use `command/optional` when the handler needs to distinguish omission.
 Use `command/optional-or` to pass a concrete default and show it in generated help.
-For example, [list-directory](../../../../../support/app/list-directory.dx) uses `(command/optional-or "path" "." "Relative directory.")` to list the granted root when the path is omitted.
+For example, [list-directory](../../../../../tests/fixtures/cli/list-directory.dx) uses `(command/optional-or "path" "." "Relative directory.")` to list the granted root when the path is omitted.
 An explicit empty string stays empty.
 With the lower-level API, `(argument/optional "root" :fallback ".")` gives the same behavior.
 Use `argument/expect-value` to read the result.
@@ -142,13 +142,13 @@ For a command without custom arguments, `(cli/parse "ping" "Check readiness.")` 
     (cli/println (if (argument/has opts "loud") "HELLO" "Hello"))))
 ```
 
-Try the typed equivalent in [greet](../../../../../support/app/greet.dx) with `./dx run support/app/greet.dx --help` or `./dx run support/app/greet.dx -l`.
+Try the typed equivalent in [greet](../../../../../tests/fixtures/cli/greet.dx) with `./dx run tests/fixtures/cli/greet.dx --help` or `./dx run tests/fixtures/cli/greet.dx -l`.
 Both `-h` and `--help` print usage to stdout and exit 0.
 Invalid arguments print a diagnostic to stderr and exit 2.
 On success you get an `argument/T`.
 Look up values by the declared name without dashes.
 
-A misspelling such as `./dx run support/app/greet.dx --luod` prints this diagnostic to stderr and exits with status 2.
+A misspelling such as `./dx run tests/fixtures/cli/greet.dx --luod` prints this diagnostic to stderr and exits with status 2.
 
 ```text
 greet: unknown option '--luod'

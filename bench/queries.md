@@ -4,7 +4,7 @@
 
 ## Repeated queries
 
-Run `bench/query-session.sh` with `DX_COMPILER` pointing to a standalone command to measure unchanged queries on `support/app/json-total.dx`.
+Run `bench/query-session.sh` with `DX_COMPILER` pointing to a standalone command to measure unchanged queries on `tests/fixtures/cli/json-total.dx`.
 The first check includes process startup.
 Without `DX_COMPILER`, the script builds the command once before timing.
 The [fixture checks](query-case.dx) locate the declaration in the source and derive its line and column before the first request.
@@ -42,7 +42,7 @@ The fresh column uses the median of three CLI invocations per session and the wa
 
 | Entry | S-expression bytes | Fresh CLI | First resident | Warm resident |
 | --- | ---: | ---: | ---: | ---: |
-| [JSON total](../support/app/json-total.dx) | 2,113 | 53.49 ms | 70.21 ms | 0.36 ms |
+| [JSON total](../tests/fixtures/cli/json-total.dx) | 2,113 | 53.49 ms | 70.21 ms | 0.36 ms |
 | [Call sites](../compiler/call-site.dx) | 8,955 | 167.77 ms | 230.54 ms | 0.68 ms |
 
 The first resident response took longer than one CLI invocation for both inputs.
@@ -53,7 +53,7 @@ Both the machine and the returned snapshots differ from the earlier sample.
 
 | Entry | S-expression bytes | Fresh CLI median | First resident | Warm median |
 | --- | ---: | ---: | ---: | ---: |
-| `support/app/json-total.dx` | 1,984 | 763 ms | 811 ms | 3.2 ms |
+| `tests/fixtures/cli/json-total.dx` | 1,984 | 763 ms | 811 ms | 3.2 ms |
 | `compiler/call-site.dx` | 7,140 | 4,919 ms | 4,239 ms | 4.1 ms |
 
 These local samples used an Intel Core i9-9980HK with Node 26.15.0 and Wasmtime 48.0.11.

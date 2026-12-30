@@ -35,7 +35,7 @@ Parentheses make the structure explicit, so a reader can find the boundaries of 
 That makes it easy to build small domain-specific languages like the selector below.
 The same selector can query [typed tables](docs/guide/inspection.md#typed-tables-and-reports) without running the program.
 
-Here’s [hello.dx](support/app/hello.dx), a complete command that destructures its argument array.
+Here’s [hello.dx](examples/hello.dx), a complete command that destructures its argument array.
 
 ```dx
 (import std/cli)
@@ -50,7 +50,7 @@ Here’s [hello.dx](support/app/hello.dx), a complete command that destructures 
 To send the greeting to stderr, preview a change scoped to `main`.
 
 ```sh
-./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' support/app/hello.dx
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
 ```
 
 The selector skips comments and strings.
@@ -113,7 +113,7 @@ Run these commands from the repository root.
 
 ```sh
 tools/seed.sh
-./dx run support/app/hello.dx "Hello, dX!"
+./dx run examples/hello.dx "Hello, dX!"
 ./dx test README.md
 ```
 
@@ -128,9 +128,9 @@ The same command accepts a local seed for offline builds.
 Try [testing a library edit before saving it](docs/guide/inspection.md#test-a-module-before-saving-it).
 The example uses `--stdin-import` and `dx select --check --test`, available since [v0.16.0](releases/v0.16.0.md).
 
-The [hello script](support/app/hello.dx) prints its first argument.
-Develop examples in [dialect-x/app](https://github.com/dialect-x/app) with an installed `dx`.
-The compiler checkout includes [pinned sources](support/README.md#offline-applications) for offline tests and packaging.
+The [hello script](examples/hello.dx) prints its first argument.
+Edit [built-in commands and offline templates](examples/README.md) in this checkout.
+Run the [standalone applications](https://github.com/dialect-x/app) from their own repository with an installed `dx`.
 Try [building a command](docs/guide/scripts.md), [writing tests](#writing-tests) or [exploring the compiler](docs/guide/compiler.md).
 
 Run `./dx` in a terminal to try expressions in a fresh scope each time.
@@ -182,7 +182,7 @@ The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
 With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands/targets.md#named-commands) in `lib.dx`.
-For example, put this manifest beside a copy of [hello.dx](support/app/hello.dx).
+For example, put this manifest beside a copy of [hello.dx](examples/hello.dx).
 
 ```lisp
 (library "demo"

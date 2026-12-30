@@ -4,10 +4,10 @@
 
 [Enum values](../../.claude/skills/dx/references/standard-library/defaults.md#enumerating-cases) use `:derive [enum/Values]` on payload-free enums.
 `((enum/values Unit))` returns a fresh array in declaration order.
-The [measure command](../../support/app/measure.dx) uses these cases for parsing, help and completion while choosing its own spellings.
+The [measure command](../../tests/fixtures/cli/measure.dx) uses these cases for parsing, help and completion while choosing its own spellings.
 
 [Defaulted choices](../../.claude/skills/dx/references/commands/choices.md) use `(enum/alternatives fallback)` with `enum/Values` and `equal/Eq`.
-[Greet](../../support/app/greet.dx) supplies its fallback once and keeps the other cases in declaration order.
+[Greet](../../tests/fixtures/cli/greet.dx) supplies its fallback once and keeps the other cases in declaration order.
 [Array filtering](../../.claude/skills/dx/references/standard-library/packed.md#array-traversal) evaluates the predicate once per slot and returns a fresh array.
 
 [Derived equality for payload-free enums](../../bench/enums.md#derived-enum-operations) compares two case tags directly.

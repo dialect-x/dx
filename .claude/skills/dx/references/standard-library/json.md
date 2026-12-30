@@ -6,7 +6,7 @@ Use `(json/quote value)` from `std/json` to encode text as a complete JSON strin
 Ordinary Unicode text stays readable.
 Quotes, backslashes and U+0000 through U+001F are escaped.
 An isolated surrogate from a Wasm host becomes a lowercase four-digit Unicode escape.
-[Example script](../../../../../support/app/quote-args.dx)
+[Example script](../../../../../tests/fixtures/cli/quote-args.dx)
 
 `(json/read-string source)` returns `(result/T text/T i32/T)`.
 Surrounding space, tab, CR and LF are allowed.
@@ -60,7 +60,7 @@ The first matching decoded key wins.
 Matching is case-sensitive.
 A member with JSON null yields `Some` containing `Null`.
 A missing key or a non-object yields `None`.
-The [JSON Lines example](../../../../../support/app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
+The [JSON Lines example](https://github.com/dialect-x/app/blob/main/app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
 Use a [JSON Pointer](json-pointer.md) to follow nested keys and array indices or [edit a value](json-pointer.md#edit-a-value).
 
 Use `(json/check-unique value max-depth)` before a lookup when a duplicate anywhere in the document would make it ambiguous.

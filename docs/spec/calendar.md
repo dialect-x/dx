@@ -4,7 +4,7 @@
 
 The [calendar guide](../../.claude/skills/dx/references/standard-library/time.md) describes Gregorian dates, timestamps with nanosecond precision and offset lookup from TZif files.
 Calendar days and instants are distinct types.
-The [log filter](../../support/app/log-filter.dx) compares instants across offsets and the [zone command](../../support/app/zone.dx) renders them with supplied zone rules.
+The [log filter](https://github.com/dialect-x/app/blob/main/app/log-filter.dx) compares instants across offsets and the [zone command](../../tests/fixtures/cli/zone.dx) renders them with supplied zone rules.
 Local date-times carry no offset.
 [Zoned values](../../.claude/skills/dx/references/standard-library/time.md#local-and-zoned-date-times) keep the named zone and instant together and distinguish calendar days from elapsed durations.
 By default the library rejects skipped and repeated times.

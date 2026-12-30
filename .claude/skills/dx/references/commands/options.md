@@ -66,10 +66,10 @@ Negative values work as separate arguments and attached to a short or long optio
 For example, the following command prints `-1.20` and `.125` on separate lines.
 
 ```sh
-printf '%s\n' -2 -1.20 .125 5e2 | ./dx run support/app/in-range.dx --min -1.2 --max=1.25e-1
+printf '%s\n' -2 -1.20 .125 5e2 | ./dx run tests/fixtures/cli/in-range.dx --min -1.2 --max=1.25e-1
 ```
 
-The [range filter](../../../../../support/app/in-range.dx) uses [command/validate](supplied-arguments.md#validate-combinations) to turn the bounds into a predicate.
+The [range filter](../../../../../tests/fixtures/cli/in-range.dx) uses [command/validate](supplied-arguments.md#validate-combinations) to turn the bounds into a predicate.
 Equal bounds accept one value and inverted bounds exit with status 2 before the filter reads stdin.
 
 Use `decimal-or` for a named option or `optional-decimal-or` for a positional argument with a finite binary64 default.
@@ -80,8 +80,8 @@ When omitted, the argument has zero occurrences and both `argument/decimal-value
 The separate declaration lets commands that only read decimals omit the float formatter.
 
 ```sh
-./dx run support/app/scale.dx -v3 -v-0 --value=1e-1
-./dx run support/app/scale.dx --factor=-1.5 -v4
+./dx run tests/fixtures/cli/scale.dx -v3 -v-0 --value=1e-1
+./dx run tests/fixtures/cli/scale.dx --factor=-1.5 -v4
 ```
 
 Use `argument/required-integer` for a positional number with no fallback.
@@ -117,7 +117,7 @@ It traps if the value is absent.
 Use `argument/value` when omission is possible.
 See [test-report](../../../../../tools/test-report.dx) for a filter that defaults to the empty substring.
 
-The [greeting example](../../../../../support/app/greet.dx) prints `greet 1.0` for `--version` and exits 0 before checking for missing arguments.
+The [greeting example](../../../../../tests/fixtures/cli/greet.dx) prints `greet 1.0` for `--version` and exits 0 before checking for missing arguments.
 The version must be nonempty.
 Use `:help` to override the generated description.
 Without this declaration you can use `version` as an ordinary option name.

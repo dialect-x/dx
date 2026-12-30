@@ -26,27 +26,27 @@ You can also use `dx check greet` and `dx build greet`.
 
 Use `dx run --list-examples` to find [installed scripts](installation.md#run-an-installed-example) and `dx build --example NAME -o FILE` to compile one.
 With dX v0.24.0 or later, [copy a script](installation.md#copy-an-example-to-edit) and its dependencies with `dx example NAME DIR`.
-The [hello script](../../support/app/hello.dx) prints its first argument and has a greeting for the no-argument case.
+The [hello script](../../examples/hello.dx) prints its first argument and has a greeting for the no-argument case.
 Commands automatically omit unreachable functions, types and text literals.
 Public dX helpers stay available to other dX modules.
 Use `export` or `export/values` to expose additional Wasm entry points.
 See the [command size measurements](../../bench/size.md#command-size).
 
 To compile generated command source without saving it first, pipe it to `./dx build -`.
-For example, `./dx build - --format wat < support/app/hello.dx` prints the command as WebAssembly text.
+For example, `./dx build - --format wat < examples/hello.dx` prints the command as WebAssembly text.
 Use `-o FILE` to save the result and `--workspace DIR` before `-` to allow local imports.
 
 For a library called by a Wasm host, use `./dx build --module FILE.dx`.
 A module needs no `main` and adds no command wrapper.
 See the [embedded text extension](wasm.md#embed-a-text-extension) and the [module round trip](wasm.md).
 To expose a typed interface to a component host, declare a [component target](../../wit/README.md#motion) with a versioned WIT world.
-From `support/app/motion`, run `../../../dx build --workspace ../.. --target motion` with wasm-tools on the search path.
+From `tests/fixtures/component/motion`, run `../../../../dx build --workspace ../../../.. --target motion` with wasm-tools on the search path.
 
 ```sh
-./dx fmt --check support/app/hello.dx
-./dx check support/app/hello.dx
-./dx run support/app/hello.dx "hello 🙂"
-./dx build support/app/hello.dx -o hello.wasm
+./dx fmt --check examples/hello.dx
+./dx check examples/hello.dx
+./dx run examples/hello.dx "hello 🙂"
+./dx build examples/hello.dx -o hello.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
 ```
 
@@ -60,7 +60,7 @@ It verifies that adding unused JSON and WebSocket imports leaves the greeting by
 
 ## Reuse builds and inspect failures
 
-For repeated edits, keep `./dx build --stdio support/app/hello.dx -o hello.wasm` running.
+For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running.
 For a library or plugin, keep `./dx build --module --stdio FILE.dx` running instead.
 Type `build` and press Enter after each save.
 Restart the session after changing the compiler itself.
@@ -92,7 +92,7 @@ Each revision uses the file’s import paths and applies only to that request.
 Append a query to inspect the revision without saving it.
 
 ```sh
-./dx check --stdio support/app/hello.dx <<'EOF'
+./dx check --stdio examples/hello.dx <<'EOF'
 check-source "(fn answer [] i32/T 42)" type --with-definition --select (atom answer)
 check
 EOF
@@ -106,9 +106,9 @@ To [check several named buffers](../spec/commands.md#checking-several-named-buff
 
 | What to distribute | Build command | What the recipient needs |
 | --- | --- | --- |
-| One module across CPU architectures | `./dx build support/app/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
-| One executable for Apple Silicon | `./dx build support/app/hello.dx --format native -o hello` | A compatible Apple Silicon Mac |
-| One executable for Linux x86-64 or ARM64 | `./dx build support/app/hello.dx --format native -o hello` | A Linux system with glibc and the same CPU architecture |
+| One module across CPU architectures | `./dx build examples/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
+| One executable for Apple Silicon | `./dx build examples/hello.dx --format native -o hello` | A compatible Apple Silicon Mac |
+| One executable for Linux x86-64 or ARM64 | `./dx build examples/hello.dx --format native -o hello` | A Linux system with glibc and the same CPU architecture |
 
 The standalone compiler builds portable Wasm directly.
 For WAT output and the runtime test suite, install wasm-tools 1.264.0.
@@ -132,7 +132,7 @@ On Linux ARM64, unpack `wasmtime-v48.0.11-aarch64-linux-c-api.tar.xz`.
 Set `WASMTIME_C_API` to the absolute path of the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
 
 ```sh
-./dx build support/app/hello.dx --format native -o hello
+./dx build examples/hello.dx --format native -o hello
 ./hello "hello 🙂"
 ```
 

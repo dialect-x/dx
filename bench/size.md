@@ -41,9 +41,10 @@ Each typed field now builds one decoder that returns either the parsed value or 
 Only the command and subcommand boundaries wrap a message in `InvalidCombination` and add a command name when appropriate.
 
 These stripped command sizes compare `d1a66cc9` with the revised decoders using the same standalone compiler on Linux amd64.
-Build each entry with `./dx build --compiler COMPILER.wasm support/app/NAME.dx -o command.wasm` in a temporary checkout.
+Build each entry with `dx build --compiler COMPILER.wasm FILE.dx -o command.wasm` in a temporary checkout.
+Use `tests/fixtures/cli` for the greeting and decimal filter, `examples` for the CSV commands and [dialect-x/app](https://github.com/dialect-x/app) for the formatter and field reader.
 Run `wasm-tools strip command.wasm -o stripped.wasm` and count bytes with `wc -c stripped.wasm`.
-The [greeting](../support/app/greet.dx) uses no validator and the [CSV reader](../support/app/csv-json.dx) validates explicit names only when supplied.
+The [greeting](../tests/fixtures/cli/greet.dx) uses no validator and the [CSV reader](../examples/csv-json.dx) validates explicit names only when supplied.
 
 | Command | Before | After | Bytes saved |
 | --- | ---: | ---: | ---: |
@@ -73,8 +74,8 @@ This keeps validation reachable without adding a handler or output formatting.
 | `rest-integers` | 37,465 | 36,657 | 808 |
 | `duration` | 40,675 | 38,211 | 2,464 |
 | `decimal` | 42,410 | 39,973 | 2,437 |
-| `support/app/repeat.dx` | 41,597 | 40,696 | 901 |
-| `support/app/utf8-decode.dx` | 37,895 | 37,086 | 809 |
+| `tests/fixtures/cli/repeat.dx` | 41,597 | 40,696 | 901 |
+| `tests/fixtures/cli/utf8-decode.dx` | 37,895 | 37,086 | 809 |
 
 Moving conversion behind a callback alone increased integer command size in an intermediate build.
 Sharing the same conversion rule across positions reduced both sizes.
@@ -118,8 +119,8 @@ Uniform literals can use `array.new` without any payload.
 
 ## Generated WASI adapters
 
-The [line counter](../support/app/line-count/main.dx) measures the generated adapters in a program that reads files and standard input.
-Build its component and its core module from `support/app/line-count`, then list each function with `dx size --functions`.
+The [line counter](https://github.com/dialect-x/app/blob/main/app/line-count/main.dx) measures the generated adapters in a program that reads files and standard input.
+Build its component and its core module from `app/line-count` in the [application checkout](https://github.com/dialect-x/app), then list each function with `dx size --functions`.
 Add `--source-map` to a build of `adapter.dx` to include function names.
 
 ```sh
@@ -150,7 +151,7 @@ The build omits the generated helpers for lowering lists, tracking borrowed para
 
 ### Shared chunk functions
 
-The three WASI 0.2 examples use [`stream/chunk`](../support/vendor/stream/chunk.dx) for the loops that read and write chunks.
+The three WASI 0.2 examples use [`stream/chunk`](https://github.com/dialect-x/app/blob/main/vendor/stream/chunk.dx) for the loops that read and write chunks.
 Replacing a loop in each program with the generic functions and their callbacks increased the core modules.
 
 | Core module | Own loops | `stream/chunk` |
@@ -162,7 +163,7 @@ Replacing a loop in each program with the generic functions and their callbacks 
 Both versions of the line counter took between 0.15 and 0.17 seconds in four runs over a 93-megabyte file.
 The `web-echo` figures also include splitting writes, which its own loop avoided by reading smaller chunks.
 
-At `fccf1a5a`, the [shared line counter](../support/app/line-counter/counter.dx) added 265 bytes to the WASI 0.2 core module compared with `196edd10`.
+At `fccf1a5a`, the [shared line counter](https://github.com/dialect-x/app/blob/main/app/line-counter/counter.dx) added 265 bytes to the WASI 0.2 core module compared with `196edd10`.
 Each adapter reads its own stream and the shared code visits arguments without copying the path array.
 The figures below use `dx build --target command` for the component and `dx build --module adapter.dx` for the core module without source maps or postprocessing.
 
@@ -184,7 +185,7 @@ Short payloads still use individual byte transfers.
 
 ### Counting line feeds
 
-The shared [line counter](../support/app/line-counter/counter.dx) uses [`byte-array/count`](../std/byte-array.dx) to scan up to eight bytes per iteration.
+The shared [line counter](https://github.com/dialect-x/app/blob/main/app/line-counter/counter.dx) uses [`byte-array/count`](../std/byte-array.dx) to scan up to eight bytes per iteration.
 Relative to `266b376f4`, this added 340 bytes to each component.
 Using the same 32 MiB workload, warmup and 15 shuffled pairs on an Apple M1 with Wasmtime 48.0.11 gave the following medians.
 

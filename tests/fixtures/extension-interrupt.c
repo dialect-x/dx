@@ -16,4 +16,4 @@ static void before_transform(void) {
 
 #define wasmtime_instance_new(...) (before_start(), wasmtime_instance_new(__VA_ARGS__))
 #define wasmtime_func_call(...) (before_transform(), wasmtime_func_call(__VA_ARGS__))
-#include "../../support/app/extension-host.c"
+#include "../../examples/extension-host.c"

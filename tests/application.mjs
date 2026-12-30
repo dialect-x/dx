@@ -6,7 +6,7 @@ import {join, resolve} from 'node:path'
 import {compilerFeatures, compileStandalone} from '../tools/standalone.mjs'
 
 /** Lists examples that expose module exports instead of a command entry point. */
-export const moduleExamples = new Set(['extension', 'compression', 'supervise'])
+export const moduleExamples = new Set(['extension'])
 
 const features = ['-W', compilerFeatures]
 const commands = {
@@ -144,7 +144,8 @@ export function checkApplications(command, {directory} = {}) {
     const file = join(directory ?? cwd, name + '.wasm')
     if (!directory) {
       const kind = moduleExamples.has(name) ? 'module' : 'build'
-      writeFileSync(file, compileStandalone(command, 'support/app/' + name + '.dx', kind), {flag: 'wx'})
+      const root = moduleExamples.has(name) ? 'examples' : 'tests/fixtures/cli'
+      writeFileSync(file, compileStandalone(command, join(root, name + '.dx'), kind), {flag: 'wx'})
     }
     assert.ok(WebAssembly.validate(readFileSync(file)), name)
     checked.add(name)
@@ -161,15 +162,15 @@ export function checkApplications(command, {directory} = {}) {
         checkOutput(actual.stderr, err, label)
       }
     }
-    assert.equal(execFileSync('./dx', ['effects', '--compiler', command, 'support/app/http-server.dx', 'router/route'],
+    assert.equal(execFileSync('./dx', ['effects', '--compiler', command, 'examples/http-server.dx', 'router/route'],
       {encoding: 'utf8'}), '(effects)\n')
-    const server = execFileSync('./dx', ['effects', '--compiler', command, 'support/app/serve.dx', 'main', 'respond'],
+    const server = execFileSync('./dx', ['effects', '--compiler', command, 'examples/serve.dx', 'main', 'respond'],
       {encoding: 'utf8'})
     assert.match(server, /\(report "main" \(effects/)
     assert.match(server, /\(import\/fn "dx_tcp_v1" "listen"/)
     assert.match(server, /\(report "respond" \(effects\)\)/)
     assert.doesNotMatch(server, /\(unresolved /)
-    const feed = execFileSync('./dx', ['effects', '--compiler', command, 'support/app/change-feed.dx',
+    const feed = execFileSync('./dx', ['effects', '--compiler', command, 'examples/change-feed.dx',
       'main', 'changes/create', 'changes/handle'], {encoding: 'utf8'})
     assert.match(feed, /\(import\/fn "dx_tcp_v1" "listen"/)
     assert.match(feed, /\(report "changes\/create" \(effects\)\)/)

@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Use `command/required-choice-option` when the caller must choose explicitly.
-In [measure](../../../../../support/app/measure.dx), the handler receives a `Unit` enum.
+In [measure](../../../../../tests/fixtures/cli/measure.dx), the handler receives a `Unit` enum.
 The [derived values](../standard-library/defaults.md#enumerating-cases) supply every case in declaration order.
 The spelling function supplies the words used in help, parsing and completion.
 Omitting `--unit` or passing an unknown spelling exits with status 2 before the handler runs.
@@ -19,7 +19,7 @@ Omitting `--unit` or passing an unknown spelling exits with status 2 before the 
 ```
 
 For a named option with a typed default, use `command/choice-or`.
-The [greeting example](../../../../../support/app/greet.dx) passes a `Language` enum to its handler.
+The [greeting example](../../../../../tests/fixtures/cli/greet.dx) passes a `Language` enum to its handler.
 
 ```dx
 (import std/command)

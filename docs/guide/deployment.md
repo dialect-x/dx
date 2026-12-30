@@ -2,7 +2,7 @@
 
 [Documentation](../index.md#walkthroughs) · [Component providers](../spec/providers.md) · [Glossary](../glossary.md)
 
-The [widget](../../support/app/viewport/widget.dx) centers a box in a viewport.
+The [widget](../../tests/fixtures/component/viewport/widget.dx) centers a box in a viewport.
 A separate component supplies the width.
 Move the widget to a second project with just the reviewed sources, plan and provider build.
 Check which paths changed, reproduce the component offline and catch a change that a single test input misses.
@@ -16,13 +16,13 @@ Everything lives in a temporary directory and the only Git repository you need t
 ## Pin the display contract
 
 The sender has a guest in `studio` and a provider in `display`.
-Pin the [WIT interfaces](../../support/app/viewport/wit), the [provider declaration](../../support/app/viewport/host/compact/provider.json) and the [400-pixel implementation](../../support/app/viewport/host/compact/metrics.dx) together.
+Pin the [WIT interfaces](../../tests/fixtures/component/viewport/wit), the [provider declaration](../../tests/fixtures/component/viewport/host/compact/provider.json) and the [400-pixel implementation](../../tests/fixtures/component/viewport/host/compact/metrics.dx) together.
 The guest takes its world from the dependency with `(from display)`.
 
 ```bash
 unset DX_COMPILER
 export PATH="$PWD:$PATH"
-viewport="$PWD/support/app/viewport"
+viewport="$PWD/tests/fixtures/component/viewport"
 lab=$(mktemp -d)
 cd "$lab"
 lab=$PWD
@@ -53,7 +53,7 @@ A [separate inventory](../spec/providers.md#publishing-artifacts-for-a-pinned-de
 
 ## Publish one build
 
-Run the [example builder](../../support/app/viewport/build-metrics.sh) from the checkout against the pinned implementation.
+Run the [example builder](../../tests/fixtures/component/viewport/build-metrics.sh) from the checkout against the pinned implementation.
 It writes a core module, a component and an inventory to `stage`.
 Publish that inventory into the sender’s local store.
 

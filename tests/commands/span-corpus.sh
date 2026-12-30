@@ -47,7 +47,7 @@ status=0
 [[ $status == 1 && ! -s $work/out ]] || exit 1
 printf './a.dx:1:1: unclosed delimiter, expected )\n' | cmp - "$work/err"
 
-for dir in compiler std tools support/app tests tests/fixtures; do
+for dir in compiler std tools examples tests tests/fixtures; do
   "${client[@]}" --dir . "$work/corpus.wasm" directory "$dir" >"$work/${dir//\//-}.dx"
   compare "$dir"
 done

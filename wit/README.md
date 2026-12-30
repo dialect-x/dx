@@ -1,8 +1,7 @@
 # Versioned WebAssembly interfaces
 
-The [application repository](https://github.com/dialect-x/app/tree/main/wit) keeps shared packages under `wit/<name>/<version>/`.
-This checkout pins those interfaces in [support/wit](../support/wit) alongside the [applications](../support/app).
-The [solver](solver) belongs to the compiler checkout.
+The compiler checkout keeps shared test interfaces under `wit/<name>/<version>/` alongside the [solver](solver).
+The [application repository](https://github.com/dialect-x/app/tree/main/wit) owns the WASI interfaces used by its programs.
 For a package with its own interface, place its `.wit` files in `wit/` beside `lib.dx` and omit the world’s `path` in the [component target](../.claude/skills/dx/references/commands/targets.md#named-components).
 The package declaration carries the same name and version.
 [Local providers](../docs/spec/providers.md) identify each implemented interface by its fully qualified name and exact version.
@@ -11,15 +10,15 @@ Use a fully qualified world such as `dx:motion/simulation@0.1.0` when selecting 
 Use the [package index](../.claude/skills/dx/references/commands/dependencies.md#wit-package-index) to see the interfaces and worlds of a component target before its implementation exists.
 
 ```sh
-./dx deps --workspace . --wit --target widget support/app/viewport
+./dx deps --workspace . --wit --target widget tests/fixtures/component/viewport
 ```
 
 ## Frame
 
-The [scene world](../support/wit/frame/0.1.0/scene.wit) exports `render(width, height, tick)` with no imports.
+The [scene world](../support/vendor/frame/wit/lib.wit) exports `render(width, height, tick)` with no imports.
 Each call returns an ordered list of rectangles for a viewport between 1 and 16,384 pixels on each axis.
 The host chooses the tick and retains control of display, time and input.
-The [Dusk example](../support/app/dusk/harbor.dx) repeats after 1,440 ticks.
+The [Dusk example](../examples/dusk/harbor.dx) repeats after 1,440 ticks.
 
 Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
 The final invocation prints the first frame as records.
@@ -29,7 +28,7 @@ The final invocation prints the first frame as records.
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  (cd support/app/dusk && ../../../dx build --workspace ../.. --target dusk -o "$work/dusk.wasm")
+  (cd examples/dusk && ../../dx build --workspace ../.. --target dusk -o "$work/dusk.wasm")
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'render(320, 200, 0)' "$work/dusk.wasm"
 )
 ```
@@ -44,22 +43,22 @@ The [browser host](../host/README.md#offline-scene-player) reads the same layout
 
 ## Motion
 
-The [simulation world](../support/wit/motion/0.1.0/simulation.wit) describes one function with four signed 32-bit parameters and a signed 32-bit result.
-The [dX implementation](../support/app/motion/motion.dx) computes a point's position after any number of ticks in constant time.
+The [simulation world](../wit/motion/0.1.0/simulation.wit) describes one function with four signed 32-bit parameters and a signed 32-bit result.
+The [dX implementation](../tests/fixtures/component/motion/motion.dx) computes a point's position after any number of ticks in constant time.
 Its intermediate arithmetic uses 64 bits and stays inside the core module.
 The component needs no imports, memory or host grants.
 
 Run this example from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
-The [application manifest](../support/app/motion/lib.dx) selects the exact world and points to its WIT directory.
+The [application manifest](../tests/fixtures/component/motion/lib.dx) selects the exact world and points to its WIT directory.
 The compiler needs the shared workspace to read both the application and the interface.
 
 ```sh
 (
   set -eu
-  cd support/app/motion
-  ../../../dx deps --workspace ../..
-  ../../../dx check --workspace ../.. --target motion
-  ../../../dx build --workspace ../.. --target motion
+  cd tests/fixtures/component/motion
+  ../../../../dx deps --workspace ../../../..
+  ../../../../dx check --workspace ../../../.. --target motion
+  ../../../../dx build --workspace ../../../.. --target motion
   wasmtime run --invoke 'position(3, -5, 3, 10)' motion.component.wasm
 )
 ```
@@ -88,8 +87,8 @@ The adapter allocates the model at an eight-byte boundary and the caller lifts i
 
 ## Shared worlds
 
-A component can use the [motion interface](../support/wit/motion/0.1.0/simulation.wit) without copying its declarations.
-In a working copy of [the applications](https://github.com/dialect-x/app), put this file in `wit/replay/0.1.0/replay.wit`.
+A component can use the [motion interface](../wit/motion/0.1.0/simulation.wit) without copying its declarations.
+In a working copy of the compiler, put this file in `wit/replay/0.1.0/replay.wit`.
 
 ```wit
 package dx:replay@0.1.0;
@@ -100,15 +99,15 @@ world preview {
 }
 ```
 
-Add this target beside `motion` in [app/motion/lib.dx](https://github.com/dialect-x/app/blob/main/app/motion/lib.dx).
+Add this target beside `motion` in [the motion manifest](../tests/fixtures/component/motion/lib.dx).
 
 ```lisp
 (target preview (component "motion.dx")
-  (world "dx:replay/preview@0.1.0" (path "../../wit/replay/0.1.0")
-    (depend (path "../../wit/motion/0.1.0"))))
+  (world "dx:replay/preview@0.1.0" (path "../../../../wit/replay/0.1.0")
+    (depend (path "../../../../wit/motion/0.1.0"))))
 ```
 
-Run `dx check --workspace ../.. --target preview` from `app/motion` in that copy.
+Run `../../../../dx check --workspace ../../../.. --target preview` from `tests/fixtures/component/motion` in that copy.
 The selected world must belong to the root package.
 Choose that package with `(path "...")` for a directory or `(from NAME)` for a library dependency.
 Omit both to use `wit/` beside `lib.dx`.
@@ -131,9 +130,9 @@ To inspect the intermediate files, build the same component in a temporary direc
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  ./dx build --module support/app/motion/motion.dx -o "$work/motion.wasm"
+  ./dx build --module tests/fixtures/component/motion/motion.dx -o "$work/motion.wasm"
   wasm-tools component embed --world dx:motion/simulation@0.1.0 \
-    support/wit/motion/0.1.0 "$work/motion.wasm" -o "$work/embedded.wasm"
+    wit/motion/0.1.0 "$work/motion.wasm" -o "$work/embedded.wasm"
   wasm-tools component new "$work/embedded.wasm" -o "$work/simulation.wasm"
   wasm-tools validate "$work/simulation.wasm"
   wasmtime run --invoke 'position(3, -5, 3, 10)' "$work/simulation.wasm"
@@ -150,29 +149,29 @@ Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` 
 
 ## Viewport
 
-The [widget world](../support/app/viewport/wit/widget.wit) imports [`dx:viewport/metrics@0.1.0`](../support/app/viewport/wit/metrics.wit) and exports `center(size: s32) -> s32`.
+The [widget world](../tests/fixtures/component/viewport/wit/widget.wit) imports [`dx:viewport/metrics@0.1.0`](../tests/fixtures/component/viewport/wit/metrics.wit) and exports `center(size: s32) -> s32`.
 Both files belong to the same WIT package.
-Point the [component target](../support/app/viewport/lib.dx) at the directory so it can resolve the interface across files.
+Point the [component target](../tests/fixtures/component/viewport/lib.dx) at the directory so it can resolve the interface across files.
 The `metrics` interface supplies `width() -> s32` in pixels.
 Another world can declare `import dx:viewport/metrics@0.1.0;` with the viewport package as a [dependency](#shared-worlds).
-The [widget](../support/app/viewport/widget.dx) uses the full interface name as its core import module and `width` as the field.
+The [widget](../tests/fixtures/component/viewport/widget.dx) uses the full interface name as its core import module and `width` as the field.
 The [viewport hosts](../host/README.md#viewport) grant the same width to a native component or a core module in JavaScript.
 
 ## WASI
 
-The [`wasi/0.2.6`](../support/wit/wasi/0.2.6/io/io.wit) packages declare the subset of WASI 0.2.6 used by the [line counter](../support/app/line-count/main.dx).
+The [`wasi/0.2.6`](https://github.com/dialect-x/app/blob/main/wit/wasi/0.2.6/io/io.wit) packages declare the subset of WASI 0.2.6 used by the [line counter](https://github.com/dialect-x/app/blob/main/app/line-count/main.dx).
 They cover arguments, standard streams, reading files through preopened directories and the `run` export.
-The [HTTP package](../support/wit/wasi/0.2.6/http/http.wit) covers the requests and responses used by the [echo service](../support/app/web-echo/main.dx) and the [fetch command](../support/app/web-fetch/main.dx).
+The [HTTP package](https://github.com/dialect-x/app/blob/main/wit/wasi/0.2.6/http/http.wit) covers the requests and responses used by the [echo service](https://github.com/dialect-x/app/blob/main/app/web-echo/main.dx) and the [fetch command](https://github.com/dialect-x/app/blob/main/app/web-fetch/main.dx).
 
-The WASI 0.3 examples use [CLI streams](../support/wit/wasi/0.3.0/cli/cli.wit), [asynchronous file operations](../support/wit/wasi/0.3.0/filesystem/filesystem.wit) and [HTTP requests and responses](../support/wit/wasi/0.3.0/http/http.wit).
-Run the [line counter](../support/app/line-count-p3/main.dx), [directory listing](../support/app/list-directory-p3/main.dx), [echo service](../support/app/web-echo-p3/main.dx) and [fetch command](../support/app/web-fetch-p3/main.dx) with Wasmtime 48's `-S p3` option.
+The WASI 0.3 examples use [CLI streams](https://github.com/dialect-x/app/blob/main/wit/wasi/0.3.0/cli/cli.wit), [asynchronous file operations](https://github.com/dialect-x/app/blob/main/wit/wasi/0.3.0/filesystem/filesystem.wit) and [HTTP requests and responses](https://github.com/dialect-x/app/blob/main/wit/wasi/0.3.0/http/http.wit).
+Run the [line counter](https://github.com/dialect-x/app/blob/main/app/line-count-p3/main.dx), [directory listing](https://github.com/dialect-x/app/blob/main/app/list-directory-p3/main.dx), [echo service](https://github.com/dialect-x/app/blob/main/app/web-echo-p3/main.dx) and [fetch command](https://github.com/dialect-x/app/blob/main/app/web-fetch-p3/main.dx) with Wasmtime 48's `-S p3` option.
 
 Each declaration keeps its WASI name and signature, so any host that implements the full interfaces can run the component.
 The adapters beside each program are [generated from these packages](../docs/spec/components.md#wasi-command).
 
 ## Label
 
-The [measurement world](../support/wit/label/0.1.0/label.wit) exports [dX functions](../support/app/label/label.dx) for counting Unicode scalars, checking a prefix, returning the first scalar and validating bytes.
+The [measurement world](../wit/label/0.1.0/label.wit) exports [dX functions](../tests/fixtures/component/label/label.dx) for counting Unicode scalars, checking a prefix, returning the first scalar and validating bytes.
 Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
 
 ```sh
@@ -180,7 +179,7 @@ Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtim
   set -eu
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
-  (cd support/app/label && ../../../dx build --workspace ../.. --target label -o "$work/label.wasm")
+  (cd tests/fixtures/component/label && ../../../../dx build --workspace ../../../.. --target label -o "$work/label.wasm")
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'measure("a🙂b")' "$work/label.wasm"
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'starts-with("a🙂b", "a🙂")' "$work/label.wasm"
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'initial("🙂ab")' "$work/label.wasm"

@@ -124,6 +124,6 @@ Integer diagnostics quote the original token so an invalid spelling remains visi
     (_ false)))
 ```
 
-The [JSON Lines totals command](../../../../../support/app/json-total.dx) adds the one-based line number.
+The [JSON Lines totals command](../../../../../tests/fixtures/cli/json-total.dx) adds the one-based line number.
 It uses [source ranges](json-locations.md) to show a one-based Unicode scalar column for either error and a path for decoding errors.
 The command stops on the first failure and preserves output from earlier lines.

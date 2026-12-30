@@ -19,7 +19,7 @@ DTDs and undeclared entities are rejected.
 ## CSV
 
 The [CSV cursor](../../std/csv.dx) attaches a one-based record and field to syntax and input failures on a fallible stream.
-The [column filter](../../support/app/csv-columns.dx) and [tape reader](../../support/vendor/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
+The [column filter](../../examples/csv-columns.dx) and [tape reader](../../support/vendor/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
 
 The [complete CSV reader](../../.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) returns decoded fields with half-open UTF-16 ranges for each field and record.
 It uses the streaming parser for syntax and keeps blank records distinct from empty fields.
@@ -29,12 +29,12 @@ Name selection consumes one header record and resolves it with `csv/try-columns`
 A missing or ambiguous requested name fails even if no data follows the header.
 A short data row supplies JSON `null` for each absent field.
 See the [filter examples](../guide/filters.md#write-a-csv-row).
-The [CSV to JSON Lines filter](../../support/app/csv-json.dx) requires distinct nonempty names and an exact field count on every data record.
+The [CSV to JSON Lines filter](../../examples/csv-json.dx) requires distinct nonempty names and an exact field count on every data record.
 By default it reads a header, checks names after CSV unquoting and reports the second occurrence of a duplicate.
 Explicit names are validated before reading stdin and make the first record data.
 Invalid arguments exit with status 2 and malformed records exit with status 1.
 It writes one object per data record in column order with every value encoded as a string.
-Both filters use the same [input stream](../../support/app/shared/csv-input.dx) and retain earlier output on failure.
+Both filters use the same [input stream](../../examples/shared/csv-input.dx) and retain earlier output on failure.
 Run `tests/commands.sh --native csv-json` to check the [examples and diagnostics](../../tests/commands/csv-json.sh) and delivery before EOF.
 
 The [CSV tests](../../tests/csv.test.dx) compare field values and error offsets with the stream and recover the original field spellings.
@@ -44,5 +44,5 @@ The [writer check](../../tests/wasm/csv/writer.dx) also exercises dense quoting 
 The writer rejects that length before allocating the output.
 Run `./dx run tests/csv-output.dx | python3 tests/csv-reference.py` to check the [same corpus](../../tests/csv-fixture.dx) against Python’s CSV writer and strict reader without Node.
 
-The [streaming benchmark](../../bench/launch.md#streaming-selectors) checks the [CSV column selector](../../support/app/csv-columns.dx) and [JSON Lines field selector](../../support/app/json-field.dx) on 1,024 records each.
+The [streaming benchmark](../../bench/launch.md#streaming-selectors) checks the [CSV column selector](../../examples/csv-columns.dx) and [JSON Lines field selector](https://github.com/dialect-x/app/blob/main/app/json-field.dx) on 1,024 records each.
 The [format checks](../../tests/commands/formats.sh) cover empty input, split UTF-8 sequences and partial output before an error in both script and compiled modes.

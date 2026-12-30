@@ -200,7 +200,7 @@ Repeat the same cleanup failure with a successful visitor.
 Check that the caller can close the owner immediately after each case.
 Reverse the error order and skip cleanup separately to verify that the test detects both mistakes.
 
-For a command that writes variable-length results, exercise the [WASI write limit](../../../../support/app/line-count/main.dx) with a multibyte character crossing the 4,096-byte boundary.
+For a command that writes variable-length results, exercise the [WASI write limit](https://github.com/dialect-x/app/blob/main/app/line-count/main.dx) with a multibyte character crossing the 4,096-byte boundary.
 Compare the complete output including its newline and reopen any persisted value with an independent client.
 
 For an expected guest error, check the diagnostic stream as well as the exit status.
@@ -306,8 +306,8 @@ For dynamic codes, also time a larger stream of standard library sources and a g
 For a prefix table, keep a one-bit control and mix widths below, at and above the cutoff in the same block.
 Include two or more long prefixes so selecting the first group unconditionally cannot pass.
 Also try a [tree with no codes at the cutoff](../../../../tests/deflate.test.dx) and check that resetting the cumulative count at that width breaks the test.
-Alternate the two standalone [decoders](../../../../support/app/inflate.dx) on identical inputs, verify every decoded byte and include a fixed-code control.
-When sharing a byte writer between compression and decompression, compare a standalone [encoder](../../../../support/app/deflate.dx) against its parent build and time it if the bytes change.
+Alternate the two standalone [decoders](https://github.com/dialect-x/app/blob/main/app/inflate.dx) on identical inputs, verify every decoded byte and include a fixed-code control.
+When sharing a byte writer between compression and decompression, compare a standalone [encoder](https://github.com/dialect-x/app/blob/main/app/deflate.dx) against its parent build and time it if the bytes change.
 Check a byte-aligned end code with a second stream immediately after it and truncate a literal with the output buffer already full.
 
 For [partial sorting](../../../../tests/sort.test.dx), ask for the original positions of tied items on both sides of the cutoff.

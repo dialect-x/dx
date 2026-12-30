@@ -1,3 +1,0 @@
-; Shares URL handling between the two WASI HTTP clients.
-(library "web-client"
-  (expose address))

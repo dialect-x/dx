@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Pass a quoted S-expression and a path to `dx select`.
-For example, `./dx select --forms '(form fn main)' support/app/hello.dx` prints the whole [entry function](../../../../../support/app/hello.dx).
+For example, `./dx select --forms '(form fn main)' examples/hello.dx` prints the whole [entry function](../../../../../examples/hello.dx).
 Run `dx select --help` for the command syntax or `dx help select` for the options that check callers and run tests before saving.
 Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#selector-sessions) with a directory grant.
 The compiler reader parses both the query and the files.
@@ -64,7 +64,7 @@ A downstream reader can stop a listing early.
 If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
 The launcher reuses a prepared selector across batches of files and directory grants.
-With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' support/app/hello.dx -` runs the dX selector over the named file and then stdin without Node.
+With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' examples/hello.dx -` runs the dX selector over the named file and then stdin without Node.
 The launcher prepares the selector before reading stdin and preserves earlier matches if a later input fails.
 This path supports `--forms`, `--spans`, `--json` and single-input `--source` previews.
 The bundled selector reads [JSON and CSV files](search.md#inspecting-data-files) and [Markdown sections](markdown.md) as read-only views.
@@ -128,7 +128,7 @@ Use `inside` or `child` around the alternatives to constrain the relationship.
 ```sh
 ./dx select --forms '(any (form fn nested-use) (form fn stores-input))' compiler/effect.dx
 ./dx select --forms '(enclosing (any (form export/fn) (form fn)) (atom closure-reads))' compiler/effect.dx
-./dx type support/app/hello.dx --select '(any (atom main) (atom cli/println))'
+./dx type examples/hello.dx --select '(any (atom main) (atom cli/println))'
 ```
 
 An enclosing scope requires only form alternatives.
@@ -136,7 +136,7 @@ Semantic queries that require atoms accept atom alternatives at the final step o
 A replacement applies once per span even if several patterns match it.
 Distinct overlapping spans still reject the patch.
 
-Use `./dx select --forms '(at 1)' support/app/hello.dx` to print `import`.
+Use `./dx select --forms '(at 1)' examples/hello.dx` to print `import`.
 The offset is a zero-based decimal integer from 0 through 2147483647 and applies separately to each input.
 A delimiter selects its group.
 Whitespace and comments between children select the containing group, so preview the match before using `replace`.
@@ -149,7 +149,7 @@ The matched node itself never counts as its own ancestor.
 The inner selector can combine `at`, `path`, `atom`, `form`, `any`, `child` and `inside`.
 Place `enclosing` at the outer level of a source query or wrap it in `name`.
 A file filter goes outside both operations.
-For example, `./dx select --forms '(inside (file "lib.dx") (enclosing (form target) (form world)))' support/app` prints component targets together with their entry files and WIT paths.
+For example, `./dx select --forms '(inside (file "lib.dx") (enclosing (form target) (form world)))' examples` prints component targets together with their entry files and WIT paths.
 An enclosing patch replaces whole groups and rejects overlapping edits.
 
 Use `(name SELECTOR)` around a query that always selects groups.
@@ -196,11 +196,11 @@ Exit codes are 0 for matches, 1 for none and 2 for errors.
 
 Use `--spans` for a compact read-only stream of `(span "FILE" START END)` records without source text.
 It accepts source queries only and cannot be combined with `--write`, `--json` or `--forms`.
-For example, `./dx select --spans '(path 1)' support/app/hello.dx` prints the import declaration and its first token.
+For example, `./dx select --spans '(path 1)' examples/hello.dx` prints the import declaration and its first token.
 
 ```lisp
-(span "support/app/hello.dx" 0 16)
-(span "support/app/hello.dx" 1 7)
+(span "examples/hello.dx" 0 16)
+(span "examples/hello.dx" 1 7)
 ```
 
 A path can contain overlapping ranges, so use `(at N)` or one enclosing form for a replacement.

@@ -1,3 +1,5 @@
 ; Builds batches of rectangles for frame hosts.
 (library "frame"
-  (expose rectangle batch canvas))
+  (expose rectangle batch canvas)
+  (target calibration (component "calibration.dx")
+    (world "dx:frame/scene@0.1.0")))

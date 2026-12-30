@@ -4,11 +4,11 @@
 
 ## Send a request on standard input
 
-The [JSON-RPC command](../../support/app/jsonrpc.dx) reads one message per line.
+The [JSON-RPC command](../../examples/jsonrpc.dx) reads one message per line.
 The [protocol library](../../.claude/skills/dx/references/standard-library/jsonrpc.md) can also handle complete messages from other transports.
 
 ```sh
-printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run support/app/jsonrpc.dx
+printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run examples/jsonrpc.dx
 ```
 
 ## Query and edit an unsaved buffer
@@ -18,7 +18,7 @@ Pass the selector and source as two positional strings.
 Each match is a half-open pair of UTF-16 offsets into the original source.
 
 ```sh
-printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":["(atom x)","(add x x)"],"id":1}' | ./dx run support/app/jsonrpc.dx
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":["(atom x)","(add x x)"],"id":1}' | ./dx run examples/jsonrpc.dx
 # {"jsonrpc":"2.0","id":1,"result":[[5,6],[7,8]]}
 ```
 
@@ -26,7 +26,7 @@ Pass an array of selectors in the first position to parse a buffer once for seve
 The result contains one array per selector in request order, including empty and repeated matches.
 
 ```sh
-printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":[["(atom x)","(atom y)"],"(add x x)"],"id":3}' | ./dx run support/app/jsonrpc.dx
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":[["(atom x)","(atom y)"],"(add x x)"],"id":3}' | ./dx run examples/jsonrpc.dx
 # {"jsonrpc":"2.0","id":3,"result":[[[5,6],[7,8]],[]]}
 ```
 
@@ -35,7 +35,7 @@ The service checks that the edits do not overlap or merge with neighboring token
 It returns the replacement once and leaves the document untouched.
 
 ```sh
-printf '%s\n' '{"jsonrpc":"2.0","method":"dx/replace","params":["(atom x)","(add x x)","value"],"id":2}' | ./dx run support/app/jsonrpc.dx
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/replace","params":["(atom x)","(add x x)","value"],"id":2}' | ./dx run examples/jsonrpc.dx
 # {"jsonrpc":"2.0","id":2,"result":{"spans":[[5,6],[7,8]],"replacement":"value"}}
 ```
 
@@ -48,7 +48,7 @@ Each edit contains the original start, exclusive end and zero-based index into `
 Apply the edits from right to left to swap the two tokens without an intermediate name.
 
 ```sh
-printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (replace (atom y) x) (replace (atom x) y))","(f x y)"],"id":4}' | ./dx run support/app/jsonrpc.dx
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (replace (atom y) x) (replace (atom x) y))","(f x y)"],"id":4}' | ./dx run examples/jsonrpc.dx
 # {"jsonrpc":"2.0","id":4,"result":{"replacements":["x","y"],"edits":[[3,4,1],[5,6,0]]}}
 ```
 
@@ -59,7 +59,7 @@ Each later match appends its own string in source order.
 An unmatched rewrite leaves its slot empty.
 
 ```sh
-printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (rewrite (form neg) (- 0 (:use -1))) (replace (atom y) z))","(neg x) y (neg 4)"],"id":5}' | ./dx run support/app/jsonrpc.dx
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (rewrite (form neg) (- 0 (:use -1))) (replace (atom y) z))","(neg x) y (neg 4)"],"id":5}' | ./dx run examples/jsonrpc.dx
 # {"jsonrpc":"2.0","id":5,"result":{"replacements":["(- 0 x)","z","(- 0 4)"],"edits":[[0,7,0],[8,9,1],[10,17,2]]}}
 ```
 
@@ -72,19 +72,19 @@ Transport byte limits apply separately.
 
 ## Connect over TCP
 
-The [JSON-RPC server](../../support/app/serve.dx) handles the same messages over TCP.
+The [JSON-RPC server](../../examples/serve.dx) handles the same messages over TCP.
 Use the [native build tools](scripts.md#native-build-tools) on Linux amd64, Linux ARM64 or Apple Silicon macOS.
 On ARM64 use v0.36.0 or later.
 Start the server in one terminal.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 support/app/serve.dx 9000 --timeout 30000
+./dx run --allow-listen 127.0.0.1:9000 examples/serve.dx 9000 --timeout 30000
 ```
 
-When the server prints `listening on 127.0.0.1:9000`, run the [client](../../support/app/request.dx) in a second terminal.
+When the server prints `listening on 127.0.0.1:9000`, run the [client](../../examples/request.dx) in a second terminal.
 
 ```sh
-./dx run --allow-connect 127.0.0.1:9000 support/app/request.dx 9000 hello
+./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
 ```
 
 The client prints `hello` and the server exits after one request.
@@ -99,22 +99,22 @@ See [TCP grants and limits](../../.claude/skills/dx/references/commands/processe
 
 ## Serve an HTTP request
 
-The [HTTP server](../../support/app/http-server.dx) handles JSON-RPC at `POST /rpc`, normalizes form fields at `/query` and echoes binary request bodies on other paths.
-It uses the same [HTTP reader and writer](../../.claude/skills/dx/references/standard-library/http.md#http-requests) as the [stdin example](../../support/app/http.dx).
-Run `./dx test support/app/http-server.test.dx` to exercise the router without opening a socket.
-Use `./dx effects support/app/http-server.dx router/route` to check that routing needs no host permissions.
+The [HTTP server](../../examples/http-server.dx) handles JSON-RPC at `POST /rpc`, normalizes form fields at `/query` and echoes binary request bodies on other paths.
+It uses the same [HTTP reader and writer](../../.claude/skills/dx/references/standard-library/http.md#http-requests) as the [stdin example](../../examples/http.dx).
+Run `./dx test examples/http-server.test.dx` to exercise the router without opening a socket.
+Use `./dx effects examples/http-server.dx router/route` to check that routing needs no host permissions.
 
 Replay one request from stdin without a network grant.
 The response body is `tag=one+two&tag=dX`.
 
 ```sh
-printf 'GET /query?tag=one%%20two&tag=dX HTTP/1.1\r\nHost: localhost\r\n\r\n' | ./dx run support/app/http.dx --mode replay
+printf 'GET /query?tag=one%%20two&tag=dX HTTP/1.1\r\nHost: localhost\r\n\r\n' | ./dx run examples/http.dx --mode replay
 ```
 
 Start the server and run the second command in another terminal after the readiness message.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 support/app/http-server.dx 9000 --timeout 30000
+./dx run --allow-listen 127.0.0.1:9000 examples/http-server.dx 9000 --timeout 30000
 curl --http1.1 --data-binary 'hello' http://127.0.0.1:9000/echo
 ```
 
@@ -127,30 +127,31 @@ It returns 417 for requests with an Expect field.
 
 ## Decode query parameters
 
-The `/query` endpoint and the [query command](../../support/app/query.dx) share the same [form codec](../../.claude/skills/dx/references/standard-library/http.md).
+The `/query` endpoint and the [query command](https://github.com/dialect-x/app/blob/main/app/query.dx) share the same [form codec](../../.claude/skills/dx/references/standard-library/http.md).
 Repeated keys keep their input order.
+Run the next command in the [application checkout](https://github.com/dialect-x/app) with an installed `dx`.
 
 ```sh
-./dx run support/app/query.dx 'tag=dX&tag=a%2bb&title=one%20two&empty'
+dx run app/query.dx 'tag=dX&tag=a%2bb&title=one%20two&empty'
 # tag=dX&tag=a%2Bb&title=one+two&empty=
 ```
 
 ## Call the server from a typed client
 
-The [typed client](../../support/app/request.dx) can also call the HTTP server.
+The [typed client](../../examples/request.dx) can also call the HTTP server.
 Start the server again and run this command from a second terminal.
 
 ```sh
-./dx run --allow-connect 127.0.0.1:9000 support/app/request.dx 9000 'hello 🙂' --http
+./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 'hello 🙂' --http
 # hello 🙂
 ```
 
-The [client](../../support/app/shared/http-client.dx) uses [`http/exchange`](../../.claude/skills/dx/references/standard-library/http.md#http-responses) to check HTTP framing.
+The [client](../../examples/shared/http-client.dx) uses [`http/exchange`](../../.claude/skills/dx/references/standard-library/http.md#http-responses) to check HTTP framing.
 The command checks the status before decoding the JSON-RPC reply.
 Both ends require one `Content-Type: application/json` field and UTF-8 data.
 The loopback exchange allows 65,536 bytes in each direction including headers.
 
-To call the same [JSON-RPC handler](../../support/app/shared/rpc.dx) over HTTP, start the server again and send a request.
+To call the same [JSON-RPC handler](../../examples/shared/rpc.dx) over HTTP, start the server again and send a request.
 
 ```sh
 curl --json '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' http://127.0.0.1:9000/rpc
@@ -172,7 +173,7 @@ dx build --allow-listen 127.0.0.1:9000 change-feed.dx --format native -o server
 dx build --allow-connect 127.0.0.1:9000 change.dx --format native -o worker
 ```
 
-Run the [server](../../support/app/change-feed.dx) with a budget of eleven connections.
+Run the [server](../../examples/change-feed.dx) with a budget of eleven connections.
 Prepare the second terminal in `relay` first.
 
 ```sh
@@ -203,7 +204,7 @@ change next test
 # null
 ```
 
-The [client](../../support/app/change.dx) exits with status 3 and lists the full queues on stderr when a publication would overwrite a delivery.
+The [client](../../examples/change.dx) exits with status 3 and lists the full queues on stderr when a publication would overwrite a delivery.
 No worker receives the rejected label.
 The publisher can retry after the blocking worker accepts or cancels its delivery.
 Joining subscribes to future changes and preserves any pending delivery on an existing subscription.
@@ -213,12 +214,12 @@ A timeout after sending a request leaves the outcome uncertain.
 Read the queue again before deciding whether to retry.
 
 For the script client, replace `./worker` with `dx run --allow-connect 127.0.0.1:9000 change.dx`.
-The [HTTP protocol](https://github.com/dialect-x/app/blob/main/app/README.md#relay-file-changes-to-local-workers) also works with other clients.
+The [HTTP protocol](../../examples/README.md#relay-file-changes-to-local-workers) also works with other clients.
 
 ### Run a check before acknowledging
 
 Reuse the `server` and `worker` from the previous example.
-The [check command](../../support/app/check-change.dx) reads one delivery, runs a fixed program and acknowledges that delivery only after a successful exit and both output writes.
+The [check command](../../examples/check-change.dx) reads one delivery, runs a fixed program and acknowledges that delivery only after a successful exit and both output writes.
 An empty queue skips the command.
 Use one consumer per subscription because reading a delivery leaves it available to other readers.
 

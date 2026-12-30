@@ -29,8 +29,8 @@ An application should describe what it needs without naming a particular executi
 Extend the existing [manifest](../../compiler/manifest.dx) and [lockfile](../../compiler/lock.dx) in small steps.
 Use local command and component targets in `lib.dx`.
 Keep direct file invocation for scripts.
-Develop runnable examples in [dialect-x/app](https://github.com/dialect-x/app) and keep reusable code in libraries.
-Use the [pinned workspace](../../support/README.md#offline-applications) for compiler tests.
+Develop standalone programs and their tests in [dialect-x/app](https://github.com/dialect-x/app).
+Keep the [offline templates](../../examples/README.md) and [compiler fixtures](../../tests/fixtures) with dX.
 Keep domain libraries in [a package repository](https://github.com/dialect-x/pkg) and generic data support in `std/`.
 
 ```lisp

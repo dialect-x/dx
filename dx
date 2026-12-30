@@ -2919,7 +2919,11 @@ fi
 find_library=0
 if [[ ( $mode == check && ${1-} == --as-module ) ||
       ( ( $mode == check || $mode == build ) && ${1-} == --find-library ) ]]; then
-  [[ $# -ge 2 ]] || { usage; exit 2; }
+  if (( $# < 2 )); then
+    echo "dx $mode $1 requires an input." >&2
+    usage
+    exit 2
+  fi
   enable_library_search "$1"
   shift
 fi

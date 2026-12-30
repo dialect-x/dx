@@ -46,7 +46,7 @@ unset DX_COMPILER
 tools/seed.sh lib/next.wasm
 link lib/dx.wasm lib/dx-v0.25.0.wasm
 mv lib/next.wasm lib/dx.wasm
-./dx check support/app/hello.dx
+./dx check examples/hello.dx
 ```
 
 The [seed installer](../../tools/seed.sh) checks the downloaded compiler against the pinned digest.
@@ -60,9 +60,9 @@ To start from a compiler alone, install wasm-tools and run these commands from t
 
 ```sh
 tools/seed.sh
-./dx check support/app/hello.dx
-./dx run support/app/hello.dx checkout
-./dx run --compiler lib/dx.wasm support/app/hello.dx pinned
+./dx check examples/hello.dx
+./dx run examples/hello.dx checkout
+./dx run --compiler lib/dx.wasm examples/hello.dx pinned
 ```
 
 The two runs print `checkout` and `pinned`.
@@ -254,7 +254,7 @@ For an offline checkout with a trusted local command, use the shell bootstrap.
 unset DX_COMPILER
 mkdir -p lib
 tools/bootstrap.sh --command lib/dx.wasm /path/to/seed.wasm
-./dx run support/app/hello.dx "Hello from dX!"
+./dx run examples/hello.dx "Hello from dX!"
 ```
 
 The bootstrap command creates a new file and refuses to overwrite an existing compiler.
@@ -284,13 +284,13 @@ To use a fixed compiler directly and skip local rebuilds, select it for the curr
 work=$(mktemp -d)
 tools/bootstrap.sh --command "$work/dx.wasm" /path/to/seed.wasm
 export DX_COMPILER="$(cd "$work" && pwd)/dx.wasm"
-./dx search 'fn main' support/app/hello.dx
-./dx select '(form fn main)' support/app/hello.dx
-./dx check support/app/hello.dx
-printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio support/app/hello.dx
-./dx type support/app/hello.dx 5 5
-./dx definition support/app/hello.dx 6 6
-./dx run support/app/hello.dx "Hello from dX!"
+./dx search 'fn main' examples/hello.dx
+./dx select '(form fn main)' examples/hello.dx
+./dx check examples/hello.dx
+printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio examples/hello.dx
+./dx type examples/hello.dx 5 5
+./dx definition examples/hello.dx 6 6
+./dx run examples/hello.dx "Hello from dX!"
 ./dx test
 ```
 
@@ -310,7 +310,7 @@ This also requires the [native build tools](scripts.md#native-build-tools), wasm
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
 An invalid compiler selection stops the command.
-To inspect the generated module as text, run `./dx build support/app/hello.dx --format wat`.
+To inspect the generated module as text, run `./dx build examples/hello.dx --format wat`.
 Standalone WAT output requires `wasm-tools` on your path.
 Standalone builds and runs support `--source-map` without a WAT assembler.
 For a profiler that reads Wasm function names, use `./dx build --module api.dx --source-map -o api.wasm` and keep `api.wasm.map` beside the binary.

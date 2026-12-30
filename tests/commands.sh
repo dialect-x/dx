@@ -66,14 +66,14 @@ select_script() {
   return 1
 }
 
-# Let a mapped host or application select its browser test.
+# Let a mapped host or example select its browser test.
 # Other mixed groups still need a mapping for their own entry point.
 select_entry() {
   local scope name kind script rest
   [[ ! -L $repo/$1 ]] || return 1
   while read -r scope name kind script rest; do
     [[ $scope == all && $name == "$2" ]] || continue
-    if [[ $1 == support/app/* || $1 == host/* || $1 == support/vendor/* ]]; then
+    if [[ $1 == examples/* || $1 == host/* || $1 == support/vendor/* ]]; then
       [[ $kind == node && $script == --test && $rest == *.test.mjs && -f $repo/$rest && ! -L $repo/$rest ]] || continue
     else
       [[ $1 == tests/*.mjs && $script == "$1" && ( $kind == node || $kind == wasi ) ]] || continue
@@ -115,15 +115,15 @@ select_consumer_changes() {
 }
 
 # Keep new library boundaries and linked directories on the full integration path.
-application_input() {
+example_input() {
   local path=$1 dir
-  [[ ! -L $repo/support && ! -L $repo/support/app ]] || return 1
-  if [[ $path =~ ^support/app/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
-    [[ $path != support/app/shared/* || ! -L $repo/support/app/shared ]]
+  [[ ! -L $repo/examples ]] || return 1
+  if [[ $path =~ ^examples/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
+    [[ $path != examples/shared/* || ! -L $repo/examples/shared ]]
     return
   fi
-  [[ $path =~ ^support/app/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*(\.test)?\.dx|wit/[a-z0-9][a-z0-9-]*\.wit)$ ]] || return 1
-  dir=support/app/${BASH_REMATCH[1]}
+  [[ $path =~ ^examples/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*(\.test)?\.dx|wit/[a-z0-9][a-z0-9-]*\.wit)$ ]] || return 1
+  dir=examples/${BASH_REMATCH[1]}
   [[ ! -L $repo/$dir && -f $repo/$dir/lib.dx && ! -L $repo/$dir/lib.dx &&
      ( $path != "$dir"/wit/* || ! -L $repo/$dir/wit ) ]] &&
     git -C "$repo" cat-file -e "$changed:$dir/lib.dx" 2>/dev/null
@@ -165,7 +165,7 @@ select_inventory_changes() {
       read -r input consumers <<< "$row"
       [[ $input == tests/fixtures/* || $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ ||
          $input =~ ^verify/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]] ||
-        application_input "$input" || return 1
+        example_input "$input" || return 1
       [[ $input != *..* && -n $consumers ]] || return 1
       key=$input
       if [[ $keys == *" $key "* ]]; then
@@ -280,7 +280,7 @@ if [[ -n $changed ]]; then
     done < "$repo/tests/command-inputs.txt"
     if ! "$matched"; then
       case $path in
-        spec.md|AGENTS.md|README.md|support/app-source.txt|support/app/README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
+        spec.md|AGENTS.md|README.md|examples/README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
       esac
       printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
       if "$preview"; then list_groups; exit 0; fi

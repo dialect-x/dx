@@ -49,9 +49,9 @@ An empty footer leaves the last offset in effect.
 `tz-rule/try-parse` accepts fixed offsets and paired month, week and weekday rules with wall-clock transition times.
 Julian rules, implicit transition dates and time basis suffixes are unsupported.
 
-The [zone command](../../../../../support/app/zone.dx) uses `cli/read-stdin-bytes` with a 1 MiB limit.
+The [zone command](../../../../../tests/fixtures/cli/zone.dx) uses `cli/read-stdin-bytes` with a 1 MiB limit.
 The helper distinguishes `InputLimit` from `Io` and never returns a partial buffer on failure.
-The [log filter](../../../../../support/app/log-filter.dx) processes one line at a time.
+The [log filter](https://github.com/dialect-x/app/blob/main/app/log-filter.dx) processes one line at a time.
 It stops at malformed input and leaves previously printed lines on stdout.
 
 ## Local and zoned date-times
@@ -163,4 +163,4 @@ Use `(clock/between start end)` for the signed difference between two readings f
 Equal readings are valid.
 The origin has no calendar meaning.
 Pass a duration to pure logic so tests can supply it without a host clock.
-See [clock grants](../commands/grants.md#monotonic-clock) and the [timing command](../../../../../support/app/time.dx).
+See [clock grants](../commands/grants.md#monotonic-clock) and the [timing command](../../../../../tests/fixtures/cli/time.dx).

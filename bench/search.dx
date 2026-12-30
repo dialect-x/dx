@@ -70,7 +70,7 @@
       (let/* [
         (host (match (cli/env "HOSTNAME") ((Some value) value) (_ "unknown")))
         (jobs (array/literal Workload
-          (warm dx compiler "single" (array/literal text/T "-l" "cli/println" "support/app/greet.dx"))
+          (warm dx compiler "single" (array/literal text/T "-l" "cli/println" "tests/fixtures/cli/greet.dx"))
           (warm dx compiler "repository" (array/literal text/T "-l" "(export/fn"))
           (warm dx compiler "compiler-rows" (array/literal text/T "(export/fn" "compiler"))
           (warm dx compiler "repository-rows" (array/literal text/T "(export/fn"))))]

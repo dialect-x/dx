@@ -134,7 +134,7 @@ Its return value becomes the final mapping even if the callback deleted or repla
 Other changes made by the callback remain visible.
 As with any ordinary argument, dX evaluates `initial` before the call.
 
-The [group counters](../../../../../std/fold.dx) and [file summary](../../../../../support/app/file-summary.dx) create the increment function once before the traversal.
+The [group counters](../../../../../std/fold.dx) and [file summary](https://github.com/dialect-x/app/blob/main/app/file-summary.dx) create the increment function once before the traversal.
 
 ```dx
 (import std/map)
@@ -246,7 +246,7 @@ Editing the returned array or mutating the table after the call leaves the other
 
 Use `(map/entries table)` for a snapshot of key and value pairs sorted by ascending key.
 Only keys need `order/Ord`.
-The [file summary example](../../../../../support/app/file-summary.dx) destructures each pair to produce CSV rows without looking up the values again.
+The [file summary example](https://github.com/dialect-x/app/blob/main/app/file-summary.dx) destructures each pair to produce CSV rows without looking up the values again.
 
 Use `(map/values-unsorted table)` for a snapshot of every value in unspecified order.
 Equal values under different keys appear once per key.

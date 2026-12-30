@@ -16,9 +16,9 @@ For binary64 it uses Python’s float parser and shortest representation with dX
 Run `tests/run-wasm.sh text json` and `./dx test tests/f32.test.dx tests/f64.test.dx tests/json-decode.test.dx tests/json-encode.test.dx`.
 
 [Decimal options](../../.claude/skills/dx/references/commands/cli.md) support optional, required, defaulted and repeated finite `f64/T` values.
-The [scale command](../../support/app/scale.dx) uses `command/decimal-or` to supply a typed factor and display it in help.
+The [scale command](../../tests/fixtures/cli/scale.dx) uses `command/decimal-or` to supply a typed factor and display it in help.
 Explicit argument counts exclude defaults.
-The [in-range command](../../support/app/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number.
+The [in-range command](../../tests/fixtures/cli/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number.
 Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
 
 ## Numeric operations and recovery

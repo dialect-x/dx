@@ -4,67 +4,13 @@ The [dX package registry](https://github.com/dialect-x/pkg) is the source of the
 Develop each library there with its own `lib.dx`, tests and guide.
 Keep compiler internals in `compiler/` and broadly useful primitives shipped with dX in `std/`.
 
-## Offline applications
+## Offline examples
 
-Develop the programs and their shared interfaces in [dialect-x/app](https://github.com/dialect-x/app).
-The [application tree](app) and [shared WIT](wit) here are exact copies at the [recorded revision](app-source.txt).
-The clean bootstrap builds the loose programs and runs the replay and outline commands.
-The integration tests use the component targets, example hosts and generated adapters.
-The [example inventory](../tools/examples.txt) selects a smaller set for the installed tools.
-
-Keep the source paths relative to this directory so the manifests work in either repository.
-The five application dependencies already have verified copies in [vendor](vendor).
-The compiler owns the [browser host](../host/gpu/web).
-A fresh checkout needs neither a sibling repository nor a Git fetch to use these inputs.
-
-Run [the application check](../tools/check-app.sh) from the compiler checkout.
-It compares the staged Git trees with the pin and rejects unstaged changes or extra source files.
-With a local clone it also compares both trees with the recorded commit, even if the clone has moved on.
-
-```sh
-tools/check-app.sh
-tools/check-app.sh "$HOME/dialect-x/app"
-./dx test --workspace . support/app
-```
-
-### Updating the application pin
-
-First test and publish the application change.
-Prepare a review from that commit in a new directory.
-Use a clean compiler checkout and run these commands in Bash.
-
-```bash
-apps=$HOME/dialect-x/app
-work=$(mktemp -d)
-tools/check-app.sh "$apps"
-tools/check-app.sh --print-pin "$apps" > "$work/app-source.txt"
-read -r url revision < "$work/app-source.txt"
-git -C "$apps" archive "$revision" app wit vendor | tar -x -C "$work"
-for package in "$work"/vendor/*; do
-  diff -r "support/vendor/${package##*/}" "$package"
-done
-git diff --no-index support/app "$work/app"
-git diff --no-index support/wit "$work/wit"
-```
-
-A diff exits with status one when the inputs differ.
-If a library changed, [update its package pin](#updating-offline-packages) separately.
-Review the example inventory and [test consumers](../tests/command-inputs.txt) for added, changed and removed files.
-
-After accepting the diff, replace the two trees in the clean checkout with the reviewed `app` and `wit` directories.
-Copy the new `app-source.txt` alongside them.
-Stage all three paths and check the staged diff, including deletions.
-
-```sh
-git add -A -- support/app support/wit support/app-source.txt
-tools/check-app.sh "$apps"
-git diff --cached --stat
-tests/commands.sh --list --changed
-tests/commands.sh packaging dusk frame-page
-```
-
-Run the other affected groups before integrating.
-Check the [installed example](../docs/guide/installation.md#copy-an-example-to-edit) away from either checkout.
+The [examples](../examples/README.md) and [launcher inventory](../tools/examples.txt) belong to the compiler checkout.
+Run `./dx example --list` from its root to see the editable templates.
+A workspace copy preserves paths to the selected [host](../host/README.md) and any libraries it needs from [vendor](vendor).
+The [packaging tests](../tests/commands/packaging.sh) exercise those copies in new directories.
+The compiler and its release archives build without a checkout of the [standalone applications](https://github.com/dialect-x/app).
 
 ## Offline packages
 
@@ -78,7 +24,6 @@ Run `./dx test support` from the checkout root.
 - [Frame](vendor/frame) encodes rectangles for a scene.
 - [HTML](vendor/html) renders escaped views.
 - [Physics](vendor/physics) advances points under gravity.
-- [Stream](vendor/stream) chunks reads and writes.
 - [Technical analysis](vendor/technical-analysis) groups market data and computes indicators.
 
 ## Sharing a vendored copy

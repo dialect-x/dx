@@ -13,9 +13,6 @@ all component-imports script tests/commands/component-imports.sh
 all component-boolean script tests/commands/component-boolean.sh
 all component-string script tests/commands/component-string.sh --native
 all extension script tests/commands/extension.sh --native
-all line-count script tests/commands/line-count.sh
-all web-echo script tests/commands/web-echo.sh
-all web-fetch script tests/commands/web-fetch.sh
 all component-guide script tests/commands/component-guide.sh
 all effect-model script verify/effect.sh --compiler
 all compile-evaluator node tests/compile-evaluator.mjs
@@ -108,10 +105,7 @@ all git-transfer script tests/commands/git-transfer.sh --compiler
 all git-update script tests/commands/git-update.sh --compiler
 all manifest-review script tests/commands/manifest-review.sh --compiler
 all vendor script tests/commands/vendor.sh --compiler
-all codec script tests/commands/codec.sh
-all json-directory script tests/commands/json-directory.sh
 all command-runner node tests/command-runner.mjs
-all compression script tests/commands/compression.sh
 all http script tests/commands/http.sh
 all libraries script tests/commands/libraries.sh
 all cold-tools script tests/commands/cold-tools.sh --compiler
@@ -120,8 +114,6 @@ all search-cache node tests/search-cache.mjs
 all range-values script tests/commands/range-values.sh
 all span-pages script tests/commands/span-pages.sh --compiler
 all span-corpus script tests/commands/span-corpus.sh --compiler
-all batch-plan script tests/commands/batch-plan.sh
-all supervise node tests/supervise.mjs
 all tree-query script tests/commands/tree-query.sh
 all dependency-graph script tests/commands/dependency-graph.sh --compiler
 all tree-tools script tests/commands/tree-tools.sh
@@ -131,7 +123,6 @@ all markdown-input script tests/markdown-input.sh
 all markdown-discovery script tests/markdown-discovery.sh
 all format-errors script tests/format-errors.sh
 all lint script tests/commands/lint.sh
-all median script tests/median.sh
 all script-runner script tests/script-runner.sh
 all test-report script tests/test-report.sh
 all command-exports script tests/run-wasm.sh --exports

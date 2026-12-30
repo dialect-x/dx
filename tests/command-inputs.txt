@@ -1,219 +1,132 @@
 .claude-plugin/marketplace.json guide-examples
-support/app/basket/adapter.dx component-sharing packaging
-support/app/basket/incoming.dx component-sharing packaging
-support/app/basket/lib.dx component-sharing packaging
-support/app/basket/logic.dx component-sharing packaging
-support/app/basket/wit-type.dx component-sharing packaging
-support/app/basket/wit/lib.wit component-sharing packaging
-support/app/batch-plan.dx batch-plan
-support/app/batch-plan.test.dx batch-plan
-support/app/change-client.test.dx packaging
-support/app/change-feed.dx packaging
-support/app/change-feed.test.dx packaging
-support/app/change.dx packaging
-support/app/check-change.dx packaging
-support/app/check-config.dx codec json-directory
-support/app/check-directory.dx json-directory
-support/app/checkout/adapter.dx component-choices packaging
-support/app/checkout/cli/run.wit component-choices packaging
-support/app/checkout/incoming.dx component-choices packaging
-support/app/checkout/lib.dx component-choices packaging
-support/app/checkout/report.dx component-choices packaging
-support/app/checkout/wit-type.dx component-choices packaging
-support/app/checkout/wit/lib.wit component-choices packaging
-support/app/checksum.dx compression
-support/app/csv-columns.dx formats packaging
-support/app/csv-json.dx csv-json packaging
-support/app/csv-row.dx formats
-support/app/deflate.dx compression
-support/app/distance/adapter.dx component-records packaging
-support/app/distance/incoming.dx component-records packaging
-support/app/distance/lib.dx component-records packaging
-support/app/distance/logic.dx component-records packaging
-support/app/distance/wit-type.dx component-records packaging
-support/app/dusk/adapter.dx dusk frame-page packaging
-support/app/dusk/brake.dx dusk frame-page packaging
-support/app/dusk/bridge.dx dusk frame-page packaging
-support/app/dusk/ferry.dx dusk frame-page packaging
-support/app/dusk/harbor.dx dusk frame-page packaging
-support/app/dusk/lib.dx dusk frame-page packaging
-support/app/dusk/play.md packaging
-support/app/dusk/record.dx dusk packaging
-support/app/dusk/replay.dx dusk frame-page packaging
-support/app/dusk/scene.dx frame-page packaging
-support/app/dusk/wasm.dx dusk frame-page packaging
-support/app/dusk/waterfront.dx dusk frame-page packaging
-support/app/dusk/wit/lib.wit dusk packaging
-support/app/extension-host.c extension packaging
-support/app/extension.dx extension packaging
-support/app/extension.test.dx extension packaging
-support/app/file-summary.dx directory
-support/app/format-json.dx json-directory formats
-support/app/http-server.dx packaging
-support/app/http-server.test.dx packaging
-support/app/http.dx http packaging
-support/app/inflate.dx compression
-support/app/json-csv.dx formats csv-json locate size packaging
-support/app/json-field.dx formats
-support/app/json-patch.dx formats json-directory packaging
-support/app/json-total.dx formats
-support/app/jsonrpc.dx selector-rpc formats packaging
-support/app/label/lib.dx component-string
-support/app/label/label.dx component-string
-support/app/latest-event.dx codec
-support/app/latest.dx formats
-support/app/limits/adapter.dx component-contract packaging
-support/app/limits/lib.dx component-contract packaging
-support/app/limits/other.wat component-contract packaging
-support/app/limits/span.dx component-contract packaging
-support/app/limits/wasm.dx component-contract packaging
-support/app/limits/wit/lib.wit component-contract packaging
-support/app/limits/wit/viewer.wit component-contract packaging
-support/app/line-count-p3/adapter.dx line-count
-support/app/line-count-p3/incoming.dx line-count
-support/app/line-count-p3/lib.dx line-count
-support/app/line-count-p3/main.dx line-count
-support/app/line-count-p3/wit-type.dx line-count
-support/app/line-count-p3/wit/command.wit line-count
-support/app/line-count/adapter.dx line-count
-support/app/line-count/incoming.dx line-count
-support/app/line-count/lib.dx line-count
-support/app/line-count/main.dx line-count
-support/app/line-count/wit-type.dx line-count
-support/app/line-count/wit/command.wit line-count
-support/app/line-counter/counter.dx line-count
-support/app/line-counter/lib.dx line-count
-support/app/list-directory-p3/adapter.dx directory
-support/app/list-directory-p3/incoming.dx directory
-support/app/list-directory-p3/lib.dx directory
-support/app/list-directory-p3/main.dx directory
-support/app/list-directory-p3/wit-type.dx directory
-support/app/list-directory-p3/wit/command.wit directory
-support/app/list-directory.dx directory
-support/app/log-filter.dx calendar
-support/app/market/adapter.dx component-sharing packaging
-support/app/market/lib.dx component-sharing packaging
-support/app/market/price.dx component-sharing packaging
-support/app/market/wasm.dx component-sharing packaging
-support/app/market/wit-type.dx component-sharing packaging
-support/app/market/wit/lib.wit component-sharing packaging
-support/app/median.dx median
-support/app/motion/lib.dx component motion provider
-support/app/motion/motion.dx component motion provider
-support/app/navigation/lib.dx dusk frame-page packaging
-support/app/navigation/pilot.dx dusk frame-page packaging
-support/app/navigation/pilot.test.dx dusk packaging
-support/app/navigation/voyage.dx dusk frame-page packaging
-support/app/navigation/voyage.test.dx dusk packaging
-support/app/number-lines.dx lines
-support/app/offers/choose.dx component-sharing packaging
-support/app/offers/lib.dx component-sharing packaging
-support/app/offers/wit/lib.wit component-sharing packaging
-support/app/patch-directory.dx json-directory
-support/app/patch-directory.test.dx json-directory
-support/app/query.dx codec
-support/app/read-integers.dx lines
-support/app/reindent.dx lines
-support/app/repeat.dx integer-options decimal-options
-support/app/request.dx packaging
-support/app/rust-market/Cargo.lock component-sharing packaging
-support/app/rust-market/Cargo.toml component-sharing packaging
-support/app/rust-market/src/lib.rs component-sharing packaging
-support/app/rust-shapes/Cargo.lock component-records packaging
-support/app/rust-shapes/Cargo.toml component-records packaging
-support/app/rust-shapes/src/lib.rs component-records packaging
-support/app/serve.dx packaging
-support/app/shapes/lib.dx component-records packaging
-support/app/shapes/other.wat component-records packaging
-support/app/shapes/src/server/adapter.dx component-records packaging
-support/app/shapes/src/server/wasm.dx component-records packaging
-support/app/shapes/src/server/wit-type.dx component-records packaging
-support/app/shapes/wit/client.wit component-records packaging
-support/app/shapes/wit/lib.wit component-records packaging
-support/app/shared/change-client.dx packaging
-support/app/shared/change-command.dx packaging
-support/app/shared/change-feed.dx packaging
-support/app/shared/csv-input.dx formats csv-json packaging
-support/app/shared/http-client.dx packaging
-support/app/shared/http-route.dx http packaging
-support/app/shared/input.dx formats csv-json locate size json-directory packaging
-support/app/shared/json-file.dx json-directory formats
-support/app/shared/json-http.dx http packaging
-support/app/shared/json-input.dx formats csv-json locate size json-directory packaging
-support/app/shared/json-update.dx json-directory formats
-support/app/shared/rpc.dx selector-rpc http formats packaging
-support/app/shipping/adapter.dx component-choices packaging
-support/app/shipping/lib.dx component-choices packaging
-support/app/shipping/native/provider.c component-choices packaging
-support/app/shipping/other.wat component-choices packaging
-support/app/shipping/wasm.dx component-choices packaging
-support/app/shipping/wit-type.dx component-choices packaging
-support/app/shipping/wit/lib.wit component-choices packaging
-support/app/time.dx clock
-support/app/uuid.dx codec
-support/app/viewer/adapter.dx component-contract packaging
-support/app/viewer/incoming.dx component-contract packaging
-support/app/viewer/lib.dx component-contract packaging
-support/app/viewer/logic.dx component-contract packaging
-support/app/viewer/overlap.dx component-contract packaging
-support/app/viewport/build-metrics.sh provider
-support/app/viewport/host/compact/build.json provider
-support/app/viewport/host/compact/metrics.dx provider
-support/app/viewport/host/compact/provider.json provider
-support/app/viewport/host/wide/build.json provider
-support/app/viewport/host/wide/metrics.dx provider
-support/app/viewport/host/wide/provider.json provider
-support/app/viewport/lib.dx component component-imports provider
-support/app/viewport/widget.dx component component-imports provider
-support/app/viewport/wit/metrics.wit component component-imports provider
-support/app/viewport/wit/provider.wit component component-imports provider
-support/app/viewport/wit/widget.wit component component-imports provider
-support/app/web-client/address.dx web-fetch
-support/app/web-client/lib.dx web-fetch
-support/app/web-echo-p3/adapter.dx web-echo
-support/app/web-echo-p3/incoming.dx web-echo
-support/app/web-echo-p3/lib.dx web-echo
-support/app/web-echo-p3/main.dx web-echo
-support/app/web-echo-p3/wit-type.dx web-echo
-support/app/web-echo-p3/wit/service.wit web-echo
-support/app/web-echo/adapter.dx web-echo
-support/app/web-echo/incoming.dx web-echo
-support/app/web-echo/lib.dx web-echo
-support/app/web-echo/main.dx web-echo
-support/app/web-echo/wit-type.dx web-echo
-support/app/web-echo/wit/service.wit web-echo
-support/app/web-fetch-p3/adapter.dx web-fetch
-support/app/web-fetch-p3/incoming.dx web-fetch
-support/app/web-fetch-p3/lib.dx web-fetch
-support/app/web-fetch-p3/main.dx web-fetch
-support/app/web-fetch-p3/wit-type.dx web-fetch
-support/app/web-fetch-p3/wit/command.wit web-fetch
-support/app/web-fetch/adapter.dx web-fetch
-support/app/web-fetch/incoming.dx web-fetch
-support/app/web-fetch/lib.dx web-fetch
-support/app/web-fetch/main.dx web-fetch
-support/app/web-fetch/wit-type.dx web-fetch
-support/app/web-fetch/wit/command.wit web-fetch
-support/app/zone.dx calendar
 docs/guide/component.md component-guide
 docs/guide/installation.md checkout-portable
 docs/guide/library.md component-contract
 docs/guide/method-effects.md packed-view
 docs/guide/package-updates.md checkout-portable
 docs/spec/components.md component component-choices
+examples/basket/adapter.dx component-sharing packaging
+examples/basket/incoming.dx component-sharing packaging
+examples/basket/lib.dx component-sharing packaging
+examples/basket/logic.dx component-sharing packaging
+examples/basket/wit-type.dx component-sharing packaging
+examples/basket/wit/lib.wit component-sharing packaging
+examples/change-client.test.dx packaging
+examples/change-feed.dx packaging
+examples/change-feed.test.dx packaging
+examples/change.dx packaging
+examples/check-change.dx packaging
+examples/checkout/adapter.dx component-choices packaging
+examples/checkout/cli/run.wit component-choices packaging
+examples/checkout/incoming.dx component-choices packaging
+examples/checkout/lib.dx component-choices packaging
+examples/checkout/report.dx component-choices packaging
+examples/checkout/wit-type.dx component-choices packaging
+examples/checkout/wit/lib.wit component-choices packaging
+examples/csv-columns.dx formats packaging
+examples/csv-json.dx csv-json packaging
+examples/distance/adapter.dx component-records packaging
+examples/distance/incoming.dx component-records packaging
+examples/distance/lib.dx component-records packaging
+examples/distance/logic.dx component-records packaging
+examples/distance/wit-type.dx component-records packaging
+examples/dusk/adapter.dx dusk frame-page packaging
+examples/dusk/brake.dx dusk frame-page packaging
+examples/dusk/bridge.dx dusk frame-page packaging
+examples/dusk/ferry.dx dusk frame-page packaging
+examples/dusk/harbor.dx dusk frame-page packaging
+examples/dusk/lib.dx dusk frame-page packaging
+examples/dusk/play.md packaging
+examples/dusk/record.dx dusk packaging
+examples/dusk/replay.dx dusk frame-page packaging
+examples/dusk/scene.dx frame-page packaging
+examples/dusk/wasm.dx dusk frame-page packaging
+examples/dusk/waterfront.dx dusk frame-page packaging
+examples/dusk/wit/lib.wit dusk packaging
+examples/extension-host.c extension packaging
+examples/extension.dx extension packaging
+examples/extension.test.dx extension packaging
+examples/http-server.dx packaging
+examples/http-server.test.dx packaging
+examples/http.dx http packaging
+examples/json-csv.dx formats csv-json locate size packaging
+examples/json-patch.dx formats packaging
+examples/jsonrpc.dx selector-rpc formats packaging
+examples/limits/adapter.dx component-contract packaging
+examples/limits/lib.dx component-contract packaging
+examples/limits/other.wat component-contract packaging
+examples/limits/span.dx component-contract packaging
+examples/limits/wasm.dx component-contract packaging
+examples/limits/wit/lib.wit component-contract packaging
+examples/limits/wit/viewer.wit component-contract packaging
+examples/market/adapter.dx component-sharing packaging
+examples/market/lib.dx component-sharing packaging
+examples/market/price.dx component-sharing packaging
+examples/market/wasm.dx component-sharing packaging
+examples/market/wit-type.dx component-sharing packaging
+examples/market/wit/lib.wit component-sharing packaging
+examples/navigation/lib.dx dusk frame-page packaging
+examples/navigation/pilot.dx dusk frame-page packaging
+examples/navigation/pilot.test.dx dusk packaging
+examples/navigation/voyage.dx dusk frame-page packaging
+examples/navigation/voyage.test.dx dusk packaging
+examples/offers/choose.dx component-sharing packaging
+examples/offers/lib.dx component-sharing packaging
+examples/offers/wit/lib.wit component-sharing packaging
+examples/request.dx packaging
+examples/rust-market/Cargo.lock component-sharing packaging
+examples/rust-market/Cargo.toml component-sharing packaging
+examples/rust-market/src/lib.rs component-sharing packaging
+examples/rust-shapes/Cargo.lock component-records packaging
+examples/rust-shapes/Cargo.toml component-records packaging
+examples/rust-shapes/src/lib.rs component-records packaging
+examples/serve.dx packaging
+examples/shapes/lib.dx component-records packaging
+examples/shapes/other.wat component-records packaging
+examples/shapes/src/server/adapter.dx component-records packaging
+examples/shapes/src/server/wasm.dx component-records packaging
+examples/shapes/src/server/wit-type.dx component-records packaging
+examples/shapes/wit/client.wit component-records packaging
+examples/shapes/wit/lib.wit component-records packaging
+examples/shared/change-client.dx packaging
+examples/shared/change-command.dx packaging
+examples/shared/change-feed.dx packaging
+examples/shared/csv-input.dx formats csv-json packaging
+examples/shared/http-client.dx packaging
+examples/shared/http-route.dx http packaging
+examples/shared/input.dx formats csv-json locate size packaging
+examples/shared/json-http.dx http packaging
+examples/shared/json-input.dx formats csv-json locate size packaging
+examples/shared/rpc.dx selector-rpc http formats packaging
+examples/shipping/adapter.dx component-choices packaging
+examples/shipping/lib.dx component-choices packaging
+examples/shipping/native/provider.c component-choices packaging
+examples/shipping/other.wat component-choices packaging
+examples/shipping/wasm.dx component-choices packaging
+examples/shipping/wit-type.dx component-choices packaging
+examples/shipping/wit/lib.wit component-choices packaging
+examples/viewer/adapter.dx component-contract packaging
+examples/viewer/incoming.dx component-contract packaging
+examples/viewer/lib.dx component-contract packaging
+examples/viewer/logic.dx component-contract packaging
+examples/viewer/overlap.dx component-contract packaging
 host/README.md provider
-host/gpu/rectangle.wgsl frame-page
+host/gpu/rectangle.wgsl frame-page packaging
 host/gpu/web/asset.dx frame-page packaging
 host/gpu/web/dusk.dx frame-page packaging
 host/gpu/web/dusk.html frame-page packaging
 host/gpu/web/frame.mjs frame-page packaging
 host/gpu/web/frame.test.mjs frame-page
-host/gpu/web/page.dx frame-page
-host/gpu/web/view.html frame-page
+host/gpu/web/page.dx frame-page packaging
+host/gpu/web/view.html frame-page packaging
 host/gpu/web/voyage.mjs frame-page packaging
 host/solver/provider.json provider
 host/viewport-browser.json component-imports provider
 host/viewport-native.json provider
+plugins/dx-language/plugin.json guide-examples
+plugins/dx-language/skills/dx/SKILL.md guide-examples
+releases/v0.15.0.md packed-view
+releases/v0.5.0.md lint
 support/check-docs.dx documentation
 support/check-flow.dx lint
 support/check-links.dx documentation
@@ -242,17 +155,14 @@ support/vendor/documentation/link.dx documentation vendor
 support/vendor/documentation/navigation.dx documentation vendor
 support/vendor/frame/batch.dx dusk frame-page packaging vendor
 support/vendor/frame/batch.test.dx packaging vendor
+support/vendor/frame/calibration.dx packaging vendor
+support/vendor/frame/calibration.test.dx packaging vendor
 support/vendor/frame/canvas.dx dusk frame-page packaging vendor
 support/vendor/frame/canvas.test.dx packaging vendor
 support/vendor/frame/lib.dx dusk frame-page packaging vendor
 support/vendor/frame/rectangle.dx dusk frame-page packaging vendor
 support/vendor/frame/rectangle.test.dx packaging vendor
-support/vendor/stream/chunk.dx line-count web-echo web-fetch vendor
-support/vendor/stream/lib.dx line-count web-echo web-fetch vendor
-plugins/dx-language/plugin.json guide-examples
-plugins/dx-language/skills/dx/SKILL.md guide-examples
-releases/v0.5.0.md lint
-releases/v0.15.0.md packed-view
+support/vendor/frame/wit/lib.wit dusk packaging vendor
 tests/calendar-zone.dx calendar
 tests/clock-check.dx clock
 tests/clock-imports.dx clock
@@ -264,7 +174,7 @@ tests/commands/edit-fixture.sh fix select-calls select-output select-patch selec
 tests/commands/git-fixture.sh git-graph git-libraries git-transfer git-update manifest-review vendor
 tests/commands/project-fixture.sh callback-order callback-results callback-fields callback-parameters reference-widening library-effects expression-depth constructor-depth derived-traits packed-view fix select-calls select-output select-patch select-source select-tree select-typed
 tests/commands/query-fixture.sh checkout-build checkout-check checkout-session local-definitions position-queries repository-queries select-data select-directory select-resident select-session type-query type-reports
-tests/commands/replace-fixture.sh list-law select-typed codec search-reuse
+tests/commands/replace-fixture.sh list-law select-typed search-reuse
 tests/commands/saved-listing.sh test-buffer test-filter
 tests/commands/select-fixture.sh select-data select-resident
 tests/commands/tool-checkout.sh cold-tools search-reuse checkout-stdin checkout-suite checkout-batch checkout-markdown checkout-workspace checkout-session checkout-check checkout-build
@@ -273,6 +183,14 @@ tests/comment.test.dx guide-examples
 tests/component-string.c component-string
 tests/dx-test.mjs dx-test
 tests/fixtures/bound-method.dx packed-view
+tests/fixtures/cli/csv-row.dx formats
+tests/fixtures/cli/json-total.dx formats
+tests/fixtures/cli/list-directory.dx directory
+tests/fixtures/cli/number-lines.dx lines
+tests/fixtures/cli/read-integers.dx lines
+tests/fixtures/cli/repeat.dx integer-options decimal-options
+tests/fixtures/cli/time.dx clock
+tests/fixtures/cli/zone.dx calendar
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values
@@ -282,6 +200,22 @@ tests/fixtures/compile-values/oversized.dx compile-values
 tests/fixtures/compile-values/values.dx compile-values compile-session
 tests/fixtures/compile-workspace/exchange.dx compile-workspace
 tests/fixtures/compile-workspace/units.wast compile-workspace
+tests/fixtures/component/label/label.dx component-string
+tests/fixtures/component/label/lib.dx component-string
+tests/fixtures/component/motion/lib.dx component motion provider
+tests/fixtures/component/motion/motion.dx component motion provider
+tests/fixtures/component/viewport/build-metrics.sh provider
+tests/fixtures/component/viewport/host/compact/build.json provider
+tests/fixtures/component/viewport/host/compact/metrics.dx provider
+tests/fixtures/component/viewport/host/compact/provider.json provider
+tests/fixtures/component/viewport/host/wide/build.json provider
+tests/fixtures/component/viewport/host/wide/metrics.dx provider
+tests/fixtures/component/viewport/host/wide/provider.json provider
+tests/fixtures/component/viewport/lib.dx component component-imports provider
+tests/fixtures/component/viewport/widget.dx component component-imports provider
+tests/fixtures/component/viewport/wit/metrics.wit component component-imports provider
+tests/fixtures/component/viewport/wit/provider.wit component component-imports provider
+tests/fixtures/component/viewport/wit/widget.wit component component-imports provider
 tests/fixtures/default.dx derived-traits
 tests/fixtures/directory-entries.dx directory-entries
 tests/fixtures/environment/empty.wast environment
@@ -314,13 +248,38 @@ tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/position-queries.dx position-queries
 tests/fixtures/provider-chain.dx provider
 tests/fixtures/query-file.dx position-queries select-calls select-data select-directory select-output select-patch select-resident select-session select-tree selector-rpc type-query type-reports
+tests/fixtures/range-errors.json range-values span-corpus
+tests/fixtures/reachability/check.dx command-references
+tests/fixtures/reachability/host.wast command-references
+tests/fixtures/reachability/metadata.dx command-references
+tests/fixtures/reachability/numbers.dx command-references
+tests/fixtures/reachability/numbers.json command-references
+tests/fixtures/reachability/output.dx command-references
+tests/fixtures/reachability/procedure.dx command-references
+tests/fixtures/reachability/procedure.wast command-references
+tests/fixtures/reachability/reader.dx command-references
+tests/fixtures/reachability/unused.json command-references
 tests/fixtures/record-exchange/scale.dx component-records
 tests/fixtures/recover-format.wat recover-format
+tests/fixtures/remapped/capture.dx remapped-references
+tests/fixtures/remapped/capture.wast remapped-references
+tests/fixtures/remapped/check.dx remapped-references
+tests/fixtures/remapped/check.wast remapped-references
+tests/fixtures/remapped/cycles.dx remapped-references
+tests/fixtures/remapped/cycles.wast remapped-references
+tests/fixtures/remapped/globals.dx remapped-references
+tests/fixtures/remapped/globals.wast remapped-references
+tests/fixtures/remapped/host.wast remapped-references
+tests/fixtures/remapped/imports.dx remapped-references
+tests/fixtures/remapped/local.dx remapped-references
+tests/fixtures/remapped/model.dx remapped-references
+tests/fixtures/repository-queries.dx repository-queries
 tests/fixtures/rpc-edit.dx selector-rpc
 tests/fixtures/rpc-exchange.dx selector-rpc
 tests/fixtures/rpc-patch.dx selector-rpc
 tests/fixtures/rpc-query.dx selector-rpc
 tests/fixtures/rpc-replace.dx selector-rpc
+tests/fixtures/script-depth.dx expression-depth constructor-depth
 tests/fixtures/select-bounded.dx select-typed
 tests/fixtures/select-call.dx select-calls
 tests/fixtures/select-data.dx select-data
@@ -335,33 +294,6 @@ tests/fixtures/select-tree.dx select-tree
 tests/fixtures/select-view.dx select-session
 tests/fixtures/selector-child.dx select-session
 tests/fixtures/selector-reply.dx select-data select-resident
-tests/fixtures/type-query.dx type-query
-tests/fixtures/type-reports.dx type-reports
-tests/fixtures/range-errors.json range-values span-corpus
-tests/fixtures/reachability/check.dx command-references
-tests/fixtures/reachability/host.wast command-references
-tests/fixtures/reachability/metadata.dx command-references
-tests/fixtures/reachability/numbers.dx command-references
-tests/fixtures/reachability/numbers.json command-references
-tests/fixtures/reachability/output.dx command-references
-tests/fixtures/reachability/procedure.dx command-references
-tests/fixtures/reachability/procedure.wast command-references
-tests/fixtures/reachability/reader.dx command-references
-tests/fixtures/reachability/unused.json command-references
-tests/fixtures/remapped/capture.dx remapped-references
-tests/fixtures/remapped/capture.wast remapped-references
-tests/fixtures/remapped/check.dx remapped-references
-tests/fixtures/remapped/check.wast remapped-references
-tests/fixtures/remapped/cycles.dx remapped-references
-tests/fixtures/remapped/cycles.wast remapped-references
-tests/fixtures/remapped/globals.dx remapped-references
-tests/fixtures/remapped/globals.wast remapped-references
-tests/fixtures/remapped/host.wast remapped-references
-tests/fixtures/remapped/imports.dx remapped-references
-tests/fixtures/remapped/local.dx remapped-references
-tests/fixtures/remapped/model.dx remapped-references
-tests/fixtures/repository-queries.dx repository-queries
-tests/fixtures/script-depth.dx expression-depth constructor-depth
 tests/fixtures/snapshot/bindings.dx snapshots
 tests/fixtures/snapshot/calls.dx snapshots
 tests/fixtures/snapshot/lib.dx snapshots
@@ -386,29 +318,30 @@ tests/fixtures/span/client.dx span-pages span-corpus select-spans
 tests/fixtures/span/corpus.dx span-corpus
 tests/fixtures/span/example.dx select-calls select-spans
 tests/fixtures/span/host.dx span-pages span-corpus select-spans
-tests/fixtures/span/selection.dx select-spans
 tests/fixtures/span/range.dx span-pages
+tests/fixtures/span/selection.dx select-spans
 tests/fixtures/span/session.dx span-pages
 tests/fixtures/started-call/bridge.dx component
 tests/fixtures/started-call/catalog.dx component
 tests/fixtures/started-call/provider.dx component
 tests/fixtures/test-session.dx test-session
+tests/fixtures/type-query.dx type-query
+tests/fixtures/type-reports.dx type-reports
 tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
-tests/median.dx median
 tests/release-loop.sh checkout-portable lint packed-view
 tests/select.mjs select
-tests/step-inference.test.dx local-inference
 tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json extension formats http libraries local-definitions packed-view paste position-queries repository-queries search select-data select-directory select-resident select-session type-query type-reports
+tests/step-inference.test.dx local-inference
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
 tools/example.sh offline-help packaging extension component-contract component-records component-choices
 tools/examples.txt offline-help packaging extension component-contract component-records component-choices
+tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
-tools/migrate-exports.dx packed-view
 tools/release-example.dx checkout-portable component-contract lint packed-view
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
@@ -444,13 +377,5 @@ verify/text-prefix.dx list-law
 verify/text-size.dx text-pool
 verify/utf16-law.dx utf16-law
 verify/utf16.test.dx utf16-law
-support/wit/frame/0.1.0/scene.wit packaging
-support/wit/label/0.1.0/label.wit component-string
-support/wit/motion/0.1.0/simulation.wit component motion provider
-support/wit/wasi/0.2.6/cli/cli.wit line-count web-fetch component-guide
-support/wit/wasi/0.2.6/filesystem/filesystem.wit line-count
-support/wit/wasi/0.2.6/http/http.wit web-echo web-fetch
-support/wit/wasi/0.2.6/io/io.wit line-count web-echo web-fetch component-guide
-support/wit/wasi/0.3.0/cli/cli.wit line-count web-fetch directory
-support/wit/wasi/0.3.0/filesystem/filesystem.wit line-count directory
-support/wit/wasi/0.3.0/http/http.wit web-echo web-fetch
+wit/label/0.1.0/label.wit component-string
+wit/motion/0.1.0/simulation.wit component motion provider

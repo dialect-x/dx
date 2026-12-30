@@ -190,10 +190,10 @@ The compiler and the native host for granted scripts have separate settings.
 Wasmtime caches compiled code separately for each initial heap size, so warm each launcher before comparing repeated runs.
 
 Run `bench/warm-run.sh --compiler FILE.wasm --runs-only --streams 9` in each checkout to check small commands and streaming workloads.
-For a script that retains 15,000 inputs, run the following in Bash with the same `DX_COMPILER` on each revision.
+To retain 15,000 inputs, run the following in Bash from [dialect-x/app](https://github.com/dialect-x/app) with the same `DX_COMPILER` on each revision.
 Use separate caches, alternate launcher order between trials and compare elapsed time and peak resident memory after warmup.
 
 ```bash
 set -o pipefail
-time seq 0 29999 | ./dx run support/app/median.dx 15000 | cmp - <(seq 7499 22499)
+time seq 0 29999 | dx run app/median.dx 15000 | cmp - <(seq 7499 22499)
 ```

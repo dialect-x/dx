@@ -102,7 +102,7 @@ async function verify() {
     hostChecks.add(manifest)
     for (const line of readFileSync(manifest, 'utf8').split('\n')) {
       const [input] = line.split(' ')
-      if (input.startsWith('tests/fixtures/') || input.startsWith('support/app/')) hostChecks.add(join(repo, input))
+      if (input.startsWith('tests/fixtures/') || input.startsWith('examples/')) hostChecks.add(join(repo, input))
     }
     hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
     // The Wasm runner and the V8 boundary checks share templates and case tables.
@@ -116,8 +116,6 @@ async function verify() {
   for (const name of readdirSync(fixtures, {recursive: true})) {
     if (/\.(csv|json)$/.test(name)) hostChecks.add(join(fixtures, name))
   }
-  hostChecks.add(join(repo, 'support/app/supervise.mjs'))
-  hostChecks.add(join(repo, 'tests/supervise.mjs'))
   mkdirSync(bin)
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
@@ -129,7 +127,7 @@ async function verify() {
     'releases/v0.15.0.md',
   ]
   if (includeNative) files.push('Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'releases/v0.5.0.md')
-  for (const path of [...files, 'tools', 'compiler', 'std', 'support', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {
+  for (const path of [...files, 'tools', 'compiler', 'std', 'support', 'examples', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {
     const options = {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
@@ -141,7 +139,7 @@ async function verify() {
         (includeNative && ['tests', 'verify'].includes(path) && file.endsWith('.wast')) ||
         (includeNative && path === 'tests' && file.endsWith('.wat')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
-        (includeNative && ['tools', 'support', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
+        (includeNative && ['tools', 'examples', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     }
     const source = join(repo, path)
@@ -150,9 +148,11 @@ async function verify() {
     else cpSync(source, target, options)
   }
   // A missing library manifest can silently turn a package test into a loose file test.
-  const packages = readdirSync(join(repo, 'support'), {recursive: true})
-  for (const name of packages.filter(name => basename(name) === 'lib.dx' || name.endsWith('.test.dx'))) {
-    assert.ok(existsSync(join(cwd, 'support', name)), 'Missing bootstrap input support/' + name)
+  for (const root of ['support', 'examples', 'tests/fixtures/component']) {
+    const packages = readdirSync(join(repo, root), {recursive: true})
+    for (const name of packages.filter(name => basename(name) === 'lib.dx' || name.endsWith('.test.dx'))) {
+      assert.ok(existsSync(join(cwd, root, name)), 'Missing bootstrap input ' + join(root, name))
+    }
   }
   symlinkSync(process.execPath, join(bin, 'node'))
   function linkTool(tool, directory = bin) {
@@ -230,8 +230,10 @@ async function verify() {
   console.log('Compiler reproduced byte for byte')
   install(compiler)
   // Build from the clean tree before the test runner can populate any caches.
-  const examples = readdirSync(join(cwd, 'support/app'))
-    .filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx')).sort()
+  const examples = ['examples', 'tests/fixtures/cli'].flatMap(root =>
+    readdirSync(join(cwd, root)).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
+      .map(name => join(root, name))).sort()
+  assert.equal(new Set(examples.map(file => basename(file))).size, examples.length, 'Duplicate example output name')
   const directory = join(work, 'examples')
   mkdirSync(directory)
   const adapter = join(work, 'adapter.wasm')
@@ -241,19 +243,19 @@ async function verify() {
     const [code, signal] = await once(child, 'close')
     assert.equal(code, 0, `Building ${name} failed with ${signal ?? code}`)
   }
-  async function buildExample(name) {
+  async function buildExample(input) {
+    const name = basename(input)
     const base = name.slice(0, -3)
     const output = join(directory, base + '.wasm')
     const flags = name === 'hello.dx' ? ['--source-map'] : moduleExamples.has(base) ? ['--module'] : []
-    await build(name, './dx', 'build', ...flags, join('support/app', name), '-o', output)
-    if (name === 'supervise.dx') run('node', 'tests/supervise.mjs', output)
+    await build(name, './dx', 'build', ...flags, input, '-o', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
       assert.equal(greeting, 'bootstrap\n')
     }
   }
-  assert.ok(examples.includes('hello.dx'))
-  const warm = [() => buildExample('hello.dx')]
+  assert.ok(examples.includes('examples/hello.dx'))
+  const warm = [() => buildExample('examples/hello.dx')]
   if (!direct) warm.push(async () => {
     const since = performance.now()
     const child = spawn('bash', ['tools/bootstrap.sh', '--module', standaloneSeed, compiler], {...shell, stdio: 'inherit'})
@@ -263,7 +265,7 @@ async function verify() {
   })
   await runPool(warm, jobs, task => task())
   // Drain all readers before the failure test edits compiler/adapter.dx.
-  const pending = examples.filter(name => name !== 'hello.dx').map(name => () => buildExample(name))
+  const pending = examples.filter(input => input !== 'examples/hello.dx').map(input => () => buildExample(input))
   pending.unshift(() => build('launcher adapter', './dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter))
   if (direct) pending.unshift(async () => {
     const single = spawn('bash', ['tests/bootstrap-command.sh', compiler, standaloneSeed, join(verified, 'bootstrap.wasm')], {...shell, stdio: 'inherit'})
@@ -311,17 +313,10 @@ async function verify() {
   console.log(`Example and adapter builds with ${workers} ${workers === 1 ? 'worker' : 'workers'} ${elapsed}s`)
   run('node', 'tests/application.mjs', compiler, directory)
   console.log(`Built ${examples.length} examples`)
-  const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
-    cwd: join(cwd, 'support/app/outline'), env, encoding: 'utf8',
-    input: '(fn hidden [] i32/T 0)\n(export/fn size [] i32/T 1)',
-  })
-  assert.equal(outline, '2\tsize\n')
-  for (const [ticks, checksum] of [[0, -1575238379], [256, 1696810863], [256, 1696810863]]) {
-    const replay = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'replay', '--ticks', String(ticks)], {
-      cwd: join(cwd, 'support/app/replay'), env, encoding: 'utf8',
-    })
-    assert.equal(replay, `(replay (ticks "${ticks}") (checksum "${checksum}"))\n`)
-  }
+  // Exercise sibling imports without adding wasm-tools to the portable path.
+  const ferry = join(work, 'ferry.wasm')
+  run('./dx', 'build', '--workspace', '.', '--module', 'examples/dusk/ferry.dx', '-o', ferry)
+  assert.ok(WebAssembly.validate(readFileSync(ferry)), 'Invalid ferry module')
   assert.ok(readFileSync(standaloneSeed).equals(readFileSync(adapter)), 'Bootstrap and launcher modules differ')
   const fromMemory = join(work, 'from-memory.wasm')
   const isolated = {cwd, env: {PATH: ''}, stdio: 'inherit'}
@@ -348,16 +343,15 @@ async function verify() {
   const memoryCommand = join(work, 'memory.wasm')
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
   const reference = join(work, 'hello.wasm')
-  run('./dx', 'build', 'support/app/hello.dx', '-o', reference)
+  run('./dx', 'build', 'examples/hello.dx', '-o', reference)
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
   // Schedule the long suites first once the source mutation and compiler comparisons are complete.
   const checks = [
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
-    ['dusk', './dx', 'test', '--workspace', '.', 'support/app/dusk/harbor.dx'],
-    ['chart', './dx', 'test', '--workspace', '.', 'support/app/chart/sample.dx', 'support/app/chart/plot.dx', 'support/app/chart/view.dx'],
-    ['documentation', './dx', 'test', '--markdown', 'README.md', guides, 'support/app/in-range.dx', 'support/app/supervise.dx', 'std/comment.dx'],
+    ['dusk', './dx', 'test', '--workspace', '.', 'examples/dusk/harbor.dx'],
+    ['documentation', './dx', 'test', '--markdown', 'README.md', guides, 'tests/fixtures/cli/in-range.dx', 'std/comment.dx'],
     ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],

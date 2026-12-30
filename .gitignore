@@ -1,7 +1,7 @@
 /_build/
 /target/
-/support/app/rust-market/target/
-/support/app/rust-shapes/target/
+/examples/rust-market/target/
+/examples/rust-shapes/target/
 /lib/dx.wasm
 /lib/adapter.wasm
 /lib/bootstrap.wasm

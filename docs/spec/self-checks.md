@@ -109,11 +109,11 @@ Compare the duration of this step with time spent waiting for a runner.
 The [clock checks](../../tests/commands/clock.sh) run a timed command with and without its grant and verify the source location of a trap after a clock read.
 The [streaming checks](../../tests/stdio-session.sh) read replies while the input pipe is open and reject trailing output.
 The [runner check](../../tests/script-runner.sh) requires a malformed script to fail even when its cleanup succeeds.
-Run `./dx deps --json --wit support/app/viewport` from a clean checkout under Apple's Bash.
+Run `./dx deps --json --wit tests/fixtures/component/viewport` from a clean checkout under Apple's Bash.
 Without the Linux tool cache, the checkout builds the [manifest reader](../../compiler/dependency-report.dx), [component input reader](../../tools/component-input.dx) and [WIT reporter](../../tools/component-report.dx) in private directories.
 The [component checks](../../tests/commands/component.sh) compare both transitive WIT and component target reports with a restricted tool path.
 The [checkout check](../../tests/checkout-portable.sh) blocks Node and compares a component target report from the automatically rebuilt compiler with one from an explicit compiler.
-The Apple Silicon job also [builds a component and checks retained imports](../../tests/commands/component-boolean.sh) and [runs both WASI line counters](../../tests/commands/line-count.sh).
+The Apple Silicon job also [builds a component and checks retained imports](../../tests/commands/component-boolean.sh) and [runs the WASI tutorial](../../tests/commands/component-guide.sh).
 The Linux amd64 bootstrap jobs run in parallel on the same downloaded candidate.
 The Wasm job reproduces the compiler byte for byte and runs the standalone checks.
 It keeps the verified command and adapter to run every [shared module fixture](../../tests/wasm-groups.txt) through the adapter.

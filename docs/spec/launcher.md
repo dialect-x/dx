@@ -433,10 +433,10 @@ Its median repeats stayed within one millisecond of the previous build for all t
 
 The [example inventory](../../tools/examples.txt) lists a name, a kind and source paths on each line.
 A `command` row starts with `NAME.dx` and a `project` row can include a host in another language.
-Both kinds take paths relative to `support/app/`.
-A `workspace` row lists checkout paths under `support/app/`, `support/vendor/`, `support/wit/` and `host/`.
-The installer retains those paths.
-Copying a workspace drops the `support/` prefix so an application can use its original relative dependencies.
+Both kinds take paths relative to `examples/`.
+A `workspace` row lists checkout paths under `examples/`, `support/vendor/` and `host/`.
+Both installation and workspace copies preserve those paths so relative dependencies resolve in either location.
+Use `dx example frame player` to copy just the [browser host](../../host/README.md#offline-scene-player) or `dx example dusk harbor` for the [game](../../examples/dusk/play.md) and its dependencies.
 [`dx example --list`](../guide/installation.md#copy-an-example-to-edit) prints every name.
 `dx example NAME DIR` checks the selected files and copies them into a new directory.
 The launcher rejects existing destinations, linked inputs and paths outside the permitted directories.
@@ -445,7 +445,7 @@ The [archive builder](../../tools/distribute.sh) uses the same file list.
 The [published commands](../guide/installation.md#run-an-installed-example) share the loose script path.
 `dx run --list-examples` lists just the commands.
 Neither listing nor copying needs a compiler.
-For `run` and `build`, `--example NAME` selects the corresponding `support/app/NAME.dx` relative to the resolved launcher.
+For `run` and `build`, `--example NAME` selects the corresponding `examples/NAME.dx` relative to the resolved launcher.
 Only an exact inventory name is accepted and `--workspace` is unavailable for this form.
 The command uses the ordinary runtime grants and the caller’s working directory.
 A build requires `-o OUTPUT` to avoid writing beside the packaged source by default.

@@ -16,7 +16,7 @@ The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.cla
 The [file tests](../../tests/wasm/scoped-file/reader.dx) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 
 [Open file line iterators](../../.claude/skills/dx/references/commands/streams.md) borrow the file and check the handle on each read.
-The [paste command](../../support/app/paste.dx) uses `iter/try-zip-longest` to pair these lines and stops on the first error without waiting for the right stream when the left fails.
+The [paste command](../../tests/fixtures/cli/paste.dx) uses `iter/try-zip-longest` to pair these lines and stops on the first error without waiting for the right stream when the left fails.
 Run `tests/commands.sh --native paste lines` for [pipe and file checks](../../tests/commands/paste.sh) including [handle lifetime](../../tests/fixtures/file-lines.dx).
 
 When reading a whole file or standard input, the [command library](../../std/cli.dx) tests groups of 32 bytes with four 64-bit loads.
@@ -69,7 +69,7 @@ The [exchange checks](../../tests/wasm/utf8/exchange.dx) pass every Unicode scal
 A malformed prefix fails immediately even when it is shorter than the indicated sequence length.
 
 [Base64](../../.claude/skills/dx/references/standard-library/encoding.md) supports canonical padded encoding and strict decoding in one call or incrementally.
-The [command](../../support/app/base64.dx) encodes stdin without a newline.
+The [command](https://github.com/dialect-x/app/blob/main/app/base64.dx) encodes stdin without a newline.
 Use `-d` for all-or-nothing decoding or `-d --stream` to emit complete groups before the input ends.
 Base64 errors carry an absolute UTF-16 offset of type `i64/T`.
 Use `finish-encode` and `finish-decode` for the two stream directions.
@@ -88,7 +88,7 @@ One import alias covers the type, built-in operations and library functions.
 ## Command streams
 
 The [CLI library](../../std/cli.dx) lends a `Writer` for standard output through `cli/stdout`.
-The [copy command](../../support/app/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
+The [copy command](../../tests/fixtures/cli/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
 The [writer tests](../../tests/wasm/scoped-file/writer.dx) exercise partial writes, invalid counts and reuse after a failed write.
 
 The [CLI byte reader](../../std/cli.dx) combines short reads in a scratch page before copying complete pages into the result.

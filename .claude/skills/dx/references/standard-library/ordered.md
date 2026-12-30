@@ -43,7 +43,7 @@ Lookup, updates, rank, zero-based selection and half-open range counts take loga
 `bag/entries` lists item and count pairs.
 Both return fresh arrays in ascending order.
 `rb-tree/is-valid` checks the ordering, balancing and cached sizes in one traversal.
-See the [sliding window example](../../../../../support/app/median.dx) for a queue and bag updated together.
+See the [sliding window example](https://github.com/dialect-x/app/blob/main/app/median.dx) for a queue and bag updated together.
 
 ## Sorted array snapshots
 

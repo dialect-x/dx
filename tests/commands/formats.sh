@@ -4,11 +4,11 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 source "$repo/tests/stdio-session.sh"
 cd "$work"
-"$repo/dx" run "$repo/support/app/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
+"$repo/dx" run "$repo/tests/fixtures/cli/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
 printf '%s\n' '""' '"a\"b"' '"one\ntwo"' '"🙂"' | cmp - quoted
 
 printf '%s\n' ',"a,b","a""b","🙂' 'end",' > expected-csv
-"$repo/dx" run "$repo/support/app/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
+"$repo/dx" run "$repo/tests/fixtures/cli/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
 cmp expected-csv out
 # Split a multibyte scalar inside a quoted field at the 4096-byte read boundary.
 printf '%4092s,"🙂\r\n""ok"""\r\nx,\nmissing' '' > csv-input
@@ -87,7 +87,7 @@ check_csv_columns() {
   printf '["head"]\n' | cmp - out
   printf 'record 2, field 3: invalid UTF-8 at byte 8191\n' | cmp - err
 }
-csv_script="$repo/support/app/csv-columns.dx"
+csv_script="$repo/examples/csv-columns.dx"
 check_csv_columns "$repo/dx" run "$csv_script"
 "$repo/dx" build "$csv_script" -o csv-columns.wasm
 check_csv_columns wasmtime run -W gc=y,function-references=y,tail-call=y csv-columns.wasm
@@ -134,19 +134,6 @@ if [[ ${1-} == --native ]]; then
   check_saved_columns "$repo/dx" run --write-dir csv-files "$csv_script"
 fi
 
-check_format_modes() {
-  local status=0
-  "$@" --help > help
-  "$@" --write --check --help | cmp - help
-  "$@" --check --write --progress missing > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]] || exit 1
-  printf "%s\n" 'format-json: --check and --write cannot be combined' "Try 'format-json --help' for usage." | cmp - err
-}
-format_script="$repo/support/app/format-json.dx"
-check_format_modes "$repo/dx" run "$format_script"
-"$repo/dx" build "$format_script" -o format-json.wasm
-check_format_modes wasmtime run format-json.wasm
-
 cat > rpc-input <<'RPC'
 {"jsonrpc":"2.0","method":"echo"}
 [{"jsonrpc":"2.0","method":"echo","id":9007199254740993,"params":{"word":"🙂"}},{"jsonrpc":"2.0","method":"missing"}]
@@ -160,83 +147,11 @@ cat > rpc-expected <<'RPC'
 {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}
 {"jsonrpc":"2.0","id":"ok","result":[]}
 RPC
-"$repo/dx" run "$repo/support/app/jsonrpc.dx" < rpc-input > out
+"$repo/dx" run "$repo/examples/jsonrpc.dx" < rpc-input > out
 cmp rpc-expected out
-"$repo/dx" build "$repo/support/app/jsonrpc.dx" -o rpc.wasm
+"$repo/dx" build "$repo/examples/jsonrpc.dx" -o rpc.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y rpc.wasm < rpc-input > out
 cmp rpc-expected out
-
-check_json_field() {
-  local status=0
-  "$@" -h > out
-  "$@" --help | cmp - out
-  grep -Fq 'Object key to select.' out
-  grep -Fq -- '--default <JSON>' out
-  "$@" --default '[' --pointer '~' --help | cmp - out
-  printf '{"-h":42}\n' | "$@" -- -h > out
-  printf '42\n' | cmp - out
-  "$@" </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]] || exit 1
-  grep -Fq 'key' err
-  "$@" k </dev/null > out
-  [[ ! -s out ]] || exit 1
-  # Split the first four-byte scalar between reads and leave the final record unterminated.
-  printf '%4088s{"k":"🙂"}\r\n{"k":42}' '' > json-input
-  "$@" k < json-input > out
-  printf '"🙂"\n42\n' | cmp - out
-  status=0
-  printf '%s\r\n%s\n%s\n%s' '{"k":null}' '{}' '{"k":1,"\u006b":2}' '{"k": [true, 9007199254740993]}' |
-    "$@" k > out
-  printf 'null\n1\n[true,9007199254740993]\n' | cmp - out
-  printf '{"k":false}\n{"🙂🍋":}\n{"k":true}' | "$@" k > out 2> err || status=$?
-  [[ $status == 1 ]] || exit 1
-  printf 'false\n' | cmp - out
-  printf 'line 2, column 7: invalid JSON\n' | cmp - err
-  printf '%s\n' '{"/a":1,"a":2}' | "$@" /a > out
-  printf '1\n' | cmp - out
-  printf '%s\n' '{"a/b":[{"~":null}]}' '{"a/b":[]}' '{"a/b":0}' '{}' '{"a/b":[{"~":9007199254740993}]}' |
-    "$@" --pointer /a~1b/0/~0 > out
-  printf 'null\n9007199254740993\n' | cmp - out
-  printf '[]\r\nfalse\nnull' | "$@" --pointer '' > out
-  printf '[]\nfalse\nnull\n' | cmp - out
-  status=0
-  "$@" --pointer '/🍋/~2' </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]] || exit 1
-  printf "%s\n" 'json-field: invalid JSON Pointer at UTF-16 offset 4' "Try 'json-field --help' for usage." | cmp - err
-  status=0
-  printf 'not JSON\n' | "$@" --default '["🙂",]' k > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]] || exit 1
-  printf "%s\n" 'json-field: invalid --default JSON at UTF-16 offset 6' "Try 'json-field --help' for usage." | cmp - err
-  printf '%s\n' '{}' '{"k":null}' '{"k":false}' '{"k":0}' '{"k":""}' |
-    "$@" --default $'{\n "id": 9007199254740993\n}' k > out
-  printf '%s\n' '{"id":9007199254740993}' null false 0 '""' | cmp - out
-  printf '%s\n' '{"a":[null]}' '{"a":[]}' '{"a":true}' '{}' |
-    "$@" --pointer /a/0 --default='"missing"' > out
-  printf '%s\n' null '"missing"' '"missing"' '"missing"' | cmp - out
-  status=0
-  printf '{}\n{\n' | "$@" --default null k > out 2> err || status=$?
-  [[ $status == 1 ]] || exit 1
-  printf 'null\n' | cmp - out
-  printf 'line 2, column 2: invalid JSON\n' | cmp - err
-  local fallback
-  for fallback in '' --default=null; do
-    status=0
-    printf '%s\n' '{"a":{"k":1}}' '{"a":{"k":2,"\u006b":3}}' '{"a":{"k":4}}' |
-      "$@" --pointer /a/k ${fallback:+"$fallback"} > out 2> err || status=$?
-    [[ $status == 1 ]] || exit 1
-    printf '1\n' | cmp - out
-    printf 'line 2: duplicate field at token 2\n' | cmp - err
-    status=0
-    printf '%s\n' '{"00":"ok"}' '[false]' | "$@" --pointer /00 ${fallback:+"$fallback"} > out 2> err || status=$?
-    [[ $status == 1 ]] || exit 1
-    printf '"ok"\n' | cmp - out
-    printf 'line 2: invalid array index at token 1\n' | cmp - err
-  done
-}
-json_script="$repo/support/app/json-field.dx"
-check_json_field "$repo/dx" run "$json_script"
-"$repo/dx" build "$json_script" -o json-field.wasm
-check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-field.wasm
 
 check_csv_pointers() {
   local status=0
@@ -347,7 +262,7 @@ check_json_csv() {
   printf 'x\nfalse\n' | cmp - out
   printf 'line 2: invalid UTF-8 at byte 12\n' | cmp - err
 }
-projection="$repo/support/app/json-csv.dx"
+projection="$repo/examples/json-csv.dx"
 check_json_csv "$repo/dx" run "$projection"
 "$repo/dx" build "$projection" -o json-csv.wasm
 check_json_csv wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm
@@ -409,7 +324,7 @@ check_json_patch() {
   [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fq 'choose either --array or --lines' err
 }
-patch_script="$repo/support/app/json-patch.dx"
+patch_script="$repo/examples/json-patch.dx"
 check_json_patch "$repo/dx" run "$patch_script"
 "$repo/dx" build "$patch_script" -o json-patch.wasm
 check_json_patch wasmtime run -W gc=y,function-references=y,tail-call=y json-patch.wasm
@@ -577,7 +492,7 @@ check_json_total() {
   [[ $status == 1 && ! -s out ]] || exit 1
   printf '%s\n' 'line 1, column 51: $["payments"][0]["cents"]: expected number, got string' | cmp - err
 }
-total_script="$repo/support/app/json-total.dx"
+total_script="$repo/tests/fixtures/cli/json-total.dx"
 check_json_total "$repo/dx" run "$total_script"
 "$repo/dx" build "$total_script" -o json-total.wasm
 check_json_total wasmtime run -W gc=y,function-references=y,tail-call=y json-total.wasm
@@ -585,53 +500,6 @@ if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$total_script" --format native -o json-total
   check_json_total env -i PATH=/nonexistent ./json-total
 fi
-
-# Every 4096-byte stdin read ends at a different point in a Base64 group.
-python3 - <<'PY'
-import base64
-
-data = bytes(range(256)) * 64 + bytes(1)
-with open("raw", "xb") as raw, open("encoded", "xb") as encoded:
-    raw.write(data)
-    encoded.write(base64.b64encode(data))
-PY
-check_base64() {
-  local status=0
-  "$@" -h > out
-  grep -Fxq 'Usage: base64 [OPTIONS]' out
-  grep -Fq -- '-d, --decode' out
-  "$@" < raw > out
-  cmp encoded out
-  "$@" --decode < encoded > out
-  cmp raw out
-  "$@" -d --stream < encoded > out
-  cmp raw out
-  "$@" --stream < raw > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]] || exit 1
-  grep -Fxq 'base64: --stream requires --decode' err
-  status=0
-  printf 'Zm9vZh==' | "$@" -d > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]] || exit 1
-  printf 'nonzero Base64 padding bits at 5\n' | cmp - err
-  status=0
-  printf 'Zm9vZh==' | "$@" -d --stream > out 2> err || status=$?
-  [[ $status == 1 ]] || exit 1
-  printf 'foo' | cmp - out
-  printf 'nonzero Base64 padding bits at 5\n' | cmp - err
-  status=0
-  printf 'Zm9vZg=' | "$@" -d --stream > out 2> err || status=$?
-  [[ $status == 1 ]] || exit 1
-  printf 'foo' | cmp - out
-  printf 'incomplete Base64 at 7\n' | cmp - err
-  status=0
-  printf 'AA==\n' | "$@" -d > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]] || exit 1
-  printf 'invalid Base64 padding at 4\n' | cmp - err
-}
-base64_script="$repo/support/app/base64.dx"
-check_base64 "$repo/dx" run "$base64_script"
-"$repo/dx" build "$base64_script" -o base64.wasm
-check_base64 wasmtime run -W gc=y,function-references=y,tail-call=y base64.wasm
 
 check_wasm_features() {
   local status=0
@@ -653,28 +521,3 @@ feature_script="$repo/tools/wasm-features.dx"
 check_wasm_features "$repo/dx" run "$feature_script"
 "$repo/dx" build "$feature_script" -o features.wasm
 check_wasm_features wasmtime run -W gc=y,function-references=y,tail-call=y features.wasm
-
-check_latest() {
-  local status=0
-  "$@" --help > out
-  grep -Fxq 'Usage: latest [OPTIONS]' out
-  printf '1.0.0\r\n1.2.0+first\n1.2.0+second\n1.2.0-rc.2' | "$@" > out
-  printf '1.2.0+first\n' | cmp - out
-  printf '1.0.0+%05000d\n1.0.1-dev' 0 | "$@" > out
-  printf '1.0.1-dev\n' | cmp - out
-  printf '1.0.0\n1.0.1-rc.01\n3.0.0\n' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]] || exit 1
-  printf 'line 2: leading zero at offset 9\n' | cmp - err
-  status=0
-  "$@" </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]] || exit 1
-  printf 'latest: expected at least one version\n' | cmp - err
-  status=0
-  printf '1.0.0\n\377' | "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]] || exit 1
-  printf 'invalid UTF-8 at byte 6\n' | cmp - err
-}
-latest_script="$repo/support/app/latest.dx"
-check_latest "$repo/dx" run "$latest_script"
-"$repo/dx" build "$latest_script" -o latest.wasm
-check_latest wasmtime run -W gc=y,function-references=y,tail-call=y latest.wasm

@@ -67,7 +67,7 @@ A candidate must reproduce itself on its first rebuild.
 
 When a compiler response changes, exercise that command with the pinned release as the checkout seed in a fresh cache.
 Leave `DX_COMPILER` unset for this run and repeat with the pinned release selected explicitly.
-Check tools that build helpers directly with the seed, including `./dx deps --json --wit support/app/viewport`.
+Check tools that build helpers directly with the seed, including `./dx deps --json --wit tests/fixtures/component/viewport`.
 A clean bootstrap can pass after replacing the seed with the rebuilt compiler while the original seed still fails on a helper.
 The [launcher checks](../../../../../tests/launcher.mjs) expect incompatible fetch plans and source maps to fail before replacing files.
 
@@ -86,9 +86,11 @@ After adding packaged examples or tools, run `bash tests/release-downloads.sh DI
 Check the actual archive with `tests/release.sh DIRECTORY --native` before publishing.
 When a test reads a new fixture format, include it in the clean bootstrap copy and verify with `node tests/bootstrap.mjs FILE.wasm --candidate --native`.
 A passing checkout test alone can hide missing files.
+Run portable example builds using only the tools in the [bootstrap path](../../../../../tests/bootstrap.mjs).
+Keep commands that check WIT or build components in the native groups where `wasm-tools` is available.
 Keep routine commits untagged.
 Rehearse locally before pushing a `vX.Y.Z-rc.N` tag for the [hosted checks](../../../../../.github/workflows/compiler-release.yml).
-After both platforms and the grammar pass, push the final version tag at the verified commit.
+After all three native jobs and the grammar pass, push the final version tag at the verified commit.
 Follow the [release checklist](../../../../../docs/spec/organization.md#publishing-a-milestone) and keep the package until `tools/check-release.sh --latest VERSION DIRECTORY` verifies the public downloads.
 Run `tools/check-milestones.sh` after closing the corresponding GitHub milestone.
 
@@ -107,8 +109,8 @@ After changing the transfer interface, use the command seed to rebuild the adapt
 Keep signed offsets at 32 bits when packing UTF-16 input.
 Test an odd final page, a surrogate pair across pages and attempted writes through both the input handle and the returned text.
 Run `node tests/in-memory.mjs FILE.wasm` to verify the module without bootstrapping another generation.
-An optional second path receives a new command built from `support/app/hello.dx`.
-Compare that file with a separate `./dx build --compiler COMMAND.wasm support/app/hello.dx -o REFERENCE.wasm` using `cmp`.
+An optional second path receives a new command built from `examples/hello.dx`.
+Compare that file with a separate `./dx build --compiler COMMAND.wasm examples/hello.dx -o REFERENCE.wasm` using `cmp`.
 When replacing a wrapper with a Wasm re-export, migrate dX callers to the defining module and run `./dx test compiler/pipeline.test.dx`.
 The exported Wasm name alone does not define a dX binding.
 Use `compiler.snapshot(files)` for repeated builds from fixed sources.

@@ -125,7 +125,7 @@ It returns `None` if the subscription is absent or has no items.
 `size` counts retained subscriptions and `pending` returns the queued count for a handle or `None` if absent.
 These operations use an ordered array of queues, so publishing and receiving take time linear in the number of subscribers plus queue work.
 The caller supplies scheduling and retry policy.
-The [loopback change feed](https://github.com/dialect-x/app/blob/main/app/README.md#relay-file-changes-to-local-workers) uses `peek` to serve repeated reads after a lost reply.
+The [loopback change feed](../../../../../examples/README.md#relay-file-changes-to-local-workers) uses `peek` to serve repeated reads after a lost reply.
 The publisher gets HTTP 503 until each worker acknowledges the event or cancels its subscription.
 For full queues the feed uses `blocks-publication` to name the affected worker routes in `Change-Blocked-By`.
 A worker echoes its delivery’s `Change-Id` when canceling so a delayed retry cannot remove a replacement subscription.

@@ -11,9 +11,9 @@ Run `tests/commands.sh script-effects` to [compare effect paths and check that a
 Run `tests/commands.sh library-effects` to [check iterator imports, trait dispatch and delegated callback paths](../../tests/commands/library-effects.sh).
 Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 
-The checker follows the optional `ready` callback from `support/app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
+The checker follows the optional `ready` callback from `examples/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
 The default renderer in `argument/describe` and the conversion functions in `argument/record` have checked empty host bounds.
-Run `dx effects support/app/serve.dx main respond` to compare the host imports of the server with its request handler.
+Run `dx effects examples/serve.dx main respond` to compare the host imports of the server with its request handler.
 
 The checker follows immutable callbacks through record arguments and chains of named factories.
 It resolves `iter/scan` through `iter/map` and CLI parser constructors through `field`.
@@ -23,7 +23,7 @@ The two examples return 45 and 20 respectively.
 
 The checker follows nested immutable records through generic factories and aliases.
 The session test checks two independent trees of 40 levels with shared children.
-It also checks `support/app/read-integers.dx`, where a line cursor holds the input iterator.
+It also checks `tests/fixtures/cli/read-integers.dx`, where a line cursor holds the input iterator.
 The report resolves the pull callback and lists the same three imports as the compiled command.
 
 The [language guide](../../.claude/skills/dx/references/language/patterns.md) shows how a nested `(Use {run f})` pattern selects a callback.

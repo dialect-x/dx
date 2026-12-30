@@ -66,11 +66,11 @@ cmp portable.wasm roundtrip.wasm
 # Resolve each packaged name at the toolchain root while keeping output in this project.
 "$repo/dx" run --list-examples > examples
 printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - examples
-"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json dusk extension json-csv json-patch limits market service shapes shipping)
+"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json dusk extension frame json-csv json-patch limits market service shapes shipping)
 while IFS= read -r name; do
   "$repo/dx" build --example "$name" -o "example $name.wasm"
   "$repo/dx" example "$name" "source $name"
-  cmp "$repo/support/app/$name.dx" "source $name/$name.dx"
+  cmp "$repo/examples/$name.dx" "source $name/$name.dx"
   "$repo/dx" build "source $name/$name.dx" -o "source $name.wasm"
   cmp "example $name.wasm" "source $name.wasm"
 done < examples
@@ -81,29 +81,38 @@ done
 "$repo/dx" example dusk 'night shift'
 (
   cd 'night shift'
-  for file in app/navigation/lib.dx app/dusk/{play.md,wit/lib.wit} host/gpu/web/{asset.dx,dusk.dx,dusk.html,frame.mjs,voyage.mjs} \
-      vendor/frame/lib.dx wit/frame/0.1.0/scene.wit; do
-    if [[ $file == host/* ]]; then cmp "$repo/$file" "$file"
-    else cmp "$repo/support/$file" "$file"
-    fi
+  for file in examples/navigation/lib.dx examples/dusk/{play.md,wit/lib.wit} host/gpu/web/{asset.dx,dusk.dx,dusk.html,frame.mjs,voyage.mjs} \
+      support/vendor/frame/{lib.dx,calibration.dx,wit/lib.wit}; do
+    cmp "$repo/$file" "$file"
   done
-  [[ ! -e host/gpu/web/frame.test.mjs && ! -e app/change.dx ]] || exit 1
+  [[ ! -e host/gpu/web/frame.test.mjs && ! -e examples/change.dx ]] || exit 1
   # Registry traversal stops at a manifest, so each local library must be discoverable on its own.
-  "$repo/dx" deps --registry --affected app/navigation --print0 . |
-    cmp - <(printf '%s\0' app/dusk app/navigation)
-  "$repo/dx" deps --registry --affected vendor/frame --print0 . |
-    cmp - <(printf '%s\0' app/dusk vendor/frame)
+  "$repo/dx" deps --registry --affected examples/navigation --print0 . |
+    cmp - <(printf '%s\0' examples/dusk examples/navigation)
+  "$repo/dx" deps --registry --affected support/vendor/frame --print0 . |
+    cmp - <(printf '%s\0' examples/dusk support/vendor/frame)
   "$repo/dx" test > discovery
   grep -Fq 'both pilots reach all five lights' discovery
   grep -Fq 'an invalid extension decision never becomes thrust' discovery
-  grep -Fxq '18 passed, 0 failed, 0 file errors' discovery
-  "$repo/dx" deps --workspace . --wit --target glide --check-contract --adapters app/dusk
-  "$repo/dx" build --workspace . --module app/dusk/ferry.dx -o ferry.wasm
-  (cd app/dusk && "$repo/dx" build --workspace ../.. --target dusk -o ../../scene.wasm)
-  "$repo/dx" deps --workspace . --wit --target dusk --check-component scene.wasm app/dusk
+  grep -Fxq '20 passed, 0 failed, 0 file errors' discovery
+  "$repo/dx" deps --workspace . --wit --target glide --check-contract --adapters examples/dusk
+  "$repo/dx" build --workspace . --module examples/dusk/ferry.dx -o ferry.wasm
+  (cd examples/dusk && "$repo/dx" build --workspace ../.. --target dusk -o ../../scene.wasm)
+  "$repo/dx" deps --workspace . --wit --target dusk --check-component scene.wasm examples/dusk
 )
-"$repo/dx" build --workspace "$repo" --module "$repo/support/app/dusk/ferry.dx" -o game.wasm
+"$repo/dx" build --workspace "$repo" --module "$repo/examples/dusk/ferry.dx" -o game.wasm
 cmp 'night shift/ferry.wasm' game.wasm
+"$repo/dx" example frame 'scene player'
+(
+  cd 'scene player'
+  for file in host/gpu/rectangle.wgsl host/gpu/web/{asset.dx,frame.mjs,page.dx,view.html}; do
+    cmp "$repo/$file" "$file"
+  done
+  [[ $(find . -type f | wc -l) -eq 5 ]] || exit 1
+  "$repo/dx" build --workspace .. --module '../night shift/examples/dusk/scene.dx' -o view.wasm
+  "$repo/dx" run --read-dir host/gpu host/gpu/web/page.dx --ticks 3 --rate 1 < view.wasm > view.html
+  grep -Fq '<title>dX scene player' view.html
+)
 reject_example() {
   local status=0
   "$repo/dx" "$@" </dev/null > out 2> error || status=$?
@@ -113,6 +122,7 @@ reject_example example
 reject_example example extension
 reject_example example ../app/extension missing
 reject_example example extension missing extra
+reject_example run --example frame
 reject_example run --example dusk
 reject_example build --example dusk -o missing
 reject_example run --example extension

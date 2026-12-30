@@ -15,9 +15,9 @@ Mutable arrays accept `(:array first :rest tail)`, `(:bytes tag :rest payload)` 
 A named suffix captures a fresh shallow copy of the subject's remaining elements before the guard runs.
 Bare `:rest` and `:rest _` ignore the same suffix without allocating.
 For computed bounds, `array/slice`, `byte-array/slice` and `u16-array/slice` return an optional copy of a half-open range.
-The [hello script](../../support/app/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments.
+The [hello script](../../examples/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments.
 The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards.
-The [copy command](../../support/app/copy.dx) handles zero, one and excess arguments this way.
+The [copy command](../../tests/fixtures/cli/copy.dx) handles zero, one and excess arguments this way.
 
 [Checked type patterns](../../.claude/skills/dx/references/types/casts.md) test runtime identity before inspecting the contents of an erased reference.
 In `(:is events/Count {valid true value n})`, an invalid count remains available to later arms, as do references of other types.

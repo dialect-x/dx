@@ -8,13 +8,13 @@ The launcher compiles the small host into a temporary directory per invocation.
 A pure module with a `() -> ()` export named `_start` needs no grants.
 
 ```sh
-./dx build support/app/capability.dx -o demo.wasm
+./dx build tests/fixtures/cli/capability.dx -o demo.wasm
 ./dx inspect demo.wasm  # reports both denials and exits 1
 ./dx inspect --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
 ./dx run --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
 ```
 
-The [example](../../../../../support/app/capability.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0.
+The [example](../../../../../tests/fixtures/cli/capability.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0.
 Success is silent.
 The registry also supports the monotonic clock.
 
@@ -66,12 +66,12 @@ The installed Linux clock-only runner needs the Wasmtime C SDK at installation t
 For additional grants or native builds, keep the SDK and C compiler available.
 
 ```sh
-./dx run --allow-clock --allow-run /bin/echo support/app/time.dx /bin/echo hello
-./dx build --allow-clock --allow-run /bin/echo support/app/time.dx --format native -o timed
+./dx run --allow-clock --allow-run /bin/echo tests/fixtures/cli/time.dx /bin/echo hello
+./dx build --allow-clock --allow-run /bin/echo tests/fixtures/cli/time.dx --format native -o timed
 ./timed --max 250ms /bin/echo hello
 ```
 
-The [example](../../../../../support/app/time.dx) forwards the child's output and reports the exact elapsed duration on stderr.
+The [example](../../../../../tests/fixtures/cli/time.dx) forwards the child's output and reports the exact elapsed duration on stderr.
 The process grant is independent of the clock grant.
 The optional `--max` or `-m` checks elapsed time after the child finishes.
 It never interrupts the child.
@@ -96,9 +96,9 @@ The compiler checks the program first, including any explicit bounds.
 It neither emits Wasm nor runs the program.
 
 ```sh
-./dx effects support/app/serve.dx respond
-./dx effects support/app/hello.dx main
-./dx effects support/app/hello.dx cli/println
+./dx effects examples/serve.dx respond
+./dx effects examples/hello.dx main
+./dx effects examples/hello.dx cli/println
 ```
 
 The request handler returns `(effects)`, meaning the checker found no host dependency.
@@ -116,7 +116,7 @@ An unknown or inaccessible name fails the entire request without writing a parti
 
 ```sh
 ./dx effects std/iter.dx next fold
-./dx effects support/app/serve.dx main respond | ./dx select --forms '(enclosing (form report) (form import/fn))' -
+./dx effects examples/serve.dx main respond | ./dx select --forms '(enclosing (form report) (form import/fn))' -
 ```
 
 The second command selects the report for `main` because only that entry point reaches host functions.
@@ -129,7 +129,7 @@ A selector for atoms or a matching top-level declaration of another kind produce
 ```sh
 ./dx effects std/iter.dx --select '(form export/fn)'
 ./dx effects std/iter.dx --select '(any (form export/fn fold) (form export/fn next))'
-./dx effects support/app/serve.dx --select '(any (form export/fn) (form fn))'
+./dx effects examples/serve.dx --select '(any (form export/fn) (form fn))'
 ```
 
 Selector results always use the `(reports ...)` tree.

@@ -5,12 +5,10 @@
   (depend documentation
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/tooling/documentation"))
   (depend frame
-    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/graphics/frame"))
+    (git "https://github.com/dialect-x/pkg.git" "57bf60e225bab48711a9aa111cdb39fc003da0302051229637082ebe172d7570" "stable/graphics/frame"))
   (depend html
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/web/html"))
   (depend physics
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/simulation/physics"))
-  (depend stream
-    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/io/stream"))
   (depend technical-analysis
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/finance/technical-analysis")))

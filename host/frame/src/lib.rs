@@ -9,7 +9,7 @@ use wasmtime::{Config, Engine, Result, Store, StoreLimits, StoreLimitsBuilder, e
 
 mod bindings {
   wasmtime::component::bindgen!({
-    path: "../../support/wit/frame/0.1.0",
+    path: "../../support/vendor/frame/wit",
     world: "scene",
   });
 }

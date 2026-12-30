@@ -9,7 +9,7 @@ cd "$repo"
 source tests/commands/binary.sh
 guest=$work/label.wasm
 features=gc=y,tail-call=y,function-references=y
-(cd support/app/label && "$repo/dx" build --workspace "$repo" --target label -o "$guest")
+(cd tests/fixtures/component/label && "$repo/dx" build --workspace "$repo" --target label -o "$guest")
 invoke() {
   wasmtime run -W "$features" --invoke "$1" "$guest" | cmp - <(printf '%s\n' "$2")
 }
@@ -33,7 +33,7 @@ if [[ ${1-} == --native ]]; then
 fi
 
 # Embed the exact module produced by the compiler in each independent WAST case.
-./dx build --module support/app/label/label.dx -o "$work/core.wasm"
+./dx build --module tests/fixtures/component/label/label.dx -o "$work/core.wasm"
 fixture=tests/fixtures/label
 {
   binary_module "$work/core" '$label'

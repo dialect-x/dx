@@ -55,13 +55,13 @@ The standalone compiler also builds the JSON command with `_start` and [find-fil
 The directory check exercises suffix filtering, nested paths and hidden files.
 The rebuilt command compiles [the test catalog](../../tools/test-report.dx) from its actual source graph.
 The test compares CSV output, filtered names, a group description and a failed lookup with the production command.
-The rebuilt [measure](../../support/app/measure.dx) and [greet](../../support/app/greet.dx) commands exercise derived enum choices, including defaults, completion and invalid input.
-The rebuilt [scale](../../support/app/scale.dx), [in-range](../../support/app/in-range.dx) and [json-total](../../support/app/json-total.dx) commands must match the production CLI on output, diagnostics and exit status.
-The [time command](../../support/app/time.dx) measures a deterministic 2.5 ms interval with no real clock or child process.
+The rebuilt [measure](../../tests/fixtures/cli/measure.dx) and [greet](../../tests/fixtures/cli/greet.dx) commands exercise derived enum choices, including defaults, completion and invalid input.
+The rebuilt [scale](../../tests/fixtures/cli/scale.dx), [in-range](../../tests/fixtures/cli/in-range.dx) and [json-total](../../tests/fixtures/cli/json-total.dx) commands must match the production CLI on output, diagnostics and exit status.
+The [time command](../../tests/fixtures/cli/time.dx) measures a deterministic 2.5 ms interval with no real clock or child process.
 A successful child fails the time limit only when the elapsed duration exceeds it.
 A nonzero child status or signal takes precedence over a timeout.
 The process host checks the encoded program and Unicode argument before returning an exit status, signal or error.
-The [extension](../../support/app/extension.dx) rejects invalid lengths, malformed UTF-8 and an oversized result without losing the input.
+The [extension](../../examples/extension.dx) rejects invalid lengths, malformed UTF-8 and an oversized result without losing the input.
 An encoded result can fill the entire page.
 The release check compiles every example command with the same rebuilt compiler and validates its WasmGC output.
 The rebuilt [location command](../../tools/locate.dx) reads source maps through a derived record decoder.

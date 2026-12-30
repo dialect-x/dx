@@ -26,7 +26,7 @@ The installed command bundles the same dX formatter.
 File checks pass the requested files on standard input without granting access to their directories.
 With Bash and Wasmtime, the installed launcher checks named files without Node, including inputs outside the batch limits.
 Explicit checks treat any filename except one ending in `.md` as dX source, including `lib.dx` manifests, `.sexp` files and [extensionless scripts](targets.md).
-For example, run `./dx fmt --check support/app/chart/lib.dx support/app/chart/scene.dx`.
+For example, run `./dx fmt --check examples/dusk/lib.dx examples/dusk/scene.dx`.
 The Markdown suffix accepts any combination of uppercase and lowercase letters.
 Use `./dx fmt --check std` for the standard library or `./dx fmt --check .` for the entire checkout without Node.
 Directory checks visit regular dX and Markdown files in depth-first name order and skip symlinks, `_build`, `node_modules` and hidden directories except `.claude`.
@@ -147,7 +147,7 @@ The next `check` still uses the original file.
 The following session checks an invalid revision, inspects the corrected version and returns to the saved file.
 
 ```sh
-./dx check --stdio support/app/hello.dx <<'EOF'
+./dx check --stdio examples/hello.dx <<'EOF'
 check-source "(fn answer [] i32/T\n  true)"
 check-source "(fn answer [] i32/T\n  42)" type --with-definition --select (atom answer)
 check-source "(fn answer [] i32/T\n  42)" type --sexp --with-definition --select (atom answer)

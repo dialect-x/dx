@@ -60,20 +60,17 @@ When changing download locations, verify the original tag object and all release
 Exercise [release tests](../../tests/release.sh) and rebuild a fresh checkout from the public download before retiring the old location.
 
 [dialect-x/pkg](https://github.com/dialect-x/pkg) maintains the reusable packages previously developed under `pkg/`.
-The [checkout tools](../../support/README.md) and example applications use [pinned copies](../../support/pins/lib.dx) for offline builds.
+The [checkout tools](../../support/README.md) and shipped examples use [pinned packages](../../support/pins/lib.dx) for offline builds.
 Change a package in its repository, then [verify the new inputs](../../support/README.md#updating-offline-packages) before updating the compiler checkout.
 The same [Git dependency convention](dependencies.md#resolving-dependencies) works for any repository and directory.
 
-[dialect-x/app](https://github.com/dialect-x/app) maintains the programs previously developed under `app/`.
-Run them from that workspace with an installed compiler.
-[Transfer the ferry’s drawing package](https://github.com/dialect-x/app#use-frame-from-a-git-pin) to rebuild it in a second workspace offline.
-Its shared WIT packages and manifests use the same relative paths as the [offline application inputs](../../support/README.md#offline-applications).
-Pin both trees together so the compiler can test a reviewed revision without a network connection.
-Keep the runtime hosts and [solver interface](../../wit/solver) in the compiler repository.
+[dialect-x/app](https://github.com/dialect-x/app) maintains the standalone applications, their shared WASI declarations and the checks that exercise them.
+Run `bash tests/check.sh` in that repository with an installed compiler.
+[Transfer the drawing package](https://github.com/dialect-x/app#use-frame-from-a-git-pin) to rebuild the chart in a second workspace offline.
 
-Check each application update in a fresh workspace.
-Run the package tests, replay and outline commands, benchmarks and component builds.
-Check the same targets in the compiler checkout with [the recorded pin](../../support/app-source.txt) before packaging.
+Keep [built-in commands and editable templates](../../examples/README.md), runtime hosts, compiler fixtures and [their interfaces](../../wit/README.md) in this checkout.
+Test and package dX without downloading the application repository.
+Use [package dependencies](../../support/README.md#offline-packages) for code shared by both projects.
 Run the [installed examples](../guide/installation.md#copy-an-example-to-edit) without either checkout.
 
 ## Website

@@ -3,7 +3,7 @@
 ## Prepare an isolated checkout
 
 Run `node tests/bootstrap.mjs COMPILER.wasm --commands-only GROUP...` to reproduce command failures in the seed-only bootstrap checkout.
-Register script fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies inputs under `tests/fixtures/` and `support/app/` even when their extensions differ from the source files.
+Register script fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies inputs under `tests/fixtures/` and `examples/` even when their extensions differ from the source files.
 For a Node or WASI group the manifest accepts only its own standalone entry point.
 For a shell helper used by such a group, verify that the [bootstrap filter](../../../../tests/bootstrap.mjs) copies it and run the group in that checkout.
 For helpers used by [the single compiler checks](../../../../tests/bootstrap-command.sh), run `node tests/bootstrap.mjs SEED.wasm --native` on Linux amd64 before merging.
@@ -30,7 +30,10 @@ A manifest that reaches a sibling can require a workspace grant even when the te
 Change the source of a copy separately from paths inside the copy and check both with the ordinary launcher.
 Search for bare directory names in discovery lists as well as file paths.
 For outputs derived from input filenames, use the basename so a longer directory prefix cannot change the output directory.
-Run the [application pin check](../../../../tools/check-app.sh) and [documentation checks](../../../../tools/check-docs.sh) before the clean bootstrap.
+Keep one source for each program and put its behavior tests in the same repository.
+Build each checkout independently and run the [packaging checks](../../../../tests/commands/packaging.sh) from outside the source tree.
+Check registry selection with `dx deps --registry --affected DIRECTORY .` as well as plain discovery when a copied library imports a sibling.
+Run the [documentation checks](../../../../tools/check-docs.sh) before the clean bootstrap.
 
 ## Compare the original behavior
 

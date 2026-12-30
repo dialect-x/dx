@@ -55,7 +55,7 @@ Use another tool for regular expressions or when the dX compiler cannot build.
 Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select '(inside (form fn NAME) (atom TOKEN))' FILE` for scoped token searches.
 Use `./dx select --forms '(enclosing (form fn) (atom NAME))' FILE` to inspect plain `fn` declarations that mention a token.
 Use `./dx select --forms '(any (form export/fn NAME) (form fn NAME))' FILE` to match both declaration heads, including `fn` inside an export group.
-Use `./dx select --forms '(inside (file "lib.dx") (form target))' support/app` to inspect target declarations or pipe them to a second query on `-`.
+Use `./dx select --forms '(inside (file "lib.dx") (form target))' examples` to inspect target declarations or pipe them to a second query on `-`.
 Use `./dx select --forms '(exact (get walk read))' FILE` for a complete expression, ignoring comments, commas and spacing between tokens.
 For repeated queries under a directory grant, send one selector per line to `./dx select --stdio DIR -- PATH ...` and read one JSON reply per line.
 See [structural editing](.claude/skills/dx/references/commands/select.md) for patch previews.
@@ -76,9 +76,10 @@ Remove superseded spellings.
 Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`.
 Standard-library function names must never start with `to-`.
 
-Develop applications and shared application WIT in [dialect-x/app](https://github.com/dialect-x/app).
-Use the [pinned inputs](support/README.md#offline-applications) under `support/app/` and `support/wit/` for integration.
-Refresh them from a reviewed revision and run `tools/check-app.sh` after staging the update.
+Keep built-in commands and [offline examples](examples/README.md) here with the command that ships them.
+Put compiler-only programs under `tests/fixtures/`.
+Develop standalone applications and their tests in [dialect-x/app](https://github.com/dialect-x/app).
+Check that each repository can build and test without a checkout of the other.
 
 Develop the self-hosted compiler under `compiler/`.
 Write new portable tooling and test logic in dX and migrate existing JavaScript as its replacement passes the same checks.
@@ -137,7 +138,8 @@ Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapte
 
 For scalar exports and string lifting, start with `tests/commands.sh motion component-boolean component-string`.
 Use `bash tests/commands/component.sh --list` to see the composition checks and pass names such as `typed-streams started-calls` for quick feedback.
-For WIT adapter generator changes, run `tests/commands.sh component component-guide line-count directory web-echo web-fetch` and regenerate the [WASI example adapters](docs/spec/components.md#wasi-command) if they changed.
+For WIT adapter generator changes, run `tests/commands.sh component component-guide directory`.
+Check [WASI users](docs/spec/components.md#wasi-command) against the candidate command in the application repository before updating generated adapters there.
 For component import or provider changes, run `tests/commands.sh component component-imports component-boolean provider` and `./dx test tools/wit.test.dx tools/provider.test.dx`.
 Compare retained core names with the final component's WIT because encoding can remap a compatible version.
 Include `tests/commands.sh --native component-host` for the viewport hosts.

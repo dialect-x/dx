@@ -1,4 +1,0 @@
-; Exposes text measurement and inspection through the label component.
-(library "label"
-  (target label (component "label.dx")
-    (world "dx:label/measurement@0.1.0" (path "../../wit/label/0.1.0"))))

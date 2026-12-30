@@ -137,7 +137,7 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   if "$dx" run --allow-wasi "$clock" --deny-wasi "$clock" clock.wasm 2>err; then exit 1; fi
   grep -Fq 'explicit deny' err
 fi
-cp "$repo/support/app/time.dx" time.dx
+cp "$repo/tests/fixtures/cli/time.dx" time.dx
 "$dx" build --allow-clock --allow-run /bin/sh time.dx --format native -o timed
 # Grants belong to the current invocation, including when the previous build allowed both.
 (

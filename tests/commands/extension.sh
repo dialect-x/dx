@@ -7,7 +7,7 @@ source "$repo/tests/stdio-session.sh"
 cd "$repo"
 DX_COMPILER=missing ./dx example extension "$work/edit project"
 for source in extension.dx extension.test.dx extension-host.c; do
-  cmp "support/app/$source" "$work/edit project/$source"
+  cmp "examples/$source" "$work/edit project/$source"
 done
 cd "$work"
 "$repo/dx" effects 'edit project/extension.dx' transform | cmp - <(printf '(effects)\n')

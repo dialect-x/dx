@@ -318,10 +318,10 @@ JSON
                  'viewport-browser.json', 'viewport-native.json', 'solver/provider.json')
     section = Path('host/README.md').read_bytes().decode('utf-8').split('### Provider support matrix\n\n')[1]
     assert matrix == section.split('\n\n')[0] + '\n'
-    shutil.copytree('support/app/viewport', viewport, ignore=shutil.ignore_patterns('out', '*.wasm'))
+    shutil.copytree('tests/fixtures/component/viewport', viewport, ignore=shutil.ignore_patterns('out', '*.wasm'))
     check_package(viewport, root)
     pure = json.loads(run(0, 'deps', '--workspace', '.', '--json', '--target', 'motion',
-                          '--resolve', *web, 'support/app/motion'))
+                          '--resolve', *web, 'tests/fixtures/component/motion'))
     assert pure['resolution']['bindings'] == []
     assert pure['resolution']['ready'] is True
     assert widget('missing', *web, *grant)['selected'] is None
@@ -605,7 +605,7 @@ def check_dependency_index(root):
       (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from narrow)))
       (depend narrow (path "../small package"))
       (depend wide (path "../large-package")))""")
-    shutil.copyfile('support/app/viewport/widget.dx', app / 'widget.dx')
+    shutil.copyfile('tests/fixtures/component/viewport/widget.dx', app / 'widget.dx')
     local = app / 'host/default'
     local.mkdir(parents=True)
     shutil.copyfile(workspace / 'small package/host/default/provider.json', local / 'provider.json')
@@ -765,8 +765,8 @@ def check_pinned_resolution(root):
     workspace.mkdir()
     guest = workspace / 'guest'
     guest.mkdir()
-    shutil.copyfile('support/app/viewport/widget.dx', guest / 'widget.dx')
-    shutil.copytree('support/app/viewport/wit', guest / 'wit')
+    shutil.copyfile('tests/fixtures/component/viewport/widget.dx', guest / 'widget.dx')
+    shutil.copytree('tests/fixtures/component/viewport/wit', guest / 'wit')
     declarations = []
     manifest = Path(native).read_text().replace('viewport-wasmtime', 'default')
     for nickname in ('pinned', 'old'):
@@ -1263,7 +1263,7 @@ def check_package_index(root):
         (world "demo:extra/guest@1.0.0" (path "contracts/extra")))
       (target mirror (component "main.dx")
         (world "demo:extra/guest@1.0.0" (path "contracts/mirror"))))''')
-    shutil.copytree('support/app/viewport/wit', contract, dirs_exist_ok=True)
+    shutil.copytree('tests/fixtures/component/viewport/wit', contract, dirs_exist_ok=True)
     extra = 'package demo:extra@1.0.0; interface meter { read: func() -> u32; } world guest { export meter; }'
     for name in ('extra', 'mirror'):
         target = package / 'contracts' / name

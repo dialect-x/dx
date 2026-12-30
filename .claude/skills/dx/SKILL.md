@@ -9,7 +9,7 @@ For scripts and libraries, start with the [portable dX skill](../../../plugins/d
 It covers the installed CLI, extracting a module from a test and previewing edits.
 Use `./dx` in this checkout for the development commands below.
 
-Start with the source being changed and one similar use in `std/`, `support/app/` or `tests/`.
+Start with the source being changed and one similar use in `std/`, `examples/` or `tests/`.
 Open the [documentation index](../../../docs/index.md) for a task or the [glossary](../../../docs/glossary.md) for an unfamiliar term.
 Read only the topic needed for the change.
 Use the [section reader](../../../docs/index.md#read-one-section) to find a term with `./dx run support/section.dx --search callback < docs/glossary.md`.

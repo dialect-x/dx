@@ -13,7 +13,7 @@ A zero-field row produces empty text.
 A single empty field produces two quote characters.
 The writer traps if the [encoded row](../../../../../docs/spec/xml.md) including commas and quotes exceeds 2147483647 UTF-16 units.
 Append LF or CRLF to delimit each record, including a zero-field row.
-See [csv-row.dx](../../../../../support/app/csv-row.dx).
+See [csv-row.dx](../../../../../tests/fixtures/cli/csv-row.dx).
 
 `(csv/rows chunks)` consumes an `(iter/T text/T)` and returns an `(iter/T (result/T csv/Row i64/T))`.
 Each input chunk must be valid Unicode text.
@@ -31,7 +31,7 @@ Both errors carry a `csv/Position` with a one-based `record` and `field`.
 A header counts as the first record and a blank record advances the record number.
 A newline inside a quoted field changes neither number.
 An error after a record separator points to field one of the next record.
-The [CSV filter](../../../../../support/app/csv-columns.dx) reports these one-based locations alongside the syntax offset or the original zero-based UTF-8 byte offset.
+The [CSV filter](../../../../../examples/csv-columns.dx) reports these one-based locations alongside the syntax offset or the original zero-based UTF-8 byte offset.
 Select zero-based indices with `--column` or consume a header with `--name`.
 
 Use `(csv/try-columns header names)` once before processing the remaining rows.

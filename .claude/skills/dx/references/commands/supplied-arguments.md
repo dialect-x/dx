@@ -53,7 +53,7 @@ Use `command/map` to turn a parser for one type into a parser for another withou
 The transformation runs only after successful decoding.
 Use `command/try-map` when the transformation returns `(result/T B text/T)`.
 A failure becomes `(InvalidCombination message)` and stops later decoders.
-The [CSV to JSON Lines filter](../../../../../support/app/csv-json.dx) wraps the conversion in `command/when-supplied` to validate explicit names only when present.
+The [CSV to JSON Lines filter](../../../../../examples/csv-json.dx) wraps the conversion in `command/when-supplied` to validate explicit names only when present.
 
 ```dx
 (import std/command)
@@ -115,7 +115,7 @@ Use the constructor to turn related options into a single value that the rest of
 Validation runs during decoding.
 A failure skips later groups and the enclosing constructor.
 Earlier groups have already run, so keep actions such as opening files or reading stdin after a successful parse.
-The [CSV filter](../../../../../support/app/csv-columns.dx) uses this pattern to choose between numeric indices and header names.
+The [CSV filter](../../../../../examples/csv-columns.dx) uses this pattern to choose between numeric indices and header names.
 
 ## Detect explicit inputs
 

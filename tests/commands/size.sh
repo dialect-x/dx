@@ -24,7 +24,7 @@ awk -F '\t' 'NR > 1 { print $4 "," $4+$5 "," $5 }' table | cmp - reference
 awk -F '\t' 'NR == 1 {at=8; next} $3 != at {exit 1} {at=$4+$5} END {print at}' table > total
 [[ $(cat total) == "$(wc -c < 'test file.wasm' | tr -d ' ')" ]]
 "$dx" size --json 'test file.wasm' |
-  "$dx" run "$repo/support/app/json-csv.dx" --no-header header payload bytes > csv
+  "$dx" run "$repo/examples/json-csv.dx" --no-header header payload bytes > csv
 awk -F '\t' 'NR > 1 {print $3 "," $4 "," $5}' table | cmp - csv
 printf '\0asm\1\0\0\0' | "$dx" size --json > empty
 [[ ! -s empty ]]
@@ -49,7 +49,7 @@ WAT
 printf 'index\ttype\toffset\tbytes\tname\n1\t0\t49\t4\t"first"\n2\t1\t54\t8\tnull\n' | cmp - bodies
 "$dx" size --functions --json < functions.wasm > json
 "$dx" size --json --functions functions.wasm | cmp - json
-"$dx" run "$repo/support/app/json-csv.dx" --no-header index type offset bytes name < json > rows
+"$dx" run "$repo/examples/json-csv.dx" --no-header index type offset bytes name < json > rows
 printf '1,0,49,4,first\n2,1,54,8,\n' | cmp - rows
 "$dx" size --help > help
 grep -Fq -- '--functions' help

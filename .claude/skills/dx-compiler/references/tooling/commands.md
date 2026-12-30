@@ -91,7 +91,7 @@ Register top-level module examples in `moduleExamples` in [application.mjs](../.
 Use Wasmtime for ordinary command checks and the Node WASI host with `returnOnExit` when checking exit codes above 125.
 Wasmtime 48 rejects higher codes before the test can observe a signal exit such as 143.
 Include any required host adapter in the clean checkout and run the example against the rebuilt module.
-See `supervise` for a timer-driven host check.
+See the [supervisor tests](https://github.com/dialect-x/app/blob/main/tests/supervise.mjs) for a timer-driven host check.
 
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` for the full Linux x86-64 run.
 On Linux ARM64 and Apple Silicon macOS, run `tests/commands.sh --native clock process-host` with the [Wasmtime C SDK](../../../../../docs/guide/scripts.md#native-build-tools).
@@ -227,7 +227,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Inferred locals, mapped traps and Unicode source positions | `tests/commands.sh local-inference` |
 | Deep projections, control flow and bindings | `tests/commands.sh expression-depth` |
 | Deep enum and record constructors | `tests/commands.sh constructor-depth` |
-| Batch scheduling and deadline diagnostics | `tests/commands.sh batch-plan` |
+| Batch scheduling and deadline diagnostics | [Run the application checks](https://github.com/dialect-x/app#check-a-change). |
 | Namespace traversal, module names and graph diagnostics | `tests/commands.sh dependency-graph` |
 | JSON conversion and tagged records | `tests/commands.sh tree-query` |
 | Directory discovery, JSON projections and manifests | `tests/commands.sh tree-tools` |

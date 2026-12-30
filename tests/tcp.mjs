@@ -106,7 +106,7 @@ try {
   const port = String(server.address().port)
   const alternate = String(other.address().port)
   const grant = ['--allow-connect', address + ':' + port]
-  const source = 'support/app/request.dx'
+  const source = 'examples/request.dx'
   const call = [source, port, 'hi 🙂']
   const denied = number => 'requires --allow-connect 127.0.0.1:' + number + '\n'
   const success = 'hi 🙂\n'
@@ -151,7 +151,7 @@ try {
   await check('./dx', ['build', ...grant, source, '--format', 'native', '-o', client])
   await check(client, [alternate, 'hi 🙂'], 1, '', denied(alternate))
   assert.equal(connections, 1)
-  await check('./dx', ['build', 'support/app/jsonrpc.dx', '-o', responder])
+  await check('./dx', ['build', 'examples/jsonrpc.dx', '-o', responder])
   mode = 'responder'
   await check(client, [port, 'hi 🙂', '--timeout', '10000'], 0, success)
   for (const [scenario, message] of [

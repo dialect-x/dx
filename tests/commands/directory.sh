@@ -19,7 +19,7 @@ for ((i=1; i<=420; i++)); do
   printf '%s\n' "$name"
 done > many
 
-source_file="$repo/support/app/list-directory.dx"
+source_file="$repo/tests/fixtures/cli/list-directory.dx"
 "$repo/dx" build "$source_file" -o list.wasm
 check_directory() {
   local status=0
@@ -46,38 +46,9 @@ check_directory() {
 }
 check_directory wasmtime run --dir 'grant dir::.' list.wasm
 
-# Compare the generated WASI 0.3 command against the same names, grants and argument diagnostics.
-(
-  cd "$repo/support/app/list-directory-p3"
-  "$repo/dx" deps --workspace "$repo" --wit --target command --check-adapters main
-  "$repo/dx" build --workspace "$repo" --target command -o "$work/list-p3.wasm"
-)
-p3=(wasmtime run -W gc=y,tail-call=y,function-references=y -S p3)
-if command -v timeout >/dev/null; then p3=(timeout 30 "${p3[@]}"); fi
-check_directory "${p3[@]}" --dir 'grant dir::.' list-p3.wasm
-"${p3[@]}" --dir outside::/other --dir 'grant dir::.' list-p3.wasm > out
-cmp expected out
-if "${p3[@]}" list-p3.wasm > out 2> err; then exit 1; fi
-[[ ! -s out ]] || exit 1
-grep -Fxq 'Cannot list directory: .' err
-
 if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
 [[ ! -s out ]] || exit 1
 grep -Fxq 'Cannot list directory: .' err
-summary="$repo/support/app/file-summary.dx"
-"$repo/dx" test "$summary"
-"$repo/dx" build "$summary" -o summary.wasm
-mkdir -p report/sub report/empty
-touch report/.env report/.settings.json report/sub/archive.tar.gz report/sub/🙂.json 'report/with.a,b'
-ln -s sub report/link
-wasmtime run --dir report::. summary.wasm > summary.csv
-printf '%s\n' extension,count ,1 '"a,b",1' gz,1 json,2 | cmp - summary.csv
-wasmtime run --dir report::. summary.wasm empty > summary.csv
-printf '%s\n' extension,count | cmp - summary.csv
-if wasmtime run summary.wasm > summary.csv 2> summary.err; then exit 1; fi
-[[ ! -s summary.csv ]] || exit 1
-grep -Fxq 'Cannot list directory: .' summary.err
-
 if [[ ${1-} == --native ]]; then
   (
     # Two fresh hosts should reuse one module while granting different roots.

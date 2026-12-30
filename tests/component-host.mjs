@@ -31,7 +31,7 @@ try {
   execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror',
     '-I' + join(sdk, 'include'), 'host/viewport.c', '-L' + join(sdk, 'lib'), '-lwasmtime',
     '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
-  execFileSync(resolve('dx'), ['build', '--workspace', resolve('.'), '--target', 'widget', '--out-dir', bundle], {cwd: 'support/app/viewport'})
+  execFileSync(resolve('dx'), ['build', '--workspace', resolve('.'), '--target', 'widget', '--out-dir', bundle], {cwd: 'tests/fixtures/component/viewport'})
   const inventory = JSON.parse(readFileSync(join(bundle, 'artifacts.json'), 'utf8'))
   assert.equal(inventory.format, 'dx-artifacts-v1')
   assert.equal(inventory.component.target, 'widget')

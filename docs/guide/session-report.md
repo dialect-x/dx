@@ -97,7 +97,7 @@ A missing file in an existing directory stops the restore even if another transf
 ## Convert an event stream
 
 Suppose a log stores each measurement as a two-element array with the tag `"Usage"` and a context snapshot.
-The [patch](../../support/app/json-patch.dx) checks that tag and wraps the snapshot in an ACP notification for session `desk,1`.
+The [patch](../../examples/json-patch.dx) checks that tag and wraps the snapshot in an ACP notification for session `desk,1`.
 It emits one complete notification per line.
 The report preserves full-width integers and the original spelling of the amount.
 
@@ -115,7 +115,7 @@ cat > events.json <<'JSON'
   ["Usage",{"used":512,"size":9007199254740993}]
 ]
 JSON
-"$root/dx" run "$root/support/app/json-patch.dx" --array "$edits" < events.json |
+"$root/dx" run "$root/examples/json-patch.dx" --array "$edits" < events.json |
   "$root/dx" run receiver/main.dx
 ```
 

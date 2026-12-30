@@ -7,11 +7,11 @@ trap 'rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd -P)
 cd "$repo"
 source tests/commands/binary.sh
-wit=support/wit/motion/0.1.0
+wit=wit/motion/0.1.0
 world=dx:motion/simulation@0.1.0
 core=$work/motion.wasm
 component=$work/simulation.wasm
-./dx build --module support/app/motion/motion.dx -o "$core"
+./dx build --module tests/fixtures/component/motion/motion.dx -o "$core"
 wasm-tools component embed --world "$world" "$wit" "$core" |
   wasm-tools component new - -o "$component"
 wasm-tools validate "$component"

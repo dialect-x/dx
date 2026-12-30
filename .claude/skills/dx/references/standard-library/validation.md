@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
 
 Use `std/validation` to check application rules on typed inputs from any source.
-The [configuration command](../../../../../support/app/check-config.dx) uses [JSON decoding](decoding.md) for structure and validation for acceptable hosts and ports.
+The [configuration command](https://github.com/dialect-x/app/blob/main/app/check-config.dx) uses [JSON decoding](decoding.md) for structure and validation for acceptable hosts and ports.
 
 ```dx
 (import std/validation :as v)

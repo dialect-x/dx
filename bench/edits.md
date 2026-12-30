@@ -25,7 +25,7 @@ The benchmark keeps the entry on disk unchanged and normalizes the one-shot `<st
 Times include JSON encoding, transport and response parsing.
 The driver verifies that the saved entry remains byte-identical after the last request.
 
-Run `bench/check-session.sh --payments` to edit the payment amount expression in a temporary copy of `support/app/json-total.dx`.
+Run `bench/check-session.sh --payments` to edit the payment amount expression in a temporary copy of `tests/fixtures/cli/json-total.dx`.
 The entry includes derived decoders and calls a generic fold.
 A valid edit adds an integer to the amount and an invalid edit replaces the expression with a boolean.
 The default workload edits a leaf in a chain of 64 modules.
@@ -64,7 +64,7 @@ Run `bench/snapshot-edit.sh BEFORE.wasm AFTER.wasm` with one or more compiler ad
 Use `bench/snapshot-edit.sh --extra-files 16384 BEFORE.wasm AFTER.wasm` to include 16,384 additional documents that the entry never imports.
 The extra file count defaults to zero and accepts integers up to 65,536.
 The driver creates those documents before timing so the comparison isolates how the workspace size affects a checked edit.
-Each adapter checks [json-total](../support/app/json-total.dx) with the standard library before timing starts.
+Each adapter checks [json-total](../tests/fixtures/cli/json-total.dx) with the standard library before timing starts.
 Each round edits one digit in the payment accumulator and checks the resulting snapshot.
 Use digits one through nine so the source never reverts to the initial zero during the run.
 Rebuild older adapters to expose [prepare-editor](../docs/guide/compiler.md).

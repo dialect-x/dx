@@ -4,22 +4,72 @@
 
 Build a command that counts the words on standard input.
 The result is a WebAssembly component that runs in Wasmtime without dX.
-You need a checkout of dX that can [build a program](installation.md), with `wasm-tools` and `wasmtime` on your `PATH`.
+Use [an installed dX command](installation.md) or start in a dX checkout.
+Put `wasm-tools` and `wasmtime` on your `PATH`.
 
 ## Start a project
 
-Run this from the root of the dX checkout.
-It creates an empty project and copies the WIT packages that describe WASI streams and the command line.
+Make an empty project and keep the same shell open for the remaining steps.
 
 ```sh
-dx=$PWD/dx
-wasi=$PWD/support/wit/wasi/0.2.6
+if [ -x ./dx ]; then dx=$PWD/dx; else dx=$(command -v dx); fi
 cd "$(mktemp -d)"
-mkdir wit wasi
-cp -R "$wasi/io" "$wasi/cli" wasi/
+mkdir -p wit wasi/io wasi/cli
 ```
 
-Keep the same shell open for the remaining steps.
+The following two files describe just the WASI 0.2.6 interfaces the program needs.
+The first defines the stream resources, the blocking operations and their errors.
+
+Create `wasi/io/io.wit`:
+
+```wit
+package wasi:io@0.2.6;
+
+interface error {
+  resource error {
+    to-debug-string: func() -> string;
+  }
+}
+
+interface streams {
+  use error.{error};
+
+  variant stream-error {
+    last-operation-failed(error),
+    closed,
+  }
+
+  resource input-stream {
+    blocking-read: func(len: u64) -> result<list<u8>, stream-error>;
+  }
+
+  resource output-stream {
+    blocking-write-and-flush: func(contents: list<u8>) -> result<_, stream-error>;
+  }
+}
+```
+
+The second connects the command to the input and output streams supplied by the host.
+
+Create `wasi/cli/cli.wit`:
+
+```wit
+package wasi:cli@0.2.6;
+
+interface stdin {
+  use wasi:io/streams@0.2.6.{input-stream};
+  get-stdin: func() -> input-stream;
+}
+
+interface stdout {
+  use wasi:io/streams@0.2.6.{output-stream};
+  get-stdout: func() -> output-stream;
+}
+
+interface run {
+  run: func() -> result;
+}
+```
 
 ## Write and test the logic
 
@@ -237,7 +287,7 @@ This command prints nothing when they match the world and fails otherwise.
 ## Continue from here
 
 - [Transfer a widget and its provider](deployment.md) to a second project and verify the deployment offline.
-- The [line counter](../../support/app/line-count/main.dx) reads files and command-line arguments.
+- The [line counter](https://github.com/dialect-x/app/blob/main/app/line-count/main.dx) reads files and command-line arguments.
 - The [HTTP service](../spec/components.md#wasi-http-service) and [HTTP client](../spec/components.md#wasi-http-client) use the same steps with the WASI HTTP package.
 - [Exported resources](../spec/components.md#exported-resources) let another component hold a dX value.
 - [Chunked streams](../spec/components.md#chunked-streams) handle output longer than WASI accepts in one write.

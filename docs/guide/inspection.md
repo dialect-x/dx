@@ -42,8 +42,8 @@ To find public functions that return a boolean, pipe the checked types into a se
 This prints the names of functions such as `starts-with` and `contains`.
 A boolean parameter alone does not match.
 
-Run [`./dx effects support/app/hello.dx main`](../../.claude/skills/dx/references/commands/grants.md#querying-host-access) to trace a function’s host imports without running it.
-Try `./dx effects support/app/serve.dx main respond` to compare the server with its host-independent request handler in one check.
+Run [`./dx effects examples/hello.dx main`](../../.claude/skills/dx/references/commands/grants.md#querying-host-access) to trace a function’s host imports without running it.
+Try `./dx effects examples/serve.dx main respond` to compare the server with its host-independent request handler in one check.
 
 ## Look up a declaration
 
@@ -58,10 +58,10 @@ With the self-hosted compiler, pass the `start` of an atom from `dx select --jso
 For example, the following queries inspect `cli/println` in the same version of the file.
 
 ```sh
-./dx select --json '(atom cli/println)' support/app/hello.dx
-./dx type support/app/hello.dx --offset 119
+./dx select --json '(atom cli/println)' examples/hello.dx
+./dx type examples/hello.dx --offset 119
 # (-> text/T unit/T)
-./dx definition support/app/hello.dx --offset 119
+./dx definition examples/hello.dx --offset 119
 ```
 
 To inspect several occurrences together, use `--select` with a query that returns atoms.
@@ -125,8 +125,8 @@ Use `./dx search -i STRASSE` to find spellings such as `Straße` and print the o
 Use [structural editing](../../.claude/skills/dx/references/commands/select.md) to find calls and preview changes without matching comments or string contents.
 
 ```sh
-./dx select '(inside (form fn main) (form cli/println))' support/app/hello.dx
-./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' support/app/hello.dx
+./dx select '(inside (form fn main) (form cli/println))' examples/hello.dx
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
 ```
 
 Use `any` to inspect several names in one pass.
@@ -134,7 +134,7 @@ Each occurrence appears once in source order, even when it matches multiple alte
 
 ```sh
 ./dx select --forms '(any (form export/fn map) (form export/fn scan))' std/iter.dx
-./dx type support/app/hello.dx --select '(any (atom main) (atom cli/println))'
+./dx type examples/hello.dx --select '(any (atom main) (atom cli/println))'
 ```
 
 Use `(remove SELECTOR)` to delete matching forms while keeping the surrounding text.
@@ -142,7 +142,7 @@ Combine removals and replacements in a patch to preview several edits against th
 The following command changes the output stream and renames both occurrences of `first`.
 
 ```sh
-./dx select --check '(patch (replace (atom cli/println) cli/eprintln) (replace (atom first) greeting))' support/app/hello.dx
+./dx select --check '(patch (replace (atom cli/println) cli/eprintln) (replace (atom first) greeting))' examples/hello.dx
 ```
 
 Add `--write` before the patch to apply it to one file after the complete revision passes type checking.
@@ -151,12 +151,12 @@ If two rules target overlapping ranges, the entire patch fails and the file stay
 Use `--source` to pipe the revised program into another command without changing the file.
 
 ```sh
-./dx select --source '(replace (atom cli/println) cli/eprintln)' support/app/hello.dx |
+./dx select --source '(replace (atom cli/println) cli/eprintln)' examples/hello.dx |
   ./dx fmt - |
   ./dx check -
 ```
 
-Use `./dx select --spans '(path 1)' support/app/hello.dx` to see the enclosing declaration and token at UTF-16 offset 1.
+Use `./dx select --spans '(path 1)' examples/hello.dx` to see the enclosing declaration and token at UTF-16 offset 1.
 The output is a stream of `(span "FILE" START END)` records, so an editor can request context without copying the text of every ancestor.
 
 For [repeated lookups and previews](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions), send one selector per line to `./dx select --stdio compiler std`.
@@ -165,7 +165,7 @@ The session notices file edits and reuses unchanged syntax trees.
 To run the session in dX with a single directory grant, use `./dx select --stdio std -- text.dx array.dx`.
 The paths after `--` are relative to `std`.
 
-For a [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) that reuses the original argument, try `./dx select --check '(rewrite (form cli/println) (cli/eprintln (:use 1)) :expect 1)' support/app/hello.dx`.
+For a [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) that reuses the original argument, try `./dx select --check '(rewrite (form cli/println) (cli/eprintln (:use 1)) :expect 1)' examples/hello.dx`.
 For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.
 
 ## Test a module before saving it
@@ -280,7 +280,7 @@ printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | .
 To list the WIT directories used by application targets, pipe the matching manifest forms into a dX script.
 
 ```sh
-./dx select --forms '(inside (file "lib.dx") (form world))' support/app | ./dx run tools/sexp-query.dx path
+./dx select --forms '(inside (file "lib.dx") (form world))' examples | ./dx run tools/sexp-query.dx path
 ```
 
 The [tagged tree reader](../../std/sexp.dx) uses [typed parser combinators](../../.claude/skills/dx/references/standard-library/parsing.md#typed-parser-combinators).

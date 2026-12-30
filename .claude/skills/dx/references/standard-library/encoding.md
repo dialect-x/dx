@@ -87,7 +87,7 @@ Create a new decoder after a failure.
       (match (base64/finish-decode d) ((Ok _) true) (_ false)))))
 ```
 
-See the [stdin command](../../../../../support/app/base64.dx).
+See the [stdin command](https://github.com/dialect-x/app/blob/main/app/base64.dx).
 Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.
 
 ## Wasm source map segments

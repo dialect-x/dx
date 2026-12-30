@@ -23,7 +23,7 @@ mkdir "$dir"
 case $name in
   position|compiler) cp -R compiler "$dir/" ;;
   wasm-to-dx) cp tools/wasm-to-dx.dx "$dir/main.dx"; cp tools/recovery.dx "$dir/" ;;
-  *json-total) cp support/app/json-total.dx "$dir/main.dx" ;;
+  *json-total) cp tests/fixtures/cli/json-total.dx "$dir/main.dx" ;;
 esac
 mkfifo "$dir"/{replies,input,old-input}
 ./dx run --allow-clock --write-dir "$dir" --allow-run "$PWD/bench/check-once.sh" \

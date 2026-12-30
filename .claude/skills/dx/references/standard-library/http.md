@@ -29,7 +29,7 @@ Malformed escapes and invalid UTF-8 return errors with zero-based offsets in the
     (_ false)))
 ```
 
-The [query command](../../../../../support/app/query.dx) and the [server’s /query handler](../../../../../support/app/shared/http-route.dx) use the same normalization function.
+The [query command](https://github.com/dialect-x/app/blob/main/app/query.dx) and the [server’s /query handler](../../../../../examples/shared/http-route.dx) use the same normalization function.
 
 ## HTTP requests
 
@@ -109,14 +109,14 @@ It accepts up to 126 supplied fields and rejects Expect, reserved framing fields
       (_ false))))
 ```
 
-Try the [first-request inspector](../../../../../support/app/http.dx) with a binary-safe input pipe.
+Try the [first-request inspector](../../../../../examples/http.dx) with a binary-safe input pipe.
 
 ```sh
-printf 'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run support/app/http.dx
+printf 'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run examples/http.dx
 ```
 
 It prints `POST /upload 3 bytes` as soon as the third byte arrives.
-The [loopback HTTP server](../../../../../support/app/http-server.dx) feeds the same reader from [TCP chunks](tcp.md#reading-a-request-in-chunks).
+The [loopback HTTP server](../../../../../examples/http-server.dx) feeds the same reader from [TCP chunks](tcp.md#reading-a-request-in-chunks).
 
 ## HTTP responses
 
@@ -180,7 +180,7 @@ The callback receives the encoded bytes once and returns `(result/T byte-array/T
 The result type is `(result/T http/Response (http/ExchangeError E))`.
 An `Encode` error prevents the call, `Transport` preserves the callback error and `Decode` reports a malformed response.
 The caller decides how to handle HTTP status codes and whether to retry.
-The [example client](../../../../../support/app/shared/http-client.dx) supplies `tcp/exchange-loopback` as its transport.
+The [example client](../../../../../examples/shared/http-client.dx) supplies `tcp/exchange-loopback` as its transport.
 Tests can pass an in-memory function.
 
 ```dx
@@ -195,12 +195,12 @@ Tests can pass an in-memory function.
       (_ false))))
 ```
 
-The [JSON-RPC client](../../../../../support/app/request.dx) uses `--http` to check framing, status and the JSON media type before decoding the reply.
+The [JSON-RPC client](../../../../../examples/request.dx) uses `--http` to check framing, status and the JSON media type before decoding the reply.
 
-Run the [stream example](../../../../../support/app/http.dx) with `--mode echo` to send the first request body back as binary data.
+Run the [stream example](../../../../../examples/http.dx) with `--mode echo` to send the first request body back as binary data.
 
 ```sh
-printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run support/app/http.dx --mode echo
+printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run examples/http.dx --mode echo
 ```
 
 Use `--mode replay` to send the first complete request through the loopback server’s router without granting network access.
@@ -208,7 +208,7 @@ The command writes the raw response and exits successfully even for an applicati
 Malformed or incomplete HTTP input instead produces a diagnostic on stderr and exit status 1.
 
 ```sh
-printf 'GET /query?a=x%%20y&a=z HTTP/1.1\r\nHost: localhost\r\n\r\n' | ./dx run support/app/http.dx --mode replay
+printf 'GET /query?a=x%%20y&a=z HTTP/1.1\r\nHost: localhost\r\n\r\n' | ./dx run examples/http.dx --mode replay
 ```
 
 The response body is `a=x+y&a=z`.

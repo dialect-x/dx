@@ -102,7 +102,7 @@ Use `(text/reindent source prefix)` to replace the shared margin in one operatio
 All three preserve CR, LF, CRLF and the absence of a final newline.
 Lines made entirely of spaces and tabs stay unchanged and do not constrain the common margin.
 Other Unicode whitespace counts as content.
-The [reindent command](../../../../../support/app/reindent.dx) applies `text/reindent` to UTF-8 stdin.
+The [reindent command](https://github.com/dialect-x/app/blob/main/app/reindent.dx) applies `text/reindent` to UTF-8 stdin.
 
 ```dx
 (import std/text)
@@ -159,7 +159,7 @@ Literal splitting, replacement and joining preserve the UTF-16 units outside eac
 Use `(text/replace source search replacement)` to substitute nonoverlapping literal matches from left to right.
 An empty search returns the original text and an empty replacement deletes each match.
 For example, `(text/replace "aaaaa" "aa" "x")` returns `"xxa"`.
-See the [file editing command](../../../../../support/app/replace.dx) for preview and write modes.
+See the [file editing command](../../../../../tests/fixtures/cli/replace.dx) for preview and write modes.
 
 Import `std/text` for `text/starts-with`, `text/ends-with`, `text/contains`, `text/index-of` and `text/last-index-of`.
 Each takes the source followed by the search text.
@@ -196,7 +196,7 @@ There is no implicit separator or newline.
 `(text/format)` returns empty text.
 This is a variadic call form.
 Use `text/of` as a unary callback.
-The [integer reader](../../../../../support/app/read-integers.dx) uses formatting for its error messages.
+The [integer reader](../../../../../tests/fixtures/cli/read-integers.dx) uses formatting for its error messages.
 
 Use `(text/of value)` for display text.
 Both integer widths use signed decimal.

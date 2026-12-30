@@ -146,7 +146,7 @@ Later entries see the files on disk.
 For example, check two drafts and then the saved program from the checkout.
 
 ```sh
-./dx check --workspace . --find-library --stdio support/app/hello.dx <<'EOF'
+./dx check --workspace . --find-library --stdio examples/hello.dx <<'EOF'
 check-entry "app/first.dx" "(fn fee [] i32/T 7)"
 check-entry "app/second.dx" "(fn currency [] text/T \"CHF\")"
 check

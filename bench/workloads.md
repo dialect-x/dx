@@ -681,20 +681,25 @@ Run `./dx run --allow-clock bench/semver.dx` to measure [parsing and precedence]
 The [driver](semver.dx) prepares each batch before timing and checks the results afterward.
 It parses 4,096 typical spellings, 256 versions with wide numbers or 128 versions with many identifiers.
 Comparisons use parsed versions and include long shared prefixes, mixed identifiers and numeric differences beyond machine precision.
-Use `tests/commands.sh formats` to exercise [selection from stdin](../support/app/latest.dx) including the first spelling on a tie.
+Use the [standalone format checks](https://github.com/dialect-x/app/blob/main/tests/formats.sh) to exercise [selection from stdin](https://github.com/dialect-x/app/blob/main/app/latest.dx) including the first spelling on a tie.
 
 ## WIT strings
 
-Use the [line counter’s generated adapter](../support/app/line-count/wit-type.dx) to measure [string lifting](../docs/spec/components.md#strings) without the cost of a component call.
-Run the [driver](wit-string.dx) with the adapter from each checkout under comparison.
+Generate a minimal text adapter in each checkout to measure [string lifting](../docs/spec/components.md#strings) without the cost of a component call.
+Run the [driver](wit-string.dx) against the generated bindings.
 
 ```sh
 (
   set -euC
   work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
-  cp bench/wit-string.dx bench/sample.dx support/app/line-count/wit-type.dx "$work/"
-  DX_CACHE_DIR="$work/cache" ./dx run --allow-clock "$work/wit-string.dx"
+  trap 'rm -r -- "$work"' EXIT
+  export DX_CACHE_DIR="$work/cache"
+  cp bench/wit-string.dx bench/sample.dx "$work/"
+  mkdir "$work/wit"
+  printf '%s\n' 'package bench:text@1.0.0;' 'world reader { export length: func(value: string) -> u32; }' > "$work/wit/lib.wit"
+  printf '%s\n' '(library "text-bench" (target read (component "adapter.dx") (world "bench:text/reader@1.0.0")))' > "$work/lib.dx"
+  ./dx deps --wit --target read --write-adapters main "$work"
+  ./dx run --allow-clock "$work/wit-string.dx"
 )
 ```
 

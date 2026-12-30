@@ -9,8 +9,8 @@ trap 'rm -rf -- "$work"' EXIT
 entries=" "
 registered=" "
 browser=" "
-app_names=()
-app_scripts=()
+source_names=()
+source_scripts=()
 while read -r scope name kind script flag; do
   if [[ $scope == all && ( $kind == node || $kind == wasi ) ]]; then
     entries+="$script=$name "
@@ -30,19 +30,19 @@ while read -r scope name kind script flag; do
   # Read each script once and retain only possible application consumers.
   source_text=$(<"$repo/$script")
   # This script creates its application files in the disposable repository below.
-  if [[ $name != script-runner && $source_text == *support/app/* ]]; then
-    app_names+=("$name")
-    app_scripts+=("$source_text")
+  if [[ $name != script-runner && ( $source_text == *examples/* || $source_text == *tests/fixtures/cli/* || $source_text == *tests/fixtures/component/* ) ]]; then
+    source_names+=("$name")
+    source_scripts+=("$source_text")
   fi
 done < "$repo/tests/command-groups.txt"
 
 # Match literal path bytes without changing the locale for the runner checks below.
 check_consumers() {
   local LC_ALL=C path=$1 consumers=$2 i
-  for i in "${!app_names[@]}"; do
-    [[ ${app_scripts[i]} == *"$path"* ]] || continue
-    if [[ " $consumers " != *" ${app_names[i]} "* ]]; then
-      echo "Missing command group ${app_names[i]} for $path" >&2
+  for i in "${!source_names[@]}"; do
+    [[ ${source_scripts[i]} == *"$path"* ]] || continue
+    if [[ " $consumers " != *" ${source_names[i]} "* ]]; then
+      echo "Missing command group ${source_names[i]} for $path" >&2
       exit 1
     fi
   done
@@ -51,10 +51,10 @@ check_consumers() {
 while read -r path consumers; do
   [[ -f $repo/$path && -n $consumers ]] || { echo "Invalid command input $path" >&2; exit 1; }
   # New literal consumers must join the selection even when a fixture already has other users.
-  if [[ $path == support/app/* ]]; then check_consumers "$path" "$consumers"; fi
+  if [[ $path == examples/* || $path == tests/fixtures/cli/* || $path == tests/fixtures/component/* ]]; then check_consumers "$path" "$consumers"; fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
-    [[ $registered == *" $group "* || ( ( $path == support/app/* || $path == host/* || $path == support/vendor/* ) && $browser == *" $group "* ) ||
+    [[ $registered == *" $group "* || ( ( $path == examples/* || $path == host/* || $path == support/vendor/* ) && $browser == *" $group "* ) ||
        ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
   done
 done < "$repo/tests/command-inputs.txt"
@@ -371,9 +371,8 @@ check_change_discovery() (
   : >host/drawing.dx
   : >support/vendor/frame/canvas.dx
   printf '%s\n' 'host/drawing.dx before' 'support/vendor/frame/canvas.dx second before' >>tests/command-inputs.txt
-  mkdir -p support/app/scene
-  : >support/app/scene/lib.dx
-  : >support/app-source.txt
+  mkdir -p examples/scene
+  : >examples/scene/lib.dx
   printf '%s\n' 'tests/after.mjs after' >>tests/command-inputs.txt
   : >one.dx
   mkdir tests/wasm/cli-sample
@@ -420,27 +419,25 @@ check_change_discovery() (
   grep -Fq 'tests/shared.mjs' ../shared-reason
   rm tests/shared.mjs
   git restore tests/first.sh tests/after.mjs
-  # Updating the pin alongside the inputs must preserve the focused selection.
-  echo revision >>support/app-source.txt
   # An existing application can add a WIT pilot and share the manifest with a browser scene.
-  mkdir support/app/scene/wit
-  : >support/app/scene/pilot.test.dx
-  : >support/app/scene/wit/lib.wit
-  printf '%s\n' 'support/app/scene/lib.dx second before' 'support/app/scene/pilot.test.dx second' \
-    'support/app/scene/wit/lib.wit second' >> tests/command-inputs.txt
+  mkdir examples/scene/wit
+  : >examples/scene/pilot.test.dx
+  : >examples/scene/wit/lib.wit
+  printf '%s\n' 'examples/scene/lib.dx second before' 'examples/scene/pilot.test.dx second' \
+    'examples/scene/wit/lib.wit second' >> tests/command-inputs.txt
   bash "$runner" --list --changed | cmp - <(printf 'script-runner\nsecond\nbefore\n')
-  echo edited >>support/app/scene/lib.dx
+  echo edited >>examples/scene/lib.dx
   bash "$runner" --list --changed | cmp - <(printf 'second\nbefore\nscript-runner\n')
   status=0
   calls="$work/scene-entry" bash "$runner" --compiler "$candidate" --changed || status=$?
   [[ $status == 39 ]] || exit 1
   printf '%s\n' "$PWD/tests/commands.mjs" --compiler "$candidate" second before script-runner | cmp - ../scene-entry
-  git restore support/app/scene/lib.dx support/app-source.txt
-  mv support/app/scene/wit ../other-wit
-  ln -s "$work/other-wit" support/app/scene/wit
+  git restore examples/scene/lib.dx
+  mv examples/scene/wit ../other-wit
+  ln -s "$work/other-wit" examples/scene/wit
   bash "$runner" --list --changed 2>../linked-wit | cmp - ../portable
   grep -Fq 'Changed command mapping' ../linked-wit
-  rm support/app/scene/wit support/app/scene/pilot.test.dx
+  rm examples/scene/wit examples/scene/pilot.test.dx
   git restore tests/command-inputs.txt
   # New scripts and fixture mappings can land together without running unrelated groups.
   mkdir -p tests/commands
@@ -504,31 +501,31 @@ check_change_discovery() (
   git restore tests/command-inputs.txt
   rm verify/answer.dx verify/answer.test.dx verify/answer.sh
   # The staged command and its untracked shared reader select each consumer once.
-  mkdir -p support/app/shared
-  : >support/app/README.md
-  : >support/app/filter.dx
-  : >support/app/shared/input.dx
-  printf '%s\n' 'support/app/filter.dx second' 'support/app/shared/input.dx first second' >>tests/command-inputs.txt
-  git add support/app/filter.dx tests/command-inputs.txt
+  mkdir -p examples/shared
+  : >examples/README.md
+  : >examples/filter.dx
+  : >examples/shared/input.dx
+  printf '%s\n' 'examples/filter.dx second' 'examples/shared/input.dx first second' >>tests/command-inputs.txt
+  git add examples/filter.dx tests/command-inputs.txt
   bash "$runner" --list --changed | cmp - <(printf 'second\nscript-runner\nfirst\n')
   bash "$runner" --jobs 1 --compiler "$candidate" --changed >../app-run
   printf 'second\ninventory\n%s\ndX command checks passed\n' "$candidate" | cmp - ../app-run
   git restore cache
-  git restore --staged support/app/filter.dx
-  mkdir support/app/widget
-  : >support/app/widget/lib.dx
-  ln -s filter.dx support/app/alias.dx
-  for path in support/app/widget/lib.dx support/app/alias.dx; do
+  git restore --staged examples/filter.dx
+  mkdir examples/widget
+  : >examples/widget/lib.dx
+  ln -s filter.dx examples/alias.dx
+  for path in examples/widget/lib.dx examples/alias.dx; do
     echo "$path second" >>tests/command-inputs.txt
     bash "$runner" --list --changed 2>|../app-why | cmp - ../portable
     grep -Fq 'Changed command mapping' ../app-why
     git restore tests/command-inputs.txt
   done
   git restore --staged --worktree tests/command-inputs.txt
-  rm support/app/widget/lib.dx support/app/alias.dx
+  rm examples/widget/lib.dx examples/alias.dx
   bash "$runner" --list --changed 2>../app-unlisted | cmp - ../portable
-  grep -Fq 'support/app/filter.dx' ../app-unlisted
-  rm support/app/README.md support/app/filter.dx support/app/shared/input.dx
+  grep -Fq 'examples/filter.dx' ../app-unlisted
+  rm examples/README.md examples/filter.dx examples/shared/input.dx
   # Adding a new fixture mapping runs the inventory check and each consumer once.
   printf '%s\n' 'tests/fixtures/existing.dx second first' >>tests/command-inputs.txt
   git add tests/command-inputs.txt

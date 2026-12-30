@@ -2,8 +2,8 @@
 (library "frame-probe"
   (depend frame (path "../../../support/vendor/frame"))
   (target grow (component "grow.dx")
-    (world "dx:frame/scene@0.1.0" (path "../../../support/wit/frame/0.1.0")))
+    (world "dx:frame/scene@0.1.0" (path "../../../support/vendor/frame/wit")))
   (target large (component "large.dx")
-    (world "dx:frame/scene@0.1.0" (path "../../../support/wit/frame/0.1.0")))
+    (world "dx:frame/scene@0.1.0" (path "../../../support/vendor/frame/wit")))
   (target probe (component "probe.dx")
-    (world "dx:frame/scene@0.1.0" (path "../../../support/wit/frame/0.1.0"))))
+    (world "dx:frame/scene@0.1.0" (path "../../../support/vendor/frame/wit"))))

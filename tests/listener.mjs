@@ -14,10 +14,10 @@ import {promisify} from 'node:util'
 const work = mkdtempSync(join(tmpdir(), 'dx listener '))
 const run = promisify(execFile)
 const host = '127.0.0.1'
-const server = 'support/app/serve.dx'
-const httpServer = 'support/app/http-server.dx'
-const inspector = 'support/app/http.dx'
-const client = 'support/app/request.dx'
+const server = 'examples/serve.dx'
+const httpServer = 'examples/http-server.dx'
+const inspector = 'examples/http.dx'
+const client = 'examples/request.dx'
 const active = new Set()
 
 async function check(program, args, status = 0, output = '', error = '') {
@@ -315,7 +315,7 @@ try {
     ['DELETE', '/lint', 204],
     ['POST', '/changes', 503, {input: 'no-readers.dx'}],
   ]
-  const feed = start('./dx', ['run', ...grant, 'support/app/change-feed.dx', port, '--count', String(changes.length + 1)])
+  const feed = start('./dx', ['run', ...grant, 'examples/change-feed.dx', port, '--count', String(changes.length + 1)])
   await feed.ready(ready)
   const partial = 'POST /changes HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabc'
   assert.match((await exchange(port, partial)).toString(), /^HTTP\/1\.1 400 /)

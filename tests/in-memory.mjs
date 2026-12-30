@@ -365,7 +365,7 @@ assert.deepEqual(Object.keys(instantiate(compiler.compile(script, entry))), ['ma
 
 if (process.argv[3]) {
   const standard = moduleSnapshot('std')
-  const hello = 'support/app/hello.dx'
+  const hello = 'examples/hello.dx'
   const result = createCompiler(module, standard).buildCommand({[hello]: readFileSync(hello, 'utf8')}, hello)
   assert.ifError(result.error)
   writeFileSync(process.argv[3], result.bytes, {flag: 'wx'})

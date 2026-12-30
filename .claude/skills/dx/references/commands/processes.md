@@ -4,13 +4,13 @@
 
 The embedded command host supports [bounded TCP exchanges](../standard-library/tcp.md) through `std/tcp` on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 On ARM64 use v0.36.0 or later with the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
-The [server](../../../../../support/app/serve.dx) and [client](../../../../../support/app/request.dx) use the [JSON-RPC codec](../standard-library/jsonrpc.md).
+The [server](../../../../../examples/serve.dx) and [client](../../../../../examples/request.dx) use the [JSON-RPC codec](../standard-library/jsonrpc.md).
 Each peer sends one document and closes its write side.
 Start the server in one terminal and run the client in another after the readiness message.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 support/app/serve.dx 9000 --timeout 30000
-./dx run --allow-connect 127.0.0.1:9000 support/app/request.dx 9000 hello
+./dx run --allow-listen 127.0.0.1:9000 examples/serve.dx 9000 --timeout 30000
+./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
 ```
 
 Place grants before the source name.
@@ -26,8 +26,8 @@ It needs neither Node nor a C compiler to run these commands.
 Native packaging embeds the grants on the recipient’s machine.
 
 ```sh
-./dx build --allow-listen 127.0.0.1:9000 support/app/serve.dx --format native -o server
-./dx build --allow-connect 127.0.0.1:9000 support/app/request.dx --format native -o request
+./dx build --allow-listen 127.0.0.1:9000 examples/serve.dx --format native -o server
+./dx build --allow-connect 127.0.0.1:9000 examples/request.dx --format native -o request
 ```
 
 Portable builds reject embedded grants.
@@ -85,7 +85,7 @@ Errors include `Denied`, `InvalidArgument`, `TooLarge` and `(Host errno)`.
 
 `process/shell` invokes `/bin/sh -c SCRIPT dx ARG...`.
 Supply data through positional parameters such as `"$1"` or `"$@"` and keep it out of the script string.
-See [shell.dx](../../../../../support/app/shell.dx).
+See [shell.dx](../../../../../tests/fixtures/cli/shell.dx).
 Empty arguments are preserved.
 Embedded NUL characters and malformed text are rejected.
 The adapter caps the full argument vector at 4,096 strings and 1 MiB of UTF-8 including terminators.
@@ -135,7 +135,7 @@ A descendant holding stdout open can delay completion.
 The `run(size, limit)` import takes limit -1 for inherited stdout.
 The `capture(size, limit, length)` import requires a nonnegative limit and reads `length` input bytes immediately after the `size` bytes of packed arguments.
 For capture it reuses argument memory for a little-endian four-byte length followed by the payload.
-See [capture.dx](../../../../../support/app/capture.dx) for a complete command.
+See [capture.dx](../../../../../tests/fixtures/cli/capture.dx) for a complete command.
 
 ## Capturing stdout and stderr
 
@@ -267,10 +267,10 @@ Pass one line per argument.
 The driver forwards the complete batch after EOF and rejects missing replies, extra output and diagnostics on stderr.
 It limits output to 1 MiB, waits up to 20 seconds between chunks and limits the session to one minute.
 Run this example from a checkout with the native hosts installed.
-On Linux amd64, substitute `compiler/lookup.dx` for `support/app/capture.dx` to check the compiler itself without Node.
+On Linux amd64, substitute `compiler/lookup.dx` for `tests/fixtures/cli/capture.dx` to check the compiler itself without Node.
 
 ```sh
-./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check support/app/capture.dx check check
+./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check tests/fixtures/cli/capture.dx check check
 ```
 
 The host counts both streams together, including bytes buffered during writes.

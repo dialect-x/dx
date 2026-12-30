@@ -3,14 +3,18 @@
 [Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
 
 To try the four CSV and JSON filters outside a checkout, [run an installed example](installation.md#run-an-installed-example) with dX v0.23.0 or later.
-Replace `./dx run support/app/json-csv.dx` with `dx run --example json-csv` and put any directory grant before `--example`.
+Replace `./dx run examples/json-csv.dx` with `dx run --example json-csv` and put any directory grant before `--example`.
+
+Run commands beginning with `./dx` in the compiler checkout.
+For commands such as `dx run app/latest.dx`, use an installed `dx` from the root of [dialect-x/app](https://github.com/dialect-x/app).
+Paths under `app/` belong to that repository.
 
 ## Select a semantic version
 
-To select the highest [semantic version](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) from a stream, pass one version per line to [latest](../../support/app/latest.dx).
+To select the highest [semantic version](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) from a stream, pass one version per line to [latest](https://github.com/dialect-x/app/blob/main/app/latest.dx).
 
 ```sh
-printf '%s\n' '1.2.0-rc.2' '1.2.0+linux' '1.2.0+mac' | ./dx run support/app/latest.dx
+printf '%s\n' '1.2.0-rc.2' '1.2.0+linux' '1.2.0+mac' | dx run app/latest.dx
 ```
 
 This prints `1.2.0+linux`.
@@ -19,7 +23,7 @@ Empty input or a malformed line exits with status 1 without printing a winner.
 
 ## Join two inputs by line
 
-Use [paste](../../support/app/paste.dx) to print corresponding lines from two UTF-8 files under the same directory grant.
+Use [paste](../../tests/fixtures/cli/paste.dx) to print corresponding lines from two UTF-8 files under the same directory grant.
 Supply `-` on either side to read that input from stdin.
 
 ```sh
@@ -27,7 +31,7 @@ Supply `-` on either side to read that input from stdin.
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
   printf 'red\nblue\n' > "$work/colors"
-  printf 'one\ntwo\nthree\n' | ./dx run --read-dir "$work" support/app/paste.dx - colors -s '|'
+  printf 'one\ntwo\nthree\n' | ./dx run --read-dir "$work" tests/fixtures/cli/paste.dx - colors -s '|'
 )
 ```
 
@@ -46,12 +50,12 @@ Invalid UTF-8 diagnostics identify the input and its zero-based byte offset.
 
 ## Copy, encode and checksum bytes
 
-The [copy script](../../support/app/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.
-Try `printf 'Hello 🙂\n' | ./dx run support/app/copy.dx`.
-Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output support/app/copy.dx saved.bin < input.bin`.
-The [UTF-8 length script](../../support/app/utf8-length.dx) decodes successive chunks, counts UTF-16 code units and reports the byte offset of invalid input.
+The [copy script](../../tests/fixtures/cli/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.
+Try `printf 'Hello 🙂\n' | ./dx run tests/fixtures/cli/copy.dx`.
+Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output tests/fixtures/cli/copy.dx saved.bin < input.bin`.
+The [UTF-8 length script](../../tests/fixtures/cli/utf8-length.dx) decodes successive chunks, counts UTF-16 code units and reports the byte offset of invalid input.
 
-The [Base64 command](../../support/app/base64.dx) encodes binary stdin without line breaks.
+The [Base64 command](https://github.com/dialect-x/app/blob/main/app/base64.dx) encodes binary stdin without line breaks.
 Use `-d` to decode canonical padded Base64.
 Decoding rejects whitespace, including a trailing newline.
 By default, `-d` checks all input before writing bytes.
@@ -59,37 +63,37 @@ For bounded memory, use `-d --stream`.
 This writes each complete group as it becomes available, so a later error can leave partial output.
 
 ```sh
-printf 'hello' | ./dx run support/app/base64.dx
+printf 'hello' | dx run app/base64.dx
 # aGVsbG8=
-printf 'aGVsbG8=' | ./dx run support/app/base64.dx -d
+printf 'aGVsbG8=' | dx run app/base64.dx -d
 # hello
 ```
 
-The [checksum command](../../support/app/checksum.dx) reads binary stdin in chunks and prints CRC-32 or Adler-32.
-The [deflate command](../../support/app/deflate.dx) writes deterministic gzip, zlib or raw DEFLATE streams.
-The [inflate command](../../support/app/inflate.dx) checks the entire gzip, zlib or raw DEFLATE input before writing output.
+The [checksum command](https://github.com/dialect-x/app/blob/main/app/checksum.dx) reads binary stdin in chunks and prints CRC-32 or Adler-32.
+The [deflate command](https://github.com/dialect-x/app/blob/main/app/deflate.dx) writes deterministic gzip, zlib or raw DEFLATE streams.
+The [inflate command](https://github.com/dialect-x/app/blob/main/app/inflate.dx) checks the entire gzip, zlib or raw DEFLATE input before writing output.
 Both compression commands buffer their input and output.
 The input and output limits default to 16 MiB and can be set independently up to 64 MiB.
 
 Use [`std/zip`](../../.claude/skills/dx/references/standard-library/bytes.md#zip-archives) to read and write bounded archives of named files in memory.
 
 ```sh
-printf '123456789' | ./dx run support/app/checksum.dx crc32
+printf '123456789' | dx run app/checksum.dx crc32
 # cbf43926
-printf 'hello' | ./dx run support/app/deflate.dx gzip | ./dx run support/app/inflate.dx gzip --limit 5
+printf 'hello' | dx run app/deflate.dx gzip | dx run app/inflate.dx gzip --limit 5
 # hello
 ```
 
 ## Write a CSV row
 
-The [CSV writer](../../support/app/csv-row.dx) turns its arguments into one row.
-The [column filter](../../support/app/csv-columns.dx) reads CSV from stdin and prints one JSON array per row.
+The [CSV writer](../../tests/fixtures/cli/csv-row.dx) turns its arguments into one row.
+The [column filter](../../examples/csv-columns.dx) reads CSV from stdin and prints one JSON array per row.
 Indices start at zero.
 Repeat a column to include it twice.
 A missing field becomes `null` and an empty field stays `""`.
 
 ```sh
-./dx run support/app/csv-row.dx apple "red, green" | ./dx run support/app/csv-columns.dx -c1 -c0 -c1 -c3
+./dx run tests/fixtures/cli/csv-row.dx apple "red, green" | ./dx run examples/csv-columns.dx -c1 -c0 -c1 -c3
 # ["red, green","apple","red, green",null]
 ```
 
@@ -100,17 +104,17 @@ You can request the same field more than once.
 Use names or indices in a single invocation.
 
 ```sh
-printf 'id,item,price\n42,apple,3\n8,pear\n' | ./dx run support/app/csv-columns.dx -n item --name=price
+printf 'id,item,price\n42,apple,3\n8,pear\n' | ./dx run examples/csv-columns.dx -n item --name=price
 # ["apple","3"]
 # ["pear",null]
 ```
 
 ## Convert CSV to JSON Lines
 
-Use the [CSV to JSON Lines filter](../../support/app/csv-json.dx) when a CSV file has a header and you want one object per data record.
+Use the [CSV to JSON Lines filter](../../examples/csv-json.dx) when a CSV file has a header and you want one object per data record.
 
 ```sh
-printf 'id,name,notes\n0012,"Ada, Jr.",\n' | ./dx run support/app/csv-json.dx
+printf 'id,name,notes\n0012,"Ada, Jr.",\n' | ./dx run examples/csv-json.dx
 # {"id":"0012","name":"Ada, Jr.","notes":""}
 ```
 
@@ -128,17 +132,17 @@ The first record then becomes data and a stream with no records produces no outp
 Use `--` before a name beginning with a dash.
 
 ```sh
-printf '0012,"Ada, Jr."\n' | ./dx run support/app/csv-json.dx id name
+printf '0012,"Ada, Jr."\n' | ./dx run examples/csv-json.dx id name
 # {"id":"0012","name":"Ada, Jr."}
 ```
 
-Pass `--no-header` to the [reverse filter](../../support/app/json-csv.dx) to emit only data rows.
+Pass `--no-header` to the [reverse filter](../../examples/json-csv.dx) to emit only data rows.
 The following pipeline reverses the column order while keeping the leading zeros and quoting the comma.
 
 ```sh
 printf '0012,"Ada, Jr."\n' |
-  ./dx run support/app/csv-json.dx id name |
-  ./dx run support/app/json-csv.dx --no-header name id
+  ./dx run examples/csv-json.dx id name |
+  ./dx run examples/json-csv.dx --no-header name id
 # "Ada, Jr.",0012
 ```
 
@@ -151,11 +155,11 @@ Syntax errors carry an offset.
 Decoding errors preserve the field and array path.
 
 After decoding, [typed validation](../../.claude/skills/dx/references/standard-library/validation.md) checks application rules.
-The [configuration command](../../support/app/check-config.dx) checks independent fields together and reports up to eight issues in server order.
+The [configuration command](https://github.com/dialect-x/app/blob/main/app/check-config.dx) checks independent fields together and reports up to eight issues in server order.
 Pass `--json` to get paths that a tool can follow without parsing diagnostic text.
 
 ```sh
-printf '%s\n' '{"servers":[{"host":"","port":0}]}' | ./dx run support/app/check-config.dx --json
+printf '%s\n' '{"servers":[{"host":"","port":0}]}' | dx run app/check-config.dx --json
 ```
 
 The command exits with status 1 and writes this report to standard error.
@@ -170,16 +174,16 @@ The command exits with status 1 and writes this report to standard error.
 }
 ```
 
-Run `./dx run --read-dir ./configs support/app/check-directory.dx --json` to [check a directory](https://github.com/dialect-x/app/blob/main/app/README.md#validate-a-directory-of-server-configurations).
+Run `dx run --read-dir ./configs app/check-directory.dx --json` to [check a directory](https://github.com/dialect-x/app/blob/main/app/README.md#validate-a-directory-of-server-configurations).
 The checker reports each failing file and keeps going after a malformed record.
-Preview [JSON formatting](https://github.com/dialect-x/app/blob/main/app/README.md#format-a-directory-of-json-files) with `./dx run --read-dir ./configs support/app/format-json.dx`.
+Preview [JSON formatting](https://github.com/dialect-x/app/blob/main/app/README.md#format-a-directory-of-json-files) with `dx run --read-dir ./configs app/format-json.dx`.
 The formatter keeps duplicate keys, number spellings and string escapes intact.
 Both directory commands support [JSON Lines diagnostics and progress](https://github.com/dialect-x/app/blob/main/app/README.md#directory-diagnostics-and-progress) on stderr with `--json --progress`.
 
-The [JSON Lines totals command](../../support/app/json-total.dx) checks each payment and adds up the paid amounts in cents.
+The [JSON Lines totals command](../../tests/fixtures/cli/json-total.dx) checks each payment and adds up the paid amounts in cents.
 
 ```sh
-printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":true,"cents":null}]}' | ./dx run support/app/json-total.dx
+printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":true,"cents":null}]}' | ./dx run tests/fixtures/cli/json-total.dx
 ```
 
 The first line prints `125`.
@@ -187,23 +191,23 @@ The second reports `line 2, column 35: $["payments"][0]["cents"]: expected numbe
 
 ## Filter logs and convert time zones
 
-The [log filter](../../support/app/log-filter.dx) compares instants across UTC offsets.
+The [log filter](https://github.com/dialect-x/app/blob/main/app/log-filter.dx) compares instants across UTC offsets.
 It includes `--since`, excludes `--before` and keeps input order.
 Use `--utc` to normalize the leading timestamp while preserving the message.
 
 ```sh
 printf '%s\n' '2026-10-25T02:30:00+02:00 first' '2026-10-25T02:30:00+01:00 second' |
-  ./dx run support/app/log-filter.dx --utc --since 2026-10-25T01:00:00Z
+  dx run app/log-filter.dx --utc --since 2026-10-25T01:00:00Z
 # 2026-10-25T01:30:00Z second
 ```
 
-The [zone converter](../../support/app/zone.dx) takes a single binary zone file on stdin.
+The [zone converter](../../tests/fixtures/cli/zone.dx) takes a single binary zone file on stdin.
 These two instants are an hour apart even though both clocks read 02:30 in Zurich.
 Use an installed TZif file or fetch the [pinned IANA data](../../.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) with dX, curl, tar and zic.
 
 ```sh
 zones=$(tools/tzdata.sh)
-./dx run support/app/zone.dx 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z < "$zones/Europe/Zurich"
+./dx run tests/fixtures/cli/zone.dx 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z < "$zones/Europe/Zurich"
 # 2026-10-25T02:30:00+02:00
 # 2026-10-25T02:30:00+01:00
 ```
@@ -214,21 +218,21 @@ Choose `earlier` or `later` to resolve those cases explicitly.
 Use `compatible` to shift skipped readings forward by the size of the gap and pick the first occurrence of repeated readings.
 
 ```sh
-./dx run support/app/zone.dx --resolve later 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
+./dx run tests/fixtures/cli/zone.dx --resolve later 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
 # 2026-10-25T01:30:00Z
-./dx run support/app/zone.dx --resolve compatible 2026-03-29T02:30:00 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
+./dx run tests/fixtures/cli/zone.dx --resolve compatible 2026-03-29T02:30:00 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
 # 2026-03-29T01:30:00Z
 # 2026-10-25T00:30:00Z
 ```
 
 ## Stream JSON Lines and CSV
 
-Select a field from a stream of JSON objects with the [JSON Lines filter](../../support/app/json-field.dx).
-Use `./dx run support/app/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
+Select a field from a stream of JSON objects with the [JSON Lines filter](https://github.com/dialect-x/app/blob/main/app/json-field.dx).
+Use `dx run app/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
 Its handler uses [contextual variants](../../.claude/skills/dx/references/types/patterns.md#inferring-the-enum-name) to construct nested errors.
 
 ```sh
-printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run support/app/json-field.dx id
+printf '%s\n' '{"id":42}' '{}' '{"id":null}' | dx run app/json-field.dx id
 ```
 
 This prints `42` and `null` on separate lines.
@@ -238,7 +242,7 @@ For duplicate keys the first match wins.
 Pass `--pointer` to follow a [JSON Pointer](../../.claude/skills/dx/references/standard-library/json-pointer.md) through objects and arrays.
 
 ```sh
-printf '%s\n' '{"servers":[{"port":443}]}' '{"servers":[]}' | ./dx run support/app/json-field.dx --pointer /servers/0/port
+printf '%s\n' '{"servers":[{"port":443}]}' '{"servers":[]}' | dx run app/json-field.dx --pointer /servers/0/port
 ```
 
 This prints `443`.
@@ -252,16 +256,16 @@ A selected `null` remains `null`.
 Quote JSON strings twice so the shell passes the double quotes to the command.
 
 ```sh
-printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run support/app/json-field.dx --default '"unknown"' id
+printf '%s\n' '{"id":42}' '{}' '{"id":null}' | dx run app/json-field.dx --default '"unknown"' id
 # 42
 # "unknown"
 # null
 ```
 
-To write a CSV table, give the [JSON Lines to CSV filter](../../support/app/json-csv.dx) the keys in column order.
+To write a CSV table, give the [JSON Lines to CSV filter](../../examples/json-csv.dx) the keys in column order.
 
 ```sh
-printf '%s\n' '{"id":42,"name":"Ada, Jr."}' '{"id":43,"name":null}' | ./dx run support/app/json-csv.dx name id
+printf '%s\n' '{"id":42,"name":"Ada, Jr."}' '{"id":43,"name":null}' | ./dx run examples/json-csv.dx name id
 ```
 
 ```csv
@@ -276,7 +280,7 @@ Use `--missing TEXT` to put a marker in each missing cell.
 The CSV writer quotes that text like any other field.
 
 ```sh
-printf '%s\n' '{"id":42}' '{"id":43,"name":null}' | ./dx run support/app/json-csv.dx --missing 'not listed' name id
+printf '%s\n' '{"id":42}' '{"id":43,"name":null}' | ./dx run examples/json-csv.dx --missing 'not listed' name id
 # name,id
 # not listed,42
 # ,43
@@ -292,7 +296,7 @@ Each column heading preserves the pointer you supplied, including escapes and re
 
 ```sh
 printf '%s\n' '{"order":{"id":7},"items":[{"name":"Ada, Jr."}]}' '{"order":{"id":8},"items":[]}' |
-  ./dx run support/app/json-csv.dx --pointer --missing NA /order/id /items/0/name
+  ./dx run examples/json-csv.dx --pointer --missing NA /order/id /items/0/name
 ```
 
 ```csv
@@ -313,7 +317,7 @@ The array can span many lines.
 Select columns by key or use `--pointer` for nested values.
 
 ```sh
-./dx run support/app/json-csv.dx --array --pointer --missing NA /id /customer/name <<'JSON'
+./dx run examples/json-csv.dx --array --pointer --missing NA /id /customer/name <<'JSON'
 [
   {"id":9007199254740993,"customer":{"name":"Iris, Jr."}},
   {"id":9007199254740994,"customer":{}}
@@ -337,7 +341,7 @@ Check the exit status before using the file as a complete export.
 ## Combine files and stdin
 
 With dX v0.23.0 or later, repeat `--input FILE` or `-i FILE` to process files in argument order.
-The [CSV to JSON](../../support/app/csv-json.dx), [column selection](../../support/app/csv-columns.dx), [JSON to CSV](../../support/app/json-csv.dx) and [JSON Patch](../../support/app/json-patch.dx) commands read stdin when no inputs are listed.
+The [CSV to JSON](../../examples/csv-json.dx), [column selection](../../examples/csv-columns.dx), [JSON to CSV](../../examples/json-csv.dx) and [JSON Patch](../../examples/json-patch.dx) commands read stdin when no inputs are listed.
 Use `-i -` once to insert stdin between files.
 Each file gets its own parser and the CSV header appears once.
 
@@ -349,7 +353,7 @@ logs=$(mktemp -d)
 printf '%s' '[{"id":1,"name":"east"}]' > "$logs/first.json"
 printf '%s' '[{"id":3,"name":"west"}]' > "$logs/last.json"
 printf '%s' '[{"id":2,"name":"desk,1"}]' |
-  ./dx run --read-dir "$logs" support/app/json-csv.dx --array \
+  ./dx run --read-dir "$logs" examples/json-csv.dx --array \
     -i first.json -i - -i last.json id name
 ```
 
@@ -366,8 +370,8 @@ Use those names to join files with different column orders into one CSV table.
 ```bash
 printf 'id,name\n0012,"Lee, Jo"' > "$logs/east.csv"
 printf 'name,id\nAda,13' > "$logs/west.csv"
-./dx run --read-dir "$logs" support/app/csv-json.dx -i east.csv -i west.csv |
-  ./dx run support/app/json-csv.dx id name
+./dx run --read-dir "$logs" examples/csv-json.dx -i east.csv -i west.csv |
+  ./dx run examples/json-csv.dx id name
 ```
 
 ```csv
@@ -393,7 +397,7 @@ A pipe can stay open while the filter exits.
 For example, the first row here is enough for a preview.
 
 ```sh
-printf '%s\n' '{"id":1}' 'bad data' | ./dx run support/app/json-csv.dx --limit 1 id
+printf '%s\n' '{"id":1}' 'bad data' | ./dx run examples/json-csv.dx --limit 1 id
 # id
 # 1
 ```
@@ -418,12 +422,12 @@ This example saves the three sources from [the array example](#combine-files-and
 
 ```bash
 printf '%s' '[{"id":2,"name":"desk,1"}]' |
-  ./dx run --write-dir "$logs" support/app/json-csv.dx --array \
+  ./dx run --write-dir "$logs" examples/json-csv.dx --array \
     -i first.json -i - -i last.json -o report.csv id name
 cat "$logs/report.csv"
 
 printf '%s' '[{"id":4,"name":"south"},{"id":5}]' > "$logs/incomplete.json"
-if ./dx run --write-dir "$logs" support/app/json-csv.dx --array \
+if ./dx run --write-dir "$logs" examples/json-csv.dx --array \
     -i first.json -i incomplete.json -o report.csv id name
 then
   echo "Expected a missing name" >&2
@@ -450,13 +454,13 @@ When publication depends on that program's exit status, save its output separate
 
 ## Edit a document or a stream of records
 
-The [JSON Patch filter](../../support/app/json-patch.dx) reads one document from stdin.
+The [JSON Patch filter](../../examples/json-patch.dx) reads one document from stdin.
 Supply a [patch](../../.claude/skills/dx/references/standard-library/json-pointer.md#apply-a-json-patch) as a JSON array of operations.
 Use `test` before editing to ensure that the input still contains the value you expect.
 
 ```sh
 printf '%s\n' '{"id":9007199254740993,"tags":["new"]}' |
-  ./dx run support/app/json-patch.dx '[
+  ./dx run examples/json-patch.dx '[
     {"op":"test","path":"/id","value":9007199254740993.0},
     {"op":"add","path":"/tags/-","value":"paid"}
   ]'
@@ -466,7 +470,7 @@ printf '%s\n' '{"id":9007199254740993,"tags":["new"]}' |
 {"id":9007199254740993,"tags":["new","paid"]}
 ```
 
-To [update a directory](https://github.com/dialect-x/app/blob/main/app/README.md#patch-several-json-files), use the same operations with `support/app/patch-directory.dx`.
+To [update a directory](https://github.com/dialect-x/app/blob/main/app/README.md#patch-several-json-files), use the same operations with `app/patch-directory.dx`.
 It checks all selected files before printing a preview or making changes with `--write`.
 
 A failed operation reports its zero-based index on stderr and produces no result for that document.
@@ -479,11 +483,11 @@ Here the first item moves into its own column before the rest of the list is dis
 
 ```sh
 printf '%s\n' '[{"order":9007199254740993,"items":["mug","tea"],"price":1.50},{"order":8,"items":["book"],"price":12}]' |
-  ./dx run support/app/json-patch.dx --array '[
+  ./dx run examples/json-patch.dx --array '[
     {"op":"move","from":"/items/0","path":"/first"},
     {"op":"remove","path":"/items"}
   ]' |
-  ./dx run support/app/json-csv.dx order first price
+  ./dx run examples/json-csv.dx order first price
 ```
 
 ```csv
@@ -501,25 +505,25 @@ For a complete example, [turn usage events into a session report](session-report
 
 ## Process numbers
 
-The [rolling median](../../support/app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](../../.claude/skills/dx/references/standard-library/ordered.md) for rank queries.
+The [rolling median](https://github.com/dialect-x/app/blob/main/app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](../../.claude/skills/dx/references/standard-library/ordered.md) for rank queries.
 It reads one signed integer per line and prints the lower median after each full window, counting duplicates.
 
 ```sh
-printf '%s\n' 7 1 7 3 2 | ./dx run support/app/median.dx 3
+printf '%s\n' 7 1 7 3 2 | dx run app/median.dx 3
 # 7
 # 3
 # 3
 ```
 
-For line-oriented input, the [number-lines script](../../support/app/number-lines.dx) uses `cli/fold-stdin-lines`.
-Try `printf 'first\r\nsecond' | ./dx run support/app/number-lines.dx`.
+For line-oriented input, the [number-lines script](../../tests/fixtures/cli/number-lines.dx) uses `cli/fold-stdin-lines`.
+Try `printf 'first\r\nsecond' | ./dx run tests/fixtures/cli/number-lines.dx`.
 It numbers both lines, including the unterminated final line.
-To read a file, run `./dx run --read-dir . support/app/number-lines.dx README.md`.
+To read a file, run `./dx run --read-dir . tests/fixtures/cli/number-lines.dx README.md`.
 
-To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run support/app/read-integers.dx`.
+To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run tests/fixtures/cli/read-integers.dx`.
 The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column.
 A column counts Unicode scalar values.
 
-With dX v0.23.0 or later, [the integer reader](../../support/app/read-integers.dx) returns a typed error and uses `cli/or-exit` to print it and exit with status 1.
-Run `printf '8 bad 9\n' | ./dx run support/app/read-integers.dx` to see `8` on stdout and `line 1, column 3: invalid integer: bad` on stderr.
+With dX v0.23.0 or later, [the integer reader](../../tests/fixtures/cli/read-integers.dx) returns a typed error and uses `cli/or-exit` to print it and exit with status 1.
+Run `printf '8 bad 9\n' | ./dx run tests/fixtures/cli/read-integers.dx` to see `8` on stdout and `line 1, column 3: invalid integer: bad` on stderr.
 Use [the same pattern](../../.claude/skills/dx/references/commands/streams.md) after a file fold so the file closes before the command exits.

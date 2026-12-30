@@ -37,7 +37,7 @@ The file may be absent or contain a saved version.
 For example, `./dx test --workspace . --list --stdin-file app/check.test.dx` lists the tests you pipe in under their original file name.
 Neither mode writes the source or uses the saved test cache.
 A dX buffer includes [marked examples](#testing-source-examples) alongside ordinary tests.
-Try `./dx test --stdin-file support/app/in-range.dx < support/app/in-range.dx` to run the upper bound example before editing the comparison.
+Try `./dx test --stdin-file tests/fixtures/cli/in-range.dx < tests/fixtures/cli/in-range.dx` to run the upper bound example before editing the comparison.
 Use a saved path or [discover Markdown pages](#testing-markdown) with `--markdown`.
 
 To [try a proposed lock](../../../../../docs/spec/tests.md#testing-a-proposed-lock), use `./dx test --candidate LOCK SUITE.dx README.md` with one or more saved files.
@@ -333,7 +333,7 @@ The Node session runner uses a child process for selections that retain WASI imp
 
 ## Testing source examples
 
-Run `./dx test support/app/in-range.dx` to exercise the [inclusive bound example](../../../../../support/app/in-range.dx).
+Run `./dx test tests/fixtures/cli/in-range.dx` to exercise the [inclusive bound example](../../../../../tests/fixtures/cli/in-range.dx).
 Place `@example` on its own line immediately before a fenced dX test in the module header or documentation of a top-level declaration.
 
 ````text
@@ -346,7 +346,7 @@ Place `@example` on its own line immediately before a fenced dX test in the modu
 ````
 
 All marked examples share the file’s imports, private declarations and ordinary tests.
-On Linux amd64 with Bash 5, `./dx test --list support/app/in-range.dx` discovers them and `./dx test support/app/in-range.dx` runs them without Node.
+On Linux amd64 with Bash 5, `./dx test --list tests/fixtures/cli/in-range.dx` discovers them and `./dx test tests/fixtures/cli/in-range.dx` runs them without Node.
 A [seed-only checkout](../../../../../docs/spec/tests.md#portable-test-execution) lists examples directly in the compiler and builds the example reader on demand for execution.
 The cache tracks the expanded module and its imports by content.
 Ordinary builds ignore the examples.

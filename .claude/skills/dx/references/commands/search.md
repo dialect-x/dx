@@ -69,7 +69,7 @@ Use `-` to read dX or S-expression text from stdin.
 A directory patch previews the matching edits in each source file without modifying it.
 Each `:expect` applies to each file selected by the file filter.
 An error in a later file preserves previews already printed for earlier files.
-For example, `./dx select '(replace (atom old-name) new-name)' support/app` shows each proposed replacement.
+For example, `./dx select '(replace (atom old-name) new-name)' examples` shows each proposed replacement.
 Writes require one explicit regular source file.
 
 ## Inspecting data files
