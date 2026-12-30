@@ -1401,6 +1401,11 @@ Remove a dedicated build directory when its readers have finished to reclaim spa
 
 The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `lib.dx`.
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
+With a single command, `dx check .`, `dx run .` and `dx build .` select it even if the same manifest declares component targets.
+The compiler accepts `.` or `./` for the current project and resolves its manifest on each invocation.
+A project without a command reports the missing target.
+If more than one command is available, the diagnostic lists the names in declaration order and requires an explicit choice.
+Selection errors leave existing output files intact.
 The compiler resolves the name to a regular file relative to the manifest and the launcher resolves imports through the declaring library.
 The file may be in a subdirectory and each path component must stay inside the package without following symlinks.
 Keep loose scripts and direct file builds working.

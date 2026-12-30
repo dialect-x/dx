@@ -68,7 +68,11 @@ dx build --target greet -o greet.wasm
 dx run --target greet "Hello!"
 ```
 
-Place compiler selection, workspace and host options before `--target`.
+When the project declares exactly one command, `dx check .`, `dx build . -o greet.wasm` and `dx run . "Hello!"` select that command.
+Component targets do not count toward the choice.
+With several commands, use `--target NAME` to choose one.
+
+Place compiler selection, workspace and host options before `.` or `--target`.
 Arguments after the name go to the script for `run`.
 Build options and default output names follow the resolved file.
 Every invocation reads the manifest again.

@@ -16,6 +16,8 @@ Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) w
 Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
 With dX v0.20.0 or later, [check several named buffers](docs/spec/commands.md#checking-several-named-buffers) in one `dx check --stdio` session while keeping each library's imports separate.
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
+With the current checkout, `dx check .`, `dx run .` and `dx build .` select the [only command](docs/spec/components.md#named-commands) declared by the current project's `lib.dx`.
+Use `--target NAME` to choose among several commands.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
 Send [`results`](.claude/skills/dx/references/commands/tests.md#test-sessions) to `dx test --stdio FILE.dx` to distinguish a failed assertion from a trap, a compilation error or an empty selection.
@@ -223,7 +225,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.38.0 milestone](docs/spec/milestones.md#v0380-release-milestone) follows a command from an empty directory to a portable Wasm build.
-Next, select the only command in a project, test a proposed change and compare the result with an explicit target.
+Choose the only command with `dx run .` and compare `dx build .` with the named target.
+Next, copy an editable command from an installed toolchain and test a change before saving it.
 Keep the [argument declarations](docs/guide/cli.md) shared by help, completion and execution.
 
 With [v0.37.0](releases/v0.37.0.md), run `dx` in a terminal for the REPL or use `dx --help` for a command overview.

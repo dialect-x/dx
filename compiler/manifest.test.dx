@@ -84,6 +84,27 @@
     (lambda [url]
       (rejects (text/format "(library \"a\" (allow-git \"" url "\"))") "invalid public HTTPS repository"))))
 
+(test "a project selects only the command alongside a component"
+  (match (manifest/target (text/format "(library \"app\""
+    " (target paint (component \"ink.dx\") (world \"example:ink/paint@1.0.0\"))"
+    " (target start (command \"src/hello.dx\")))") ".")
+    ((Ok {name "start" entry "src/hello.dx" world (None)}) true)
+    (_ false)))
+
+(test "a project with no command explains what is missing"
+  (match (manifest/target "(library \"app\")" ".")
+    ((Err message) (text/contains message "no command target"))
+    (_ false)))
+
+(test "a project lists ambiguous commands in declaration order"
+  (let input "(library \"app\" (target send (command \"a.dx\")) (target read (command \"b.dx\")))"
+    (and (match (manifest/target input ".")
+      ((Err message) (text/contains message "--target NAME to choose from send, read"))
+      (_ false))
+      (match (manifest/target input "read")
+        ((Ok {entry "b.dx"}) true)
+        (_ false)))))
+
 (test "command targets select sibling files independently of the source root"
   (match (manifest/target "(library \"app\" (source \"src\") (target tool (command \"tool file.dx\")))" "tool")
     ((Ok {entry "tool file.dx" world (None)}) true)

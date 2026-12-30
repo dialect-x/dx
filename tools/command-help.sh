@@ -53,7 +53,9 @@ command_forms() {
   syntax+=(
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate LOCK FILE.dx'
-    'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
+    'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx example --list'
     'dx example NAME DIR'
@@ -85,7 +87,7 @@ command_forms() {
 print_command_forms() {
   local topic=$1 prefix=$2 form names found=1
   for form in "${syntax[@]}"; do
-    # Share the grouped inspect|run and {check|build|run} forms with usage errors.
+    # Share forms such as inspect|run with usage errors.
     form=${form#dx }
     names=${form%% *}
     names=${names#\{}
@@ -98,11 +100,14 @@ print_command_forms() {
   done
   return "$found"
 }
+project_note='Use . for the only command in the current lib.dx.
+Use --target NAME to choose among several commands.'
 if [[ $1 == direct || $1 == synopsis ]]; then
   command_forms
   print_command_forms "$2" 'Usage: ' "$1" || exit 2
   if [[ $1 == synopsis ]]; then return; fi
   case $2 in
+    check|build) printf '%s\n' "$project_note" ;;
     compose) printf '%s\n' \
       'Link a client component with provider files without running them.' \
       'Repeat --with for additional providers and use -o - to write the validated component to stdout.' ;;
@@ -480,7 +485,7 @@ Use --type to check an expression and print its inferred type without running it
 Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
 Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
 Nullable integers, text and arrays display null when absent."
-describe run 'Run a script, build target or Wasm command.' \
+describe run 'Run a script, build target or Wasm command.' "$project_note" \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.
 Use --list-examples to list installed scripts and --example NAME to run one with the same grants.
@@ -488,7 +493,7 @@ Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE with --invoke CALL
 Use --bundle DIR --invoke CALL to verify and run a published composed bundle.
 Use --verify-plan FILE to check the staged components against a recorded composition plan before running.
 Use --provider-dependency NAME and --provider-target NAME TARGET to use a published dependency provider.'
-describe check 'Check types and diagnostics.' "$source_note" \
+describe check 'Check types and diagnostics.' "$project_note" "$source_note" \
 'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
 Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.
 Use --candidate LOCK FILE.dx to check a caller offline against a proposed lock without installing it.
@@ -508,7 +513,7 @@ Use rename --edits POSITION NAME for UTF-16 spans and a replacement in the edits
 Use patch followed by replace, rewrite, splice or remove clauses to check simultaneous edits.
 Add :expect N inside an edit clause to require exactly N matches.
 Each line receives one JSON reply.'
-describe build 'Compile a command or library to Wasm, WAT or native code.' \
+describe build 'Compile a command or library to Wasm, WAT or native code.' "$project_note" \
 "Use - for command source or --module - for module source on stdin.
 Use --example NAME -o OUTPUT to compile a script from dx run --list-examples.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.

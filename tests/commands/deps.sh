@@ -689,7 +689,12 @@ write app/first.dx "$(greeting one)"
 write 'app/other name.dx' '(import std/cli) (fn main [] unit/T (match (cli/args) ((:array x) (cli/println x)) (_ ())))'
 target first.dx
 invoke 0 check "${named[@]}"
+invoke 0 check "${compiler[@]}" .
+invoke 0 run "${compiler[@]}" .
+expect_stdout one
+invoke 0 build "${compiler[@]}" ./ -o project.wasm
 parity first.dx
+cmp project.wasm "$output"
 invoke 0 run "${named[@]}"
 expect_stdout one
 greeting two >first.dx
@@ -700,7 +705,19 @@ target 'other name.dx'
 parity 'other name.dx'
 invoke 0 run "${named[@]}" --target
 expect_stdout --target
+invoke 0 run "${compiler[@]}" . --compose-providers
+expect_stdout --compose-providers
 cp "$output" "$checks/good.wasm"
+put app '(library "app" (target guest (component "guest.dx") (world "base:time/clock@1.0.0")) (target greet (command "first.dx")))'
+invoke 0 run "${compiler[@]}" .
+expect_stdout two
+put app '(library "app" (target z (command "first.dx")) (target a (command "other name.dx")))'
+invoke 1 build "${compiler[@]}" . -o "$output"
+expect_text "$stderr" 'lib.dx:1:1: multiple commands, use --target NAME to choose from z, a'
+cmp "$output" "$checks/good.wasm"
+invoke 0 run "${compiler[@]}" --target z
+expect_stdout two
+target 'other name.dx'
 invoke 1 check "${compiler[@]}" --target unknown
 expect_text "$stderr" 'lib.dx:1:1: unknown target'
 invoke 2 build "${compiler[@]}" --module --target greet
@@ -717,8 +734,12 @@ ln -s ../left/api.dx link.dx
 target link.dx
 invoke 1 build "${named[@]}" -o "$output"
 expect_text "$stderr" 'regular command entry'
+invoke 1 build "${compiler[@]}" . -o "$output"
+expect_text "$stderr" 'regular command entry'
 cmp "$output" "$checks/good.wasm"
 put app '(library "app")'
+invoke 1 check "${compiler[@]}" .
+expect_text "$stderr" 'lib.dx:1:1: no command target in this project'
 write app/dx.lock ''
 deps 1 "${compiler[@]}"
 expect_text "$stderr" 'stale dx.lock'

@@ -341,7 +341,18 @@
 
 ; Resolves a target without reading its source or interface.
 (export/fn target [(input text/T) (name text/T) (directory text/T :default ".")] (result/T Target text/T)
-  (select-target (try/result (read input :directory directory)) input name))
+  (entry-target (try/result (read input :directory directory)) input name))
+
+; Resolves a command or component entry, using `.` for the only command in a project.
+(export/fn entry-target [(data T) (input text/T) (name text/T)] (result/T Target text/T)
+  (if (text/= name ".")
+    (match (array/filter (get data targets) (lambda [item] (option/is-none (get item world))))
+      ((:array command) (variant _ Ok command))
+      ((:array) (raise (reader/diagnostic "lib.dx" input 0 "no command target in this project")))
+      ((:as _ commands) (raise (reader/diagnostic "lib.dx" input 0
+        (text/format "multiple commands, use --target NAME to choose from "
+          (text/join (array/map commands (lambda [item] (get item name))) ", "))))))
+    (select-target data input name)))
 
 ; Finds a target in an already parsed declaration.
 (export/fn select-target [(data T) (input text/T) (name text/T)] (result/T Target text/T)

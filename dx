@@ -3145,6 +3145,11 @@ if [[ $mode == build && ( ${1-} == --publish-pinned-provider ||
   pinned_provider "$standalone" "${workspace-}" "$@"
   exit
 fi
+# Resolve a project through the same compiler and manifest as an explicit target.
+if [[ ( $mode == check || $mode == run || $mode == build ) && ( ${1-} == . || ${1-} == ./ ) ]]; then
+  shift
+  set -- --target . "$@"
+fi
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
@@ -3164,7 +3169,7 @@ if [[ ${1-} == --target ]]; then
     elif [[ $? == 1 ]]; then exit 1
     fi
   fi
-  if [[ ( $mode == build || $mode == run ) && ${3-} == --compose-providers ]]; then
+  if [[ ( $mode == build || $mode == run ) && $2 != . && ${3-} == --compose-providers ]]; then
     require_provider_tools
     [[ $# -ge 8 && ${#module_flags[@]} == 0 && -n $4 && $4 != -* && -n $5 && $5 != -* && -n $6 && $6 != -* ]] ||
       { usage; exit 2; }
