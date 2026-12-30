@@ -173,6 +173,43 @@ dx deps --wit --dependency limits --target provider --export accepted-wit --docs
 diff -r proposed-wit accepted-wit
 ```
 
+### Expose the operation to Wasm
+
+Continue in `demo` with the development command and the `accepted-api.json` you saved above.
+The dX library already has `span/empty`.
+To offer the same operation to component clients, copy the sources and add a wrapper in `wasm.dx`.
+
+```sh
+mkdir extended
+cp limits/lib.dx limits/span.dx limits/wasm.dx extended/
+cat >> extended/wasm.dx <<'DX'
+
+; Tests whether the bounds describe an empty interval.
+(export/fn bounds--empty [(lower i32/T) (upper i32/T)] bool/T
+  (span/empty (new span/Range lower upper)))
+DX
+dx deps --wit --target provider --write-contract extended
+dx deps --wit --target provider --compare-api accepted-api.json extended
+```
+
+Only the WIT interface gains a function.
+The [exposed module](#expose-a-dx-module) in `span.dx` is unchanged.
+The original replacement now lacks `empty`, so `dx deps --wit --target provider --check-component other.wasm extended` fails.
+
+Build the extended provider and try it with the client you built before the change.
+
+```sh
+dx deps --wit --target provider --write-adapters wasm extended
+(cd extended && dx build --target provider -o ../extended.wasm)
+dx deps --wit --target provider --check-component extended.wasm extended
+wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'empty(0,0)' extended.wasm
+dx compose client.wasm --with extended.wasm -o extended-client.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'allowed(5)' extended-client.wasm
+```
+
+Both calls return `true`.
+The old client still imports only `contains`, which the new provider implements.
+
 ## Expose a dX module
 
 To build the library from scratch, start in a different empty directory.

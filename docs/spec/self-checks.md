@@ -153,6 +153,18 @@ The upgraded compiler must build that provider without changing its WIT and link
 Run both sides of the interval boundary and check that refreshing the WIT produces an identical component.
 Afterwards the [library check](../../tests/commands/component-contract.sh) links that binary to both implementations of the [generated interface](../guide/library.md).
 The older client exports `outside` and the new locked client exports `allowed`, so swapping the binaries fails the check.
+
+The [upgrade check](../../tests/release-loop.sh) also stages two updates to the same library before the switch.
+After the switch it compares the [dX declarations](dependencies.md#comparing-public-dx-declarations) and the [selected WIT world](components.md#comparing-a-wit-world) with Git blocked.
+The first update exposes `span/empty` to dX and leaves the component unchanged.
+The second [adds the WIT function](../guide/library.md#expose-the-operation-to-wasm) and leaves the exposed dX module unchanged.
+Check that the old provider fails the second contract and that the old client runs with the extended provider.
+Both reports and the saved source test must match before and after accepting each proposal.
+
+The shipping example changes a price without changing either package's declarations.
+A saved price assertion must still fail against the proposal.
+A missing baseline snapshot must fail without printing a partial comparison.
+
 The [deployment check](../../tests/deployment.sh) publishes four pinned components and verifies the original plan before the upgrade.
 After the upgrade it [transfers the builds](providers.md#exporting-a-published-provider) with Git blocked and checks that only local paths change.
 The receiving project rejects mismatched builds and the original plan, then reproduces the exact component using its own plan after the first project moves outside the workspace.

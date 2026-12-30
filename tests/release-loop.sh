@@ -392,6 +392,106 @@ check_interval_provider() (
   cmp rebuilt.wasm refreshed.wasm
 )
 
+# Save one pinned client and two proposed updates using the previous compiler.
+prepare_interface_review() (
+  local change pin
+  dx example limits "$work/interface review"
+  cd "$work/interface review"
+  cp viewer/lib.dx local
+  git init --quiet --template= limits
+  for change in original source world; do
+    case $change in
+      source)
+        cat >>limits/span.dx <<'DX'
+
+; Tests whether the interval contains no values.
+(export/fn empty [(span Range)] bool/T
+  (>= (get span lower) (get span upper)))
+DX
+        ;;
+      world)
+        cat >>limits/wasm.dx <<'DX'
+
+; Tests whether the bounds describe an empty interval.
+(export/fn bounds--empty [(lower i32/T) (upper i32/T)] bool/T
+  (span/empty (new span/Range lower upper)))
+DX
+        dx deps --wit --target provider --write-contract limits
+        dx deps --wit --target provider --write-adapters wasm limits
+        cd limits
+        dx build --target provider -o ../updated.wasm
+        cd ..
+        ;;
+    esac
+    git -C limits add lib.dx span.dx wasm.dx adapter.dx wit
+    git -C limits -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm "$change"
+    pin=$(git -C limits rev-parse HEAD)
+    sed "s|(path \"\\.\\./limits\")|(git \"../limits\" \"$pin\")|" local >"$change.manifest"
+    cp "$change.manifest" viewer/lib.dx
+    if [[ $change == original ]]; then
+      dx fetch viewer
+      cp viewer/dx.lock original.lock
+      dx test viewer/overlap.dx >original.test
+      grep -Fxq '1 passed, 0 failed, 0 file errors' original.test
+    else
+      dx fetch --print-lock viewer >"$change.lock"
+      cmp original.lock viewer/dx.lock
+    fi
+  done
+  cp original.manifest viewer/lib.dx
+  mv limits offline
+)
+
+# Compare each proposal from the same client before and after accepting it offline.
+check_interface_review() (
+  local change old=original provider='../old provider/original.wasm'
+  cd "$work/interface review"
+  mkdir blocked
+  printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' >blocked/git
+  chmod +x blocked/git
+  export PATH="$PWD/blocked:$PATH"
+  dx deps --json --wit --dependency limits --target provider --api viewer >original.json
+  dx deps --wit --dependency limits --target provider --check-component "$provider" viewer
+  for change in source world; do
+    cp "$change.manifest" viewer/lib.dx
+    dx deps --compare-lock viewer/dx.lock --candidate "$change.lock" --api viewer >"$change.dx-report"
+    dx deps --wit --dependency limits --candidate "$change.lock" --target provider --compare-api original.json viewer >"$change.wit-report"
+    dx test --candidate "$change.lock" viewer/overlap.dx | cmp - original.test
+    if [[ $change == source ]]; then
+      grep -Fq '(modified "span.dx")' source.dx-report
+      grep -F '(member ' source.dx-report | cmp - <(printf '%s\n' '      (member "span/empty"')
+      grep -Fq '(after (fn empty [(span Range)] bool/T))' source.dx-report
+      printf '%s\n' '(wit-api-changes)' | cmp - source.wit-report
+    else
+      grep -Fq '(modified "adapter.dx" "wasm.dx" "wit/lib.wit")' world.dx-report
+      grep -Fq '(api)' world.dx-report
+      printf '%s\n' '(wit-api-changes' '  (export "example:limits/bounds@1.0.0" changed' \
+        '    (function "empty"' '      (after "(lower: s32, upper: s32) -> bool"))))' | cmp - world.wit-report
+      expect_status 1 dx deps --wit --dependency limits --candidate world.lock --target provider --check-component "$provider" viewer \
+        > rejected.out 2> rejected.err
+      cmp /dev/null rejected.out
+      grep -Fq 'does not satisfy WIT world' rejected.err
+      provider=updated.wasm
+    fi
+    dx deps --wit --dependency limits --candidate "$change.lock" --target provider --check-component "$provider" viewer
+    cmp "$old.lock" viewer/dx.lock
+    dx fetch --accept-lock "$change.lock" viewer
+    cmp "$change.lock" viewer/dx.lock
+    dx deps --compare-lock "$old.lock" --api viewer | cmp - "$change.dx-report"
+    dx deps --wit --dependency limits --target provider --compare-api original.json viewer | cmp - "$change.wit-report"
+    dx deps --wit --dependency limits --target provider --check-component "$provider" viewer
+    dx test viewer/overlap.dx | cmp - original.test
+    old=$change
+  done
+  local features=gc=y,function-references=y,tail-call=y
+  expect true wasmtime run -W "$features" --invoke 'empty(0,0)' updated.wasm
+  expect false wasmtime run -W "$features" --invoke 'empty(-3,6)' updated.wasm
+  dx compose ../outside.wasm --with updated.wasm -o linked.wasm
+  expect false wasmtime run -W "$features" --invoke 'outside(5)' linked.wasm
+  expect true wasmtime run -W "$features" --invoke 'outside(6)' linked.wasm
+  test ! -e blocked/calls
+)
+
 # Use only files supplied by the installed launcher, including the C host.
 check_extension_example() (
   mkdir "$work/extension project"
@@ -2085,6 +2185,13 @@ check_package_transfer() (
     > review/no-files 2> review/file-error
   cmp /dev/null review/no-files
   grep -Fq 'baseline snapshot for "rates"' review/file-error
+  # The saved price assertion failed even though both packages retained their public declarations.
+  dx deps --compare-lock review/dx.lock --candidate review/candidate.lock --api shop > review/api-changes
+  grep -F '(api' review/api-changes | cmp - <(printf '%s\n' '    (api))' '    (api)))')
+  expect_status 1 dx deps --compare-lock review/dx.lock --candidate review/candidate.lock --api pending \
+    > review/no-api 2> review/api-error
+  cmp /dev/null review/no-api
+  grep -Fq 'baseline snapshot for "rates"' review/api-error
   # A failed bare subshell can leave the release checks green on Bash 3.2.
   check_affected_packages() (
     cd offline
