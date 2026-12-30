@@ -18,6 +18,7 @@ The [Git pins](pins/lib.dx) select the packages and the [lockfile](pins/dx.lock)
 The [vendor directory](vendor) contains those sources and tests so a fresh checkout can build the help reader, run the linter and test the examples offline.
 The [tool manifest](lib.dx) uses ordinary path dependencies.
 The [editor protocol](editor-protocol.dx) and [compiler archive reader](editor-kit.dx) build as Wasm modules for the [language server](../plugins/vscode/README.md#build-from-source).
+The [bundle command](editor-bundle.dx) writes the standard library and standalone language server archives.
 Their tests can read every dependency inside this library's directory.
 Run `./dx test support` from the checkout root.
 
@@ -27,7 +28,7 @@ Run `./dx test support` from the checkout root.
 - [HTML](vendor/html) renders escaped views.
 - [LSP](vendor/lsp) applies versioned document edits and groups call sites.
 - [Physics](vendor/physics) advances points under gravity.
-- [Tar](vendor/tar) indexes files and directories in release archives.
+- [Tar](vendor/tar) indexes releases and writes deterministic archives of regular files.
 - [Technical analysis](vendor/technical-analysis) groups market data and computes indicators.
 
 ## Sharing a vendored copy

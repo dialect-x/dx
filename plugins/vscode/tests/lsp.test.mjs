@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {test} from 'node:test'
@@ -15,7 +15,7 @@ async function server(t, inputs) {
     await mkdir(dirname(join(root, name)), {recursive: true})
     await writeFile(join(root, name), source, {flag: 'wx'})
   }
-  const proc = spawn(process.execPath, ['dist/server.js', '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
+  const proc = spawn(process.execPath, [process.env.DX_LSP ?? 'dist/server.js', '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
   const exit = once(proc, 'exit')
   const rpc = createMessageConnection(new StreamMessageReader(proc.stdout), new StreamMessageWriter(proc.stdin))
   const request = (method, params) => rpc.sendRequest(method, params)
@@ -92,6 +92,93 @@ test('stdio references and both call directions follow the declaration through a
   const [caller] = await request('textDocument/prepareCallHierarchy', at(main, 1, 5))
   const outgoing = await request('callHierarchy/outgoingCalls', {item: caller})
   assert.deepEqual(outgoing.map(call => [call.to.name, call.fromRanges.length]), [['cost', 2]])
+})
+
+test('workspace symbols use declaration ranges and follow unsaved edits and closes', {timeout: 15000}, async t => {
+  const a = 'a.dx'
+  const b = 'nested/b.dx'
+  const {open, change, notify, request, id, uri} = await server(t, {
+    [a]: '(import nested/b)\n(fn price-total [] i32/T (b/price))',
+    [b]: '; Count cents.\r\n(export/fn price [] i32/T 3)\n(fn broken',
+    '_build/extra.dx': '(fn price-copy [] i32/T 0)'
+  })
+  const search = query => request('workspace/symbol', {query})
+  const symbols = await search('PRICE')
+  assert.deepEqual(symbols.map(s => s.name).sort(), ['price', 'price-total'])
+  assert.deepEqual(symbols.find(s => s.name === 'price').location, {
+    uri: uri(b), range: {start: {line: 1, character: 11}, end: {line: 1, character: 16}}
+  })
+  await open(b)
+  await change(b, 2, {text: '(fn revised [] i32/T 7)'})
+  assert.deepEqual((await search('')).map(s => s.name).sort(), ['price-total', 'revised'])
+  await notify('textDocument/didClose', {textDocument: id(b)})
+  assert.deepEqual((await search('price')).map(s => s.name).sort(), ['price', 'price-total'])
+})
+
+test('two local libraries with the same exported name keep separate reference ranges', {timeout: 15000}, async t => {
+  const main = 'receipt.dx'
+  const line = '(fn sum [] i32/T (+ (p/cost) (t/cost)))'
+  const {open, request, at, uri} = await server(t, {
+    'lib.dx': '(library "shop" (depend fees (path "fees")) (depend parts (path "parts")))',
+    'fees/lib.dx': '(library "tax" (expose price))',
+    'fees/price.dx': '(export/fn cost [] i32/T 2)',
+    'parts/lib.dx': '(library "stock" (expose price))',
+    'parts/price.dx': '(export/fn cost [] i32/T 42)',
+    [main]: '(import parts/price :as p)\n(import fees/price :as t)\n' + line
+  })
+  await open(main)
+  for (const [name, owner] of [['p/cost', 'parts'], ['t/cost', 'fees'], ['p/cost', 'parts']]) {
+    const start = line.indexOf(name)
+    const cursor = at(main, 2, start + 3)
+    const definition = await request('textDocument/definition', cursor)
+    assert.equal(definition?.uri, uri(owner + '/price.dx'))
+    const hits = await request('textDocument/references', {...cursor, context: {includeDeclaration: false}})
+    assert.deepEqual(hits, [{uri: uri(main), range: {
+      start: {line: 2, character: start}, end: {line: 2, character: start + name.length}
+    }}])
+    const [item] = await request('textDocument/prepareCallHierarchy', cursor)
+    const calls = await request('callHierarchy/incomingCalls', {item})
+    assert.deepEqual(calls.map(call => [call.from.name, call.fromRanges]), [['sum', [hits[0].range]]])
+  }
+})
+
+test('references include the defining module without searching other generated files', {timeout: 15000}, async t => {
+  const main = 'receipt.dx'
+  const owner = '_build/fees/price.dx'
+  const {open, request, at, uri} = await server(t, {
+    'lib.dx': '(library "shop" (depend fees (path "_build/fees")))',
+    '_build/fees/lib.dx': '(library "tax" (expose price))',
+    [owner]: '(export/fn cost [] i32/T 2)\n(fn internal [] i32/T (cost))',
+    '_build/extra.dx': '(import fees/price)\n(fn extra [] i32/T (price/cost))',
+    [main]: '(import fees/price)\n(fn sum [] i32/T (price/cost))'
+  })
+  await open(main)
+  const refs = cursor => request('textDocument/references', {...cursor, context: {includeDeclaration: false}})
+  const caller = at(main, 1, 21)
+  const before = await refs(caller)
+  assert.deepEqual(before.map(hit => hit.uri).sort(), [uri(main), uri(owner)].sort())
+  await open(owner)
+  const after = await refs(at(owner, 0, 13))
+  assert.deepEqual(new Set(before), new Set(after))
+})
+
+test('standard references agree at the imported call and the virtual definition', {timeout: 15000}, async t => {
+  const file = 'first.dx'
+  const {open, request, at, notify} = await server(t, {
+    [file]: '(import std/text)\n(fn first [(s text/T)] text/T (text/slice-code-units s 0 1))'
+  })
+  await open(file)
+  const cursor = at(file, 1, 38)
+  const target = await request('textDocument/definition', cursor)
+  assert.equal(target.uri, 'dx-std:/std/text.dx')
+  const refs = point => request('textDocument/references', {...point, context: {includeDeclaration: false}})
+  const before = await refs(cursor)
+  assert.ok(before.some(hit => hit.uri === target.uri))
+  const text = await request('dx/standard', {path: 'std/text.dx'})
+  const textDocument = {uri: target.uri}
+  await notify('textDocument/didOpen', {textDocument: {...textDocument, version: 1, languageId: 'dx', text}})
+  const after = await refs({textDocument, position: target.range.start})
+  assert.deepEqual(new Set(before), new Set(after))
 })
 
 test('overlays, closes and watched file changes recheck dependent buffers', {timeout: 15000}, async t => {
@@ -179,8 +266,10 @@ test('a virtual standard declaration leads back to workspace callers', {timeout:
     'user.dx': '(import std/text)\n(fn clean [(s text/T)] text/T (text/trim s))',
     'other.dx': '(fn trim [] i32/T 0)\n(fn f [] i32/T (trim))'
   })
-  const text = await readFile('../../std/text.dx', 'utf8')
   const textDocument = {uri: 'dx-std:/std/text.dx'}
+  const text = await request('dx/standard', {path: new URL(textDocument.uri).pathname.slice(1)})
+  assert.match(text, /\(export\/fn trim /)
+  assert.equal(await request('dx/standard', {path: 'user.dx'}), '')
   await notify('textDocument/didOpen', {textDocument: {...textDocument, version: 1, languageId: 'dx', text}})
   const line = text.split('\n').findIndex(row => row.startsWith('(export/fn trim '))
   const cursor = {textDocument, position: {line, character: 12}}

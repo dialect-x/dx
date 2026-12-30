@@ -55,6 +55,27 @@
           (! (text/contains members "hidden"))))
       (text/= (editor/members revision "price") "[]"))))
 
+(test "a batch discovers sibling imports without publishing an incomplete graph"
+  (let/* [
+    (revision (loose (editor/session) "(import a)\n(import b)\n(fn f [] i32/T (+ (a/x) (b/y)))"))
+    (probe (lambda [] (editor/prepare revision)))]
+    (and
+      (result/is-err (probe))
+      (text/= (editor/pending revision) "a.dx")
+      (text/= (editor/pending revision 1) "b.dx")
+      (text/= (editor/pending revision 2) "")
+      (do
+        (editor/supply revision "b.dx" true "(export/fn y [] i32/T 2)")
+        (editor/supply revision "a.dx" true "(import c)\n(export/fn x [] i32/T (c/value))")
+        (result/is-err (probe)))
+      (text/= (editor/pending revision) "c.dx")
+      (text/= (editor/members revision "b") "[]")
+      (do
+        (editor/supply revision "c.dx" true "(export/fn value [] i32/T 1)")
+        (result/is-ok (adapter/check (probe))))
+      (text/= (editor/pending revision) "")
+      (text/contains (editor/members revision "b") "\"name\":\"y\""))))
+
 (test "an editor session checks changed imports again after a successful revision"
   (let/* [
     (session (editor/session))
@@ -86,6 +107,15 @@
       (match (editor/calls input)
         ((Ok report) (and (text/contains report "price.dx") (text/contains report "tax.dx")))
         (_ false)))))
+
+(test "workspace candidates compare written names before resolving imports"
+  (and
+    (editor/may-reference "(fn f [] i32/T (let x p/cost (x)))" "cost" true)
+    (editor/may-reference "(fn cost [] i32/T 2)" "cost" false)
+    (! (editor/may-reference "(fn cost [] i32/T 2)" "cost" true))
+    (! (editor/may-reference "(fn f [] i32/T (p/cost-more)) ; p/cost" "cost" true))
+    (! (editor/may-reference "(fn f [] text/T \"p/cost\")" "cost" true))
+    (editor/may-reference "(compile \"p/cost\")" "cost" true)))
 
 (test "the outline includes private generic declarations and a complete prefix while typing"
   (let/* [

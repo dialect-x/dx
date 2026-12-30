@@ -4,4 +4,5 @@
 /LICENSE
 /THIRD-PARTY.txt
 /*.vsix
+/dx-lsp.tar.gz
 /tests/out/

@@ -1,2 +1,2 @@
-; Reads regular files and directories from a tar archive in memory.
+; Indexes tar archives and writes deterministic ustar files in memory.
 (library "tar" (expose archive))

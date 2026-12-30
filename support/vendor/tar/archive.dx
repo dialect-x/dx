@@ -1,6 +1,7 @@
 (import std/array)
 (import std/byte-array)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/utf8)
 (import std/vector)
@@ -92,3 +93,79 @@
 (export/fn read [(data byte-array/T) (limit i32/T)] (result/T (array/T Entry) Error)
   (if (< limit 0) (raise (new Error 0 "negative entry limit"))
     (scan data 0 (vector/create) limit)))
+
+; Supplies a regular file with a relative UTF-8 path and uncompressed contents.
+(export/struct Input [(path text/T) (data byte-array/T)])
+
+(struct Header [(path byte-array/T) (prefix i32/T) (data byte-array/T)])
+
+(fn split [(path byte-array/T) (at i32/T)] i32/T
+  (if (or (<= at 0) (= (byte-array/get path at) 47)) at (split path (- at 1))))
+
+(fn header [(file Input)] (result/T Header text/T)
+  (let/* [
+    (path (get file path))
+    (_ (if (or (> (text/code-unit-length path) 256) (text/contains path "\\") (text/contains path ":")
+      (array/any (text/split path "/") (lambda [part]
+        (match part ((:or "" "." "..") true) (_ false)))))
+      (raise "expected a relative tar file path") ()))
+    (bytes (try/result (utf8/encode path) :map-error (lambda [_] "invalid UTF-8 path")))
+    (n (byte-array/length bytes))
+    (_ (if (!= (stop bytes 0 n) n) (raise "NUL in tar path") ()))
+    (prefix (if (<= n 100) 0 (split bytes (if (> n 155) 155 (- n 1)))))]
+    (if (and (> n 100) (or (= prefix 0) (> (- n prefix) 101)))
+      (raise "path does not fit a ustar header")
+      (variant _ Ok (new Header bytes prefix (get file data))))))
+
+(fn digits [(out byte-array/T) (at i32/T) (width i32/T) (value i32/T)] unit/T
+  (if (> width 0)
+    (do
+      (byte-array/set out (+ at (- width 1)) (+ 48 (i32/& value 7)))
+      (digits out at (- width 1) (i32/>>> value 3))) ()))
+
+(fn emit [(out byte-array/T) (at i32/T) (item Header)] i32/T
+  (let/* [
+    (bytes (get item path))
+    (prefix (get item prefix))
+    (leaf (if (= prefix 0) 0 (+ prefix 1)))
+    (size (byte-array/length (get item data)))
+    (start (+ at 512))]
+    (do
+      (byte-array/copy out at bytes leaf (- (byte-array/length bytes) leaf))
+      (byte-array/copy out (+ at 345) bytes 0 prefix)
+      (digits out (+ at 100) 7 420)
+      (digits out (+ at 108) 7 0)
+      (digits out (+ at 116) 7 0)
+      (digits out (+ at 124) 11 size)
+      (digits out (+ at 136) 11 0)
+      (byte-array/set out (+ at 155) 32)
+      (byte-array/set out (+ at 156) 48)
+      (match (utf8/encode-into "ustar" out (+ at 257)) ((Ok _) ()) (_ (trap)))
+      (digits out (+ at 263) 2 0)
+      (digits out (+ at 148) 6 (checksum out at 0 0))
+      (byte-array/copy out start (get item data) 0 size)
+      (+ (+ start size) (i32/& (- 0 size) 511)))))
+
+; Writes a deterministic ustar archive of regular files in the supplied order.
+; Uses mode 0644 with zero timestamps and owner IDs and finishes with two zero blocks.
+; Rejects duplicate names, absolute paths and empty or relative dot components.
+; @param limit Maximum total bytes including headers, padding and trailer.
+; @returns The complete byte array or an error before allocating the output.
+(export/fn write [(files (array/T Input)) (limit i32/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (_ (if (< limit 1024) (raise "tar output exceeds byte limit") ()))
+    (seen ((set/create text/T)))
+    (headers ((vector/create Header)))
+    (length (try/result (array/try-fold files 1024 (lambda [used file] (result/T i32/T text/T)
+      (let/* [
+        (size (byte-array/length (get file data)))
+        (extra (+ 512 (i32/& (- 0 size) 511)))
+        (_ (if (> size (- (- limit used) extra)) (raise "tar output exceeds byte limit") ()))
+        (item (try/result (header file)))
+        (_ (if (set/insert seen (get file path)) () (raise "duplicate tar path")))]
+        (do
+          (vector/push headers item)
+          (variant _ Ok (+ used (+ extra size)))))))))
+    (out (byte-array/create length))
+    (_ (array/fold (array/of-vector headers) 0 (lambda [at item] (emit out at item))))]
+    (variant _ Ok out)))

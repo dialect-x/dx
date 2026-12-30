@@ -12,11 +12,6 @@ cp "$root/LICENSE" LICENSE
   for name in kit protocol; do
     ./dx build --module "support/editor-$name.dx" -o "plugins/vscode/dist/$name.wasm"
   done
-  standard=()
-  for file in std/*.dx; do
-    if [[ $file != *.test.dx && -f $file && ! -L $file ]]; then standard+=("$file"); fi
-  done
-  COPYFILE_DISABLE=1 tar --format=ustar -cf plugins/vscode/dist/std.tar "${standard[@]}"
 )
 bundle=(node_modules/.bin/esbuild --bundle --target=es2022 --minify --legal-comments=inline)
 "${bundle[@]}" src/desktop.ts --external:vscode --platform=node --format=cjs --outfile=dist/desktop.js
@@ -35,3 +30,21 @@ bundle=(node_modules/.bin/esbuild --bundle --target=es2022 --minify --legal-comm
     cat "node_modules/$file"
   done
 } > THIRD-PARTY.txt
+(
+  cd "$root"
+  export LC_ALL=C
+  job=$(mktemp -d "${TMPDIR:-/tmp}/dx-bundle.XXXXXXXX")
+  trap 'rm -rf "$job"' EXIT
+  ./dx build support/editor-bundle.dx -o "$job/bundle.wasm"
+  standard=()
+  for file in std/*.dx; do
+    if [[ $file != *.test.dx && -f $file && ! -L $file ]]; then standard+=("${file#std/}"); fi
+  done
+  stage=$(mktemp -d plugins/vscode/.dx-bundle.XXXXXXXX)
+  trap 'rm -rf "$job" "$stage"' EXIT
+  run=(wasmtime run -W gc=y,function-references=y,tail-call=y)
+  "${run[@]}" --dir std::. "$job/bundle.wasm" "${standard[@]}" > "$stage/std.tar"
+  mv "$stage/std.tar" plugins/vscode/dist/std.tar
+  "${run[@]}" --dir plugins/vscode::. "$job/bundle.wasm" --server > "$stage/dx-lsp.tar.gz"
+  mv "$stage/dx-lsp.tar.gz" plugins/vscode/
+)

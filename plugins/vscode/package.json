@@ -2,7 +2,7 @@
   "name": "dx",
   "displayName": "dX",
   "publisher": "dialect-x",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Edit dX with the self-hosted compiler, navigate definitions and build WebAssembly on desktop or the web.",
   "license": "CC0-1.0",
   "repository": {
@@ -105,8 +105,8 @@
   "scripts": {
     "build": "bash build.sh",
     "check": "tsc --noEmit",
-    "test": "npm run check && npm run build && node --test tests/*.test.mjs",
-    "package": "npm test && vsce package --no-dependencies --out dx.vsix"
+    "test": "npm run check && npm run build && bash tests/run.sh",
+    "package": "npm test && bash package.sh"
   },
   "devDependencies": {
     "@bjorn3/browser_wasi_shim": "0.4.2",

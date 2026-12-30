@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Normalize the VSIX inputs without changing checkout permissions.
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 022
+export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=315532800
+root=$PWD
+job=$(mktemp -d "${TMPDIR:-/tmp}/dx-vsix.XXXXXXXX")
+trap 'rm -rf "$job"' EXIT
+mkdir -p "$job/dist" "$job/skills/dx" "$job/syntaxes"
+for file in package.json README.md LICENSE THIRD-PARTY.txt language-configuration.json snippets.json \
+  skills/dx/SKILL.md syntaxes/dx.json dist/{desktop.js,web.js,web-worker.js,server.js,editor.wasm,protocol.wasm,kit.wasm,std.tar}; do
+  install -m 0644 "$file" "$job/$file"
+done
+stage=$(mktemp -d "$root/.dx-vsix.XXXXXXXX")
+trap 'rm -rf "$job" "$stage"' EXIT
+(
+  cd "$job"
+  "$root/node_modules/.bin/vsce" package --no-dependencies --out "$stage/dx.vsix"
+)
+mv "$stage/dx.vsix" dx.vsix

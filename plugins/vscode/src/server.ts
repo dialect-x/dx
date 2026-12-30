@@ -86,7 +86,8 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
       capabilities: {
         positionEncoding: 'utf-16', textDocumentSync: {openClose: true, change: TextDocumentSyncKind.Incremental},
         hoverProvider: true, definitionProvider: true, referencesProvider: true, callHierarchyProvider: true,
-        documentSymbolProvider: true, documentFormattingProvider: true, renameProvider: {prepareProvider: true},
+        documentSymbolProvider: true, workspaceSymbolProvider: true,
+        documentFormattingProvider: true, renameProvider: {prepareProvider: true},
         completionProvider: {triggerCharacters: ['/']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix]},
         workspace: {workspaceFolders: {supported: true, changeNotifications: true}}
       }
@@ -167,6 +168,13 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
     return word(file, project.engine.documents.offset(file, position)).start
   }
 
+  connection.onWorkspaceSymbol(async ({query}, token) => {
+    const symbols = []
+    for await (const symbol of project.symbols(query, token)) {
+      symbols.push({...symbol, kind: kind(symbol.kind)})
+    }
+    return symbols
+  })
   connection.onDocumentSymbol(({textDocument}, token) => revision(textDocument.uri, token, file =>
     project.engine.symbols(file.getText()).map(s => ({
       name: s.name, detail: s.kind, kind: kind(s.kind), range: range(file, s.start, s.end),
@@ -249,8 +257,8 @@ export function serve(connection: Connection, local?: {assets: Assets, files: Fi
       edit: {changes: {[file.uri]: [{range: whole(file), newText: fixed}]}}}]
   }))
 
+  connection.onRequest('dx/standard', ({path}) => project.engine.standard.get(path) ?? '')
   if (!local) {
-    connection.onRequest('dx/standard', ({path}) => project.engine.standard.get(path) ?? '')
     connection.onRequest('dx/verify', async ({archive, version}: ReleaseInput) => {
       const run = await compiler(assets.kit, archive, version)
       run('main.dx', new Map([['main.dx', '(fn main [] unit/T ())']]), false)

@@ -1,0 +1,36 @@
+(import tar/archive)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/gzip)
+(import std/result)
+(import std/text)
+
+(fn file [(name text/T) (prefix text/T) (limit i32/T)] (result/T archive/Input text/T)
+  (match (cli/read-file-bytes name limit :follow false)
+    ((Ok data) (variant _ Ok (new archive/Input (text/format prefix name) data)))
+    (_ (raise (text/format "Cannot read " name)))))
+
+(fn source [(name text/T)] (result/T archive/Input text/T)
+  (if (or (! (text/ends-with name ".dx")) (text/contains name "/") (text/contains name "\\"))
+    (raise (text/format "Expected a standard module name, got " name))
+    (file name "std/" 2097152)))
+
+(fn server [] (result/T byte-array/T text/T)
+  (let/* [
+    (names (array/literal _ "LICENSE" "README.md" "THIRD-PARTY.txt"
+      "dist/editor.wasm" "dist/kit.wasm" "dist/protocol.wasm" "dist/server.js" "dist/std.tar"))
+    (entries (try/result (array/try-map names (lambda [name] (file name "dx-lsp/" 33554432)))))
+    (data (try/result (archive/write entries 67108864)))]
+    (result/map-error (gzip/encode data 67108864) (lambda [_] "Cannot compress language server"))))
+
+; Packages the standard modules or the standalone server without host metadata.
+(fn main [] unit/T
+  (let/* [
+    (names (cli/args))
+    (out (match names
+      ((:array "--server") (server))
+      (_ (result/and-then (array/try-map names source) (lambda [files] (archive/write files 33554432))))))]
+    (match out
+      ((Ok bytes) (cli/write-bytes bytes))
+      ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

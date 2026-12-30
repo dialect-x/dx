@@ -1,5 +1,5 @@
 import type {TextDocument} from 'vscode-languageserver-textdocument'
-import {URI} from 'vscode-uri'
+import {URI, Utils} from 'vscode-uri'
 import {SymbolKind, type CallHierarchyItem, type CallHierarchyIncomingCall, type CallHierarchyOutgoingCall,
   type CancellationToken, type Location,
   type Position, type Range} from 'vscode-languageserver'
@@ -34,7 +34,9 @@ export function location(project: Project, file: Buffer, target: Target, symbol?
 
 /** Searches every checked file for references to one resolved definition. */
 export async function references(project: Project, file: Buffer, at: number, include: boolean, token: CancellationToken) {
+  const check = project.checkpoint(token)
   const current = await project.prepare(file)
+  check()
   const {symbol, target, definition} = current.details(at)
   if (!target) return []
   const declaration = location(project, file, target, symbol)
@@ -50,13 +52,17 @@ export async function references(project: Project, file: Buffer, at: number, inc
     add(file, current.references(at))
   } else {
     // A virtual standard file is checked as a loose entry and imported by its full standard path.
-    const virtual = declaration.uri.startsWith('dx-std:') && declaration.uri === file.uri
-    const imported = virtual ? URI.parse(file.uri).path.slice(1) + definition.slice(target.path.length) : definition
-    for await (const candidate of project.candidates(file, symbol.name, token)) {
+    const owner = declaration.uri
+    const standard = owner.startsWith('dx-std:') ? URI.parse(owner) : undefined
+    const suffix = definition.slice(target.path.length)
+    const local = standard ? Utils.basename(standard) + suffix : definition
+    const imported = standard ? standard.path.slice(1) + suffix : definition
+    for await (const candidate of project.candidates(file, symbol.name, token, owner, callable(symbol))) {
       try {
-        const input = await project.prepare(candidate)
-        add(candidate, input.occurrences(symbol.name, candidate.uri === file.uri ? definition : imported))
+        const key = candidate.uri === owner ? local : imported
+        add(candidate, await project.occurrences(candidate, symbol.name, key, check))
       } catch {
+        check()
         // Broken or incomplete candidates have no checked references.
       }
     }
@@ -94,23 +100,25 @@ export function hierarchy(project: Project, selected: CallHierarchyItem, incomin
     token: CancellationToken): Promise<CallHierarchyOutgoingCall[]>
 export async function hierarchy(project: Project, selected: CallHierarchyItem, incoming: boolean,
     token: CancellationToken) {
+  const check = project.checkpoint(token)
   const owner = await project.file(selected.uri)
+  check()
   if (!owner) return []
   const target = project.engine.symbols(owner.getText()).find(symbol => symbol.name === selected.name &&
     same(owner.positionAt(symbol.at), selected.selectionRange.start) && callable(symbol))
   if (!target) return []
   const sites: Site[] = []
   if (incoming) {
-    for await (const candidate of project.candidates(owner, target.name, token)) {
-      const compiler = await project.prepare(candidate)
+    for await (const candidate of project.candidates(owner, target.name, token, owner.uri)) {
       let calls
       try {
-        calls = compiler.calls()
+        calls = await project.calls(candidate, check)
       } catch {
+        check()
         continue
       }
       const symbols = project.engine.symbols(candidate.getText()).filter(callable)
-      for (const call of calls.sort((a, b) => a.start - b.start)) {
+      for (const call of calls) {
         if (call.at !== target.at || project.target(candidate, call.path) !== owner.uri) continue
         const caller = symbols.find(symbol => symbol.start <= call.start && call.end <= symbol.end)
         if (caller) sites.push({item: item(candidate, caller), range: range(candidate, call.start, call.end)})
@@ -118,14 +126,15 @@ export async function hierarchy(project: Project, selected: CallHierarchyItem, i
     }
     return project.engine.documents.incoming(sites)
   }
-  const compiler = await project.prepare(owner)
+  const calls = await project.calls(owner, check)
   const targets = new Map<string, {document: TextDocument, symbols: SymbolInfo[]}>()
-  for (const call of compiler.calls().sort((a, b) => a.start - b.start)) {
+  for (const call of calls) {
     if (call.start < target.start || call.end > target.end) continue
     const uri = project.target(owner, call.path)
     let source = targets.get(uri)
     if (!source) {
       const document = await project.file(uri)
+      check()
       if (!document) continue
       source = {document, symbols: project.engine.symbols(document.getText())}
       targets.set(uri, source)

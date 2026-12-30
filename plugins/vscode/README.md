@@ -7,7 +7,8 @@ Editing requires no download, shell command or local Wasmtime installation.
 
 ## Install
 
-Download the `dx-vscode` artifact from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml) and unzip it.
+Sign in to GitHub and download `dx.vsix` from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml).
+You can also [build the preview locally](#build-from-source).
 In VS Code, run **Extensions: Install from VSIX…** and choose `dx.vsix`.
 You can also run this in a terminal.
 
@@ -43,16 +44,22 @@ Save the caller in `order.dx`.
 - Use **Find All References** to see checked references throughout the folder.
   **Show Call Hierarchy** groups calls by caller or callee and retains both ranges in `total`.
   Calls through a known immutable alias can be resolved while dynamically chosen functions remain indirect.
+- Use **Go to Symbol in Workspace** to find `cost` by name, including declarations in unopened files.
+  The search matches part of a top-level name regardless of case and includes unsaved changes.
 - Type `p/` for public members or open the document outline to see local declarations.
 - Use **Rename Symbol** on a local binding.
   The compiler refuses a rename that changes what a reference means.
 - Use **Format Document** for dX indentation.
   A quick fix can insert missing delimiters when the dX reader accepts the repair.
 
-Workspace searches consider checkable `.dx` files, including unopened callers.
-They skip `.git`, `.local`, `node_modules`, `_build` and `target`.
+References and call hierarchies consider checkable `.dx` files, including unopened callers.
+Workspace searches skip `.git`, `.local`, `node_modules`, `_build` and `target` during file discovery.
+A reference search also checks the defining module itself, including sources from `dx fetch` and the bundled standard library.
 Open a smaller folder if a search exceeds 8,192 files.
 A file with unresolved imports or type errors can be missing from results.
+Each project graph accepts up to 512 requested inputs and 8,388,608 UTF-16 code units of project source.
+Each file read from disk is limited to 2 MiB.
+The server reuses checked references and call sites until an edit or file notification invalidates them.
 
 ## Build WebAssembly
 
@@ -74,17 +81,21 @@ The Copilot skill explains how to use that CLI.
 
 ## Use another LSP client
 
-The `dx-lsp` build artifact contains the same language server for other editors.
+Download `dx-lsp.tar.gz` from the same [build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml).
 Extract it and configure your client's language ID as `dx` and file pattern as `*.dx`.
-Run the following command with Node.js 26, substituting the absolute path to the extracted server.
+Use Node.js 26 to start the server and substitute the absolute path in your client settings.
 
 ```sh
-node /path/to/dist/server.js --stdio
+tar -xzf dx-lsp.tar.gz
+node /path/to/dx-lsp/dist/server.js --stdio
 ```
 
 Keep `editor.wasm`, `protocol.wasm`, `kit.wasm` and `std.tar` beside `server.js`.
 Supply a workspace folder or root URI for project navigation.
 The server uses UTF-16 positions and supports full and incremental document changes.
+Definitions in the bundled standard library have virtual URIs such as `dx-std:/std/text.dx`.
+To open one, send the custom request `dx/standard` with `{"path":"std/text.dx"}` and show the returned source text in a read-only document with that URI.
+The request reads only bundled modules and returns an empty string for unknown paths.
 Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
 The standalone server provides language features only.
 
@@ -100,6 +111,10 @@ npm ci --ignore-scripts
 npm run package
 ```
 
-The package script builds the Wasm modules, bundles both extension hosts, runs the grammar, LSP and compiler tests and creates `dx.vsix`.
+The package script builds the Wasm modules and both extension hosts.
+It checks the grammar and compiler, runs the LSP tests against a freshly extracted `dx-lsp.tar.gz` and creates `dx.vsix`.
+The dX archive writer fixes file order, permissions and timestamps for the server and bundled standard library.
+The VSIX packager normalizes a temporary copy of its inputs.
+Use the same Node.js version and locked dependencies to compare both outputs from clean checkouts.
 For the real editor tests, set `CODE_BIN` to the VS Code executable inside the application, set `DX_VSIX` to the absolute path to the package and run `bash tests/editor.sh` and `bash tests/editor.sh web` with a display.
 Each test uses a temporary profile.

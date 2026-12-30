@@ -1,11 +1,21 @@
 import {URI, Utils} from 'vscode-uri'
-import {LSPErrorCodes, ResponseError, type CancellationToken, type TextDocumentItem} from 'vscode-languageserver'
+import {LSPErrorCodes, ResponseError, type CancellationToken, type Range, type TextDocumentItem} from 'vscode-languageserver'
 import type {Buffer} from './document'
 import type {Language, Prepared} from './engine'
-import type {Files, Source} from './protocol'
+import type {Edge, Files, Hit, Source} from './protocol'
 import {projectPath} from './bridge'
 
 const maxSource = 2 * 1024 * 1024
+
+interface Outline {
+  items: {kind: string, name: string, range: Range}[]
+  units: number
+}
+
+interface Checked {
+  calls?: Edge[]
+  occurrences?: {name: string, definition: string, hits: Hit[]}
+}
 
 function within(uri: URI, root: URI) {
   return uri.scheme === root.scheme && uri.authority === root.authority &&
@@ -24,6 +34,10 @@ export class Project {
   private readonly dependencies = new Map<string, Set<string>>()
   private readonly prepared = new Map<string, Promise<Prepared>>()
   private readonly versions = new Map<string, number>()
+  private readonly index = new Map<string, Checked & {source: string, units: number}>()
+  private indexUnits = 0
+  private readonly outlines = new Map<string, Outline>()
+  private outlineUnits = 0
   private revision = 0
 
   constructor(readonly engine: Language, private readonly files: Files, public trusted: boolean) {}
@@ -32,6 +46,16 @@ export class Project {
   invalidate(changed?: string) {
     const affected: Buffer[] = []
     this.revision++
+    this.index.clear()
+    this.indexUnits = 0
+    // Top-level declarations only depend on the file containing them.
+    if (changed) {
+      this.outlineUnits -= this.outlines.get(changed)?.units ?? 0
+      this.outlines.delete(changed)
+    } else {
+      this.outlineUnits = 0
+      this.outlines.clear()
+    }
     for (const [uri, document] of this.open) {
       if (changed && uri !== changed && !this.dependencies.get(uri)?.has(changed)) continue
       this.prepared.delete(uri)
@@ -127,22 +151,59 @@ export class Project {
     return pending
   }
 
-  /** Searches only on explicit navigation and checks each candidate with its own compiler graph. */
-  async *candidates(document: Buffer, name: string, token: CancellationToken) {
+  /** Guards a workspace query and its cached results across asynchronous reads. */
+  checkpoint(token: CancellationToken) {
     const revision = this.revision
-    const check = () => {
+    return () => {
       if (token.isCancellationRequested) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'Cancelled')
       if (revision !== this.revision) throw new ResponseError(LSPErrorCodes.ContentModified, 'The workspace changed')
     }
-    const root = this.root(document.uri)
-    const standard = document.uri.startsWith('dx-std:')
-    const roots = standard && this.trusted ? [...this.roots.values()] : root ? [root] : []
-    const uris = new Set([document.uri])
-    if (root || standard) {
-      for (const uri of this.open.keys()) {
-        if (standard ? !uri.startsWith('dx-std:') : this.root(uri) === root) uris.add(uri)
-      }
+  }
+
+  private saved(file: Buffer) {
+    const entry = this.index.get(file.uri)
+    return entry?.source === file.getText() ? entry : undefined
+  }
+
+  private remember(file: Buffer, update: Checked) {
+    // Keep one reference query and one edge list per source, without retaining compiler graphs.
+    const source = file.getText()
+    const {calls, occurrences} = {...this.saved(file), ...update}
+    const units = source.length + file.uri.length + 128 +
+      (calls?.reduce((n, e) => n + e.path.length + 64, 0) ?? 0) +
+      (occurrences ? occurrences.name.length + occurrences.definition.length + 32 * occurrences.hits.length : 0)
+    const next = this.indexUnits - (this.index.get(file.uri)?.units ?? 0) + units
+    if (next <= 4 * 1024 * 1024) {
+      this.index.set(file.uri, {source, units, calls, occurrences})
+      this.indexUnits = next
     }
+  }
+
+  /** Checks occurrences against the definition path and position even when two libraries export the same name. */
+  async occurrences(file: Buffer, name: string, definition: string, check: () => void) {
+    check()
+    const prior = this.saved(file)?.occurrences
+    if (prior?.name === name && prior.definition === definition) return prior.hits
+    const compiler = await this.prepare(file)
+    check()
+    const hits = compiler.occurrences(name, definition)
+    this.remember(file, {occurrences: {name, definition, hits}})
+    return hits
+  }
+
+  /** Retains checked edges for repeated hierarchy queries until the next workspace edit. */
+  async calls(file: Buffer, check: () => void) {
+    check()
+    const prior = this.saved(file)?.calls
+    if (prior) return prior
+    const compiler = await this.prepare(file)
+    check()
+    const calls = compiler.calls().sort((a, b) => a.start - b.start)
+    this.remember(file, {calls})
+    return calls
+  }
+
+  private async *batches(uris: Set<string>, roots: URI[], check: () => void) {
     for (const folder of roots) {
       check()
       for (const path of await this.files.list(folder.toString())) {
@@ -154,12 +215,65 @@ export class Project {
     const inputs = [...uris]
     for (let i = 0; i < inputs.length; i += 12) {
       check()
-      const batch = await Promise.all(inputs.slice(i, i + 12).map(uri => this.file(uri, name)))
-      for (const file of batch) {
-        check()
-        if (file && file.getText().includes(name)) yield file
-      }
+      yield inputs.slice(i, i + 12)
     }
     check()
+  }
+
+  private async outline(uri: string, check: () => void) {
+    const prior = this.outlines.get(uri)
+    if (prior) return prior.items
+    const file = await this.file(uri)
+    check()
+    if (!file) return []
+    const items = this.engine.symbols(file.getText()).filter(s => s.kind !== 'import').map(s => ({
+      name: s.name, kind: s.kind, range: {start: file.positionAt(s.at), end: file.positionAt(s.to)}
+    }))
+    const units = items.reduce((n, s) => n + s.name.length + 128, uri.length + 64)
+    if (!this.outlines.has(uri) && this.outlineUnits + units <= 4 * 1024 * 1024) {
+      this.outlines.set(uri, {items, units})
+      this.outlineUnits += units
+    }
+    return items
+  }
+
+  /** Lists top-level declarations in trusted workspace folders, including unopened modules. */
+  async *symbols(query: string, token: CancellationToken) {
+    if (!this.trusted) return
+    const check = this.checkpoint(token)
+    const needle = query.toLowerCase()
+    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
+    for await (const paths of this.batches(uris, [...this.roots.values()], check)) {
+      const outlines = await Promise.all(paths.map(uri => this.outline(uri, check)))
+      check()
+      for (const [i, items] of outlines.entries()) {
+        for (const {name, kind, range} of items) {
+          if (name.toLowerCase().includes(needle)) yield {name, kind, location: {uri: paths[i], range}}
+        }
+      }
+    }
+  }
+
+  /** Searches only on explicit navigation and checks each candidate with its own compiler graph. */
+  async *candidates(document: Buffer, name: string, token: CancellationToken, owner: string, qualified = true) {
+    const check = this.checkpoint(token)
+    const root = this.root(document.uri)
+    const standard = owner.startsWith('dx-std:')
+    const roots = standard && this.trusted ? [...this.roots.values()] : root ? [root] : []
+    // An explicit definition can live in a fetched package or in the bundled standard library.
+    const uris = new Set([document.uri, owner])
+    if (root || (standard && this.trusted)) {
+      for (const uri of this.open.keys()) {
+        if (standard ? !uri.startsWith('dx-std:') : this.root(uri) === root) uris.add(uri)
+      }
+    }
+    for await (const paths of this.batches(uris, roots, check)) {
+      const batch = await Promise.all(paths.map(uri => this.file(uri, name)))
+      for (const file of batch) {
+        check()
+        if (!file || !file.getText().includes(name)) continue
+        if (this.engine.mentions(file.getText(), name, qualified && file.uri !== owner)) yield file
+      }
+    }
   }
 }

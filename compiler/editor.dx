@@ -15,13 +15,14 @@
 (import std/result)
 (import std/text)
 (import std/transfer)
+(import std/vector)
 
 ; Holds shared standard sources and incremental compiler state for one open entry.
-(export/struct/opaque Session [(standard (map/T text/T text/T)) (cache source/Cache) (history pipeline/History)])
+(export/struct/opaque Session [(standard (map/T text/T text/T)) (mut cache source/Cache) (history pipeline/History)])
 
 ; Tracks the requested sources for one immutable revision of an editor buffer.
 (export/struct/opaque Revision [(session Session) (entry text/T) (files (map/T text/T (result/T text/T text/T)))
-  (mut pending text/T) (mut graph (option/T source/Program))])
+  (cache source/Cache) (mut pending (vector/T text/T)) (mut graph (option/T source/Program))])
 
 ; Creates a session without any filesystem access or host imports.
 (export/fn session [] Session
@@ -37,24 +38,32 @@
 
 ; Opens an unsaved buffer at a workspace-relative path.
 (export/fn begin [(session Session) (entry text/T) (content text/T)] Revision
-  (let revision (new Revision session entry (map/create) "" (variant _ None))
+  (let revision (new Revision session entry (map/create)
+    (source/fork-cache (get session cache)) (vector/create) (variant _ None))
     (do
       (supply revision (source/local-path entry) true content)
       revision)))
 
-; Returns the first unresolved project path or empty text when discovery has finished.
-(export/fn pending [(revision Revision)] text/T (get revision pending))
+; Returns the requested path at an index or empty text at the end of the current batch.
+(export/fn pending [(revision Revision) (index i32/T :default 0)] text/T
+  (let files (get revision pending)
+    (if (and (>= index 0) (< index (vector/length files))) (vector/get files index) "")))
 
-(fn read [(revision Revision) (file text/T)] (result/T text/T text/T)
+(fn read [(revision Revision) (file text/T) (batch bool/T :default false)] (result/T text/T text/T)
   (if (text/starts-with file "std/")
     (match (map/get (get (get revision session) standard) file)
       ((Some content) (variant _ Ok content))
       (_ (raise "unknown standard library module")))
     (match (map/get (get revision files) file)
       ((Some content) content)
-      (_ (do
-        (if (text/= (pending revision) "") (set revision pending file) ())
-        (raise "source not supplied"))))))
+      (_
+        ; Probe sibling imports in one pass using empty leaves in the private discovery graph.
+        ; The caller discards this graph whenever any input is still pending.
+        (if (and batch (text/ends-with file ".dx"))
+          (do (vector/push (get revision pending) file) (variant _ Ok ""))
+          (do
+            (if (text/= (pending revision) "") (vector/push (get revision pending) file) ())
+            (raise "source not supplied")))))))
 
 (fn discover [(directory text/T) (load source/Loader)] (result/T (option/T library/Graph) text/T)
   (match (apply load (source/local-path (path/resolve directory "lib.dx")))
@@ -70,7 +79,8 @@
 ; Retries share parsed documents and retain a checked baseline only for complete revisions.
 (export/fn prepare [(revision Revision)] (result/T pipeline/Prepared text/T)
   (let/* [
-    (_ (set revision pending ""))
+    (_ (set revision pending (vector/create)))
+    (_ (set revision graph (variant _ None)))
     (entry (get revision entry))
     (session (get revision session))
     (load (lambda [(file text/T)] (result/T text/T text/T) (read revision file)))
@@ -79,10 +89,14 @@
     (owner (match project
       ((Some graph) (match (library/module-name graph entry) ((Ok name) name) (_ "")))
       (_ "")))
-    (input (try/result (source/load-entry entry load true (variant _ None)
-      (option/map project library/resolver) :reuse (variant _ Some (get session cache))
-      :entry-name owner :workspace-entry true) :map-error source/format-error))]
+    (probe (lambda [(file text/T)] (result/T text/T text/T) (read revision file true)))
+    (loaded (source/load-entry entry probe true (variant _ None)
+      (option/map project library/resolver) :reuse (variant _ Some (get revision cache))
+      :entry-name owner :workspace-entry true))
+    (_ (if (text/= (pending revision) "") () (raise "waiting for project imports")))
+    (input (try/result loaded :map-error source/format-error))]
     (do
+      (set session cache (source/fork-cache (get revision cache)))
       (set revision graph (variant _ Some input))
       (pipeline/prepare-edit (get session history) input "function" ""))))
 
@@ -106,6 +120,21 @@
 (export/fn details [(input (result/T pipeline/Prepared text/T)) (at i32/T)] (result/T text/T text/T)
   (adapter/query-details input (array/literal _ at)))
 
+(fn spelling [(form reader/Form) (name text/T) (suffix text/T) (qualified bool/T)] bool/T
+  (match (get form value)
+    ((Symbol token) (or (and (! qualified) (text/= token name)) (text/ends-with token suffix)))
+    (_ false)))
+
+; Skips unrelated sources before loading their dependency graphs during workspace searches.
+; Calls into another file use a qualified name, including calls through an imported alias.
+(export/fn may-reference [(content text/T) (name text/T) (qualified bool/T)] bool/T
+  (let suffix (text/format "/" name)
+    (match (reader/read-filtered content (lambda [form]
+      (or (spelling form name suffix qualified)
+        (match (get form value) ((Symbol "compile") true) (_ false)))))
+      ((Ok hits) (> (array/length hits) 0))
+      (_ false))))
+
 ; Checks written candidates in one pass and keeps only references to the requested definition.
 ; Import aliases can change the spelling of the same function in each entry.
 (export/fn occurrences [(input (result/T pipeline/Prepared text/T)) (name text/T) (definition text/T)]
@@ -115,9 +144,7 @@
     (graph (get prepared graph))
     (suffix (text/format "/" name))
     (forms (array/filter (get (get graph document) written) (lambda [form]
-      (match (get form value)
-        ((Symbol token) (or (text/= token name) (text/ends-with token suffix)))
-        (_ false)))))
+      (spelling form name suffix false))))
     (_ (if (= (array/length forms) 0) (return (variant _ Ok "[]")) ()))
     (starts (array/map forms (lambda [form] (get form start))))
     (answers (try/result (position/query-offsets graph (get prepared index) starts true :cache (get prepared positions))))

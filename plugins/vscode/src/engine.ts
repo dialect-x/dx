@@ -9,7 +9,8 @@ interface Editor {
   begin(session: Ref, path: Ref, source: Ref): Ref
   supply(revision: Ref, path: Ref, found: boolean, content: Ref): void
   prepare(revision: Ref): Ref
-  pending(revision: Ref): Ref
+  pending(revision: Ref, index: number): Ref
+  'may-reference'(content: Ref, name: Ref, qualified: boolean): number
   occurrences(input: Ref, name: Ref, definition: Ref): Ref
   calls(input: Ref): Ref
   check(input: Ref): Ref
@@ -48,20 +49,33 @@ export function language(assets: Assets) {
     const files = new Map([[input.entry, input.source]])
     let remaining = 8 * 1024 * 1024 - input.source.length
     let prepared: Ref
-    for (let attempts = 0; ; attempts++) {
+    let inputs = 0
+    for (;;) {
       prepared = api.prepare(revision)
-      const path = text(api.pending(revision))
-      if (!path) break
-      if (attempts >= 512) throw new Error('The dX project exceeds the 512 input limit')
-      const file = projectPath(path)
-      const reply = await read(file)
-      if ('content' in reply) {
-        remaining -= reply.content.length
-        if (remaining < 0) throw new Error('The dX project exceeds the source size limit')
-        files.set(file, reply.content)
-        api.supply(revision, pack(path), true, pack(reply.content))
-      } else {
-        api.supply(revision, pack(path), false, pack(reply.error))
+      const paths = new Set<string>()
+      for (let i = 0; ; i++) {
+        const path = text(api.pending(revision, i))
+        if (!path) break
+        paths.add(path)
+        if (paths.size + inputs > 512) throw new Error('The dX project exceeds the 512 input limit')
+      }
+      if (!paths.size) break
+      inputs += paths.size
+      const pending = [...paths]
+      for (let i = 0; i < pending.length; i += 8) {
+        const batch = pending.slice(i, i + 8)
+        const replies = await Promise.all(batch.map(path => read(projectPath(path))))
+        for (const [j, path] of batch.entries()) {
+          const reply = replies[j]
+          if ('content' in reply) {
+            remaining -= reply.content.length
+            if (remaining < 0) throw new Error('The dX project exceeds the source size limit')
+            files.set(projectPath(path), reply.content)
+            api.supply(revision, pack(path), true, pack(reply.content))
+          } else {
+            api.supply(revision, pack(path), false, pack(reply.error))
+          }
+        }
       }
     }
 
@@ -112,6 +126,8 @@ export function language(assets: Assets) {
 
   return {
     documents, prepare, standard, symbols,
+    mentions: (source: string, name: string, qualified: boolean) =>
+      Boolean(api['may-reference'](pack(source), pack(name), qualified)),
     format: (entry: string, content: string) => answer(api.format(pack(entry), pack(content))),
     repair: (source: string) => text(api.repair(pack(source)))
   }

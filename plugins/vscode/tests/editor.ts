@@ -40,6 +40,10 @@ export async function run() {
   const references = await execute<vscode.Location[]>('vscode.executeReferenceProvider', main.uri, cursor)
   check(references.some(ref => ref.uri.path.endsWith('/order.dx')), 'Missing unopened workspace reference')
   check(!references.some(ref => ref.uri.path.endsWith('/other.dx')), 'Same-name declaration mixed into references')
+  const found = await execute<vscode.SymbolInformation[]>('vscode.executeWorkspaceSymbolProvider', 'cost')
+  const owners = found.filter(s => s.name === 'cost').map(s => s.location.uri.path)
+  check(owners.some(path => path.endsWith('/price.dx')) && owners.some(path => path.endsWith('/tax.dx')),
+    'Missing same-name workspace declarations')
   const [cost] = await execute<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy', main.uri, cursor)
   check(cost?.name === 'cost', 'Missing call hierarchy root')
   const calls = await execute<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', cost)

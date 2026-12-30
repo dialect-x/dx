@@ -206,6 +206,75 @@ test('a completion on repaired input cannot return an obsolete imported export',
   assert.deepEqual((await complete()).map(item => item.label), ['fresh'])
 })
 
+test('repeated calls and references reuse checked results until an indirect input changes', {timeout: 8000}, async t => {
+  let helper = '(export/fn count [] i32/T 2)'
+  let reads = 0
+  const unrelated = []
+  const rpc = await client(t, {read: ({path}) => {
+    if (path === 'cart.dx') return {content: '(import price :as p)\n(import extra)\n' +
+      '(fn total [] i32/T (let f p/cost (+ (f) (extra/count))))'}
+    if (path === 'fake.dx') return {content: '(import absent)\n(fn cost [] i32/T 1) ; p/cost'}
+    if (path === 'extra.dx') {
+      reads++
+      return {content: helper}
+    }
+    if (path === 'absent.dx') unrelated.push(path)
+    return {error: 'not found'}
+  }})
+  rpc.onRequest('dx/list', () => ['cart.dx', 'price.dx', 'fake.dx'])
+  const textDocument = {uri: 'file:///project/price.dx'}
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {...textDocument, version: 1,
+    languageId: 'dx', text: '(export/fn cost [] i32/T 1)'}})
+  const [item] = await rpc.sendRequest('textDocument/prepareCallHierarchy', {textDocument,
+    position: {line: 0, character: 13}})
+  const incoming = async () => (await rpc.sendRequest('callHierarchy/incomingCalls', {item}))
+    .map(call => call.from.name)
+  assert.deepEqual(await incoming(), ['total'])
+  assert.deepEqual(await incoming(), ['total'])
+  assert.deepEqual(unrelated, [])
+  assert.equal(reads, 1)
+  const refs = async () => (await rpc.sendRequest('textDocument/references', {
+    textDocument, position: {line: 0, character: 13}, context: {includeDeclaration: false}
+  })).map(hit => hit.uri)
+  const cart = ['file:///project/cart.dx']
+  assert.deepEqual(await refs(), cart)
+  assert.deepEqual(await refs(), cart)
+  assert.deepEqual(await incoming(), ['total'])
+  assert.equal(reads, 2)
+  const changed = async content => {
+    helper = content
+    await rpc.sendNotification('workspace/didChangeWatchedFiles', {
+      changes: [{uri: 'file:///project/extra.dx', type: 2}]
+    })
+    return incoming()
+  }
+  assert.deepEqual(await changed('(export/fn count [] bool/T false)'), [])
+  assert.deepEqual(await refs(), [])
+  assert.deepEqual(await changed('(export/fn count [] i32/T 42)'), ['total'])
+  assert.deepEqual(await refs(), cart)
+  assert.equal(reads, 6)
+})
+
+test('a workspace symbol index refreshes just the changed declaration source', {timeout: 8000}, async t => {
+  const files = {'a.dx': '(fn left [] i32/T 0)', 'b.dx': '(fn right [] i32/T 0)'}
+  const reads = []
+  const rpc = await client(t, {read: ({path}) => {
+    reads.push(path)
+    return {content: files[path]}
+  }})
+  rpc.onRequest('dx/list', () => Object.keys(files))
+  const find = async query => (await rpc.sendRequest('workspace/symbol', {query})).map(s => s.name).sort()
+  assert.deepEqual(await find(''), ['left', 'right'])
+  assert.deepEqual(await find('igh'), ['right'])
+  assert.deepEqual(reads.sort(), ['a.dx', 'b.dx'])
+  files['a.dx'] = '(fn next [] i32/T 3)'
+  await rpc.sendNotification('workspace/didChangeWatchedFiles', {
+    changes: [{uri: 'file:///project/a.dx', type: 2}]
+  })
+  assert.deepEqual(await find(''), ['next', 'right'])
+  assert.deepEqual(reads, ['a.dx', 'b.dx', 'a.dx'])
+})
+
 test('editing a closed caller during discovery reports a modified workspace', {timeout: 8000}, async t => {
   const blocked = Promise.withResolvers()
   const resume = Promise.withResolvers()
@@ -240,6 +309,7 @@ test('a restricted workspace uses only the active buffer and bundled sources', {
   const query = () => rpc.sendRequest('textDocument/definition', {textDocument: {uri: main},
     position: {line: 1, character: 17}})
   assert.equal(await query(), null)
+  assert.deepEqual(await rpc.sendRequest('workspace/symbol', {query: 'cost'}), [])
   assert.equal(reads, 0)
   await rpc.sendNotification('dx/trust')
   assert.equal((await query()).uri, price)

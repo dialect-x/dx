@@ -45,19 +45,13 @@ jobs:
           # The temporary distribution has no system-installed Electron sandbox helper.
           xvfb-run -a dbus-run-session -- bash tests/editor.sh desktop --no-sandbox
           xvfb-run -a dbus-run-session -- bash tests/editor.sh web --no-sandbox
-      - name: Assemble the standalone language server
-        working-directory: plugins/vscode
-        run: |
-          mkdir -p "$RUNNER_TEMP/dx-lsp/dist"
-          cp dist/{server.js,editor.wasm,protocol.wasm,kit.wasm,std.tar} "$RUNNER_TEMP/dx-lsp/dist/"
-          cp LICENSE THIRD-PARTY.txt README.md "$RUNNER_TEMP/dx-lsp/"
       - uses: actions/upload-artifact@v7
         with:
-          name: dx-vscode
           path: plugins/vscode/dx.vsix
+          archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: dx-lsp
-          path: ${{ runner.temp }}/dx-lsp/
+          path: plugins/vscode/dx-lsp.tar.gz
+          archive: false
           if-no-files-found: error

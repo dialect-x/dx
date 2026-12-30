@@ -113,8 +113,8 @@
     },
     "tar": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "470294d687911d467212d05e669dbb25d546c51f23308277fa7227d88e98c92e",
-      "digest": "da3d68ad96a99af82f50c9fdef9d021f4776e6f87c3b8285a1db46abb8af9c0a",
+      "commit": "d526276c212f60c2b3ee85e17c3625382748d50f414f894ffc6c1c37aac685e2",
+      "digest": "490d1b2f20b481def28df3ca0d7174a6f2c6622d42ef6c773f10da9a0d65a1e1",
       "files": [
         "archive.dx",
         "archive.test.dx",

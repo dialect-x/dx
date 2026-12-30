@@ -34,11 +34,10 @@ export interface Details {
   symbol?: SymbolInfo
 }
 
-/** Holds an entry reference and its resolved declaration. */
+/** Locates one entry reference by its half-open UTF-16 span. */
 export interface Hit {
   start: number
   end: number
-  definition: string
 }
 
 /** Links a compiler error to the input that caused it. */

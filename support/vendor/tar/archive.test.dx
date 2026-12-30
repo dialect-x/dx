@@ -76,3 +76,66 @@
         (byte-array/set data 515 0)
         (byte-array/set data 1800 1)
         (result/is-err (archive/read data 1))))))
+
+(fn input [(name text/T) (size i32/T :default 0)] archive/Input
+  (new archive/Input name (byte-array/repeat 255 size)))
+
+(test "a regular file has a portable header and a two-block trailer"
+  (let data (byte-array/create 3)
+    (do
+      (put data 0 "hi\n")
+      (match (archive/write (array/literal _ (new archive/Input "hello" data)) 2048)
+        ((Ok out)
+          (and
+            (= (byte-array/length out) 2048)
+            (match (utf8/decode-range out 100 107) ((Ok "0000644") true) (_ false))
+            (match (utf8/decode-range out 148 154) ((Ok "006764") true) (_ false))
+            (match (archive/read out 1)
+              ((Ok (:array {path "hello" start 512 end 515})) true)
+              (_ false))
+            (match (utf8/decode-range out 512 515) ((Ok "hi\n") true) (_ false))))
+        (_ false)))))
+
+(test "the writer budgets empty, aligned and padded file contents"
+  (let/* [
+    (empty (array/literal archive/Input))
+    (files (array/literal _ (input "zero") (input "one" 512) (input "two" 513)))]
+    (and
+      (result/is-err (archive/write empty 1023))
+      (result/is-ok (archive/write empty 1024))
+      (result/is-err (archive/write files 4095))
+      (match (archive/write files 4096)
+        ((Ok bytes)
+          (and
+            (= (byte-array/get bytes 2560) 255)
+            (= (byte-array/get bytes 2561) 0)
+            (match (archive/read bytes 3)
+              ((Ok (:array {path "zero" start 512 end 512} {path "one" start 1024 end 1536}
+                {path "two" start 2048 end 2561})) true)
+              (_ false))))
+        (_ false)))))
+
+(test "prefix and name limits count UTF-8 bytes at complete path separators"
+  (let/* [
+    (prefix (text/repeat "p" 155))
+    (leaf (text/repeat "é" 50))
+    (full (text/format prefix "/" leaf))
+    (write (lambda [(s text/T)] (archive/write (array/literal _ (input s)) 1536)))]
+    (and
+      (match (write full)
+        ((Ok out)
+          (match (archive/read out 1)
+            ((Ok (:array {path name})) (text/= name full))
+            (_ false)))
+        (_ false))
+      (result/is-ok (write leaf))
+      (result/is-err (write (text/format leaf "a")))
+      (result/is-err (write (text/format "a" full)))
+      (result/is-err (write (text/format full "a"))))))
+
+(test "ambiguous paths and duplicate names fail before publication"
+  (let nul (match (utf8/decode (byte-array/create 1)) ((Ok s) s) (_ (trap)))
+    (and
+      (array/all (array/literal _ "" nul "/a" "a/" "a//b" "a/." "../a" "a/../b" "a\\b" "C:/a") (lambda [path]
+        (result/is-err (archive/write (array/literal _ (input path)) 2048))))
+      (result/is-err (archive/write (array/literal _ (input "a") (input "a")) 2048)))))
