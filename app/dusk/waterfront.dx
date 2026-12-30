@@ -1,0 +1,242 @@
+; @module
+; Paints the moving ferry, the active mooring and the lights released so far.
+
+(import frame/canvas)
+(import frame/rectangle)
+(import harbor)
+(import pilot)
+(import std/array)
+(import std/iter)
+(import voyage)
+
+(fn ink [] i32/T (rectangle/rgba 22 17 51 255))
+(fn plum [] i32/T (rectangle/rgba 45 28 76 255))
+(fn coral [] i32/T (rectangle/rgba 241 81 68 255))
+(fn ochre [] i32/T (rectangle/rgba 247 148 66 255))
+(fn gold [] i32/T (rectangle/rgba 255 213 109 255))
+(fn ivory [] i32/T (rectangle/rgba 255 247 205 255))
+(fn mint [] i32/T (rectangle/rgba 99 246 213 255))
+
+(fn wave [(tick i32/T) (half i32/T)] i32/T
+  (let n (i32/% tick (* 2 half))
+    (if (< n half) n (- (* 2 half) n))))
+
+(fn star [(c canvas/T) (x i32/T) (y i32/T) (color i32/T)] unit/T
+  (do
+    (canvas/fill c (- x 1) y 3 1 color)
+    (canvas/fill c x (- y 2) 1 5 color)))
+
+(fn sky [(c canvas/T) (time i32/T)] unit/T
+  (iter/for-each (iter/range 0 47) (lambda [i]
+    (let/* [
+      (x (i32/% (+ 11 (* i 103)) 317))
+      (y (+ 3 (i32/% (* i (+ i 23)) 58)))
+      (alpha (+ 75 (wave (+ (* i 47) time) 168)))
+      (light (rectangle/rgba 255 225 179 alpha))]
+      (if (> alpha 224) (star c x y light) (canvas/fill c x y 1 1 light))))))
+
+(fn cloud [(c canvas/T) (x i32/T) (y i32/T)] unit/T
+  (let light (rectangle/rgba 242 119 138 125)
+    (do
+      (canvas/fill c x y 60 2 light)
+      (canvas/fill c (+ x 15) (- y 2) 32 2 light)
+      (canvas/fill c (+ x 27) (- y 4) 14 2 light)
+      (canvas/fill c (+ x 33) (+ y 3) 38 1 light)
+      (canvas/fill c (- x 8) y 5 1 light))))
+
+(fn house [(c canvas/T) (x i32/T) (y i32/T) (n i32/T)] unit/T
+  (let window (if (= (i32/% n 3) 0) (gold) (ochre))
+    (do
+      (canvas/fill c x y 10 (- 121 y) (plum))
+      (canvas/fill c (- x 1) y 12 2 (ink))
+      (canvas/fill c (+ x 2) (- y 2) 6 2 (ink))
+      (canvas/fill c (+ x 6) (- y 4) 2 3 (ink))
+      (canvas/fill c (+ x 1) (+ y 4) 2 2 window)
+      (canvas/fill c (+ x 5) (+ y 4) 2 2 window)
+      (canvas/fill c (+ x 4) 121 4 1 (rectangle/rgba 255 159 95 180))
+      (canvas/fill c (+ x 3) 124 3 1 (rectangle/rgba 255 159 95 110)))))
+
+(fn lighthouse [(c canvas/T) (tick i32/T)] unit/T
+  (let/* [
+    (t (wave (* 2 tick) 180))
+    (glow (rectangle/rgba 255 188 92 (+ 22 (i32// t 2))))]
+    (do
+      (canvas/fill c 12 107 36 9 (plum))
+      (canvas/fill c 0 112 52 10 (ink))
+      (canvas/fill c 0 119 61 6 (ink))
+      (canvas/fill c 22 82 12 31 (ink))
+      (canvas/fill c 24 84 8 22 (rectangle/rgba 188 90 118 255))
+      (canvas/fill c 29 84 3 22 (rectangle/rgba 255 170 113 255))
+      (canvas/fill c 24 92 8 5 (coral))
+      (canvas/fill c 27 100 2 4 (ink))
+      (canvas/fill c 20 81 16 3 (ink))
+      (canvas/fill c 22 73 12 8 (ink))
+      (canvas/fill c 24 71 8 2 (ink))
+      (canvas/fill c 26 69 4 2 (ink))
+      (canvas/fill c 27 64 1 6 (ink))
+      (canvas/fill c 27 63 1 1 (ivory))
+      (canvas/fill c 16 69 24 18 glow)
+      (canvas/fill c 19 66 18 24 glow)
+      (canvas/fill c 24 75 8 6 (ivory))
+      (canvas/fill c 18 77 20 1 (gold)))))
+
+(fn quay [(c canvas/T) (tick i32/T)] unit/T
+  (do
+    (iter/for-each (iter/range 0 9) (lambda [i]
+      (do
+        (house c (+ 51 (* 10 i)) (- 113 (i32/% (* i 7) 12)) i)
+        (house c (+ 235 (* 10 i)) (- 109 (i32/% (* i 5) 14)) (+ i 1)))))
+    (lighthouse c tick)
+    (canvas/fill c 233 117 87 5 (ink))
+    (canvas/fill c 238 117 19 1 (ochre))
+    (canvas/fill c 271 117 10 1 (gold))
+    (iter/for-each (iter/range 0 8) (lambda [i]
+      (let x (+ 239 (* i 11))
+        (canvas/fill c x 122 3 (+ 2 (i32/% i 4)) (ink)))))))
+
+(fn ripples [(c canvas/T) (time i32/T)] unit/T
+  (iter/for-each (iter/range 0 100) (lambda [i]
+    (let/* [
+      (phase (wave (+ time (* i 123)) 68))
+      (x (- (i32/% (+ (* 137 i) (i32// phase 6)) 339) 14))
+      (y (+ 122 (i32/% (* 37 i) 77)))
+      (width (+ 1 (i32// (* phase (- y 100)) 580)))
+      (color (if (= (i32/% i 3) 0)
+        (rectangle/rgba 39 26 74 142) (rectangle/rgba 255 157 134 (+ phase 43))))]
+      (canvas/fill c x y width 1 color)))))
+
+(fn halo [(c canvas/T) (x i32/T) (y i32/T) (r i32/T) (tint i32/T)] unit/T
+  (let d (* r 2)
+    (do
+      (canvas/fill c (- x r) (- y (- r 3)) d (- d 6) tint)
+      (canvas/fill c (- x (- r 3)) (- y r) (- d 6) 3 tint)
+      (canvas/fill c (- x (- r 3)) (+ y (- r 3)) (- d 6) 3 tint))))
+
+(fn lantern [(c canvas/T) (x i32/T) (y i32/T) (time i32/T)] unit/T
+  (let glow (wave time 45)
+    (do
+      (halo c x y 13 (rectangle/rgba 252 153 71 (+ 36 glow)))
+      (halo c x y 9 (rectangle/rgba 255 165 81 (+ 71 glow)))
+      (canvas/fill c (- x 4) (- y 6) 8 12 (ink))
+      (canvas/fill c (- x 5) (- y 4) 10 8 (coral))
+      (canvas/fill c (- x 4) (- y 4) 8 8 (gold))
+      (canvas/fill c (- x 2) (- y 4) 4 8 (ivory))
+      (canvas/fill c (- x 2) (+ y 6) 4 2 (ochre)))))
+
+(fn lanterns [(c canvas/T) (state voyage/T) (t i32/T)] unit/T
+  (iter/for-each (iter/range 0 (get state lit)) (lambda [i]
+    (let/* [
+      (phase (+ (* i 41) t))
+      (x (+ 62 (+ (* i 50) (i32// (wave phase 96) 16))))
+      (y (+ 25 (+ (* (i32/% i 2) 18) (i32// (wave phase 64) 10))))]
+      (lantern c x y phase)))))
+
+(fn beacon [(c canvas/T) (state voyage/T) (time i32/T)] unit/T
+  (let/* [
+    (x (i32// (voyage/target state) 16))
+    (y (+ 147 (i32// (wave time 48) 20)))
+    (arrows (- y (+ 18 (i32// (wave time 36) 10))))
+    (light (if (> (get state hold) 0) (mint) (ivory)))]
+    (do
+      (canvas/fill c (- x 8) 156 16 30 (rectangle/rgba 117 255 228 49))
+      (canvas/fill c (- x 8) 183 16 1 light)
+      (canvas/fill c (- x 8) 180 1 4 light)
+      (canvas/fill c (+ x 7) 180 1 4 light)
+      (canvas/fill c (- x 1) (+ y 5) 2 6 (ink))
+      (canvas/fill c (- x 6) (+ y 10) 12 3 (ink))
+      (canvas/fill c (- x 4) (+ y 10) 8 1 (coral))
+      (lantern c x y time)
+      (iter/for-each (iter/range 0 4) (lambda [i]
+        (let w (- 10 (* i 2))
+          (do
+            (canvas/fill c (+ (- x 6) i) (+ arrows i) (+ w 2) 3 (ink))
+            (canvas/fill c (+ (- x 5) i) (+ arrows i) w 1 light)))))
+      (if (= (get state hold) 0) ()
+        (do
+          (canvas/fill c (- x 13) 188 26 5 (ink))
+          (canvas/fill c (- x 12) 189 (get state hold) 3 (mint)))))))
+
+; Shows where the boat will stop if the player releases the keys now.
+(fn marker [(c canvas/T) (state voyage/T)] unit/T
+  (let/* [
+    (stop (+ (get state x) (pilot/drift (get state speed))))
+    (delta (- stop (voyage/target state)))
+    (x (if (< stop 256) 16 (if (> stop 4864) 304 (i32// (+ stop 8) 16))))
+    (color (if (and (>= delta -112) (<= delta 112)) (mint) (ivory)))]
+    (iter/for-each (iter/range 0 4) (lambda [i]
+      (let span (+ 1 (* i 2))
+        (do
+          (canvas/fill c (- x i) (+ 178 i) span 1 color)
+          (canvas/fill c (- x i) (- 184 i) span 1 color)))))))
+
+(fn wake [(c canvas/T) (x i32/T) (y i32/T) (speed i32/T) (time i32/T)] unit/T
+  (let/* [
+    (v (if (< speed 0) (- 0 speed) speed))
+    (direction (if (< speed 0) 1 -1))]
+    (do
+      (canvas/fill c (- x 14) (+ y 1) 28 3 (rectangle/rgba 20 18 51 158))
+      (canvas/fill c (- x 9) (+ y 5) 17 1 (rectangle/rgba 255 151 93 154))
+      (canvas/fill c (- x 3) (+ y 7) 8 1 (rectangle/rgba 255 195 124 102))
+      (iter/for-each (iter/range 0 (i32// v 2)) (lambda [i]
+        (let/* [
+          (drift (i32/% (+ (* 11 i) (i32// time 2)) 30))
+          (left (+ x (* direction (+ 11 drift))))
+          (top (+ y (- (i32/% i 7) 2)))]
+          (canvas/fill c (- left 2) top 5 1 (rectangle/rgba 203 253 233 (- 226 (* 7 drift))))))))))
+
+(fn ferry [(c canvas/T) (state voyage/T) (time i32/T)] unit/T
+  (let/* [
+    (x (i32// (+ (get state x) 8) 16))
+    (y (+ 170 (i32// (wave time 40) 19)))
+    (flag (- x (+ 8 (i32// (wave time 24) 10))))]
+    (do
+      (wake c x y (get state speed) time)
+      (canvas/fill c (- x 2) (- y 25) 1 17 (ink))
+      (canvas/fill c flag (- y 24) (- (- x 1) flag) 4 (mint))
+      (canvas/fill c (- x 11) (- y 16) 20 12 (ink))
+      (canvas/fill c (- x 13) (- y 17) 24 3 (ink))
+      (canvas/fill c (- x 12) (- y 17) 22 1 (ivory))
+      (canvas/fill c (- x 10) (- y 14) 18 8 (ivory))
+      (canvas/fill c (- x 9) (- y 13) 16 5 (ochre))
+      (iter/for-each (iter/range 0 3) (lambda [i]
+        (let left (+ (- x 9) (* i 6))
+          (do
+            (canvas/fill c left (- y 13) 4 5 (plum))
+            (canvas/fill c left (- y 12) 3 4 (gold))))))
+      (canvas/fill c (+ x 11) (- y 11) 2 6 (ink))
+      (canvas/fill c (+ x 10) (- y 12) 4 2 (mint))
+      (canvas/fill c (- x 16) (- y 7) 32 4 (ink))
+      (canvas/fill c (- x 14) (- y 4) 28 4 (ink))
+      (canvas/fill c (- x 15) (- y 6) 30 1 (ivory))
+      (canvas/fill c (- x 13) (- y 5) 26 3 (coral))
+      (canvas/fill c (- x 11) (- y 2) 22 1 (ochre))
+      (canvas/fill c (- x 17) y 35 1 (mint))
+      (canvas/fill c (- x 8) (- y 7) 5 5 (ink))
+      (canvas/fill c (- x 7) (- y 6) 3 3 (ivory))
+      (canvas/fill c (- x 6) (- y 5) 1 1 (ink))
+      (canvas/fill c (+ x 7) (+ y 2) 7 1 (ivory)))))
+
+; Returns a fresh frame for the supplied state without advancing the simulation.
+(export/fn draw [(state voyage/T) (width i32/T) (height i32/T) (clock i32/T)] (array/T rectangle/T)
+  (let/* [
+    (t (i32/rem-unsigned clock 1440))
+    (c (harbor/backdrop width height t))]
+    (do
+      (sky c t)
+      (cloud c (- 42 (i32// (wave t 360) 12)) 47)
+      (cloud c (+ 210 (i32// (wave t 360) 12)) 62)
+      (cloud c 118 71)
+      (quay c t)
+      (ripples c t)
+      (lanterns c state t)
+      (if (= (get state lit) 5) () (beacon c state t))
+      (ferry c state t)
+      (if (= (get state lit) 5) () (marker c state))
+      (canvas/rectangles c))))
+
+(test "moving and moored boats fit a frame on tiny and large displays"
+  (iter/all (iter/range 0 6) (lambda [lit]
+    (let state (new voyage/T 42 256 -32 lit 5)
+      (and
+        (> (array/length (draw state 1 1 -1)) 0)
+        (<= (array/length (draw state 16384 16384 2147483647)) 3276))))))

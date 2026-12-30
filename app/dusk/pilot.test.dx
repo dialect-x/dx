@@ -1,4 +1,5 @@
 (import pilot)
+(import std/iter)
 (import voyage)
 
 (fn sail [(controller (-> i32/T i32/T i32/T i32/T)) (state voyage/T)] voyage/T
@@ -14,6 +15,14 @@
     (second (sail pilot/brake (global/get voyage/departure)))]
     (and (= (get first lit) 5) (= (get second lit) 5)
       (!= (get first tick) (get second tick)))))
+
+(fn coast [(state voyage/T)] i32/T
+  (if (= (get state speed) 0) (get state x)
+    (match (voyage/step state 0) ((Some next) (coast next)) (_ (trap)))))
+
+(test "the stopping marker predicts every possible speed in open water"
+  (iter/all (iter/range -32 33) (lambda [speed]
+    (= (+ 2500 (pilot/drift speed)) (coast (new voyage/T 0 2500 speed 0 0))))))
 
 (test "glide uses the signed stopping distance including the last coast tick"
   (and (= (pilot/glide 1024 32 1584) 0) (= (pilot/glide 1024 32 1585) 1)

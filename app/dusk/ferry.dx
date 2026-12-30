@@ -1,12 +1,15 @@
 ; @module
 ; Owns one voyage per Wasm instance.
 
+(import frame/batch)
+(import waterfront)
 (import voyage)
 
 (global (mut boat) voyage/T (global/get voyage/departure))
 
-; Returns the boat to the west pier and clears the clock and lights.
-(export/fn reset [] unit/T (global/set boat (global/get voyage/departure)))
+; Resets the voyage and returns the initial sailing status.
+(export/fn reset [] i32/T
+  (do (global/set boat (global/get voyage/departure)) (status)))
 
 ; Counts the completed simulation steps.
 (export/fn tick [] i32/T (get (global/get boat) tick))
@@ -36,3 +39,7 @@
   (match (voyage/step (global/get boat) helm)
     ((Some next) (do (global/set boat next) (status)))
     (_ -1)))
+
+; Draws the current state with an independent animation clock and leaves the voyage unchanged.
+(export/fn render [(width i32/T) (height i32/T) (clock i32/T)] i32/T
+  (batch/encode (waterfront/draw (global/get boat) width height clock)))

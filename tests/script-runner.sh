@@ -54,7 +54,7 @@ while read -r path consumers; do
   if [[ $path == app/* ]]; then check_consumers "$path" "$consumers"; fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
-    [[ $registered == *" $group "* || ( $path == app/* && $browser == *" $group "* ) ||
+    [[ $registered == *" $group "* || ( ( $path == app/* || $path == host/* ) && $browser == *" $group "* ) ||
        ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
   done
 done < "$repo/tests/command-inputs.txt"
@@ -367,6 +367,9 @@ check_change_discovery() (
   printf '%s\n' 'tests/commands/common.sh first second' >>tests/command-inputs.txt
   : >tests/after.mjs
   : >tests/view.test.mjs
+  mkdir host
+  : >host/drawing.dx
+  echo 'host/drawing.dx before' >>tests/command-inputs.txt
   mkdir -p app/scene
   : >app/scene/lib.dx
   printf '%s\n' 'tests/after.mjs after' >>tests/command-inputs.txt
@@ -387,6 +390,10 @@ check_change_discovery() (
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]] || exit 1
+  # Editing a browser asset selects the test that packages it.
+  echo edited >>host/drawing.dx
+  bash "$runner" --list --changed | cmp - <(printf 'before\n')
+  git restore host/drawing.dx
   # A guide can supply a fixture even when adjacent prose needs no command checks.
   echo edited >>docs/guide/example.md
   bash "$runner" --list --changed | cmp - <(printf 'second\nfirst\n')

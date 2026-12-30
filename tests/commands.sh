@@ -66,14 +66,14 @@ select_script() {
   return 1
 }
 
-# Let a mapped application select the browser test that builds it.
+# Let a mapped host or application select its browser test.
 # Other mixed groups still need a mapping for their own entry point.
 select_entry() {
   local scope name kind script rest
   [[ ! -L $repo/$1 ]] || return 1
   while read -r scope name kind script rest; do
     [[ $scope == all && $name == "$2" ]] || continue
-    if [[ $1 == app/* ]]; then
+    if [[ $1 == app/* || $1 == host/* ]]; then
       [[ $kind == node && $script == --test && $rest == *.test.mjs && -f $repo/$rest && ! -L $repo/$rest ]] || continue
     else
       [[ $1 == tests/*.mjs && $script == "$1" && ( $kind == node || $kind == wasi ) ]] || continue

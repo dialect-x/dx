@@ -1,0 +1,45 @@
+; @module
+; Loads trusted browser assets and checks the core interfaces used by the frame hosts.
+
+(import std/base64)
+(import std/cli)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+; Reads one asset up to 1 MiB from the granted directory.
+(export/fn read [(path text/T)] (result/T byte-array/T text/T)
+  (result/map-error (cli/read-file-bytes path 1048576) (lambda [error]
+    (match error
+      ((InputLimit) (text/format path " exceeds 1 MiB"))
+      ((Io _) (text/format "Cannot read " path))))))
+
+; Encodes one file for embedding in a trusted page.
+(export/fn encoded [(path text/T)] (result/T text/T text/T)
+  (variant _ Ok (base64/encode (try/result (read path)))))
+
+(fn word [(value wasm/ValueType)] bool/T
+  (match value ((Numeric (I32)) true) (_ false)))
+
+; Checks the name and counts of an exported function that passes only i32 values.
+(export/fn signature [(api wasm/FunctionInterface) (name text/T) (inputs i32/T) (outputs i32/T)] bool/T
+  (match (wasm/exported-function api name)
+    ((Ok {:parameters :results})
+      (and (= (list/length parameters) inputs) (= (list/length results) outputs)
+        (list/all parameters word) (list/all results word)))
+    (_ false)))
+
+(fn memory-export [(item wasm/Export)] bool/T
+  (match item ({name "memory" kind (Memory)} true) (_ false)))
+
+; Checks that the module has no imports and meets the host's signature requirements.
+(export/fn accepts [(data byte-array/T) (check (-> wasm/FunctionInterface bool/T))] bool/T
+  (and (match (wasm/imports data) ((Ok (Empty)) true) (_ false))
+    (match (wasm/function-interface data) ((Ok api) (apply check api)) (_ false))))
+
+; Checks an import-free scene, including its frame memory and any further calls.
+(export/fn scene [(data byte-array/T) (check (-> wasm/FunctionInterface bool/T))] bool/T
+  (and (match (wasm/exports data) ((Ok items) (list/any items memory-export)) (_ false))
+    (accepts data (lambda [api]
+      (and (signature api "render" 3 1) (apply check api))))))

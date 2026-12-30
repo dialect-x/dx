@@ -113,6 +113,13 @@ Trace the same test request on each pass because [explicit Markdown tests](../..
 For [macOS checkout batches](../../../../tests/checkout-portable.sh), switch from automatic selection to an identical compiler supplied with `--compiler` and count compilations.
 A correct report can hide a cache miss when a record contains the compiler's temporary path.
 
+## Offline browser pages
+
+Open a [bundled page](../../../../host/README.md#play-dusk-ferry) from disk in a browser and exercise the worker from a user control.
+A rendered canvas and a passing headless replay can both miss a worker that fails to load from a local file.
+Switch away while a worker is pending and check that it cannot resume a paused game.
+Check one downloaded recording against the other host and try an invalid recording with a live voyage paused.
+
 ## Concurrent helpers
 
 For [shared session helpers](../../../../tests/commands/checkout-session.sh), open a checker and a test session together with the same empty cache.

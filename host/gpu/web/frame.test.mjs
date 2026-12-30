@@ -254,3 +254,135 @@ test('bundles a core module and replays every tick of Dusk through its exported 
   assert.match(oversized.stderr.toString(), /rectangle\.wgsl exceeds 1 MiB/)
   assert.equal(oversized.stdout.length, 0)
 })
+
+// Use the offline bootstrap, a controllable worker and two different display rates.
+async function checkFerryControls(page, player) {
+  const [, script] = page.match(/<script type="module">([\s\S]*?)<\/script>/)
+  const elements = Object.fromEntries(Array.from(page.matchAll(/ id="(\w+)"/g), ([, id]) =>
+    [id, {classList: {toggle() {}}, focus() {}, setAttribute() {}, children: []}]))
+  elements.pilot.value = 'glide'
+  const events = {}
+  const listen = (name, fn) => { events[name] = fn }
+  let worker, advance, alarm
+  const url = 'data:text/javascript;base64,' + player.toString('base64')
+  const context = {
+    atob, WebAssembly, AbortController, performance: {now: () => 0},
+    window: {addEventListener: listen}, matchMedia: () => ({matches: true, addEventListener() {}}),
+    document: {getElementById: id => elements[id], querySelector: () => ({width: 960, height: 600}), addEventListener: listen},
+    requestAnimationFrame: next => { advance = next }, cancelAnimationFrame: () => { advance = undefined },
+    setTimeout: fn => { alarm = fn }, clearTimeout: () => { alarm = undefined },
+    Worker: class {
+      constructor(source, options) {
+        assert.equal(source, url)
+        assert.equal(options.type, 'module')
+        worker = this
+      }
+      postMessage(data) { this.input = data }
+      terminate() { this.stopped = true }
+    },
+    load(source) {
+      if (source === url) return runInNewContext(player.toString().replace(/^export /gm, '') + '\n({play})', context)
+      return {frame, software: () => () => {}}
+    },
+  }
+  await runInNewContext('(async () => {' + script.replaceAll('import(', 'load(') + '})()', context)
+  assert.equal(elements.notice.textContent, '')
+  const watch = () => elements.watch.onclick()
+  const pending = watch()
+  assert.ok(worker.input.pilot.length)
+  assert.equal(elements.watch.disabled, true)
+  events.blur()
+  assert.equal(worker.stopped, true)
+  assert.equal(alarm, undefined)
+  await pending
+  assert.equal(elements.watch.disabled, false)
+  assert.equal(advance, undefined)
+  const slow = watch()
+  alarm()
+  await slow
+  assert.match(elements.notice.textContent, /too long/)
+  assert.equal(worker.stopped, true)
+  for (const hz of [24, 120]) {
+    const playing = watch()
+    worker.onmessage({data: {tape: 'R'.repeat(60)}})
+    await playing
+    for (let i = 1; i <= hz; i++) advance(i * 1001 / hz)
+    assert.equal(elements.clock.textContent, '24.00')
+    assert.equal(elements.title.textContent, 'Paused')
+    assert.equal(advance, undefined)
+  }
+}
+
+// Exercise the developer entry point and the bytes embedded in the offline file.
+test('replays both pilots through the browser and Wasmtime with the same ferry', async t => {
+  const cwd = fileURLToPath(new URL('../../../', import.meta.url))
+  const dir = mkdtempSync(join(tmpdir(), 'dx ferry '))
+  t.after(() => rmSync(dir, {recursive: true, force: true}))
+  const options = {cwd, env: {...process.env, DX_CACHE_DIR: join(dir, 'cache')}}
+  for (const file of ['frame.mjs', 'dusk.html', 'voyage.mjs']) {
+    writeFileSync(join(dir, file), readFileSync(new URL(file, import.meta.url)), {flag: 'wx'})
+  }
+  function build(name, entry, ...flags) {
+    execFileSync('./dx', ['build', '--workspace', '.', ...flags, entry, '-o', join(dir, name + '.wasm')], options)
+  }
+  build('ferry', 'app/dusk/ferry.dx', '--module')
+  build('glide', 'app/dusk/adapter.dx', '--module')
+  build('brake', 'app/dusk/brake.dx', '--module')
+  build('replay', 'app/dusk/replay.dx')
+  const bundle = ['run', '--read-dir', dir, 'host/gpu/web/dusk.dx']
+  const page = execFileSync('./dx', bundle, {...options, encoding: 'utf8'})
+  assert.doesNotMatch(page, /@[A-Z_]+@/)
+  const check = path => {
+    const data = readFileSync(join(dir, path))
+    assert.equal(page.split(data.toString('base64')).length, 2, path)
+    return data
+  }
+  check('frame.mjs')
+  const player = check('voyage.mjs')
+  await checkFerryControls(page, player)
+  const {record, validate} = await import('data:text/javascript;base64,' + player.toString('base64'))
+  const ferry = new WebAssembly.Module(check('ferry.wasm'))
+  const boat = new WebAssembly.Instance(ferry).exports
+  const initial = '0 1024 0 0 0 3776 0'
+  const snapshot = () => [boat.tick(), boat.position(), boat.speed(), boat.lit(), boat.hold(), boat.goal(), boat.status()].join(' ')
+  const header = frame(boat, 960, 600, 0).slice()
+  const run = ['run', '-W', 'gc=y,function-references=y,tail-call=y', '--preload', 'ferry=ferry.wasm', 'replay.wasm']
+  function compare(tape, result) {
+    assert.equal(boat.reset(), 0)
+    assert.equal(snapshot(), initial)
+    assert.deepEqual(frame(boat, 960, 600, 0), header)
+    const rows = [initial]
+    for (const ch of tape) {
+      assert.notEqual(boat.step('L.R'.indexOf(ch) - 1), -1)
+      const row = snapshot()
+      assert.ok(frame(boat, 960, 600, boat.tick()).length)
+      assert.equal(snapshot(), row, 'rendering changed the state')
+      rows.push(row)
+    }
+    assert.equal(boat.status(), result)
+    assert.equal(boat.step(0), -1)
+    assert.equal(snapshot(), rows.at(-1))
+    const trace = execFileSync('wasmtime', run, {cwd: dir, input: tape + '\n', encoding: 'utf8'})
+    assert.equal(rows.join('\n') + '\n', trace)
+  }
+  for (const [name, ticks] of [['glide', 625], ['brake', 629]]) {
+    const pilot = new WebAssembly.Module(check(name + '.wasm'))
+    const tape = record(ferry, pilot)
+    assert.equal(tape.length, ticks)
+    assert.equal(validate(ferry, Buffer.from(tape + '\r\n')), tape)
+    compare(tape, 1)
+    assert.throws(() => validate(ferry, Buffer.from(tape + '.')), new RegExp('tick ' + ticks))
+  }
+  compare('.'.repeat(1500), 2)
+  assert.equal(validate(ferry, Buffer.from('R.L')), 'R.L')
+  assert.throws(() => validate(ferry, Buffer.from('R\0L')), /tick 1/)
+  assert.throws(() => validate(ferry, Buffer.from('R'.repeat(1501))), /1500 ticks/)
+  assert.equal(boat.tick(), 1500)
+  for (const [file, message] of [['glide', 'pilot'], ['ferry', 'ferry']]) {
+    writeFileSync(join(dir, file + '.wasm'), readFileSync(join(dir, 'replay.wasm')))
+    const rejected = spawnSync('./dx', bundle, {...options, encoding: 'utf8'})
+    assert.equal(rejected.status, 1)
+    assert.equal(rejected.stdout, '')
+    assert.match(rejected.stderr, new RegExp('import-free ' + message + ' module'))
+  }
+})

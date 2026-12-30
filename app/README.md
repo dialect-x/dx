@@ -109,7 +109,7 @@ The command does not follow redirects.
 
 ## Record a ferry voyage
 
-Steer between five lanterns before the harbor closes.
+[Play in a browser](../host/README.md#play-dusk-ferry) or steer between five lanterns with one of two pilots.
 The [simulation](dusk/voyage.dx) advances at 60 ticks per second and ends after 1,500 ticks.
 To light a lantern, spend 24 consecutive ticks within seven pixels of it at a speed of at most a quarter pixel per tick.
 A last delivery on tick 1,500 counts.

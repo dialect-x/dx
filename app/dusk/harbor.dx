@@ -72,17 +72,21 @@
         (canvas/fill c (+ x 4) (+ (- y 33) (* i 2)) (- i 4) 2 (rectangle/rgba 255 166 114 255)))
       (sail c x y (+ i 1) ink))))
 
-; Paints one replayable frame for a viewport between 1 and 16384 pixels on each axis.
-(export/fn draw [(width i32/T) (height i32/T) (tick i32/T)] (array/T rectangle/T)
-  (let/* [
-    (c (canvas/create 320 200 width height))
-    (time (i32/rem-unsigned tick 1440))]
+; Paints the sky, ridge and water for a 320 by 200 scene at the requested viewport size.
+(export/fn backdrop [(width i32/T) (height i32/T) (tick i32/T)] canvas/T
+  (let c (canvas/create 320 200 width height)
     (do
       (sky c 0)
       (sun c -36)
       (ridge c 0)
-      (water c time 0)
-      (boat c time)
+      (water c (i32/rem-unsigned tick 1440) 0)
+      c)))
+
+; Paints one replayable frame for a viewport between 1 and 16384 pixels on each axis.
+(export/fn draw [(width i32/T) (height i32/T) (tick i32/T)] (array/T rectangle/T)
+  (let c (backdrop width height tick)
+    (do
+      (boat c (i32/rem-unsigned tick 1440))
       (canvas/rectangles c))))
 
 (fn same [(a rectangle/T) (b rectangle/T)] bool/T

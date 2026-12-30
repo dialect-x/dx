@@ -7,7 +7,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx dusk XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd -P -- "$work" && pwd)
 cd "$repo"
-./dx test --workspace . app/dusk
+./dx test --workspace . app/dusk app/dusk/waterfront.dx
 ./dx deps --workspace . --wit --target glide --check-contract --adapters app/dusk
 ./dx build --workspace . --module app/dusk/ferry.dx -o "$work/ferry.wasm"
 ./dx build --workspace . app/dusk/record.dx -o "$work/record.wasm"

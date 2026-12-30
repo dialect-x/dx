@@ -146,6 +146,49 @@ The browser reads the [core list descriptor](../wit/README.md#frame) before the 
 The native Rust player receives an owned list through the Component Model.
 Run `tests/commands.sh frame-page` to check descriptor bounds, fallback clipping, playback controls, bundling and every tick of Dusk without a browser.
 
+## Play Dusk Ferry
+
+Build a single offline page with its [ferry](../app/dusk/ferry.dx), [two interchangeable pilots](../app/dusk/wit/lib.wit) and the Canvas renderer.
+Use trusted browser assets and Wasm modules.
+The [page builder](gpu/web/dusk.dx) checks the core signatures, rejects imports and omits all output on an error.
+The page runs a pilot on a separate worker with a three-second deadline.
+The ferry runs on the main thread.
+
+Run this block from the checkout root using Bash and the [native build tools](../docs/guide/scripts.md#native-build-tools).
+Choose a new output filename.
+
+```sh
+(
+  set -euC
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  cp host/gpu/web/{dusk.html,frame.mjs,voyage.mjs} "$work/"
+  ./dx build --workspace . --module app/dusk/ferry.dx -o "$work/ferry.wasm"
+  ./dx build --workspace . --module app/dusk/adapter.dx -o "$work/glide.wasm"
+  ./dx build --workspace . --module app/dusk/brake.dx -o "$work/brake.wasm"
+  ./dx run --read-dir "$work" host/gpu/web/dusk.dx > ferry.html
+)
+```
+
+Open `ferry.html` directly in a browser with WasmGC and module workers.
+Hold the left or right button, use the arrow keys or press A and D.
+The first movement starts the clock.
+The diamond predicts where the boat will stop.
+Release when it turns green and wait for the bar to fill.
+Light all five lanterns within 25 seconds.
+Use Escape to pause or resume and R to start over.
+Switching away from the page pauses the game and cancels an unfinished pilot.
+
+Choose **Glide** or **Brake** and select **Watch pilot**.
+Steer during playback to take over and keep the earlier controls in your recording.
+**Save** writes the controls through the current tick.
+Use **Open** with this file or a [recording from Wasmtime](../app/README.md#record-a-ferry-voyage).
+A short recording pauses after its last tick.
+Invalid input leaves your current voyage intact.
+
+Run `tests/commands.sh dusk frame-page` to compare both pilots and an expired voyage on Wasmtime and V8.
+The browser host redraws every tick before checking the state against the recorded trace.
+
 ## Viewport
 
 The [widget](../app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.

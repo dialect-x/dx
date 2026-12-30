@@ -1,0 +1,46 @@
+; @module
+; Bundles the Dusk ferry and two trusted steering modules for offline play.
+
+(import asset)
+(import std/array)
+(import std/base64)
+(import std/cli)
+(import std/command)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+(fn controls [(api wasm/FunctionInterface)] bool/T
+  (and
+    (asset/signature api "step" 1 1)
+    (array/all (array/literal text/T "reset" "tick" "position" "speed" "lit" "hold" "goal" "status")
+      (lambda [name] (asset/signature api name 0 1)))))
+
+(fn pilot [(api wasm/FunctionInterface)] bool/T
+  (asset/signature api "example:dusk/helm@1.0.0#steer" 3 1))
+
+(fn guest [(path text/T) (game bool/T)] (result/T text/T text/T)
+  (let bytes (try/result (asset/read path))
+    (if (if game (asset/scene bytes controls) (asset/accepts bytes pilot))
+      (variant _ Ok (base64/encode bytes))
+      (raise (text/format "Expected an import-free " (if game "ferry" "pilot") " module in " path)))))
+
+(fn bundle [] (result/T text/T text/T)
+  (let/* [
+    (boat (try/result (guest "ferry.wasm" true)))
+    (glide (try/result (guest "glide.wasm" false)))
+    (brake (try/result (guest "brake.wasm" false)))
+    (host (try/result (asset/encoded "frame.mjs")))
+    (player (try/result (asset/encoded "voyage.mjs")))
+    (html (try/result (cli/read-file-text "dusk.html" :follow false)
+      :map-error (lambda [_] "Cannot read dusk.html")))
+    (page (text/replace html "@FRAME_HOST@" host))
+    (app (text/replace page "@VOYAGE@" player))
+    (game (text/replace app "@FERRY@" boat))]
+    (variant _ Ok (text/replace (text/replace game "@GLIDE@" glide) "@BRAKE@" brake))))
+
+; Writes one HTML file after checking all three modules.
+(fn main [] unit/T
+  (do
+    (cli/parse-as "dusk" "Bundle a trusted ferry and two pilots from the granted directory." (command/empty))
+    (cli/println (cli/or-exit (bundle)))))

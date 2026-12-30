@@ -5,8 +5,8 @@
 
 (fn magnitude [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))
 
-; Coasting moves the boat by one less unit of speed on each successive tick.
-(fn drift [(speed i32/T)] i32/T (i32// (* speed (- (magnitude speed) 1)) 2))
+; Returns the signed distance until rest in open water from a speed of -32 through 32.
+(export/fn drift [(speed i32/T)] i32/T (i32// (* speed (- (magnitude speed) 1)) 2))
 
 ; Aims to coast to rest within four pixels of the mooring.
 ; Positions use sixteenths of a pixel and speed is between -32 and 32.
