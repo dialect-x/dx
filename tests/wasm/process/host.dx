@@ -1,5 +1,5 @@
 ; Lets the checker observe the provider's memory after both instances have linked.
-(export/table calls funcref 4)
+(export/table calls funcref 5)
 ; Exposes the dispatch table to the checker.
 (export "calls" (table calls))
 
@@ -14,6 +14,10 @@
 ; Forwards binary input and separate limits for stdout and stderr.
 (export/fn capture-streams [(size i32/T) (stdout-limit i32/T) (length i32/T) (stderr-limit i32/T)] i32/T
   (table/call calls 2 [i32/T i32/T i32/T i32/T] i32/T size stdout-limit length stderr-limit))
+
+; Forwards both byte limits and the lifetime budget.
+(export/fn capture-with-timeout [(size i32/T) (out i32/T) (length i32/T) (err i32/T) (timeout i32/T)] i32/T
+  (table/call calls 4 [i32/T i32/T i32/T i32/T i32/T] i32/T size out length err timeout))
 
 ; Forwards measured captures to the checker with the same stream limits.
 (export/fn measure-streams [(size i32/T) (stdout-limit i32/T) (length i32/T) (stderr-limit i32/T)] i32/T

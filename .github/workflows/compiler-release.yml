@@ -147,7 +147,7 @@ jobs:
         run: |
           export PATH="/bin:$PATH"
           /bin/bash tools/build-host.sh
-          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener
+          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener clock process-host
       - name: Compare installed test workers on Apple Silicon
         if: github.event_name == 'workflow_dispatch'
         run: PATH="/bin:$PATH" /bin/bash bench/portable-tests.sh release
@@ -162,8 +162,8 @@ jobs:
         run: |
           export PATH="/bin:$PATH"
           tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings \
-            files environment dependency-graph packaging run-map clock \
-            component-string component-host extension process-host proposals
+            files environment dependency-graph packaging run-map \
+            component-string component-host extension proposals
 
   verify:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'

@@ -669,6 +669,8 @@ Copy one editable service, check it in memory and serve clients with a fixed num
   Verify in-memory exchanges and check unused imports on a standalone command.
 - Handle partial messages and disconnects without retrying a completed operation.
   Exercise [a slow subscriber](concurrency.md), retry the publication after a guarded cancellation and reject stale acknowledgements.
+- Run a fixed lint or test command under [time and output limits](launcher.md#timed-process-capture).
+  Leave work queued on failure and confirm only the delivery that succeeded.
 - Copy the editable project and run its tests after [upgrading from v0.35.0](self-checks.md#release-checks) without Node.
   Verify the installed server and client and reuse the port after shutdown on all three native runners.
 

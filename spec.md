@@ -30,6 +30,7 @@ The [JSON-RPC and HTTP servers](docs/guide/rpc.md#connect-over-tcp) keep accepti
 On ARM64, native builds and [provider composition](docs/spec/providers.md#composing-a-guest) require v0.15.0 or a current checkout.
 With that SDK, v0.16.0 and later can [run, capture and measure child processes](docs/guide/cli.md#run-a-child-process) on Linux ARM64 and Apple Silicon macOS.
 Run `bash tools/build-host.sh` on either ARM64 system to [reuse the embedded runner](docs/guide/scripts.md#native-build-tools) across invocations.
+Use [`process/capture-with-timeout`](.claude/skills/dx/references/commands/processes.md#limiting-a-childs-lifetime) to bound launch, output and completion on all three hosts.
 Interactive child sessions require Linux.
 
 If two Wasm modules exchange compiled `glob/T` patterns, rebuild both when [upgrading from v0.16.0](docs/guide/installation.md#upgrading-from-v0160).
@@ -209,6 +210,7 @@ The [binary file readers](.claude/skills/dx/references/commands/streams.md) use 
 Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 They also need [`dx_process_v1.measure-streams`](docs/spec/launcher.md#measured-process-capture) for [per-invocation duration and peak memory](.claude/skills/dx/references/commands/processes.md#measuring-one-invocation).
+For [timed capture](docs/spec/launcher.md#timed-process-capture), add `dx_process_v1.capture-with-timeout` with a fifth i32 argument for the millisecond budget.
 Existing commands using only `process/capture-streams` keep their original host import.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.

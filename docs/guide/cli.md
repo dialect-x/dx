@@ -97,6 +97,9 @@ See [clock permissions](../../.claude/skills/dx/references/commands/grants.md#mo
 The [capture example](../../app/capture.dx) combines a checked integer option with a child command.
 Try `./dx run --allow-run /usr/bin/printf app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
 
+To limit the running time, pass a positive millisecond budget as the last argument to [`process/capture-with-timeout`](../../.claude/skills/dx/references/commands/processes.md#limiting-a-childs-lifetime).
+It captures stdout and stderr separately and returns `TimeLimit` without partial output if the budget expires.
+
 The [shell example](../../app/shell.dx) uses a fixed command with positional arguments.
 Try `./dx run --allow-run /bin/sh app/shell.dx 'hello world'`.
 Prefer `process/run` with an exact executable and argument array for ordinary tools.

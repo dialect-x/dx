@@ -8,26 +8,45 @@
 #include <unistd.h>
 #include <string.h>
 #include <sys/wait.h>
+#ifdef __APPLE__
+#include <sys/event.h>
+#else
+#include <sys/syscall.h>
+#endif
 #include <sys/resource.h>
 #include <sys/mman.h>
 #ifndef DX_INSTALLED_HOST
 #include "run-paths.h"
 #endif
 
+// Round the remaining budget up so a fractional millisecond still allows a poll.
+static int process_remaining(int64_t deadline) {
+  struct timespec now;
+  if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) return -256 - errno;
+  int64_t left = deadline - ((int64_t)now.tv_sec * 1000000000 + now.tv_nsec);
+  return left <= 0 ? -5 : (int)((left + 999999) / 1000000);
+}
+
 // Each captured stream has a length word followed by its reserved payload.
 // Read one chunk per ready stream so a busy writer cannot starve the other pipe.
-static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int32_t err_limit) {
+static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int32_t err_limit,
+                            int64_t deadline) {
   struct pollfd pipes[2] = {{out, POLLIN, 0}, {err, POLLIN, 0}};
   char *frames[2] = {buffer, err < 0 ? NULL : buffer + 4 + limit};
   uint32_t limits[2] = {limit, (uint32_t)err_limit}, used[2] = {0, 0};
   int count = err < 0 ? 1 : 2;
   while (count) {
-    if (count == 2 && poll(pipes, 2, -1) < 0) {
-      if (errno == EINTR) continue;
-      return -256 - errno;
+    // An EOF in this pass cannot make a sibling pipe readable.
+    bool polling = deadline || count == 2;
+    if (polling) {
+      int ms = deadline ? process_remaining(deadline) : -1;
+      if (deadline && ms < 0) return ms;
+      int ready = poll(pipes, 2, ms);
+      if (!ready || (ready < 0 && errno == EINTR)) continue;
+      if (ready < 0) return -256 - errno;
     }
     for (int i = 0; i < 2; ++i) {
-      if (pipes[i].fd < 0 || (count == 2 && !pipes[i].revents)) continue;
+      if (pipes[i].fd < 0 || (polling && !pipes[i].revents)) continue;
       // Probe one byte past a full frame to distinguish exact fits from overflow.
       char extra;
       uint32_t left = limits[i] - used[i];
@@ -136,25 +155,92 @@ static int redirect_stream(posix_spawn_file_actions_t *actions, int source, int 
 }
 
 static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
-                         char **argv, char **env, struct timespec *start) {
-  posix_spawnattr_t *attributes = NULL;
+                         char **argv, char **env, struct timespec *start, bool group) {
+  posix_spawnattr_t attr, *attributes = NULL;
+  short flags = group ? POSIX_SPAWN_SETPGROUP : 0;
+  int error = 0;
 #ifdef __APPLE__
-  posix_spawnattr_t attr;
-  int error = posix_spawnattr_init(&attr);
-  if (error) return error;
-  attributes = &attr;
-  error = posix_spawnattr_setflags(attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+  flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #else
-  int error = posix_spawn_file_actions_addclosefrom_np(actions, 3);
+  error = posix_spawn_file_actions_addclosefrom_np(actions, 3);
 #endif
+  if (!error && flags) {
+    error = posix_spawnattr_init(&attr);
+    if (error) return error;
+    attributes = &attr;
+    if (group) error = posix_spawnattr_setpgroup(attributes, 0);
+    if (!error) error = posix_spawnattr_setflags(attributes, flags);
+  }
   if (!error && start && clock_gettime(CLOCK_MONOTONIC, start) < 0) error = errno;
   if (!error) error = posix_spawn(child, argv[0], actions, attributes, argv, env);
   if (attributes) posix_spawnattr_destroy(attributes);
   return error;
 }
 
+// The child can have exited between the last read and registration.
+static int process_exit_event(pid_t child) {
+#ifdef __APPLE__
+  int fd = kqueue();
+  if (fd < 0) return -1;
+  struct kevent event;
+  EV_SET(&event, child, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+  if (kevent(fd, &event, 1, NULL, 0, NULL) == 0) return fd;
+  close(fd);
+  return -1;
+#else
+  return syscall(SYS_pidfd_open, child, 0);
+#endif
+}
+
+// Both pipes can close while the child is still running.
+static int32_t finish_process(pid_t child, int *status, struct rusage *usage,
+                              int64_t deadline, int32_t failure) {
+  if (deadline && !failure) {
+    struct pollfd event = {process_exit_event(child), POLLIN, 0};
+    int delay = 1;
+    for (;;) {
+      int ms = process_remaining(deadline);
+      if (ms < 0) {
+        failure = ms;
+        break;
+      }
+      pid_t done = waitpid(child, status, WNOHANG);
+      if (done == child) break;
+      if (done < 0) {
+        if (errno == EINTR) continue;
+        failure = -256 - errno;
+        break;
+      }
+      // Fall back to bounded waits when the host cannot register an exit event.
+      if (event.fd < 0 && ms > delay) ms = delay;
+      if (delay < 8) delay *= 2;
+      int ready = poll(&event, 1, ms);
+      if (ready < 0 && errno == EINTR) continue;
+      if (ready < 0 || (event.revents & (POLLERR | POLLNVAL))) {
+        if (event.fd < 0) {
+          failure = -256 - errno;
+          break;
+        }
+        close(event.fd);
+        event.fd = -1;
+      }
+    }
+    if (event.fd >= 0) close(event.fd);
+    if (!failure || failure == -256 - ECHILD) return failure;
+  }
+  if (failure) {
+    // Keep the leader unreaped until descendants holding an output pipe have been signalled.
+    if (deadline) kill(-child, SIGKILL);
+    kill(child, SIGKILL);
+  }
+  while ((usage ? wait4(child, status, 0, usage) : waitpid(child, status, 0)) < 0) {
+    if (errno != EINTR) return -256 - errno;
+  }
+  return failure;
+}
+
 static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char *input, size_t length,
-                      const struct process_grants *grants, char *metrics) {
+                      const struct process_grants *grants, char *metrics, int32_t timeout) {
   int error = 0, source = -1;
   if (input) error = stage_input(&source, input, length);
   int output[2] = {-1, -1}, diagnostic[2] = {-1, -1};
@@ -172,7 +258,8 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
       if (!error) error = redirect_stream(&actions, source, STDIN_FILENO);
       if (!error) error = redirect_stream(&actions, output[1], STDOUT_FILENO);
       if (!error) error = redirect_stream(&actions, diagnostic[1], STDERR_FILENO);
-      if (!error) error = spawn_command(&child, &actions, argv, grants->env, metrics ? &start : NULL);
+      if (!error) error = spawn_command(&child, &actions, argv, grants->env,
+                                       metrics || timeout ? &start : NULL, timeout != 0);
       posix_spawn_file_actions_destroy(&actions);
     }
   }
@@ -184,18 +271,17 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
     if (diagnostic[0] >= 0) close(diagnostic[0]);
     return -256 - error;
   }
+  int64_t deadline = timeout ? (int64_t)start.tv_sec * 1000000000 + start.tv_nsec
+                                + (int64_t)timeout * 1000000 : 0;
   int32_t failure = 0;
   if (limit >= 0) {
-    failure = drain_output(output[0], diagnostic[0], argv[0], limit, err_limit);
+    failure = drain_output(output[0], diagnostic[0], argv[0], limit, err_limit, deadline);
     if (diagnostic[0] >= 0) close(diagnostic[0]);
     close(output[0]);
-    if (failure) kill(child, SIGKILL);
   }
   int status;
   struct rusage usage;
-  while ((metrics ? wait4(child, &status, 0, &usage) : waitpid(child, &status, 0)) < 0) {
-    if (errno != EINTR) return -256 - errno;
-  }
+  failure = finish_process(child, &status, metrics ? &usage : NULL, deadline, failure);
   if (failure) return failure;
   if (metrics) {
     struct timespec end;
@@ -265,7 +351,7 @@ static wasm_trap_t *child_callback(void *data, wasmtime_caller_t *caller,
 
 static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit,
                            int32_t length, int32_t err_limit, const struct process_grants *grants,
-                           bool measured) {
+                           bool measured, int32_t timeout) {
   if (!grants->paths[0]) return -1;
   if (size > 1048576 || length > INT32_MAX - (int32_t)size) return -3;
   if (!size || limit < -1 || limit > INT32_MAX - 4) return -2;
@@ -280,18 +366,21 @@ static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t lim
   int32_t failure = process_args(buffer, size, argv, grants);
   if (failure) return failure;
   return launch(argv, limit, err_limit, length < 0 ? NULL : buffer + size, length < 0 ? 0 : length,
-                grants, measured ? buffer + frames : NULL);
+                grants, measured ? buffer + frames : NULL, timeout);
 }
 
 static wasm_trap_t *process_request(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, bool measured) {
   results[0].kind = WASMTIME_I32;
   int32_t limit = args[1].of.i32, length = nargs >= 3 ? args[2].of.i32 : -1;
-  int32_t err_limit = nargs == 4 ? args[3].of.i32 : -1;
-  if ((nargs >= 3 && (length < 0 || limit < 0)) || (nargs == 4 && err_limit < 0))
+  int32_t err_limit = nargs >= 4 ? args[3].of.i32 : -1;
+  int32_t timeout = nargs == 5 ? args[4].of.i32 : 0;
+  if ((nargs >= 3 && (length < 0 || limit < 0)) || (nargs >= 4 && err_limit < 0) ||
+      (nargs == 5 && timeout <= 0))
     results[0].of.i32 = -2;
   else
-    results[0].of.i32 = run_process(caller, (uint32_t)args[0].of.i32, limit, length, err_limit, data, measured);
+    results[0].of.i32 = run_process(caller, (uint32_t)args[0].of.i32, limit, length, err_limit,
+                                    data, measured, timeout);
   return NULL;
 }
 
@@ -305,29 +394,34 @@ static wasm_trap_t *measure_callback(void *data, wasmtime_caller_t *caller,
   return process_request(data, caller, args, nargs, results, true);
 }
 
+static wasm_functype_t *process_signature(size_t count) {
+  wasm_valtype_vec_t inputs, outputs;
+  wasm_valtype_vec_new_uninitialized(&inputs, count);
+  for (size_t i = 0; i < count; ++i) inputs.data[i] = wasm_valtype_new_i32();
+  wasm_valtype_vec_new_uninitialized(&outputs, 1);
+  outputs.data[0] = wasm_valtype_new_i32();
+  return wasm_functype_new(&inputs, &outputs);
+}
+
 static void link_process(wasmtime_linker_t *linker, struct process_grants *grants) {
-  wasm_functype_t *type = wasm_functype_new_2_1(
-    wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32());
+  wasm_functype_t *type = process_signature(2);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "run", 3,
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
-  type = wasm_functype_new_3_1(wasm_valtype_new_i32(), wasm_valtype_new_i32(),
-                               wasm_valtype_new_i32(), wasm_valtype_new_i32());
+  type = process_signature(3);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture", 7,
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
-  wasm_valtype_t *params[] = {wasm_valtype_new_i32(), wasm_valtype_new_i32(),
-                             wasm_valtype_new_i32(), wasm_valtype_new_i32()};
-  wasm_valtype_t *results[] = {wasm_valtype_new_i32()};
-  wasm_valtype_vec_t inputs, outputs;
-  wasm_valtype_vec_new(&inputs, 4, params);
-  wasm_valtype_vec_new(&outputs, 1, results);
-  type = wasm_functype_new(&inputs, &outputs);
+  type = process_signature(4);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-streams", 15,
     type, process_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "measure-streams", 15,
     type, measure_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "child", 5,
     type, child_callback, grants, NULL), NULL);
+  wasm_functype_delete(type);
+  type = process_signature(5);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-with-timeout", 20,
+    type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
 }

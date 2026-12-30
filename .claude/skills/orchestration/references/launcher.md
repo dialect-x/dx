@@ -27,6 +27,10 @@ A newer Mac can supply `/usr/bin/timeout` even when the release runner has no su
 Run `tests/commands.sh --native clock process-host` on Linux ARM64 and Apple Silicon after changing [process imports](../../../../tools/process-host.h).
 Check that the Apple host rejects an interactive start before the callback and that both hosts preserve exact input with descriptor zero closed.
 
+For [child deadlines](../../../../tests/process-host.sh), test both orders of process exit and stream closure.
+Have a descendant keep a pipe and an observable resource open after the leader exits.
+Remove the group signal in a disposable build and require the resource check to fail even when the call still reports a timeout.
+
 Check [helper failures](../../../../tests/script-runner.sh) with and without `flock` and verify that both paths preserve the builder's exit status.
 Use [count_forms](../../../../tests/wasm/recovery.sh) for repeated forms in recovered dX and check a fixture with several matches on one line.
 Compare `wc` results numerically because macOS pads counts with spaces.

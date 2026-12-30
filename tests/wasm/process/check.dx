@@ -12,7 +12,7 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 4)
+(export/import/table calls "dx_process_v1" "calls" funcref 5)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
@@ -33,6 +33,8 @@
 (export/import/fn byte-at "provider" "byte-at" [Capture i32/T] i32/T)
 ; Supplies binary input and captures both streams.
 (export/import/fn streams "provider" "streams" [i32/T i32/T i32/T] Streams)
+; Requests a timed capture from the provider.
+(export/import/fn timed "provider" "timed" [i32/T i32/T i32/T i32/T] Streams)
 ; Reads the status of a separate-stream capture.
 (export/import/fn streams-state "provider" "streams-state" [Streams] i32/T)
 ; Requests a measured capture from the provider.
@@ -55,6 +57,7 @@
       ((:array {module "dx_process_v1" name "run" descriptor (Function _)}
         {module "dx_process_v1" name "capture" descriptor (Function _)}
         {module "dx_process_v1" name "capture-streams" descriptor (Function _)}
+        {module "dx_process_v1" name "capture-with-timeout" descriptor (Function _)}
         {module "dx_process_v1" name "measure-streams" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
@@ -138,8 +141,13 @@
         (_ (i64/literal "5368709120"))))
       code)))
 
+(fn exchange-timed [(size i32/T) (out i32/T) (length i32/T) (err i32/T) (timeout i32/T)] i32/T
+  (do
+    (expect "capture timeout" (= timeout 9876))
+    (exchange-streams size out length err)))
+
 ; Installs all callbacks before the first provider call.
-(elements calls 0 [spawn exchange exchange-streams exchange-measured])
+(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -282,6 +290,13 @@
     (first (streams 262144 13 400000))]
     (do
       (expect "separate capture status" (= (streams-state first) 1015))
+      (expect "reject zero budget before dispatch" (= (streams-state (timed 0 3 2 0)) -2))
+      (expect "reject negative budget before dispatch" (= (streams-state (timed 0 3 2 -1)) -2))
+      (expect "reject overflowing limits before dispatch" (= (streams-state (timed 0 2147483639 1 5)) -2))
+      (prepare args 3 7 :stderr-limit 2)
+      (check-streams (timed 7 3 2 9876) stdout stderr)
+      (prepare args 3 7 :response -5 :stderr-limit 2)
+      (expect "timeout discards both frames" (= (streams-state (timed 7 3 2 9876)) -5))
       (check-streams first stdout stderr)
       (prepare args 0 0 :reported 0 :stderr-limit 2)
       (check-streams (streams 0 0 2) empty stderr)

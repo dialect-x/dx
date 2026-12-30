@@ -100,7 +100,7 @@ When building with `--format native`, the allowed paths are embedded in the bina
 The embedded host runs and captures processes on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
 On ARM64, use a current checkout with the [Wasmtime C SDK](../../../../../docs/guide/scripts.md#native-build-tools).
 Even a denied call needs the embedded host.
-Standalone modules using `std/process` retain all five `dx_process_v1` imports and export `dx_process_memory`.
+Standalone modules using `std/process` retain all six `dx_process_v1` imports and export `dx_process_memory`.
 Runnable commands keep only the functions they call.
 Ordinary WASI Preview 1 runtimes need an additional adapter for these imports.
 Portable builds reject embedded grants.
@@ -168,6 +168,31 @@ The first length and payload start at byte zero.
 The stderr length starts at byte `4 + stdout-limit`, even when stdout is empty.
 Each length is an unsigned little-endian four-byte count followed by that stream’s bytes.
 
+## Limiting a child's lifetime
+
+Use `process/capture-with-timeout` with the five arguments of `process/capture-streams` and a positive timeout in milliseconds.
+The same `--allow-run` grant suffices on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+A checkout with old native runners needs `bash tools/build-host.sh` after updating.
+
+```dx
+(import std/process)
+(import std/result)
+
+; Gives a trusted formatter up to two seconds to format its input.
+(fn format [(program text/T) (input byte-array/T)]
+  (result/T process/Streams process/Error)
+  (process/capture-with-timeout program (array/literal text/T) input 1048576 4096 2000))
+```
+
+The budget starts just before launch, after staging stdin.
+It covers draining both pipes and observing the direct child's exit.
+A nonzero exit still returns the status and both streams.
+On expiry the host stops the process group and returns `TimeLimit` without either partial stream.
+An output overflow also stops the group and returns `OutputLimit`.
+Cleanup can take additional time.
+Only run trusted programs because a child can start a process outside the group or change files before the deadline.
+See the [host protocol](../../../../../docs/spec/launcher.md#timed-process-capture) for the import and return codes.
+
 ## Measuring one invocation
 
 Use `process/measure-streams` with the same five arguments, inclusive limits and executable grant as `process/capture-streams`.
@@ -204,9 +229,8 @@ It is the largest individual peak in that invocation.
 Concurrent processes are never added together and earlier invocations do not contribute.
 On macOS the host reads the peak in bytes directly from `wait4`.
 
-Both capture functions discard the streams on failure.
-Neither sets a deadline.
-Use [`with-child`](#interactive-children) when the child needs a lifetime limit.
+The ordinary and measured calls discard the streams on failure and run without a deadline.
+For a time limit use [timed capture](#limiting-a-childs-lifetime) or [an interactive child](#interactive-children) on Linux.
 See the [host protocol](../../../../../docs/spec/launcher.md#measured-process-capture) for the counter layout.
 
 ## Interactive children

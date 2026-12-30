@@ -32,6 +32,7 @@ On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded com
 On Linux ARM64 and Apple Silicon, run `tests/commands.sh --native --compiler FILE.wasm clock process-host` with the [native build tools](../guide/scripts.md#native-build-tools).
 The Linux ARM64 job and the manual Apple Silicon rehearsal run both groups after installing the SDK.
 Use `tests/commands.sh --native --compiler FILE.wasm tcp listener` to check [loopback grants, framing and peer recovery](network.md#loopback-tcp).
+Both ARM64 jobs also run `clock` and `process-host` on candidates to check the [child deadline](launcher.md#timed-process-capture) when a peer holds a pipe or closes both streams early.
 The release workflow builds the script runners and runs these groups on ARM64 as well as Linux amd64.
 Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
 

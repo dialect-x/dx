@@ -109,6 +109,7 @@ cat >bounds.dx <<'DX'
 (import std/cli)
 (import/fn feed "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
 (import/fn streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
+(import/fn timed "dx_process_v1" "capture-with-timeout" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 (import/fn measure "dx_process_v1" "measure-streams" [i32/T i32/T i32/T i32/T] i32/T)
 (memory arguments 1)
 (export "dx_process_memory" (memory arguments))
@@ -122,6 +123,9 @@ cat >bounds.dx <<'DX'
       (= (streams 2 0 -1 0) -2) (= (streams 2 0 65535 0) -2)
       (= (streams 2 65528 0 1) -2) (= (streams 2 1 0 65528) -2)
       (= (streams 2 2147483639 0 1) -2)
+      (= (timed 2 0 0 0 -1) -2) (= (timed 2 0 0 0 0) -2)
+      (= (timed 2 0 0 -1 5) -2) (= (timed 2 0 -1 0 5) -2)
+      (= (timed 2 65528 0 1 5) -2) (= (timed 2 1 0 65528 5) -2)
       (= (measure 2 65512 0 1) -2) (= (measure 2 1 0 65512) -2)
       (= (measure 2 0 0 -1) -2) (= (measure 2 0 -1 0) -2)
       (= (measure 2 2147483639 0 1) -2))
@@ -212,6 +216,7 @@ cat >resident.c <<'C'
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -223,6 +228,27 @@ static void touch(size_t size) {
 }
 int main(int argc, char **argv) {
   if (argc != 2) return 1;
+  if (!strcmp(argv[1], "hold")) {
+    // The group leader exits while its descendant holds stdout and the lock.
+    int fd = open("held", O_CREAT | O_EXCL | O_RDWR, 0600);
+    if (fd < 0 || flock(fd, LOCK_EX) || write(1, "part", 4) != 4) return 1;
+    pid_t pid = fork();
+    if (pid < 0) return 1;
+    if (pid) return 0;
+    close(2);
+    sleep(6);
+    return 1;
+  }
+  if (!strcmp(argv[1], "released")) {
+    int fd = open("held", O_RDWR);
+    if (fd < 0) return 1;
+    for (int i = 0; i < 100; ++i) {
+      if (!flock(fd, LOCK_EX | LOCK_NB)) return 0;
+      if (errno != EWOULDBLOCK) return 1;
+      usleep(10000);
+    }
+    return 1;
+  }
   if (!strcmp(argv[1], "descriptors")) {
     // The host must close extra descriptors and stage input without a name.
     if (fcntl(9, F_GETFD) >= 0 || errno != EBADF) return 1;
@@ -268,12 +294,32 @@ printf '7/0\n' | cmp - out
 "${timed[@]}" ./streams peaks "$work/resident" >out 2>err
 printf 'independent peaks\n' | cmp - out
 [[ ! -s err ]] || exit 1
-# Both adapters must reap the overflowing child without publishing either partial stream.
+# A deadline covers either silent stream, a wait after EOF and descendants holding the pipe.
+for redirects in '1>&-' '2>&-' '1>&- 2>&-'; do
+  "${timed[@]}" ./streams --timeout 250 4 4 -- /bin/sh -c \
+    "echo \$\$ > timed.pid; printf part; printf data >&2; exec /bin/sleep 6 $redirects" </dev/null >out 2>err
+  printf 'timeout\n' | cmp - out
+  read -r pid <timed.pid
+  [[ ! -s err && $pid =~ ^[0-9]+$ ]] || exit 1
+  if kill -0 "$pid" 2>/dev/null; then exit 1; fi
+done
+"${timed[@]}" ./streams --timeout 500 4 0 -- "$work/resident" hold </dev/null >out 2>err
+printf 'timeout\n' | cmp - out
+[[ ! -s err ]] || exit 1
+./resident released
+[[ $(./streams --timeout 500 3 3 -- /bin/echo </dev/null) == denied ]] || exit 1
+printf '\000\377\n' | "$repo/dx" run --allow-run /bin/sh "$fixture" --timeout 5000 3 1 -- \
+  /bin/sh -c 'printf z >&2; cat; exit 23' >out 2>err
+printf 'exit 23 3 1\n\000\377\nz' | cmp - out
+[[ ! -s err ]] || exit 1
+# All adapters must reap the overflowing child without publishing either partial stream.
 for channel in 1 2; do
-  for variant in streams measure; do
+  for variant in streams measure bounded; do
     cmd="echo \$\$ > $variant.pid; printf x; printf y >&2; printf z >&$channel; exec /bin/sleep 30"
     if [[ $variant == streams ]]; then
       "${timed[@]}" ./streams 1 1 -- /bin/sh -c "$cmd" </dev/null >out 2>err
+    elif [[ $variant == bounded ]]; then
+      "${timed[@]}" ./streams --timeout 5000 1 1 -- /bin/sh -c "$cmd" </dev/null >out 2>err
     else
       "${timed[@]}" ./streams overflow "$cmd" >out 2>err
     fi
@@ -298,6 +344,11 @@ head -c 262144 /dev/zero | tr '\000' '*' >payload
   cat payload
   head -c 262144 /dev/zero
 } | cmp - out
+[[ ! -s err ]] || exit 1
+# Fill stderr before the first stdout byte and compare with the same binary frames.
+"${timed[@]}" ./streams --timeout 5000 524288 262144 -- /bin/sh -c \
+  'head -c 262144 /dev/zero >&2; head -c 262144 /dev/zero; cat' <payload >timed-output 2>err
+cmp out timed-output
 [[ ! -s err ]] || exit 1
 # Either stream can close first or exceed its own bound while its sibling stays open.
 [[ $("${timed[@]}" ./streams 0 1 -- /bin/sh -c 'exec 1>&-; printf x >&2' </dev/null) == $'exit 0 0 1\nx' ]] || exit 1

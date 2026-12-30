@@ -472,9 +472,27 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.measure-streams` and `dx_process_v1.child`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams` and `dx_process_v1.child`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
+
+### Timed process capture
+
+The [timed call](../../.claude/skills/dx/references/commands/processes.md#limiting-a-childs-lifetime) appends a positive i32 timeout in milliseconds to the four operands of `capture-streams`.
+The executable grant, argument layout, input and both output frames are unchanged.
+Return −2 for an invalid budget and −5 for expiry.
+On failure the guest ignores both frames.
+
+Stage the input before starting the monotonic budget.
+Launch the command in a fresh process group.
+Use the remaining budget for both pipes, including the last open pipe and any wait for termination after EOF.
+Keep the leader unreaped until both streams have closed or the operation has failed.
+A descendant can keep either stream open after the leader exits.
+On timeout or overflow signal the group, stop the direct child and reap it before returning.
+A descendant that leaves the group can outlive the call.
+
+Run `tests/run-wasm.sh process` for the import layout and frame checks.
+Run `tests/commands.sh --native process-host` for binary input, full pipes, a closed stream, exit after EOF and a descendant that holds the pipe open.
 
 ### Measured process capture
 

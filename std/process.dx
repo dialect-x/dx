@@ -13,6 +13,9 @@
 ; Captures stdout and stderr with separate inclusive byte limits.
 (export/import/fn exchange-streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
 
+; Captures both streams under one monotonic deadline in milliseconds.
+(export/import/fn exchange-timed "dx_process_v1" "capture-with-timeout" [i32/T i32/T i32/T i32/T i32/T] i32/T)
+
 ; Requests the elapsed nanoseconds and peak resident bytes after the two output frames.
 (export/import/fn exchange-measured "dx_process_v1" "measure-streams" [i32/T i32/T i32/T i32/T] i32/T)
 
@@ -201,6 +204,16 @@
   (let size (try/result (stream-request program args input stdout-limit stderr-limit 0))
     (stream-output (exchange-streams size stdout-limit (byte-array/length input) stderr-limit)
       stdout-limit stderr-limit)))
+
+; Captures both streams using the same inclusive limits as `capture-streams`.
+; Starts a new process group and stops it on timeout or output overflow without returning partial streams.
+; @param timeout-ms Positive time budget in milliseconds from launch through draining and waiting for the child.
+(export/fn capture-with-timeout [(program text/T) (args (array/T text/T)) (input byte-array/T)
+  (stdout-limit i32/T) (stderr-limit i32/T) (timeout-ms i32/T)] (result/T Streams Error)
+  (if (<= timeout-ms 0) (raise (variant Error InvalidArgument))
+    (let size (try/result (stream-request program args input stdout-limit stderr-limit 0))
+      (stream-output (exchange-timed size stdout-limit (byte-array/length input) stderr-limit timeout-ms)
+        stdout-limit stderr-limit))))
 
 ; Measures one invocation with the same grants and inclusive limits as `capture-streams`.
 ; Elapsed time covers launch, pipe draining and reaping on a monotonic clock.
