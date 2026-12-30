@@ -44,6 +44,7 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.27.0 | [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.27.0) |
 | v0.28.0 | [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.28.0) |
 | v0.29.0 | [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) | [Next release](#v0290-release-milestone) |
+| v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Planned](#v0300-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -532,6 +533,18 @@ The [release example](../../releases/v0.29.0.md) links one client twice and dete
   Check [aligned fields](components.md#record-results) across repeated calls, reject an incompatible field and preserve working files on failure.
 - Review the [WIT changes](components.md#comparing-a-wit-package) from a pinned client before and after accepting the proposed lock.
   Run the earlier client through an [installed upgrade](self-checks.md#release-checks) from v0.28.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+## v0.30.0 release milestone
+
+[Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) with one compiled client.
+
+- Generate documented WIT enums and variants from public declarations in `wasm.dx`.
+  Preserve case order and payloads, reject private types and generate independent bindings for a client.
+- Exchange the same requests with dX, WebAssembly and native C providers.
+  Generate C bindings from the shared contract and check signed 64-bit errors on repeated calls.
+- Review a proposed dependency update [offline](components.md#previewing-a-clients-wit-dependencies).
+  Report incompatible cases, reject the changed provider and rerun the original client with its lock intact.
+- Check the packaged example and an [installed upgrade](self-checks.md#release-checks) from v0.29.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 
