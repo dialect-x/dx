@@ -5,6 +5,10 @@
 When testing an [unsaved dependency](../../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.
 Repeat after changing the saved suite during compilation to verify that the reporter uses the compiler's snapshot.
 
+For [a proposed lock with Markdown tests](../../../../tests/commands/checkout-markdown.sh), use two fences and one preparation worker.
+Replace the lock and page as the first fence compiles.
+Check that both fences report their original results and a fresh command sees the replacement lock.
+
 For [checked writes](../../../../tests/commands/select-typed.sh), make a marked example fail while an ordinary test passes.
 Check the listing, failure location and original bytes because a skipped example can allow the write.
 

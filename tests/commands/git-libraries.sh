@@ -197,11 +197,40 @@ PY
   check 0 test app.test.dx
   grep -Fq '1 passed' ../out
 
+  page='review notes.Md'
+  cat > "$page" <<'MD'
+# Messages
+
+```dx
+(import std/text)
+(import n/api)
+(test "nonempty" (! (text/= (api/message) "")))
+```
+
+```dx
+(import std/text)
+(import n/api)
+(test "pinned text" (text/= (api/message) "pinned 🙂"))
+```
+MD
+  check 0 test "$page"
+  grep -Fxq '2 passed, 0 failed, 0 file errors' ../out
+  check 0 test --list "$page"
+  cp ../out ../installed-list
+  cp "$page" nested/README.md
+  check 0 test --workspace .. --find-library --filter nonempty --list --candidate - \
+    "$work/current-$format/nested/README.md" < "../candidate-$format"
+  grep -Fq "$work/current-$format/nested/README.md:6:" ../out
+
   # Offline verification covers both WIT files even for a pure dX consumer.
   printf changed > "$cached/wit/api.wit"
   reject 'differs from dx.lock' "${index[@]}"
   reject 'differs from dx.lock' check --candidate "../candidate-$format" "$entry"
   reject 'differs from dx.lock' test --candidate "../candidate-$format" app.test.dx
+  reject 'differs from dx.lock' test --list --candidate "../candidate-$format" "$page"
+  cmp /dev/null ../out
+  reject 'differs from dx.lock' test --candidate "../candidate-$format" "$page"
+  cmp /dev/null ../out
   cmp /dev/null ../out
   reject 'differs from dx.lock' check "$entry"
   cp "$lib.offline/wit/api.wit" "$cached/wit/api.wit"
@@ -270,6 +299,21 @@ PY
   grep -Fq 'FAIL pin (returned false)' ../err
   cp ../out ../proposed-out
   cp ../err ../proposed-failure
+  # The same two fenced suites must report the same positions before and after acceptance.
+  check 0 test --list --candidate "../second-$format" "$page"
+  cmp ../installed-list ../out
+  cp ../out ../proposed-list
+  check 0 test --filter nonempty --candidate - "$page" < "../second-$format"
+  printf 'ok %s · nonempty\n1 passed, 0 failed, 0 file errors\n' "$page" | cmp - ../out
+  check 1 test --jobs 2 --candidate - "$page" < "../second-$format"
+  grep -Fxq '1 passed, 1 failed, 0 file errors' ../out
+  grep -Fq "$page:12:" ../err
+  grep -Fq 'FAIL pinned text (returned false)' ../err
+  grep -Fq '(text/= (api/message) "pinned 🙂")' ../err
+  cp ../out ../page-out
+  cp ../err ../page-error
+  reject 'candidate lock' test --list --candidate "../candidate-$format" "$page"
+  cmp /dev/null ../out
   reject 'stale Git dependency' check "$entry"
   cmp ../original dx.lock
   check 0 fetch
@@ -278,6 +322,11 @@ PY
   check 1 test app.test.dx
   cmp ../out ../proposed-out
   cmp ../err ../proposed-failure
+  check 0 test --list "$page"
+  cmp ../out ../proposed-list
+  check 1 test --jobs 1 "$page"
+  cmp ../out ../page-out
+  cmp ../err ../page-error
   check 0 deps --json --compare-lock ../original --api
   cmp ../api-review ../out
   reject 'candidate lock: dx.lock: stale Git dependency' test --list --candidate "../candidate-$format" app.test.dx

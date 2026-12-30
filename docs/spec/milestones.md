@@ -506,6 +506,7 @@ Follow the [release example](../../releases/v0.27.0.md) to try the review from a
   Ignore changes confined to documentation or another world.
 - Exercise a source-only addition, a WIT-only change and an [incompatible replacement](components.md#checking-a-replacement-component) with a working client.
   Report a missing or damaged snapshot before producing any partial comparison.
+- Run a saved [README](tests.md#testing-a-proposed-lock) against the proposal and compare listings, examples and failure positions with the accepted lock.
 - Match the review before and after [accepting the proposal](dependencies.md#accepting-a-reviewed-lock) offline.
   Upgrade a v0.27.0 project on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 

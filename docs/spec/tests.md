@@ -236,13 +236,14 @@ An error in a sibling module retains the module location after the page label, a
 
 ### Testing a proposed lock
 
-Use `dx test --candidate LOCK SUITE.dx` to run a saved library suite against a [proposed lock](dependencies.md#preparing-a-candidate-lock).
+Use `dx test --candidate LOCK SUITE.dx` or `dx test --candidate LOCK README.md` to run a saved library file against a [proposed lock](dependencies.md#preparing-a-candidate-lock).
 Check behavior that a [type check](commands.md#checking-a-caller-before-accepting-a-lock) alone cannot verify.
 For example, a [shipping fee](../guide/package-updates.md#see-the-effect-of-one-edit) can change without changing the function's signature.
 
 ```sh
 dx test --list --candidate proposed.lock shop/quote.test.dx
 dx test --filter shipping --candidate - shop/quote.test.dx < proposed.lock
+dx test --jobs 2 --candidate proposed.lock shop/README.md
 ```
 
 Use a file relative to the calling directory or `-` for standard input.
@@ -252,7 +253,12 @@ Listing and running both skip saved test records.
 The suite can include marked `@example` tests and use the usual filter, seed and case count.
 Use `--workspace DIR` and `--find-library` or `--as-module` as for a [saved caller](commands.md#checking-a-caller-before-accepting-a-lock).
 
-Each request takes one saved dX suite.
+For Markdown the runner snapshots the proposed lock and the page once per request.
+Each [Markdown fence](../guide/package-updates.md#see-the-effect-of-one-edit) gets separate declarations and keeps its original path and positions.
+Use `--workspace DIR --find-library` when the README is in a subdirectory of the library.
+Use `--as-module` only for dX files.
+
+Each request takes one saved dX file or one regular Markdown file.
 It cannot combine a proposed lock with discovery, an unsaved input or a resident session.
 Use `--list` to check the imports and inspect test names before running the suite.
 [Accept the reviewed lock](dependencies.md#accepting-a-reviewed-lock) separately.

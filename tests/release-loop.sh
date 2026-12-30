@@ -2117,6 +2117,10 @@ DX
 ; ~~~
 (fn price [] i32/T (quote/amount))
 DX
+  release_example "$guide" sh 6 | sed -n '/^cat > README\.md /,/^MD$/p' | sed '1d;$d' > pending/README.md
+  expect_status 1 dx test pending/README.md > review/old-page 2> review/old-page-error
+  grep -Fxq '1 passed, 1 failed, 0 file errors' review/old-page
+  grep -Fq 'FAIL the fee is seven (returned false)' review/old-page-error
   dx test --jobs 1 pending/price.test.dx > review/before
   grep -Fxq '1 passed, 0 failed, 0 file errors' review/before
   echo '(export/fn base [] i32/T 7) ; Returns the base fee.' >| registry/stable/rates/table.dx
@@ -2173,6 +2177,9 @@ check_package_transfer() (
   (cd pending && dx test --candidate ../review/candidate.lock quote.test.dx) > review/trial
   grep -Fxq 'ok quote.test.dx · shipping costs seven' review/trial
   grep -Fxq '2 passed, 0 failed, 0 file errors' review/trial
+  (cd pending && dx test --list --candidate ../review/candidate.lock README.md) > review/page-list
+  (cd pending && dx test --candidate - README.md) < review/candidate.lock > review/page
+  grep -Fxq '2 passed, 0 failed, 0 file errors' review/page
   expect_status 1 dx check pending/main.dx > review/stale.out 2> review/stale.err
   cmp /dev/null review/stale.out
   grep -Fq 'stale Git dependency' review/stale.err
@@ -2276,6 +2283,8 @@ check_package_transfer() (
   cmp ../review/different.out accepted.out
   cmp ../review/different.err accepted.err
   (cd ../pending && dx test quote.test.dx) | cmp - ../review/trial
+  (cd ../pending && dx test --list README.md) | cmp - ../review/page-list
+  (cd ../pending && dx test README.md) | cmp - ../review/page
   dx help --sexp --library ../pending --dependency billing | cmp - ../review/interface
   cmp ../review/accepted.lock dx.lock
   dx test quote.test.dx > results

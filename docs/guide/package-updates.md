@@ -157,6 +157,33 @@ The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock
 The [tests](../spec/tests.md#testing-a-proposed-lock) confirm that both nicknames quote the same price and that the new fee is seven.
 The installed lock still records the original fee's revision.
 
+With a development checkout you can also run examples in the shop's README against the proposal.
+A saved page can contain several independent [test fences](../spec/tests.md#testing-a-proposed-lock).
+
+```sh
+cat > README.md <<'MD'
+# Delivery charges
+
+~~~dx
+(import billing/quote)
+(test "the fee is positive" (> (quote/amount) 0))
+~~~
+
+The proposed fee is seven.
+
+~~~dx
+(import billing/quote)
+(test "the fee is seven" (= (quote/amount) 7))
+~~~
+MD
+dx test --list --candidate ../review/candidate.lock README.md
+dx test --candidate - README.md < ../review/candidate.lock
+cmp dx.lock ../review/dx.lock
+```
+
+Both examples pass with the proposed fee.
+With the original fee, only the first one passes.
+
 ## Try a consumer waiting period
 
 Both Git dates on the new commit say 2001.

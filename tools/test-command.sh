@@ -73,7 +73,7 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  test_roots=() test_grants=() test_selection=() stdin_page=0 test_inputs0=
+  test_roots=() test_grants=() test_selection=() input_page=0 test_inputs0=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
@@ -95,7 +95,8 @@ test_request() {
         shift ;;
       -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
       --candidate)
-        [[ -z $unsaved && -n ${2-} && ( $2 != -* || $2 == - ) && ${3-} == *.dx && $3 != -* ]] || test_usage
+        [[ -z $unsaved && -n ${2-} && ( $2 != -* || $2 == - ) &&
+            ( ${3-} == *.dx || ${3-} == *.[mM][dD] ) && $3 != -* ]] || test_usage
         unsaved=candidate; test_candidate=$2; label=$3; shift 2 ;;
       --stdin-import)
         [[ -z $unsaved && ${2-} == *.dx && $2 != -* && ${3-} == *.dx && $3 != -* ]] || test_usage
@@ -104,7 +105,7 @@ test_request() {
         [[ -z $unsaved ]] || test_usage
         case ${2-} in
           *.dx) unsaved=block ;;
-          *.[mM][dD]) unsaved=page; stdin_page=1 ;;
+          *.[mM][dD]) unsaved=page; input_page=1 ;;
           *) test_usage ;;
         esac
         label=$2; shift ;;
@@ -142,7 +143,14 @@ test_request() {
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
     (( ! resident && ! ${#test_roots[@]} )) || test_usage
-    if [[ $unsaved == candidate ]]; then readable_candidate "$test_candidate" || exit 1; fi
+    if [[ $unsaved == candidate ]]; then
+      if [[ $label == *.[mM][dD] ]]; then
+        [[ $library_option != --as-module ]] || test_usage
+        unsaved=page
+        input_page=1
+      fi
+      readable_candidate "$test_candidate" || exit 1
+    fi
   elif (( resident )); then
     [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage
   fi
@@ -151,7 +159,7 @@ test_request() {
   if [[ -n $unsaved ]]; then
     if (( list )); then listing=$unsaved; fi
     stream_arguments "$label" || return 1
-    if (( stdin_page )); then
+    if (( input_page )); then
       select_test_reader || return 1
       test_roots=("$label")
     fi
@@ -229,7 +237,7 @@ test_reference=(node --disable-warning=ExperimentalWarning "$repo/tools/test.mjs
 
 # A source checkout can retry with the general runner.
 test_fallback() {
-  if [[ ${unsaved-} == candidate ]]; then
+  if [[ -n ${test_candidate-} ]]; then
     echo 'Cannot prepare tests for --candidate with the selected compiler and test host.' >&2
     exit 1
   fi
@@ -931,11 +939,16 @@ list_test_file() (
     list_suites "$label"
     exit $?
   fi
-  local -a source=()
-  inspection_file "$discovery_workspace" --test-block 2>/dev/null || exit 2
+  local -a source=() grant=() change=()
+  page_entry || exit 2
+  if [[ -n $page_lock ]]; then
+    grant=(--dir "$page_lock::stream")
+    change=(--candidate)
+  fi
   read_page --examples >"$work/$2.blocks" || exit $?
-  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
-    "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks" 2>"$work/$2.diagnostics" || {
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} "$test_compiler" --std-preopen \
+    "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" ${change[@]+"${change[@]}"} \
+    <"$work/$2.blocks" 2>"$work/$2.diagnostics" || {
       [[ $? == 3 ]] || exit 2
       page_errors "$work/$2.diagnostics" >&2
       exit 3
@@ -1124,16 +1137,37 @@ page_test() (
   fi
   page_request
 )
+# Use the same saved page and proposal for every fence, including parallel workers.
+page_entry() {
+  if [[ -n $page_lock ]]; then
+    dir=$page_dir
+    source=("${page_source[@]}")
+  else
+    inspection_file "$discovery_workspace" --test-block 2>/dev/null
+  fi
+}
 page_request() (
-  local work= page_root=. page_input= status=0
+  local work= page_root=. page_input= status=0 page_lock= page_dir=
+  local -a page_source=()
   stream_work || exit 2
-  if (( stdin_page )); then
+  if [[ -n $test_candidate ]]; then
+    local compiler=$test_compiler workspace=$test_workspace dir entry heap
+    local -a source=() change=()
+    test_change_layout
+    page_dir=$dir
+    page_source=("${source[@]}")
+    page_input=$work/document
+    page_lock=$work/proposal
+    mkdir -- "$page_lock" || exit 1
+    cat <"$entry" >"$page_input" || exit 1
+    cat >"$page_lock/candidate" || exit 1
+  elif (( input_page )); then
     page_input=$work/document
     cat >"$page_input" || exit 1
   fi
   process_page || status=$?
   # Retry with the complete page if the host cannot prepare a fence.
-  if (( ! find_library )) && [[ $status == 2 && -n $page_input && -f $repo/tools/test.mjs ]]; then
+  if (( ! find_library )) && [[ $status == 2 && -n $page_input && -z $page_lock && -f $repo/tools/test.mjs ]]; then
     "${test_reference[@]}" "${test_args[@]}" <"$page_input" || exit 1
     exit 0
   fi
@@ -1148,7 +1182,7 @@ process_page() {
   elif [[ $? == 3 ]]; then return 1
   else return 2
   fi
-  if (( stdin_page || count != 1 )); then run_pages "$count"; return $?; fi
+  if (( input_page || count != 1 )); then run_pages "$count"; return $?; fi
   if run_focused_test "" "$work/input"; then return 0
   elif [[ $? != 2 ]]; then return 1
   fi
@@ -1296,11 +1330,15 @@ restore_page() {
 # Compile the padded buffer under its logical label without opening a saved suite.
 prepare_input_fence() {
   local work=$1 compiler=$test_compiler dir entry heap status=0
-  local -a source=()
-  inspection_file "$discovery_workspace" --test-block 2>/dev/null || return 2
+  local -a source=() change=()
+  page_entry || return 2
   source+=(--test-block)
   mkdir -- "$work/stream" && cp -- "$2" "$work/stream/input" || return 2
-  prepare_stream_suite "$dir" || status=$?
+  if [[ -n $page_lock ]]; then
+    cp -- "$page_lock/candidate" "$work/stream/candidate" || return 2
+    change=(--candidate)
+  fi
+  prepare_stream_suite "$dir" ${change[@]+"${change[@]}"} || status=$?
   if [[ $status == 1 && -s $work/log ]]; then
     test_diagnostic "$work/log" 2>"$work/error" || return 2
   elif [[ $status != 0 ]] || ! core_binary <"$work/suite.wasm"; then return 2
@@ -1336,9 +1374,9 @@ prepare_fences() (
 prepare_page() {
   local k retry=0 failed=0 proof=$snapshot
   local -a pids=()
-  if (( count && ! stdin_page )) && [[ ${1-} != --staged ]]; then restore_page 2>/dev/null || :; fi
+  if (( count && ! input_page )) && [[ ${1-} != --staged ]]; then restore_page 2>/dev/null || :; fi
   if (( count == 1 )); then proof=
-  elif (( ! stdin_page && count >= 2 * limit )); then
+  elif (( ! input_page && count >= 2 * limit )); then
     prepare_fences >/dev/null 2>&1 || :
   fi
   for (( k=0; k<count; k++ )); do
@@ -1346,7 +1384,7 @@ prepare_page() {
     (
       local block=$stage/input
       if (( count != 1 )); then block=$stage/$k.block; fi
-      if (( stdin_page )); then
+      if (( input_page )); then
         prepare_input_fence "$stage/$k" "$block"
         exit $?
       fi
@@ -1434,7 +1472,7 @@ run_pages() {
   test_limit
   local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}
   # A cold checkout can publish batched fences before the first cache lookup.
-  if (( portable_checkout && ! stdin_page )) &&
+  if (( portable_checkout && ! input_page )) &&
       { [[ -z $count || -d $DX_CACHE_DIR/$test_table_dir ]] || (( count >= 2 * limit )); }; then
     local run_module
     if work=${portable_reader%/*} compiler_choice=default \
@@ -1442,7 +1480,7 @@ run_pages() {
       test_record=$run_module
     fi
   fi
-  if (( stdin_page )); then DX_CACHE_DIR=$stage/cache
+  if (( input_page )); then DX_CACHE_DIR=$stage/cache
   elif [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/$test_table_dir" 2>/dev/null; then
     DX_CACHE_DIR=$stage/cache
   fi

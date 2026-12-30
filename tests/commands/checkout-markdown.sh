@@ -50,6 +50,12 @@ case " $* " in
   *'/test-record.wasm --pages '*) echo siblings >>"$TRACE" ;;
   *'/test-record.wasm --save-fences '*) echo save >>"$TRACE" ;;
   *' --table --fences '*) echo fences >>"$TRACE" ;;
+  *' --test-block tests '*' --candidate '*)
+    echo proposal >>"$TRACE"
+    if [[ -f $TRACE.replace ]]; then
+      mv "$TRACE.replace" "$TRACE.lock"
+      printf 'Replaced.\n' >"${TRACE%/*}/consumer/README.md"
+    fi ;;
   *' --test-block tests '*) echo compile >>"$TRACE" ;;
 esac
 exec "$RUNTIME" "$@"
@@ -113,3 +119,27 @@ invoke 0 $'ok pages/sample.md · one\nok pages/sample.md · two\nok pages/single
   test --jobs 1 pages/sample.md pages/single.md
 [[ ! -s err ]] || exit 1
 printf '%s\n' extract page page | cmp - reader
+
+# Replace both files during the first compilation and keep the original inputs for the second.
+mkdir offer consumer
+git init -q --template= offer
+echo '(library "offer" (expose fee))' >offer/lib.dx
+echo '(export/fn price [] i32/T 7) ; Returns the delivery fee.' >offer/fee.dx
+git -C offer add lib.dx fee.dx
+git -C offer -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm offer
+printf '(library "consumer" (depend ship (git "../offer" "%s")))\n' "$(git -C offer rev-parse HEAD)" >consumer/lib.dx
+./dx fetch --print-lock consumer >reader.lock
+for name in first second; do
+  printf '~~~dx\n(import ship/fee)\n(test "%s" (= (fee/price) 7))\n~~~\n' "$name"
+done >consumer/README.md
+cp consumer/README.md original
+echo broken >reader.replace
+: > reader
+invoke 0 $'ok consumer/README.md · first\nok consumer/README.md · second\n2 passed, 0 failed, 0 file errors\n' \
+  test --jobs 1 --candidate reader.lock consumer/README.md
+[[ ! -s err && ! -e consumer/dx.lock ]] || exit 1
+printf '%s\n' proposal proposal | cmp - reader
+printf 'Replaced.\n' | cmp - consumer/README.md
+cp original consumer/README.md
+invoke 1 '' test --list --candidate reader.lock consumer/README.md
+grep -Fq 'candidate lock: dx.lock: invalid JSON' err

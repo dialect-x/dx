@@ -521,7 +521,8 @@
             (_ (variant _ Lines (array/literal text/T report))))))))
       (_ ())))
     (files ((vector/create InputFile)))
-    (saved-suite (or (option/is-some import-file) (option/is-some (get request candidate))))
+    ; Markdown already supplies the padded fence as a block.
+    (saved-suite (and (! (get request block)) (or (option/is-some import-file) (option/is-some (get request candidate)))))
     (overlay (match query
       ; Named buffers keep the entry path and resolve imports from the granted workspace.
       (_ :when buffer
@@ -1548,10 +1549,12 @@
 (fn accepts-import [(entry Input) (owner (option/T text/T))] bool/T
   (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block)) (option/is-none owner)))
 
-; A one-shot check or test reads the lock through its input stream without a wider project grant.
+; A Markdown fence keeps its normal input stream and receives a separate copy of the proposed lock.
 (fn proposed-input [(entry Input) (owner (option/T text/T))] (result/T Input text/T)
-  (if (and (get entry library) (accepts-import entry owner))
-    (let lock (try/result (library-input/candidate-text (compile-host/source (get entry host))))
+  (if (and (get entry library) (get entry separate) (option/is-some (get entry entry)) (option/is-none owner))
+    (let lock (try/result (library-input/candidate-text (if (get entry block)
+      (cli/read-file-text-at 5 "candidate" :follow false)
+      (compile-host/source (get entry host)))))
       (variant _ Ok (with entry {candidate (variant _ Some lock)})))
     (raise "--candidate requires a named library source check or test")))
 
@@ -1610,7 +1613,7 @@
         (match options
           ((:array) true)
           ((:array "--import-buffer" _) (accepts-import entry owner))
-          ((:array "--candidate") true)
+          ((:array "--candidate") (! (get entry block)))
           (_ false)))
       (let/* [
         (input (match options
@@ -2194,7 +2197,7 @@
       (option/is-none owner)
       (match names
         ((:array "--stream" _ _ _ "--import-buffer" _) (accepts-import entry owner))
-        ((:array "--stream" _ _ _ "--candidate") (and (get entry library) (accepts-import entry owner)))
+        ((:array "--stream" _ _ _ "--candidate") (and (get entry library) (option/is-some (get entry entry))))
         ((:array "--stream" _ _ _) (if (get entry block) (option/is-some (get entry entry))
           (and (option/is-none (get entry entry)) (! (get entry library)))))
         ((:array "--stream" _ _ _ "--save-library" _ _ _)
@@ -2303,8 +2306,16 @@
             ((Err message) (do (cli/eprintln message) (cli/exit 3)))))
         (_ (cli/exit 2))))
     ((TestList) :when (and (get entry block) (option/is-some (get entry entry)) (option/is-none owner)
-      (match names ((:array (:or "--display-blocks" "--partial-blocks") _ _) true) (_ false)))
-      (list-blocks entry (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks")))
+      (match names
+        ((:array (:or "--display-blocks" "--partial-blocks") _ _) true)
+        ((:array "--display-blocks" _ _ "--candidate") (and (get entry library) (get entry separate)))
+        (_ false)))
+      (let input (if (= (array/length names) 4)
+        (match (proposed-input entry owner)
+          ((Ok review) review)
+          ((Err why) (do (cli/eprintln why) (return (cli/exit 3)))))
+        entry)
+        (list-blocks input (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks"))))
     ((TestList) :when (match names
       ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
       ((:array (:or "--discover" "--discover-workspace" "--selected") _ _ _ _ _ _ :rest) true) (_ false))

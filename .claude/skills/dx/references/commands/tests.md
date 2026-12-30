@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate LOCK SUITE.dx | --stdio FILE.dx]`.
+Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate LOCK SUITE.dx | --candidate LOCK FILE.md | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
 The same checkout can list suites with `./dx test --list DIR` and run loose suites with `./dx test --filter TEXT FILE.test.dx DIR`.
 Directory listings and batch runs build the walker on demand and reuse it while its inputs match.
@@ -40,7 +40,8 @@ A dX buffer includes [marked examples](#testing-source-examples) alongside ordin
 Try `./dx test --stdin-file app/in-range.dx < app/in-range.dx` to run the upper bound example before editing the comparison.
 Use a saved path or [discover Markdown pages](#testing-markdown) with `--markdown`.
 
-To [try a proposed lock](../../../../../docs/spec/tests.md#testing-a-proposed-lock), use `./dx test --candidate LOCK SUITE.dx` with one saved library suite.
+To [try a proposed lock](../../../../../docs/spec/tests.md#testing-a-proposed-lock), use `./dx test --candidate LOCK SUITE.dx` or `./dx test --candidate LOCK README.md` with one saved library file.
+Each Markdown fence keeps its own scope and line numbers.
 Use `-` for a proposal on stdin or add `--list` to check imports and list matching tests.
 The test skips saved results and leaves the installed lock untouched.
 

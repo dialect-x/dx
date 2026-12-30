@@ -115,7 +115,7 @@ The WIT index, exported package and component check all use the proposed lock of
 Use `-` for stdin.
 [Check the caller](../../../../../docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate LOCK FILE.dx` before installing the lock.
 Use `--find-library` before `--candidate` for a nested file or `--as-module` to check it under its import name.
-[Run one saved suite](../../../../../docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate LOCK SUITE.dx` to catch behavior changes that preserve the API.
+[Run one saved suite](../../../../../docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate LOCK SUITE.dx` or `dx test --candidate LOCK README.md` to catch behavior changes that preserve the API.
 
 Add [`--files`](../../../../../docs/spec/dependencies.md#finding-modified-files) after the optional candidate to compare retained files in the two verified snapshots.
 Use the original project because a fresh locked fetch normally lacks the old files.

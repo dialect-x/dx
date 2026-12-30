@@ -92,6 +92,26 @@ run 1 '' --workspace .input --candidate - .input/app/leaf.test.dx
 cmp /dev/null out
 printf '%s\n' 'Cannot read entry: .input/app/leaf.test.dx' | cmp - err
 
+# A candidate page is a single saved library input and cannot start discovery or follow a file link.
+page=.input/app/README.md
+printf '%s\n' '```dx' '(test "page" true)' '```' >"$page"
+run 2 '' --candidate - "$page" --markdown
+run 2 '' --as-module --candidate - "$page"
+run 2 '' --candidate - "$page" "$file"
+run 2 '' --candidate - "$page" --stdin-file "$page"
+run 1 $'\xff' --workspace .input --candidate - "$page"
+cmp /dev/null out
+grep -Fq 'candidate dx.lock: invalid UTF-8 at byte 0' err
+cp "$page" .input/provider/README.md
+run 1 '' --workspace .input/app --list --candidate - .input/app/other/README.md
+cmp /dev/null out
+printf '%s\n' '.input/app/other/README.md: Expected an entry inside the granted workspace' | cmp - err
+ln -s README.md .input/app/link.md
+run 1 '' --workspace .input --candidate - .input/app/link.md
+cmp /dev/null out
+printf '%s\n' 'Cannot read entry: .input/app/link.md' | cmp - err
+check_saved_listing
+
 # Test a transitive revision under the saved suite's library and keep both buffers independent.
 mkdir -p 'nested project/shop'/{src,tests}
 cd 'nested project'

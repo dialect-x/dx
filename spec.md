@@ -221,6 +221,7 @@ Use [`dx deps --compare-lock dx.lock --candidate proposed.lock --api`](docs/spec
 Save the [WIT interface](docs/spec/components.md#comparing-a-wit-world) with `dx deps --json --wit --target NAME --api` and use `--compare-api FILE` on another implementation or a proposed lock.
 The [installed upgrade check](docs/spec/self-checks.md#release-checks) takes a v0.27.0 client through a [dX addition followed by a WIT addition](docs/guide/library.md#expose-the-operation-to-wasm) offline.
 The new provider still serves the old client and the old provider fails the extended contract.
+Run the [examples in a saved README](docs/spec/tests.md#testing-a-proposed-lock) against the proposal with `dx test --candidate proposed.lock README.md`.
 Next, rehearse the combined workflow on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 With [v0.27.0](releases/v0.27.0.md), inspect a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) before accepting it.

@@ -1379,7 +1379,8 @@ inspection_file() {
   dir=${entry%/*}
   # A caller can spell an explicit suite through a logical parent such as /var on macOS.
   if ! physical_paths_match "$dir" "$repo"; then
-    [[ $mode == test && $entry == *.dx && ${2-} != --test-block && $entry != */../* ]] &&
+    [[ $mode == test && ( $entry == *.dx || ( -n ${test_candidate-} && $entry == *.[mM][dD] ) ) &&
+       ${2-} != --test-block && $entry != */../* ]] &&
       physical_paths_match "$repo" && resolve_entry_parent || return 1
     dir=${entry%/*}
   fi
