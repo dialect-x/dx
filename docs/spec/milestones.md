@@ -43,8 +43,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.26.0 | [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.26.0) |
 | v0.27.0 | [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.27.0) |
 | v0.28.0 | [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.28.0) |
-| v0.29.0 | [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) | [Next release](#v0290-release-milestone) |
-| v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Planned](#v0300-release-milestone) |
+| v0.29.0 | [Exchange records between component implementations](https://github.com/dialect-x/dx/milestone/38) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.29.0) |
+| v0.30.0 | [Handle typed failures across component implementations](https://github.com/dialect-x/dx/milestone/39) | [Next release](#v0300-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -533,6 +533,10 @@ The [release example](../../releases/v0.29.0.md) links one client twice and dete
   Check [aligned fields](components.md#record-results) across repeated calls, reject an incompatible field and preserve working files on failure.
 - Review the [WIT changes](components.md#comparing-a-wit-package) from a pinned client before and after accepting the proposed lock.
   Run the earlier client through an [installed upgrade](self-checks.md#release-checks) from v0.28.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52665609168) passed on Linux amd64, Linux ARM64 and Apple Silicon macOS at `90f14058e`.
+The [release](https://github.com/dialect-x/dx/actions/runs/52667848700) passed at the same commit after three attempts waited for an Apple runner without starting.
+The four published files matched the candidate and the public compiler reproduced the full archive.
 
 ## v0.30.0 release milestone
 

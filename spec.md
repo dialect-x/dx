@@ -225,7 +225,7 @@ It verifies that the client rejects the changed contract offline and runs the or
 On the development checkout, `dx deps --wit` accepts `--dependency`, `--candidate` and `--target` [in any order](docs/spec/components.md#previewing-a-clients-wit-dependencies) before the operation.
 Next, check the packaged example and the installed upgrade on all three native hosts.
 
-The [v0.29.0 milestone](docs/spec/milestones.md#v0290-release-milestone) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
+The [v0.29.0 release](releases/v0.29.0.md) extends [generated WIT](docs/spec/components.md#generating-wit-from-dx) to named records.
 Define [portable records](docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
 The [client check](tests/commands/component-records.sh) links the same binary to a dX implementation and an independent WebAssembly implementation.
 [Generated names](docs/spec/components.md#sharing-nominal-types-between-adapters) now depend on the selected world's types, so adding another world with its own `point` leaves existing client bindings intact.
