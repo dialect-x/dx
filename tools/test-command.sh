@@ -95,7 +95,7 @@ test_request() {
         shift ;;
       -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
       --candidate)
-        [[ -z $unsaved && -n ${2-} && ( $2 != -* || $2 == - ) &&
+        [[ -z $unsaved && ${#test_roots[@]} == 0 && -n ${2-} && ( $2 != -* || $2 == - ) &&
             ( ${3-} == *.dx || ${3-} == *.[mM][dD] ) && $3 != -* ]] || test_usage
         unsaved=candidate; test_candidate=$2; label=$3; shift 2 ;;
       --stdin-import)
@@ -142,14 +142,17 @@ test_request() {
   if [[ $unsaved == import || $unsaved == candidate ]] && (( ${#test_selection[@]} )); then test_usage; fi
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
-    (( ! resident && ! ${#test_roots[@]} )) || test_usage
+    (( ! resident )) || test_usage
     if [[ $unsaved == candidate ]]; then
-      if [[ $label == *.[mM][dD] ]]; then
-        [[ $library_option != --as-module ]] || test_usage
-        unsaved=page
-        input_page=1
+      if [[ $label == *.[mM][dD] || ${#test_roots[@]} != 0 ]]; then
+        test_roots=("$label" ${test_roots[@]+"${test_roots[@]}"})
+        for path in "${test_roots[@]}"; do
+          [[ $path != -* && ( $path == *.dx || ( $library_option != --as-module && $path == *.[mM][dD] ) ) && ! -d $path ]] || test_usage
+        done
+        unsaved=page input_page=1 action=--discover
       fi
       readable_candidate "$test_candidate" || exit 1
+    elif (( ${#test_roots[@]} )); then test_usage
     fi
   elif (( resident )); then
     [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage
@@ -161,7 +164,8 @@ test_request() {
     stream_arguments "$label" || return 1
     if (( input_page )); then
       select_test_reader || return 1
-      test_roots=("$label")
+      if [[ -z $test_candidate ]]; then test_roots=("$label"); fi
+      stream_arguments "${test_roots[@]}" || return 1
     fi
   elif [[ ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && ! -d ${test_roots[0]} ]]; then
     label=${test_roots[0]}
@@ -350,14 +354,18 @@ prepare_test_helpers() {
   portable_image=$image
 }
 
+# Resolve each saved suite at its own library before opening the proposed inputs.
+candidate_entry() {
+  workspace_entry --saved-test "$label: " || { echo "Cannot read entry: $label" >&2; exit 1; }
+  [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
+}
 # A change to the dependencies keeps the suite's own path, contents and workspace.
 test_change_layout() {
   if [[ $unsaved == import ]]; then
     import_layout "$label"
     change=(--import-buffer "$buffer_import")
   else
-    workspace_entry --saved-test "$label: " || { echo "Cannot read entry: $label" >&2; exit 1; }
-    [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
+    candidate_entry
     change=(--candidate)
     if [[ $test_candidate != - && -d $test_candidate ]]; then
       change=(--proposal)
@@ -397,15 +405,7 @@ run_input_snapshot() (
     cat >"$work/stream/input" || exit 1
   fi
   local snapshot=$work/stream/$suite_snapshot
-  # Markdown fences already have their own scope and padded source coordinates.
-  if [[ $label != *.[mM][dD] ]] && ! file_excludes '@example' "$snapshot"; then
-    if read_module_examples "$snapshot" "$work/expanded" "$session_image"; then
-      mv -- "$work/expanded" "$snapshot" || exit 1
-    elif [[ $? != 3 ]]; then
-      printf 'Cannot read test examples in %s\n' "$label" >&2
-      exit 1
-    fi
-  fi
+  expand_input_examples "$snapshot" "$session_image" || exit 1
   prepare_stream_suite "$root" ${change[@]+"${change[@]}"} || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
   mv -- "$snapshot" "$work/source" || exit 1
@@ -424,6 +424,19 @@ run_input_snapshot() (
 # Only a checkout can verify installed helpers against their source inputs.
 test_helpers_stale() {
   [[ -f $repo/tools/bootstrap.sh ]] && ! "$repo/tools/test-host.sh" --check </dev/null 2>/dev/null
+}
+# Keep source coordinates identical in a single suite and a mixed proposal.
+expand_input_examples() {
+  local snapshot=$1 session_image=$2
+  # Markdown fences already have their own scope and padded source coordinates.
+  if [[ $label != *.[mM][dD] ]] && ! file_excludes '@example' "$snapshot"; then
+    if read_module_examples "$snapshot" "$work/expanded" "$session_image"; then
+      mv -- "$work/expanded" "$snapshot" || return 1
+    elif [[ $? != 3 ]]; then
+      printf 'Cannot read test examples in %s\n' "$label" >&2
+      return 1
+    fi
+  fi
 }
 # Status 3 tells the caller to compile the original bytes.
 read_module_examples() {
@@ -946,7 +959,7 @@ list_suites() {
 # Each worker sees only its own source directory and the standard library.
 list_test_file() (
   local label=$1 entry dir heap compiler=$test_compiler
-  if [[ $label == *.dx ]]; then
+  if [[ $label == *.dx && -z $page_lock ]]; then
     local session_image=$test_compiler digest= shared_heap=0 group_heap=0
     local -a listing_grant=()
     list_suites "$label"
@@ -959,6 +972,14 @@ list_test_file() (
     if [[ -f $page_lock/lib.dx ]]; then change=(--proposal)
     else change=(--candidate)
     fi
+  fi
+  if [[ $label == *.dx ]]; then
+    local input=/dev/null status=0
+    if [[ ${change[0]} == --candidate ]]; then input=$page_lock/candidate; fi
+    "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${grant[@]}" "$test_compiler" --std-preopen \
+      "${source[@]}" test-list -- --partial-display "$dir" "$repo" "$label" "$filter" "${change[@]}" <"$input" || status=$?
+    if (( status == 1 || status == 3 )); then exit 3; fi
+    exit "$status"
   fi
   read_page --examples >"$work/$2.blocks" || exit $?
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} "$test_compiler" --std-preopen \
@@ -1152,11 +1173,13 @@ page_test() (
   fi
   page_request
 )
-# Use the same saved page and proposal for every fence, including parallel workers.
+# Keep the single page snapshot or resolve each explicit file within the original workspace.
 page_entry() {
-  if [[ -n $page_lock ]]; then
+  if [[ -n $page_lock && -n $page_dir ]]; then
     dir=$page_dir
     source=("${page_source[@]}")
+  elif [[ -n $page_lock ]]; then
+    inspection_file "$discovery_workspace" --saved-test 2>/dev/null && [[ ${source[2]-} == --library ]]
   else
     inspection_file "$discovery_workspace" --test-block 2>/dev/null
   fi
@@ -1168,13 +1191,19 @@ page_request() (
   if [[ -n $test_candidate ]]; then
     local compiler=$test_compiler workspace=$test_workspace dir entry heap
     local -a source=() change=()
+    local label
+    # Validate all remaining entries before the first entry opens a streamed lock.
+    for label in "${test_roots[@]:1}"; do candidate_entry; done
+    label=${test_roots[0]}
     test_change_layout
-    page_dir=$dir
-    page_source=("${source[@]}")
-    page_input=$work/document
+    if (( ${#test_roots[@]} == 1 )); then
+      page_dir=$dir
+      page_source=("${source[@]}")
+      page_input=$work/document
+      cat <"$entry" >"$page_input" || exit 1
+    fi
     page_lock=$work/proposal
     mkdir -- "$page_lock" || exit 1
-    cat <"$entry" >"$page_input" || exit 1
     if [[ ${change[0]-} == --proposal ]]; then stage_proposal "$test_candidate" "$page_lock" || exit 1
     else cat >"$page_lock/candidate" || exit 1
     fi
@@ -1344,8 +1373,8 @@ restore_page() {
   "${compiler_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
     "$test_record" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
 }
-# Compile the padded buffer under its logical label without opening a saved suite.
-prepare_input_fence() {
+# Compile a module or padded fence under its logical label without opening a saved suite.
+prepare_input_block() {
   local work=$1 compiler=$test_compiler dir entry heap status=0
   local -a source=() change=()
   page_entry || return 2
@@ -1407,7 +1436,7 @@ prepare_page() {
       local block=$stage/input
       if (( count != 1 )); then block=$stage/$k.block; fi
       if (( input_page )); then
-        prepare_input_fence "$stage/$k" "$block"
+        prepare_input_block "$stage/$k" "$block"
         exit $?
       fi
       if (( count != 1 )); then
@@ -1466,7 +1495,13 @@ stage_page() (
   # Keep any partial output from a failed group separate from the individual retry.
   if [[ -d $stage ]]; then mv -- "$stage" "$stage.partial" || exit 2; fi
   mkdir -- "$stage" || exit 2
-  if [[ $label == *.dx ]]; then
+  if [[ -n $page_lock && $label == *.dx ]]; then
+    count=1
+    local work=$stage
+    mkdir -- "$stage/0" && cat <"$label" >"$stage/input" || exit 2
+    expand_input_examples "$stage/input" "$session_image" || exit 2
+    prepare_input_block "$stage/0" "$stage/input" || exit 2
+  elif [[ $label == *.dx ]]; then
     # A module contributes one suite with its expanded examples as the diagnostic source.
     count=1
     if run_focused_test "$stage/0" 2>"$stage/log"; then
@@ -1529,7 +1564,7 @@ run_pages() {
     workers=$((limit / (${#files[@]} - 1)))
     if (( workers < 1 )); then workers=1; fi
     for (( i=1; i<${#files[@]}; i++ )); do
-      if (( group_end && i >= group_end )); then stage_siblings "$i" 2>/dev/null || :; fi
+      if (( ! input_page && group_end && i >= group_end )); then stage_siblings "$i" 2>/dev/null || :; fi
       if (( i < group_end )); then
         read_page_count "$pages/$i" || return 2
         for (( k=0; k<count; k++ )); do [[ -f $pages/$i/$k/suite.wasm ]] || break; done

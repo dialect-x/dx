@@ -385,6 +385,13 @@ PY
   grep -Fq '(text/= (api/message) "pinned 🙂")' ../err
   cp ../out ../page-out
   cp ../err ../page-error
+  # A streamed lock supplies every reviewer, including tests in independent fences.
+  check 0 test --list --candidate - app.test.dx "$page" < "../second-$format"
+  cp ../out ../mixed-list
+  check 1 test --jobs 2 --candidate - app.test.dx "$page" < "../second-$format"
+  grep -Fxq '1 passed, 2 failed, 0 file errors' ../out
+  cp ../out ../mixed-tests
+  cp ../err ../mixed-errors
   # The accepted lock must never fill in for a missing lock in the proposal.
   local proposal="../next graph-$format"
   mkdir "$proposal"
@@ -420,6 +427,11 @@ PY
   check 1 test --jobs 2 --candidate "$proposal" "$page"
   cmp ../page-out ../out
   cmp ../page-error ../err
+  check 0 test --list --candidate "$proposal" app.test.dx "$page"
+  cmp ../mixed-list ../out
+  check 1 test --jobs 1 --candidate "$proposal" app.test.dx "$page"
+  cmp ../mixed-tests ../out
+  cmp ../mixed-errors ../err
   check 1 test --candidate "$proposal" app.test.dx
   cmp ../proposed-out ../out
   cmp ../proposed-failure ../err
@@ -444,6 +456,9 @@ PY
   cmp ../err ../page-error
   check 0 deps --json
   cmp ../out ../proposed-graph
+  check 1 test app.test.dx "$page"
+  cmp ../mixed-tests ../out
+  cmp ../mixed-errors ../err
   check 0 deps --json --compare-lock ../original --api
   cmp ../api-review ../out
   reject 'candidate lock: dx.lock: stale Git dependency' test --list --candidate "../candidate-$format" app.test.dx

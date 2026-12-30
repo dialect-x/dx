@@ -36,12 +36,12 @@ DX
 cat > "$page" <<'DOC'
 ```dx
 (import fees/quote)
-(test "delivery" (= (quote/delivery) 2))
+(test "amount" (> (quote/amount) 0))
 ```
 
 ```dx
 (import fees/quote)
-(test "total" (= (+ (quote/amount) (quote/delivery)) 13))
+(test "delivery" (= (quote/delivery) 2))
 ```
 DOC
 printf '(import fees/quote)\n(export/fn total [] i32/T (compile (+ (quote/amount) (quote/delivery)))) ; Returns the total.\n' > a/app/total.dx
@@ -105,6 +105,44 @@ grep -Fq 'delivery' ../catalog
 "$repo/dx" help --library a/app --dependency fees --workspace . > ../live-catalog
 if grep -Fq delivery ../live-catalog; then exit 1; fi
 
+# The second fence needs a proposed export while the module example works under both graphs.
+cat > a/app/offer.dx <<'DX'
+(import fees/quote)
+
+; Returns the quoted amount.
+; @example
+; ~~~dx
+; (test "offer is positive" (> (price) 0))
+; ~~~
+(export/fn price [] i32/T (quote/amount))
+DX
+offer=a/app/offer.dx
+mixed=(--workspace . --find-library)
+check 1 test "${mixed[@]}" "$offer" "$page"
+grep -Fxq "$page:8:22: unbound name 'quote/delivery'" ../err
+grep -Fxq '2 passed, 0 failed, 1 file error' ../out
+cp ../out ../accepted-tests
+cp ../err ../accepted-error
+check 0 test "${mixed[@]}" --jobs 2 --candidate "$proposal" "$offer" "$page"
+grep -Fxq "ok $offer · offer is positive" ../out
+grep -Fxq '3 passed, 0 failed, 0 file errors' ../out
+cp ../out ../proposed-tests
+check 0 test "${mixed[@]}" --list --candidate "$proposal" "$page" "$offer"
+printf '%s\n' "$page:3:16 amount" "$page:8:18 delivery" "$offer:6:29 offer is positive" | cmp - ../out
+check 0 test "${mixed[@]}" --list --filter delivery --candidate "$proposal" "$offer" "$page"
+printf '%s\n' "$page:8:18 delivery" | cmp - ../out
+check 0 test "${mixed[@]}" --filter positive --candidate "$proposal" "$offer" "$page"
+grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
+check 1 test "${mixed[@]}" --list --filter absent --candidate "$proposal" "$offer" "$page"
+grep -Fxq 'No tests match "absent"' ../err
+cmp /dev/null ../out
+check 1 test "${mixed[@]}" "$offer" "$page"
+cmp ../out ../accepted-tests
+cmp ../err ../accepted-error
+check 2 test "${mixed[@]}" --candidate "$proposal" "$offer" a/app/notes
+check 2 test --workspace . --as-module --candidate "$proposal" "$offer" "$page"
+check 2 test --candidate "$proposal" "$offer" --stdin-file "$offer"
+
 # The nearest library owns both fences and each worker receives the same proposed files.
 check 0 test --workspace . --find-library --list --candidate "$proposal" "$page"
 grep -Fq "$page:3:" ../out
@@ -134,3 +172,5 @@ check 0 deps --workspace . --json a/app
 cmp ../out ../new-graph
 check 0 build --workspace . --module a/app/total.dx -o -
 cmp ../out ../preview.wasm
+check 0 test "${mixed[@]}" "$offer" "$page"
+cmp ../out ../proposed-tests

@@ -81,6 +81,11 @@ An explicit compiler in a checkout without the record reader can bypass caching 
 Count both `build` and `build-inputs` for the compiler and each helper in the [warm checkout checks](../../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 A warm compiler can still rebuild a helper on every call.
 
+For [proposed suites](../../../../tests/commands/manifest-review.sh), mix a module example with two fenced tests.
+Make only the last fence require a new export.
+Compare the ordinary diagnostic and position before and after a successful parallel preview.
+Filter out a whole file and check the remaining names before testing an empty selection across all files.
+
 For [saved suite changes](../../../../tests/portable-suite.sh), count `test-list`, module builds and guest invocations separately.
 A cached module can still trigger a full listing on every run.
 Check a filter matching no tests and a [dependency imported only inside a marked example](../../../../tests/commands/changed.sh).

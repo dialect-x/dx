@@ -244,6 +244,7 @@ For example, a [shipping fee](../guide/package-updates.md#see-the-effect-of-one-
 dx test --list --candidate proposed.lock shop/quote.test.dx
 dx test --filter shipping --candidate - shop/quote.test.dx < proposed.lock
 dx test --jobs 2 --candidate proposed.lock shop/README.md
+dx test --jobs 2 --candidate ../proposal shop/quote.test.dx shop/README.md
 ```
 
 Use a file relative to the calling directory or `-` for standard input.
@@ -257,12 +258,16 @@ Listing and running both skip saved test records.
 The suite can include marked `@example` tests and use the usual filter, seed and case count.
 Use `--workspace DIR` and `--find-library` or `--as-module` as for a [saved caller](commands.md#checking-a-caller-before-accepting-a-lock).
 
-For Markdown the runner snapshots the proposed files and the page once per request.
+The runner reads the proposed files once per request, including a lock on stdin.
+Each file uses its own library root and the original workspace.
+The runner expands each Markdown page once and shares the proposal across all workers.
 Each [Markdown fence](../guide/package-updates.md#see-the-effect-of-one-edit) gets separate declarations and keeps its original path and positions.
 Use `--workspace DIR --find-library` when the README is in a subdirectory of the library.
 Use `--as-module` only for dX files.
 
-Each request takes one saved dX file or one regular Markdown file.
+Name one or more saved dX or Markdown files after the proposal.
+A filter can skip a whole file and still match a later test.
+Only an empty selection across all the inputs reports no matches.
 It cannot combine a proposed lock with discovery, an unsaved input or a resident session.
 Use `--list` to check the imports and inspect test names before running the suite.
 [Accept the reviewed lock](dependencies.md#accepting-a-reviewed-lock) separately.

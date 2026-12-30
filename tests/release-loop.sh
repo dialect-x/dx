@@ -2642,10 +2642,8 @@ check_package_transfer() (
   dx test update/price.test.dx
   expect_status 1 dx test --candidate replay update/price.test.dx >review/conflict 2>review/why
   grep -Fq 'FAIL agreed price (returned false)' review/why
-  dx test --candidate replay update/quote.test.dx >review/accepted-tests
-  grep -Fxq '2 passed, 0 failed, 0 file errors' review/accepted-tests
-  dx test --jobs 2 --candidate replay update/README.md >review/accepted-page
-  grep -Fxq '2 passed, 0 failed, 0 file errors' review/accepted-page
+  dx test --jobs 2 --candidate replay update/quote.test.dx update/README.md >review/accepted-tests
+  grep -Fxq '4 passed, 0 failed, 0 file errors' review/accepted-tests
   dx build --candidate replay update/main.dx -o review/preview.wasm
   expect '7 CHF' wasmtime run -W gc=y,function-references=y,tail-call=y review/preview.wasm
   cmp review/lib.dx update/lib.dx

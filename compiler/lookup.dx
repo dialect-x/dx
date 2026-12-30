@@ -1615,11 +1615,11 @@
           (_ reply))))
     ; Only diagnostics use the resolved entry path.
     ; Successful listings keep the caller's spelling, including a leading ./ or a subdirectory.
-    ((:array "--display" root standard label filter :rest options)
+    ((:array (:as (:or "--display" "--partial-display") mode) root standard label filter :rest options)
       :when (and (match query ((TestList) true) (_ false))
         (match options
-          ((:array) true)
-          ((:array "--import-buffer" _) (accepts-import entry owner))
+          ((:array) (text/= mode "--display"))
+          ((:array "--import-buffer" _) (and (text/= mode "--display") (accepts-import entry owner)))
           ((:array (:or "--candidate" "--proposal")) (! (get entry block)))
           (_ false)))
       (let/* [
@@ -1630,7 +1630,7 @@
         (reply (display-tests (with input {test-label (variant _ Some label)}) owner filter change))]
         (do
           (match reply
-            ((Ok (Lines (:array))) (do (cli/eprintln (no-tests filter)) (cli/exit 3)))
+            ((Ok (Lines (:array))) :when (text/= mode "--display") (do (cli/eprintln (no-tests filter)) (cli/exit 3)))
             (_ ()))
           (show-diagnostic entry (locations root standard
             (or (option/is-some change) (option/is-none (get entry entry)))) reply))))
@@ -2336,7 +2336,7 @@
     ((TestList) :when (and (get entry block) (option/is-some (get entry entry)) (option/is-none owner)
       (match names
         ((:array (:or "--display-blocks" "--partial-blocks") _ _) true)
-        ((:array "--display-blocks" _ _ (:or "--candidate" "--proposal")) (and (get entry library) (get entry separate)))
+        ((:array (:or "--display-blocks" "--partial-blocks") _ _ (:or "--candidate" "--proposal")) (and (get entry library) (get entry separate)))
         (_ false)))
       (let input (if (= (array/length names) 4)
         (match (proposed-input entry owner (array/get names 3))

@@ -186,11 +186,11 @@ The proposed fee is seven.
 ~~~
 MD
 dx test --list --candidate ../proposal README.md
-dx test --jobs 2 --candidate ../proposal README.md
+dx test --jobs 2 --candidate ../proposal quote-preview.dx README.md
 cmp dx.lock ../review/dx.lock
 ```
 
-Both examples pass with the proposed fee.
+The two source tests and both examples pass with one copy of the proposal.
 With the original fee, only the first one passes.
 
 ## Try a consumer waiting period

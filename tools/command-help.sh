@@ -32,7 +32,7 @@ command_forms() {
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate LOCK SUITE.dx | --candidate LOCK FILE.md | --stdio FILE.dx]'
+    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
@@ -544,7 +544,7 @@ An empty path list selects no tests.
 Use --stdin-file FILE.dx or --stdin-file FILE.md to resolve imports as if the buffer were saved at that path.
 A dX buffer includes marked @example tests alongside ordinary tests.
 Use --stdin-import MODULE.dx SUITE.dx to run or list a saved suite with one revised dependency.
-Use --candidate LOCK SUITE.dx or --candidate LOCK FILE.md to run or list one saved library file before accepting a proposed lock.
+Use --candidate LOCK FILE ... to run or list saved dX and Markdown files against one proposed lock.
 Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
 Use - for a proposed lock on stdin.
 Markdown tests keep their original line numbers and run without changing the saved page.
