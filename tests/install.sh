@@ -285,7 +285,8 @@ check_selected_release() (
   [[ $(readlink "$bin") == "$current" && -x $current ]] || exit 1
   # The managed launcher shares validation with the installer and keeps help offline.
   : >| "$HOME/downloads"
-  dx upgrade --help | grep -Fq 'dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
+  dx upgrade --help > managed-help.out
+  grep -Fq 'dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]' managed-help.out
   status=0
   dx upgrade --release latest 2> invalid-upgrade.log || status=$?
   [[ $status == 2 && ! -s $HOME/downloads ]] || exit 1
@@ -601,7 +602,8 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
   CC=false dx upgrade
   [[ $(readlink "$bin") == "$active" ]]
-  WASMTIME_C_API= CC=false dx upgrade --check | grep -Fq 'archive matches latest'
+  WASMTIME_C_API= CC=false dx upgrade --check > native-check.out
+  grep -Fq 'archive matches latest' native-check.out
   [[ $(readlink "$bin") == "$active" ]] || exit 1
   printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx
   # Repeat the packaged workflows through the upgraded symlink in an external project.
