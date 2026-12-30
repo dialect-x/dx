@@ -132,6 +132,11 @@ When substituting a generated header, keep the driver outside the competing incl
 Check the path in `cc -MM` output with the same include flags because a quoted header beside the source can win over `-I`.
 On early failure, compare resource acquisitions with releases for the calls each guest reached.
 
+For a [C call returning an owned handle](https://github.com/dialect-x/pkg/blob/93080f08ba0a185570d447e84d68031e7e0ad11980c51b9d492203beb1aaef3f/incubator/tooling/wit-c/tools/string-call.dx.in#L9-L20), keep a second handle live.
+After an error that returns a provisional handle, check the release count immediately and borrow the survivor.
+Repeat with an error that returns no handle and check that the count stays unchanged.
+Delay the first release until teardown to verify that the guest catches the delay even when the final count matches.
+
 For a second client of a generated interface, give a tools-off worker the guest declarations, ownership rules and expected values.
 Compile the returned source with the generated header and run it against the same host as the dX guest.
 For borrowed resources, hold two handles and release them in the opposite order from the dX guest.
@@ -233,6 +238,10 @@ For [range operations](../../../../tests/range-set.test.dx), use distinct endpoi
 Change the selected object in one operation at a time and require its identity check to fail even when membership is unchanged.
 
 ## Reader proofs and sorting
+
+Before using another parser to label generated cases, check a small input that distinguishes the intended format versions.
+For example, [YAML 1.2.2](https://yaml.org/spec/1.2.2/#742-flow-mappings) reads `{ttl:}` as a null value for `ttl`, while Go YAML v3.0.6 includes the colon in the key.
+When the outputs differ, check the rule against a second implementation and keep the distinguishing case in the tests.
 
 When optimizing a shared parser, compare the stripped size of each reader alone and a neighboring reader that only shares the low-level decoder.
 If a changed helper feeds a [compiled library proof](../../../../docs/spec/proofs.md), run its command group before merging.
