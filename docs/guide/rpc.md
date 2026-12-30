@@ -141,7 +141,8 @@ Start the server again and run this command from a second terminal.
 # hello 🙂
 ```
 
-The client checks HTTP framing and status before decoding the JSON-RPC reply.
+The [client](../../app/shared/http-client.dx) uses [`http/exchange`](../../.claude/skills/dx/references/standard-library/http.md#http-responses) to check HTTP framing.
+The command checks the status before decoding the JSON-RPC reply.
 Both ends require one `Content-Type: application/json` field and UTF-8 data.
 The loopback exchange allows 65,536 bytes in each direction including headers.
 

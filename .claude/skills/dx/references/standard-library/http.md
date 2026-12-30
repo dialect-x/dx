@@ -175,6 +175,26 @@ Ordinary replies need one decimal Content-Length.
 HEAD and 304 can omit it or advertise a length without sending bytes.
 A 204 must omit the field and a 205 must declare zero.
 A short reply yields `Incomplete` and any bytes after the expected body yield `TrailingBytes`.
+Call `(http/exchange request transfer)` to send a typed request and read a single final reply.
+The callback receives the encoded bytes once and returns `(result/T byte-array/T E)`.
+The result type is `(result/T http/Response (http/ExchangeError E))`.
+An `Encode` error prevents the call, `Transport` preserves the callback error and `Decode` reports a malformed response.
+The caller decides how to handle HTTP status codes and whether to retry.
+The [example client](../../../../../app/shared/http-client.dx) supplies `tcp/exchange-loopback` as its transport.
+Tests can pass an in-memory function.
+
+```dx
+(import std/http)
+
+(test "a valid busy response reaches the caller"
+  (let/* [
+    (fields (array/literal _ (new http/Header "Host" "local")))
+    (request (new http/Request "GET" "/status" fields (byte-array/literal)))]
+    (match (http/exchange request (lambda [_] (http/write-response "GET" 503 (byte-array/literal))))
+      ((Ok {status 503}) true)
+      (_ false))))
+```
+
 The [JSON-RPC client](../../../../../app/request.dx) uses `--http` to check framing, status and the JSON media type before decoding the reply.
 
 Run the [stream example](../../../../../app/http.dx) with `--mode echo` to send the first request body back as binary data.

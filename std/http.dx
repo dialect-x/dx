@@ -465,3 +465,16 @@
       (text/append out "Connection: close\r\n")
       (try/result (append-fields out headers 0 false))
       (finish-write out body (if (text/= method "HEAD") 0 size)))))
+
+; Distinguishes an invalid request, a failed exchange and an invalid response.
+(export/enum (ExchangeError E) (Encode WriteError) (Transport E) (Decode Error))
+
+; Sends one complete request through the supplied transport and reads one final response.
+; Calls the transport once after successful encoding and preserves every valid HTTP status.
+; @param transfer Returns the complete response bytes or the transport's own error.
+(export/fn (exchange E) [(request Request) (transfer (-> byte-array/T (result/T byte-array/T E)))]
+  (result/T Response (ExchangeError E))
+  (let/* [
+    (outgoing (try/result (write-request request) :map-error (variant/fn ExchangeError Encode)))
+    (incoming (try/result (transfer outgoing) :map-error (variant/fn ExchangeError Transport)))]
+    (result/map-error (read-response (get request method) incoming) (variant/fn ExchangeError Decode))))

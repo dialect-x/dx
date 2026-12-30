@@ -25,7 +25,9 @@ The request head allows up to 128 fields and 16 KiB in total.
 The server rejects Expect with a final 417 response before waiting for a request body.
 The [response writer](../../.claude/skills/dx/references/standard-library/http.md#http-responses) encodes one final reply with a calculated length and connection close.
 It checks the supplied fields, suppresses payloads for HEAD and rejects content for 204, 205 and 304.
-Run `./dx test tests/http.test.dx` for split points, framing and limits.
+The [client exchange](../../.claude/skills/dx/references/standard-library/http.md#http-responses) validates a request before invoking the supplied byte transport once.
+It uses the original method when decoding the reply and preserves any valid status.
+Run `./dx test tests/http.test.dx` for split points, framing, limits and transport errors.
 Run `tests/commands.sh http` to check the [inspector and binary echo command](../../app/http.dx) with an open input pipe.
 The [loopback HTTP server](../../app/http-server.dx) reuses the same echo function with one reader per connection.
 Run `tests/commands.sh --native listener` to exercise a 1 MiB HTTP request and reply, premature EOF and an exchange that times out while data is still arriving.

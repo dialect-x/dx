@@ -1544,7 +1544,7 @@ check_service_package() (
   cd "$work/native service"
   export DX_CACHE_DIR=$PWD/cache
   cp "$app"/{http-server,serve,request}.dx .
-  cp "$app/shared"/{http-route,json-http,rpc}.dx shared/
+  cp "$app/shared"/{http-client,http-route,json-http,rpc}.dx shared/
 
   stop_service() {
     if [[ -n $pid ]]; then
@@ -1621,7 +1621,7 @@ check_tcp_script() (
   cd "$work/tcp project"
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
   cp "$app"/{serve,request}.dx .
-  cp "$app/shared"/{rpc,json-http}.dx shared/
+  cp "$app/shared"/{http-client,json-http,rpc}.dx shared/
   mkfifo startup
   trap 'if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; wait "$pid" || :; fi' EXIT
 

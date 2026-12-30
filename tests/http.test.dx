@@ -504,3 +504,35 @@
       (match (media (text/format field " ")) ((Err (Limit)) true) (_ false))
       (match (media many) ((Ok {:parameters}) (= (array/length parameters) 128)) (_ false))
       (match (media (text/format many ";more=b")) ((Err (Limit)) true) (_ false)))))
+
+(fn query [(method text/T) (target text/T :default "/status")] wire/Request
+  (new wire/Request method target (array/literal _ (new wire/Header "Host" "local")) (byte-array/literal)))
+
+(test "invalid requests never call the transport"
+  (match (wire/exchange (query "GET" "relative") (lambda [_] (result/T byte-array/T text/T) (trap)))
+    ((Err (Encode (InvalidTarget))) true)
+    (_ false)))
+
+(test "a transport error stays typed and is never retried"
+  (let calls (array/literal i32/T 0)
+    (match (wire/exchange (query "GET") (lambda [_] (result/T byte-array/T i32/T)
+      (do
+        (array/set calls 0 (+ 1 (array/get calls 0)))
+        (variant _ Err 73))))
+      ((Err (Transport 73)) (= (array/get calls 0) 1))
+      (_ false))))
+
+(test "a malformed response fails after transfer"
+  (match (wire/exchange (query "GET")
+    (lambda [_] (result/T byte-array/T i32/T) (variant _ Ok (bytes "not http\r\n\r\n"))))
+    ((Err (Decode (StatusLine))) true)
+    (_ false)))
+
+(test "HEAD preserves the request method and returns a well-formed busy response"
+  (match (wire/exchange (query "HEAD") (lambda [data] (result/T byte-array/T i32/T)
+    (match (utf8/decode data)
+      ((Ok "HEAD /status HTTP/1.1\r\nHost: local\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+        (variant _ Ok (bytes "HTTP/1.1 503 Busy\r\nContent-Length: 200\r\n\r\n")))
+      (_ (raise 1)))))
+    ((Ok {status 503 body (:bytes)}) true)
+    (_ false)))

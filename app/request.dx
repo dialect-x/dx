@@ -8,6 +8,7 @@
 (import std/tcp)
 (import std/text)
 (import std/utf8)
+(import shared/http-client :as client)
 
 (fn encode [(message text/T)] (result/T byte-array/T text/T)
   (let/* [
@@ -27,23 +28,6 @@
       ({id (Number "1") outcome (Err error)} (raise (get error message)))
       (_ (raise "unexpected reply ID or result")))))
 
-(fn describe [(port i32/T) (error tcp/Error)] text/T
-  (match error
-    ((Denied) (text/format "requires --allow-connect 127.0.0.1:" port))
-    ((InvalidArgument) "invalid port or timeout")
-    ((RequestLimit) "request exceeds 65536 bytes")
-    ((ReplyLimit) "reply exceeds 65536 bytes")
-    ((Timeout) "exchange timed out")
-    ((Disconnected) "peer disconnected")
-    ((Host n) (text/format "TCP error " n))))
-
-(fn post [(port i32/T) (body byte-array/T)] (result/T byte-array/T text/T)
-  (let fields (array/literal http/Header
-    (new http/Header "Host" (text/format "127.0.0.1:" port))
-    (new http/Header "Content-Type" "application/json"))
-    (result/map-error (http/write-request (new http/Request "POST" "/rpc" fields body))
-      (lambda [_] "cannot encode HTTP request"))))
-
 (fn json-body [(reply http/Response)] (result/T text/T text/T)
   (match (json-http/check reply)
     ((Ok _) (decode (get reply body)))
@@ -53,19 +37,17 @@
     ((Err (WrongCharset)) (raise "expected UTF-8 JSON"))
     ((Err (WrongType)) (raise "expected application/json"))))
 
-(fn response [(data byte-array/T)] (result/T text/T text/T)
-  (match (http/read-response "POST" data)
-    ((Err _) (raise "invalid HTTP reply"))
-    ((Ok (:as {status 200} reply)) (json-body reply))
-    ((Ok {:status}) (raise (text/format "HTTP status " status)))))
-
 (fn request [(port i32/T) (message text/T) (timeout i32/T) (over-http bool/T)] (result/T text/T text/T)
-  (let/* [
-    (body (try/result (encode message)))
-    (data (if over-http (try/result (post port body)) body))
-    (reply (try/result (tcp/exchange-loopback port data timeout)
-      :map-error (lambda [error] (describe port error))))]
-    (if over-http (response reply) (decode reply))))
+  (let body (try/result (encode message))
+    (if over-http
+      (let reply (try/result (client/send port "POST" "/rpc" body
+        :headers (array/literal _ (new http/Header "Content-Type" "application/json"))
+        :timeout-ms timeout))
+        (match reply
+          ((:as {status 200} ok) (json-body ok))
+          ({:status} (raise (text/format "HTTP status " status)))))
+      (decode (try/result (tcp/exchange-loopback port body timeout)
+        :map-error (lambda [error] (client/describe port error)))))))
 
 ; Calls the echo method once on a loopback JSON-RPC server.
 (fn main [] unit/T

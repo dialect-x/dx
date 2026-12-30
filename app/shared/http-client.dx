@@ -1,0 +1,33 @@
+; @module
+; Sends a single request to a granted loopback port for the example clients.
+
+(import std/array)
+(import std/http)
+(import std/result)
+(import std/tcp)
+(import std/text)
+
+; Describes an exchange error for a command-line client.
+(export/fn describe [(port i32/T) (error tcp/Error)] text/T
+  (match error
+    ((Denied) (text/format "requires --allow-connect 127.0.0.1:" port))
+    ((InvalidArgument) "invalid port or timeout")
+    ((RequestLimit) "request exceeds 65536 bytes")
+    ((ReplyLimit) "reply exceeds 65536 bytes")
+    ((Timeout) "exchange timed out")
+    ((Disconnected) "peer disconnected")
+    ((Host n) (text/format "TCP error " n))))
+
+; Adds the loopback Host header and sends one HTTP request without retries.
+(export/fn send [(port i32/T) (method text/T) (target text/T) (body byte-array/T)
+  (headers (array/T http/Header) :default (array/literal _))
+  (timeout-ms i32/T :default 1000)]
+  (result/T http/Response text/T)
+  (let/* [
+    (host (new http/Header "Host" (text/format "127.0.0.1:" port)))
+    (request (new http/Request method target (array/prepend host headers) body))]
+    (match (http/exchange request (lambda [data] (tcp/exchange-loopback port data timeout-ms)))
+      ((Ok response) (variant _ Ok response))
+      ((Err (Encode _)) (raise "cannot encode HTTP request"))
+      ((Err (Transport error)) (raise (describe port error)))
+      ((Err (Decode _)) (raise "invalid HTTP reply")))))
