@@ -17,6 +17,9 @@ Group its related changes in one milestone and keep later prototypes unversioned
 
 For a [walkthrough](../../dx/references/commands/markdown.md#read-complete-shell-examples), use `./dx select --forms '(nth (form fence "sh") 3)' FILE.md` and check the number and order of the scripts before replaying them.
 A here-document can quote a complete `@example` fence before the end of the shell script.
+Before adding or moving a fenced example, check the [installer walkthroughs](../../../../tests/release-loop.sh) for consumers of the page.
+Pass a unique heading as the fourth argument to `release_example` to count within one section.
+Replay the affected walkthrough with the extracted CLI on `PATH` before running the full upgrade check.
 
 Check the [package marker](../../../../tools/version.txt) separately from the [seed](../../../../tools/seed.txt).
 After code generation changes, package the reproduced command saved by `node tests/bootstrap.mjs SEED.wasm --save-command COMMAND.wasm`.
@@ -117,6 +120,9 @@ For [portable builds](../../../../docs/guide/installation.md#supply-a-host-funct
 Change the provider without rebuilding the command and check that `dx run` still diagnoses the unavailable import.
 
 ## Hosted jobs and runner availability
+
+When one portable command group fails on ARM64, use [the focused workflow](../../../../bench/tests.md#focused-arm64-checks) to reproduce it with the system Bash.
+Keep the package and platform checks for integration.
 
 When dividing [command checks](../../../../tools/release-group.dx) across runners, compare the combined names with `tests/commands.sh --native --list` on the platform that assigns the groups.
 Keep all emission groups in one job.

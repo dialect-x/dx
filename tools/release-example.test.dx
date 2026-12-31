@@ -10,3 +10,15 @@
       (option/is-none (release-example/source notes "dx" 3))
       (option/is-none (release-example/source notes "dx" 0))
       (option/is-none (release-example/source notes "wit" 1)))))
+
+(test "a heading selects only its own examples despite earlier examples and headings in code"
+  (let/* [
+    (page (text/format "~~~sh\n# Demo\nfalse\n~~~\n## Demo\r\n~~~dx\n(ignored)\n~~~\n"
+      "~~~sh\r\n  first\r\n~~~\r\n~~~sh\nsecond\n~~~\n### Child\n~~~sh\nthird\n~~~\n"))
+    (pick (lambda [(n i32/T)] (release-example/source page "sh" n :heading "Demo")))]
+    (and
+      (text/= (option/value-or (pick 1) "") "  first\r\n")
+      (text/= (option/value-or (pick 2) "") "second\n")
+      (option/is-none (pick 3))
+      (option/is-none (release-example/source page "sh" 1 :heading "Missing"))
+      (option/is-none (release-example/source (text/format page "# Demo\n") "sh" 1 :heading "Demo")))))

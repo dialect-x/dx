@@ -7,11 +7,25 @@
 (import std/option)
 (import std/text)
 
-; Returns the exact source of a closed fence, counting from one within its language.
-(export/fn source [(notes text/T) (language text/T) (number i32/T)] (option/T text/T)
-  (let blocks (array/filter (markdown/code-blocks notes) (lambda [block] (text/= language (get block language))))
+(struct Section [(mut matches i32/T) (mut start i32/T) (mut limit i32/T)])
+
+; Stops at the next heading of any level and refuses ambiguous titles.
+(fn section [(notes text/T) (heading text/T)] text/T
+  (let range (new Section 0 0 (text/code-unit-length notes))
+    (do
+      (markdown/for-each-heading notes (lambda [_ at _ body]
+        (if (text/= heading (markdown/inline-text body))
+          (do (set range matches (+ (get range matches) 1)) (set range start at))
+          (if (and (= (get range matches) 1) (< at (get range limit))) (set range limit at) ()))))
+      (if (= (get range matches) 1) (text/slice-code-units notes (get range start) (get range limit)) ""))))
+
+; Returns a closed fence verbatim, counting from one within the language and optional heading.
+(export/fn source [(notes text/T) (language text/T) (number i32/T) (heading text/T :default "")] (option/T text/T)
+  (let/* [
+    (page (if (text/= heading "") notes (section notes heading)))
+    (blocks (array/filter (markdown/code-blocks page) (lambda [block] (text/= language (get block language)))))]
     (match (array/maybe-get blocks (- number 1))
-      ((Some {:start :end}) (variant _ Some (text/slice-code-units notes start end)))
+      ((Some {:start :end}) (variant _ Some (text/slice-code-units page start end)))
       (_ (variant _ None)))))
 
 (fn fail [(message text/T)] unit/T
@@ -20,14 +34,16 @@
 ; Writes one example from a release page on standard input.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array language index)
+    ((:array language index :rest headings) :when (<= (array/length headings) 1)
       (match (text/parse-i32 index)
         ((Some number) :when (> number 0)
           (match (cli/read-stdin-text)
             ((Ok notes)
-              (match (source notes language number)
-                ((Some body) (cli/print body))
-                (_ (fail (text/format "Missing " language " example " number)))))
+              (let title (option/value-or (array/maybe-get headings 0) "")
+                (match (source notes language number :heading title)
+                  ((Some body) (cli/print body))
+                  (_ (fail (text/format "Missing " language " example " number
+                    (if (text/= title "") "" (text/format " under " title))))))))
             (_ (fail "Cannot read release notes"))))
         (_ (fail "Expected a positive example number"))))
-    (_ (fail "Expected a language and an example number"))))
+    (_ (fail "Expected a language, an example number and an optional heading"))))

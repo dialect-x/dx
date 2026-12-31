@@ -273,7 +273,7 @@ release_example() {
     dx build "$work/release-example.dx" -o "$work/release-example.wasm"
   fi
   wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
-    "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
+    "$work/release-example.wasm" "$2" "${3:-1}" "${4-}" <"$1"
 }
 
 # Exercise the upgrade on examples as originally published.
@@ -1537,17 +1537,25 @@ DX
 
 # Follow the first command guide with the upgraded launcher and check both edit outcomes.
 check_greet_example() (
-  local guide=$repo/docs/guide/cli.md i
+  local guide=$repo/docs/guide/cli.md
   mkdir "$work/first command"
   cd "$work/first command"
-  for i in 1 2 3 4 5 6; do release_example "$guide" sh "$i" > "step-$i"; done
-  bash -euCo pipefail step-1 > first.out
+  release_example "$guide" sh 1 'Start a command project' > start.sh
+  release_example "$guide" sh 1 'Check all callers before saving' > check.sh
+  release_example "$guide" sh 1 'Preview the rename across callers' > references.sh
+  release_example "$guide" sh 2 'Preview the rename across callers' > preview.sh
+  release_example "$guide" sh 1 'Apply a reviewed rename' > review.sh
+  release_example "$guide" sh 2 'Apply a reviewed rename' > apply.sh
+  release_example "$guide" sh 1 'Try a change before saving' > reject.sh
+  release_example "$guide" sh 2 'Try a change before saving' > change.sh
+  release_example "$guide" sh 1 'Share the command' > share.sh
+  bash -euCo pipefail start.sh > first.out
   grep -Fxq 'HELLO, Ada!' first.out
   grep -Fxq '4 passed, 0 failed, 0 file errors' first.out
   grep -Fxq 'Hello, Mira!' first.out
   cd demo
   cp greeting.dx original
-  expect_status 1 bash -euCo pipefail ../step-2 > callers.out 2> callers.err
+  expect_status 1 bash -euCo pipefail ../check.sh > callers.out 2> callers.err
   grep -Fxq '3 checked, 0 errors, 0 skipped' callers.out
   grep -Fq "greeting.test.dx:6:37: unbound name 'greeting/arguments'" callers.err
   grep -Fq "main.dx:6:56: unbound name 'greeting/arguments'" callers.err
@@ -1557,14 +1565,27 @@ check_greet_example() (
   printf '%s\n' check check | dx check --all --stdio > repeated.out
   printf '%s\n' '{"ok":true,"checked":3,"reused":0,"skipped":0,"errors":[]}' \
     '{"ok":true,"checked":3,"reused":3,"skipped":0,"errors":[]}' | cmp - repeated.out
-  bash -euCo pipefail ../step-3 > rename.json
+  bash -euCo pipefail ../references.sh > references.json
+  grep -Fq '"definition":"greeting.dx:8:12","name":"arguments"' references.json
+  bash -euCo pipefail ../preview.sh > rename.json
   grep -Fq '"original":"arguments","replacement":"parser","implicitWasmExport":true' rename.json
   dx rename --all greeting.dx --select '(atom arguments)' parser | cmp - rename.json
+  bash -euCo pipefail ../review.sh > reviewed.out
+  cmp parser.json rename.json
+  grep -Fxq '4 edits in 3 files' reviewed.out
+  grep -Fxq 'Automatic Wasm export changes from "arguments" to "parser".' reviewed.out
+  grep -Fxq '+ (export/fn parser [] (command/Parser text/T)' reviewed.out
   cmp original greeting.dx
-  expect_status 2 bash -euCo pipefail ../step-4 > rejected.out 2> rejected.err
+  bash -euCo pipefail ../apply.sh > applied.out
+  grep -Fxq 'Updated 3 files.' applied.out
+  grep -Fxq '3 checked, 0 errors, 0 skipped' applied.out
+  grep -Fxq '4 passed, 0 failed, 0 file errors' applied.out
+  grep -Fxq 'HELLO, Ada!' applied.out
+  cp greeting.dx renamed
+  expect_status 2 bash -euCo pipefail ../reject.sh > rejected.out 2> rejected.err
   grep -Fq 'FAIL keep the name unchanged in a loud greeting' rejected.err
-  cmp original greeting.dx
-  bash -euCo pipefail ../step-5 > changed.out
+  cmp renamed greeting.dx
+  bash -euCo pipefail ../change.sh > changed.out
   grep -Fxq 'HELLO, Ada!' changed.out
   dx run . --help > changed.help
   grep -Fq -- '-l, --shout' changed.help
@@ -1572,7 +1593,7 @@ check_greet_example() (
   printf '%s\0' --shout | cmp - changed.options
   expect_status 2 dx run . --loud Ada > old.out 2> old.err
   grep -Fq "unknown option '--loud'" old.err
-  bash -euCo pipefail ../step-6 | cmp - <(printf 'HELLO, Mira!\n')
+  bash -euCo pipefail ../share.sh | cmp - <(printf 'HELLO, Mira!\n')
   cd ../delivery
   wasmtime run greet.wasm --help | cmp - ../demo/changed.help
   wasmtime run greet.wasm --dx-complete --sh | cmp - ../demo/changed.options
