@@ -1,4 +1,5 @@
 (import adapter)
+(import caller)
 (import editor-symbol)
 (import project)
 (import project-rename)
@@ -307,14 +308,25 @@
           (located revision name 0 0 detail)))
       (_ ""))))
 
+(fn describe-problem [(revision Revision) (message text/T)] text/T
+  (let report (locate-problem revision message)
+    (if (text/= report "") (text/format "{\"message\":" (json/quote message) "}") report)))
+
 ; Checks a revision and reports its first problem at a verified UTF-16 range in a supplied input.
 ; Returns empty text on success and preserves an unrecognized diagnostic in full.
 (export/fn problem [(revision Revision) (input (result/T pipeline/Prepared text/T))] text/T
   (match (adapter/check input)
     ((Ok _) "")
-    ((Err message)
-      (let report (locate-problem revision message)
-        (if (text/= report "") (text/format "{\"message\":" (json/quote message) "}") report)))))
+    ((Err message) (describe-problem revision message))))
+
+; Starts an independent body cache for one workspace folder and one check request.
+(export/fn check-begin [] caller/Cache (caller/cache))
+
+; Checks an entry in the current scan and reports the same ranges as a single document check.
+(export/fn check-problem [(history caller/Cache) (revision Revision) (input (result/T pipeline/Prepared text/T))] text/T
+  (match (result/and-then input (lambda [prepared] (pipeline/verify-caller history prepared)))
+    ((Ok _) "")
+    ((Err message) (describe-problem revision message))))
 
 (export "memory" (memory transfer/page)) ; Shares one bounded page with the host.
 (export "units" transfer/text-buffer) ; Reserves packed text for the host.

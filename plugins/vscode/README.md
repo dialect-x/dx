@@ -119,6 +119,8 @@ The command checks open and unopened `.dx` files, including test suites, without
 It validates library manifests, reads `dx.lock` as a project input and follows the [workspace search limits](#navigate-code).
 An ordinary module named `lib.dx` counts as a source.
 To [check the whole folder from a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#check-all-callers-before-saving), use `dx check --all` with dX v0.40.0 or later.
+Callers in the same folder can share checks of unchanged helper functions.
+Each caller still resolves its own imports, including unsaved changes.
 The first error per entry appears at its source, so callers that share a broken import produce one report for that error.
 The summary counts unreadable or oversized entries as skipped and includes an error for each in **Problems**.
 Cancel a long check from the notification.

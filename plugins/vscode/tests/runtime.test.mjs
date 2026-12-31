@@ -386,8 +386,7 @@ test('repeated calls and references reuse checked results until an indirect inpu
   assert.equal(reads, 8)
 })
 
-test('a repeat workspace check prepares only callers of changed inputs', {timeout: 8000}, async () => {
-  // Count compiler requests independently of reads that revalidate closed files on disk.
+async function projectHost() {
   const result = await build({
     stdin: {contents: "export {Project} from './src/project'; export {language} from './src/engine'", resolveDir: process.cwd()},
     platform: 'node', format: 'cjs', bundle: true, write: false, target: 'es2022'
@@ -395,12 +394,48 @@ test('a repeat workspace check prepares only callers of changed inputs', {timeou
   const bundle = {}
   new Function('module', 'require', result.outputFiles[0].text)(bundle, createRequire(import.meta.url))
   const {Project, language} = bundle.exports
-  const engine = language(await bundledAssets())
+  return {Project, engine: language(await bundledAssets())}
+}
+
+test('a long workspace check processes cancellation before starting another file in the batch', async t => {
+  const {Project, engine} = await projectHost()
+  const folder = URI.parse('file:///project')
+  const project = new Project(engine, {
+    list: async () => ['a.dx', 'b.dx', 'c.dx'],
+    read: async (_, path) => path === 'lib.dx' ? {error: 'not found'} : {content: '(fn answer [] i32/T 1)'}
+  }, true)
+  project.roots.set(folder.toString(), folder)
+  const source = new CancellationTokenSource()
+  const visited = []
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  await assert.rejects(async () => {
+    for await (const {uri} of project.checks(project.checkpoint(source.token))) {
+      visited.push(uri)
+      if (visited.length === 1) {
+        now += 1000
+        setTimeout(() => source.cancel(), 0)
+      }
+    }
+  }, {code: -32800})
+  assert.deepEqual(visited, ['file:///project/a.dx'])
+  assert.equal((await Array.fromAsync(project.checks(() => {}))).length, 3)
+})
+
+test('a repeat workspace check prepares only callers of changed inputs', {timeout: 8000}, async () => {
+  // Count compiler requests independently of reads that revalidate closed files on disk.
+  const {Project, engine} = await projectHost()
   const prepared = []
+  const scans = []
   const prepare = engine.prepare
-  engine.prepare = (input, read) => {
+  engine.prepare = async (input, read) => {
     prepared.push(input.entry)
-    return prepare(input, read)
+    const document = await prepare(input, read)
+    return {...document, problem(scan) {
+      assert.ok(scan)
+      scans.push(scan)
+      return document.problem(scan)
+    }}
   }
   const files = new Map([
     ['price.dx', '(export/fn cost [] i32/T 1)'],
@@ -415,10 +450,18 @@ test('a repeat workspace check prepares only callers of changed inputs', {timeou
     read: async (_, path) => files.has(path) ? {content: files.get(path)} : {error: 'not found'}
   }, true)
   project.roots.set(folder.toString(), folder)
+  const previous = new Set()
   async function check(expected, errors = 0) {
     const entries = await Array.fromAsync(project.checks(() => {}))
     assert.equal(entries.length, 4)
     assert.equal(entries.filter(e => e.error).length, errors)
+    assert.equal(scans.length, prepared.length)
+    if (scans.length) {
+      assert.equal(new Set(scans).size, 1)
+      assert.ok(!previous.has(scans[0]))
+      previous.add(scans[0])
+      scans.length = 0
+    }
     assert.deepEqual(prepared.splice(0).sort(), [...expected].sort())
   }
   const callers = ['order.dx', 'order.test.dx', 'price.dx']
@@ -435,6 +478,16 @@ test('a repeat workspace check prepares only callers of changed inputs', {timeou
   await check(['other.dx'])
   project.close(price)
   await check(callers, 2)
+
+  // Relative paths are identical across these folders.
+  const sibling = URI.parse('file:///sibling')
+  project.roots.set(sibling.toString(), sibling)
+  project.invalidate(price)
+  const entries = await Array.fromAsync(project.checks(() => {}))
+  assert.equal(entries.length, 8)
+  assert.equal(entries.filter(e => e.error).length, 4)
+  assert.equal(new Set(scans).size, 2)
+  assert.ok(scans.every(scan => !previous.has(scan)))
 })
 
 test('a workspace check reports shared errors once and identifies unreadable sources', {timeout: 8000}, async t => {

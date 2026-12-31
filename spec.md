@@ -227,10 +227,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.41.0 milestone](docs/spec/milestones.md#v0410-release-milestone) supports [applying a reviewed rename](docs/guide/cli.md#apply-a-reviewed-rename) on the development branch.
 Review `dx rename --all` output before running `dx rename --apply PLAN.json` in the same project.
 The original and proposed sources use separate [caller checks](docs/spec/sessions.md#project-checks) and the [file checks](docs/spec/positions.md#applying-reviewed-renames) preserve concurrent saves.
-On the [151-file comparison](bench/editor.md#renaming-an-exported-function), sharing successful body checks kept the exact preview, file contents and rebuilt compiler bytes.
+[Workspace checks](bench/editor.md#comparing-workspace-checks) share validated bodies in the terminal and the editor.
+Each folder gets its own cache and a cancelled check leaves the prior diagnostics visible.
 
-Next, share those checks during the editor's [workspace scan](bench/editor.md#checking-a-workspace).
-Compare fresh diagnostics, drafts and cancellation in the editor and keep individual document queries independent.
+Next, inspect references to an exported function across a project before choosing its replacement name.
+Compare `dx references --all` with the [151-file rename](bench/editor.md#renaming-an-exported-function) and preserve the current single-file output.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

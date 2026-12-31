@@ -330,6 +330,10 @@
         (_ ()))
       (variant _ Ok answers))))
 
+; Validates one entry in a project scan without retaining a partial pass for later queries.
+(export/fn verify-caller [(history caller/Cache) (prepared Prepared)] (result/T unit/T text/T)
+  (result/map (definitions-in prepared (array/literal _) (variant _ Some history)) (lambda [_] ())))
+
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
   (match (get prepared positions)

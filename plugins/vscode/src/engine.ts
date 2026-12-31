@@ -14,6 +14,8 @@ interface Editor {
   occurrences(input: Ref, name: Ref, definition: Ref): Ref
   calls(input: Ref): Ref
   problem(revision: Ref, input: Ref): Ref
+  'check-begin'(): Ref
+  'check-problem'(scan: Ref, revision: Ref, input: Ref): Ref
   context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
   'test-list'(content: Ref): Ref
@@ -112,8 +114,8 @@ export function language(assets: Assets | Installed) {
       return {target, content}
     }
 
-    function problem(): Problem | undefined {
-      const report = text(api.problem(revision, prepared))
+    function problem(scan?: Ref): Problem | undefined {
+      const report = text(scan ? api['check-problem'](scan, revision, prepared) : api.problem(revision, prepared))
       return report ? JSON.parse(report) : undefined
     }
 
@@ -148,6 +150,8 @@ export function language(assets: Assets | Installed) {
 
   return {
     documents, prepare, standard, symbols,
+    /** Starts a fresh compiler cache for a single folder check. */
+    beginCheck: () => api['check-begin'](),
     finishRename: (plan: Ref): Preview => JSON.parse(answer(api['rename-finish'](plan))),
     tests(source: string): TestCase[] {
       const rows: [string, number, number][] = JSON.parse(text(api['test-list'](pack(source))))

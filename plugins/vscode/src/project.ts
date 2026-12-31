@@ -5,12 +5,13 @@ import {
 import type {Buffer} from './document'
 import {InputLimitError, type Language, type Prepared} from './engine'
 import type {Edge, Files, Hit, Problem, Source} from './protocol'
-import {projectPath} from './bridge'
+import {projectPath, type Ref} from './bridge'
 import {skipped} from './worker'
 
 const maxSource = 2 * 1024 * 1024
 const budget = 8 * 1024 * 1024
 const batchSize = 12
+const yieldInterval = 150
 
 type RenameProgress = WorkDoneProgressReporter & {readonly token?: CancellationToken}
 
@@ -290,7 +291,7 @@ export class Project {
     return true
   }
 
-  private async diagnose(file: Buffer, check: () => void, inputs: Inputs) {
+  private async diagnose(file: Buffer, check: () => void, inputs: Inputs, scan?: Ref) {
     check()
     const prior = this.saved(file)
     if (prior?.checked && await this.unchanged(file, prior, inputs, check)) {
@@ -307,7 +308,7 @@ export class Project {
     this.prepared.delete(file.uri)
     const compiler = await this.prepare(file, undefined, inputs)
     check()
-    const checked = {stamp: inputs.stamp, error: compiler.problem(), context: compiler.context()}
+    const checked = {stamp: inputs.stamp, error: compiler.problem(scan), context: compiler.context()}
     this.remember(file, compiler.dependencies, {checked})
     return checked
   }
@@ -395,7 +396,7 @@ export class Project {
           next.visitRename(plan)
         }
         // Give cancellation and file notifications a turn even in a batch of expensive graphs.
-        if (j + 1 === batch.length || Date.now() - last >= 150) {
+        if (j + 1 === batch.length || Date.now() - last >= yieldInterval) {
           progress.report((i + j + 1) + ' of ' + uris.length + (uris.length === 1 ? ' file' : ' files'))
           await new Promise(resolve => setTimeout(resolve, 0))
           check()
@@ -437,10 +438,19 @@ export class Project {
     if (!this.roots.size) throw new Error('Open a workspace folder to check dX files')
     const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
     const inputs = new Inputs()
+    // Keep at most one folder's checks alive and discard them on cancellation or completion.
+    let folder: URI | undefined
+    let scan: Ref | undefined
+    let last = Date.now()
     for await (const paths of this.batches(uris, [...this.roots.values()], check)) {
       const sources = paths.filter(uri => uri.endsWith('.dx'))
       const batch = await Promise.all(sources.map(uri => this.file(uri, undefined, inputs)))
       for (const [i, file] of batch.entries()) {
+        // A single large graph can take longer than a batch of cached files.
+        if (Date.now() - last >= yieldInterval) {
+          await new Promise(resolve => setTimeout(resolve, 0))
+          last = Date.now()
+        }
         check()
         const uri = sources[i]
         if (!file) {
@@ -450,7 +460,12 @@ export class Project {
           continue
         }
         try {
-          const {error, context} = await this.diagnose(file, check, inputs)
+          const root = this.root(uri)
+          if (root !== folder) {
+            folder = root
+            scan = root && this.engine.beginCheck()
+          }
+          const {error, context} = await this.diagnose(file, check, inputs, scan)
           yield {uri, file, error, context}
         } catch (reason) {
           check()
@@ -458,9 +473,9 @@ export class Project {
           yield {uri, skipped: reason.message}
         }
       }
-      // Cached results and open overlays may otherwise starve cancellation messages.
-      await new Promise(resolve => setTimeout(resolve, 0))
     }
+    // Process edits and cancellation queued during the last file before publishing results.
+    await new Promise(resolve => setTimeout(resolve, 0))
     check()
     this.checkedInputs = inputs
   }

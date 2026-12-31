@@ -31,6 +31,11 @@ The cache expires after one scan and charges its limit for input lengths, points
 Reaching the limit resumes ordinary checking without changing the count of whole entries reused from the previous request.
 The [caller tests](../../compiler/caller.test.dx) compare failures with fresh checks and exercise cycles, changed dependencies, different standard libraries and small limits.
 
+The [editor worker](../../plugins/vscode/src/project.ts) starts a separate body cache for each workspace check and replaces it when the folder changes.
+Ordinary diagnostics and navigation use the complete document pass.
+The [host tests](../../plugins/vscode/tests/runtime.test.mjs) check folder boundaries, cancellation between expensive checks and publication after the last entry.
+The [editor tests](../../compiler/editor.test.dx) compare diagnostic positions and query a definition after a shared check.
+
 ## File checks
 
 The [REPL loader](../../compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.

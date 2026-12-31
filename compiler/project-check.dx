@@ -213,8 +213,7 @@
     (validate (match visit
       ((Some custom) custom)
       (_ (let history (caller/cache (get state limit))
-        (lambda [(prepared pipeline/Prepared)]
-          (result/map (pipeline/definitions-in prepared (array/literal _) (variant _ Some history)) (lambda [_] ())))))))
+        (lambda [(prepared pipeline/Prepared)] (pipeline/verify-caller history prepared))))))
     (scan (new Scan 0 0 0 (set/create) (vector/create) change false (get state limit) (empty) (set/create) budget validate))
     (load (loader scan state))
     (names (entries root (get state list) edit (lambda [message] (issue scan message))))

@@ -72,6 +72,30 @@ The single error belonged to the unsaved buffer.
 The [worker test](../plugins/vscode/tests/runtime.test.mjs) counts compiler requests independently of disk reads.
 It verifies that a repeated check prepares no entries and changing a dependency prepares just that file, its caller and the caller's test.
 
+### Comparing workspace checks
+
+Repeat the sequence above, then open the unsaved `session-request.dx` replacement from [the terminal comparison](#rechecking-in-a-terminal).
+Check it twice and close it without saving before the last check.
+The server reports a single error in `lookup.dx` for the old name and clears it after closing the draft.
+
+These medians cover five fresh server processes per build on the same two logical CPUs with Node.js 26.
+The baseline uses [0067d8c30](https://github.com/dialect-x/dx/tree/0067d8c308b3ed3057d874a0a4ed9a8aa2cee585f7f53b3b4d83a9cf78e70008).
+The updated worker shares [independent checks](../docs/spec/sessions.md#project-checks) within one folder and yields between expensive entries to process cancellation.
+
+| Request | Baseline milliseconds | Updated milliseconds |
+| --- | ---: | ---: |
+| First check | 13,263 | 9,103 |
+| Repeat | 57 | 58 |
+| New file | 52 | 41 |
+| Error in new file | 54 | 42 |
+| Drop new file | 49 | 39 |
+| Rename exported function | 661 | 692 |
+| Repeat rename | 57 | 42 |
+| Restore saved project | 656 | 639 |
+
+The largest saving came from the initial 146-file check.
+The dependency edit was slower in the fresh sessions and slightly faster when repeated six times in the same process.
+
 ### Rechecking in a terminal
 
 Run the development checkout's [project session](../docs/spec/commands.md#rechecking-a-project) against the same 146 files.
