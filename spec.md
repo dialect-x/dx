@@ -224,28 +224,18 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.41.0 release](releases/v0.41.0.md) lets you find references and [review and apply a project rename](docs/guide/cli.md#apply-a-reviewed-rename) from a terminal.
-Regenerate older previews with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
+The [v0.42.0 release](releases/v0.42.0.md) finds the tests for a saved or unsaved change from the terminal and VS Code.
+Use `dx upgrade` for the installed toolchain and [dialect-X 0.3.0](plugins/vscode/README.md#run-affected-tests) for Test Explorer.
+[Preview the suites](docs/guide/cli.md#test-a-change) with `dx test --list --affected FILE --explain` and omit `--list` to run them.
+Use `--affected0-from -` for [NUL-terminated paths](docs/spec/tests.md#reading-test-paths) or pipe a proposed edit into `dx test --stdin-import MODULE.dx DIR` to [test its callers](docs/spec/tests.md#selecting-tests-before-saving).
+In VS Code use **dX: Select Affected Tests...** to choose cases or **dX: Run Affected Tests** to run them all.
+
+Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
-Use `dx upgrade` for the installed toolchain and [dialect-X 0.2.1](plugins/vscode/README.md#install) for faster workspace checks in VS Code.
 
-In a development build, [preview the tests for a saved change](docs/guide/cli.md#test-a-change) with `dx test --list --affected FILE`.
-Omit `--list` to run the matching tests and repeat `--affected FILE` for several inputs.
-Pipe a [NUL-terminated list of changed paths](docs/spec/tests.md#reading-test-paths) to `--affected0-from -` or give a file name in place of `-`.
-Add `--explain` for one matching input per suite on standard error.
-The [selector](docs/spec/tests.md#selecting-tests-by-input) checks current dependencies on the first run and revalidates saved listings on later runs.
-[Repeated previews](bench/tests.md#previewing-tests-after-a-change) reuse the input graphs of unrelated suites without treating them as checked.
-
-In the [VS Code preview](plugins/vscode/README.md#run-affected-tests), use **dX: Select Affected Tests...** to choose tests for an unsaved input or **dX: Run Affected Tests** to run them all.
-Both commands find closed callers and stop when the selection changes.
-Test Explorer includes [marked examples](.claude/skills/dx/references/commands/tests.md#testing-source-examples) and highlights the original expression, including after CRLF line breaks.
-
-To test an [unsaved import](docs/spec/tests.md#selecting-tests-before-saving) in a terminal, pipe its proposed source into `dx test --stdin-import MODULE.dx DIR`.
-The directory selects direct and transitive callers using the same draft as execution, even if the saved import is missing or broken.
-Give a single suite in place of the directory to require it to use that import.
-
-Next, verify the [v0.42.0 milestone](docs/spec/milestones.md#v0420-release-milestone) with the installed CLI and extension on a shared project.
-Compare the selected suites, exercise an unsaved edit and confirm that a full run still reports failures in unrelated tests.
+Next, [run one typed service](docs/spec/milestones.md#v0430-release-milestone) from the command line, an MCP client and a loopback connection.
+Start with a catalog and handler that share [one package contract](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service).
+Check the same inputs through each interface and keep the installed example usable offline.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

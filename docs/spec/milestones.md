@@ -58,7 +58,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.39.0) |
 | v0.40.0 | [Check and rename a project API across its callers](https://github.com/dialect-x/dx/milestone/49) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.40.0) |
 | v0.41.0 | [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.41.0) |
-| v0.42.0 | [Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51) | [Next release](#v0420-release-milestone) |
+| v0.42.0 | [Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.42.0) |
+| v0.43.0 | [Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52) | [Next release](#v0430-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -809,7 +810,7 @@ Try the [installed rename walkthrough](../../releases/v0.41.0.md) and compare it
 Find and run the tests for a saved or unsaved edit from the terminal and VS Code.
 Let a developer verify a change without guessing which test files depend on it.
 
-Try the [terminal preview](../guide/cli.md#test-a-change) and [Test Explorer](../../plugins/vscode/README.md#run-affected-tests) from a development build.
+Try the [terminal preview](../guide/cli.md#test-a-change) and [Test Explorer](../../plugins/vscode/README.md#run-affected-tests) with dX v0.42.0 and dialect-X 0.3.0.
 The [package comparison](../../bench/tests.md#previewing-tests-after-a-change) follows a change to a shared list box through GUI and terminal callers.
 
 - Preview the selected tests, then run those same cases from an installed CLI outside any Git checkout.
@@ -828,6 +829,30 @@ The [package comparison](../../bench/tests.md#previewing-tests-after-a-change) f
   Compare the test ranges and results of marked examples under CRLF with the terminal.
 - Compare the names with unfiltered discovery on a real collection.
   Measure first and repeated requests and publish the commands for reproducing the comparison.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/53015294293) passed on native Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/53018681767) reproduced all eight files at `90865fa75`.
+The public compiler rebuilt both compiler interfaces, 70 evaluation helpers and the extracted toolchain.
+Try the [affected test walkthrough](../../releases/v0.42.0.md) with [dialect-X 0.3.0](https://github.com/dialect-x/dx/actions/runs/53019288534).
+
+## v0.43.0 release milestone
+
+[Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52).
+Expose the same dX functions as a command, JSON-RPC methods, MCP tools and local HTTP or WebSocket requests.
+Keep the catalog reusable outside the dX launcher.
+
+- Start with an installed offline example and run its tests.
+  Check a standalone file, a multi-module project, a workspace and a locked dependency from an independent client.
+  Preserve application sources and pass command arguments through unchanged.
+- Show the method names, required fields and help before invocation.
+  Diagnose a missing export or mismatched handler at its source before accepting a connection.
+  Keep argument validation and result encoding consistent across transports.
+- Negotiate MCP initialization before exposing tools.
+  Check notifications, useful protocol errors and recovery with a real client.
+- Limit listeners to the requested loopback port, connection count and timeout.
+  Test HTTP framing, fragmented WebSocket messages and raw TCP with clients that wait for a reply before continuing.
+- Exercise a second service outside the compiler checkout with the published package API.
+  Verify the packaged CLI and its examples on Linux amd64, Linux ARM64 and Apple Silicon without a network fetch at launch.
 
 ## v0.5.1 release milestone
 
