@@ -57,6 +57,7 @@ async function server(t, inputs, capabilities = {}) {
   assert.equal(response.capabilities.positionEncoding, 'utf-16')
   assert.equal(response.capabilities.textDocumentSync.change, 2)
   assert.equal(response.capabilities.callHierarchyProvider, true)
+  assert.equal(response.capabilities.renameProvider.workDoneProgress, true)
   await notify('initialized', {})
   const id = name => ({uri: uri(name)})
   const open = (name, text = inputs[name]) => notify('textDocument/didOpen', {

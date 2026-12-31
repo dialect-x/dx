@@ -28,6 +28,12 @@ if [[ ${1-} == web ]]; then
   host=web
 fi
 if [[ ${1-} == desktop ]]; then shift; fi
+if [[ ${1-} != --testing ]]; then
+  # Put price.dx in the second batch behind same-spelling calls that resolve to tax.dx.
+  for number in {1..8}; do
+    printf '%s\n' '(import tax :as p)' '(fn other [] i32/T (p/cost))' >"$job/workspace/prelude-$number.dx"
+  done
+fi
 if [[ ${1-} == --testing ]]; then
   shift
   entry=tests/test-explorer.ts

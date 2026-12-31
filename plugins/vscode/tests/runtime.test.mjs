@@ -8,7 +8,7 @@ import {join} from 'node:path'
 import {test} from 'node:test'
 import {Worker} from 'node:worker_threads'
 import {build} from 'esbuild'
-import {CancellationTokenSource, createMessageConnection, PortMessageReader, PortMessageWriter} from 'vscode-jsonrpc/node'
+import {CancellationTokenSource, createMessageConnection, PortMessageReader, PortMessageWriter, ProgressType} from 'vscode-jsonrpc/node'
 import {URI, Utils} from 'vscode-uri'
 
 async function archive(t) {
@@ -433,6 +433,61 @@ test('a workspace check reports shared errors once and identifies unreadable sou
   assert.deepEqual(await check(), {checked: 4, errors: 0, skipped: 0})
   assert.deepEqual(events.get(price), [])
   assert.ok(reads.includes('lib.dx'))
+})
+
+test('large renames accept progress cancellation and reuse a supplied token on the next request', {timeout: 8000}, async t => {
+  const paused = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const price = '(export/fn cost [] i32/T 3)'
+  const order = '(import price)\n(fn total [] i32/T (price/cost))'
+  const names = Array.from({length: 25}, (_, i) => 'a' + String(i).padStart(2, '0') + '.dx')
+  const rpc = await client(t, {
+    capabilities: {workspace: {workspaceEdit: {documentChanges: true}}, window: {workDoneProgress: true}},
+    read({path}) {
+      if (path === 'a12.dx') {
+        paused.resolve()
+        return resume.promise
+      }
+      return names.includes(path) ? {content: order} : {error: 'not found'}
+    }
+  })
+  const uri = 'file:///project/price.dx'
+  rpc.onRequest('dx/list', () => [...names, 'price.dx'])
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, version: 1, languageId: 'dx', text: price}})
+  const params = {textDocument: {uri}, position: {line: 0, character: 12}, newName: 'amount'}
+  const updates = []
+  const created = []
+  rpc.onRequest('window/workDoneProgress/create', ({token}) => {
+    created.push(token)
+    if (created.length > 1) throw new Error('Progress is unavailable')
+    rpc.onProgress(new ProgressType(), token, event => updates.push(event))
+    return null
+  })
+  const pending = rpc.sendRequest('textDocument/rename', params)
+  await paused.promise
+  assert.equal(created.length, 1)
+  assert.equal(updates[0].kind, 'begin')
+  assert.equal(updates[0].cancellable, true)
+  assert.equal(updates.at(-1).message, '12 of 26 files')
+  await rpc.sendNotification('window/workDoneProgress/cancel', {token: created[0]})
+  await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'missing'}), {code: -32602})
+  resume.resolve({content: order})
+  await assert.rejects(pending, {code: -32800})
+  assert.equal(updates.at(-1).kind, 'end')
+  assert.equal(updates.filter(event => event.kind === 'end').length, 1)
+  const supplied = []
+  rpc.onProgress(new ProgressType(), 0, event => supplied.push(event))
+  const retry = await rpc.sendRequest('textDocument/rename', {...params, workDoneToken: 0})
+  assert.equal(retry.documentChanges.length, 26)
+  assert.equal(created.length, 1)
+  assert.equal(supplied[0].kind, 'begin')
+  assert.equal(supplied.at(-3).message, '26 of 26 files')
+  assert.equal(supplied.at(-2).message, 'Verifying workspace inputs')
+  assert.equal(supplied.at(-1).kind, 'end')
+  assert.equal(supplied.filter(event => event.kind === 'end').length, 1)
+  const declined = await rpc.sendRequest('textDocument/rename', params)
+  assert.equal(created.length, 2)
+  assert.deepEqual(declined, retry)
 })
 
 for (const event of ['cancel', 'edit', 'disk', 'new caller']) {

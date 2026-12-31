@@ -96,7 +96,8 @@ export async function run() {
   const unopened = () => vscode.languages.getDiagnostics(order).filter(d => d.source === 'dX')
   const scan = () => execute<{checked: number, errors: number, skipped: number}>('dx.checkWorkspace')
   const broken = await scan()
-  check(broken?.checked === 6 && broken.errors === 2 && broken.skipped === 0,
+  const fileCount = 14
+  check(broken?.checked === fileCount && broken.errors === 2 && broken.skipped === 0,
     'Incorrect check summary ' + JSON.stringify(broken))
   await until(() => unopened().some(d => d.message.includes('bool/T')), 'Missing unopened caller diagnostic')
   check(!vscode.workspace.textDocuments.some(doc => doc.uri.toString() === order.toString()),
@@ -107,8 +108,8 @@ export async function run() {
   await until(() => !problems().length, 'Obsolete dependent diagnostic')
   await until(() => !unopened().length, 'Obsolete unopened caller diagnostic')
   const repaired = await scan()
-  check(repaired?.checked === 6 && !repaired.errors, 'Expected the repaired workspace to pass')
-  console.log('dX checked six files with unsaved edits and cleared both affected callers')
+  check(repaired?.checked === fileCount && !repaired.errors, 'Expected the repaired workspace to pass')
+  console.log('dX checked', fileCount, 'files with unsaved edits and cleared both affected callers')
   const preview = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri,
     cursor.translate(0, 3), 'charge')
   check(preview?.size === 3 && preview.get(price.uri).length === 1 && preview.get(order).length === 1,
@@ -122,7 +123,7 @@ export async function run() {
   await until(() => main.getText().includes('p/charge') && price.getText().includes('fn charge'),
     'The accepted rename did not reach the open documents')
   const renamed = await scan()
-  check(renamed?.checked === 6 && !renamed.errors && !renamed.skipped, 'The accepted rename broke a caller')
+  check(renamed?.checked === fileCount && !renamed.errors && !renamed.skipped, 'The accepted rename broke a caller')
   console.log('dX renamed an exported function across an unsaved source and both callers')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

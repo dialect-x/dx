@@ -1,5 +1,7 @@
 import {URI, Utils} from 'vscode-uri'
-import {LSPErrorCodes, ResponseError, type CancellationToken, type Range, type TextDocumentItem} from 'vscode-languageserver'
+import {
+  LSPErrorCodes, ResponseError, type CancellationToken, type Range, type TextDocumentItem, type WorkDoneProgressReporter
+} from 'vscode-languageserver'
 import type {Buffer} from './document'
 import {InputLimitError, type Language, type Prepared} from './engine'
 import type {Edge, Files, Hit, Problem, Source} from './protocol'
@@ -8,6 +10,9 @@ import {skipped} from './worker'
 
 const maxSource = 2 * 1024 * 1024
 const budget = 8 * 1024 * 1024
+const batchSize = 12
+
+type RenameProgress = WorkDoneProgressReporter & {readonly token?: CancellationToken}
 
 // A project with many callers can read the same dependency thousands of times in one request.
 class Inputs {
@@ -322,9 +327,9 @@ export class Project {
   private async *batches(uris: Set<string>, roots: URI[], check: () => void) {
     await this.collect(uris, roots, check)
     const inputs = [...uris]
-    for (let i = 0; i < inputs.length; i += 12) {
+    for (let i = 0; i < inputs.length; i += batchSize) {
       check()
-      yield inputs.slice(i, i + 12)
+      yield inputs.slice(i, i + batchSize)
     }
     check()
   }
@@ -346,41 +351,66 @@ export class Project {
   }
 
   /** Checks every entry in one trusted folder and returns the exact reviewed documents for a versioned edit. */
-  async renameFunction(document: Buffer, at: number, name: string, token: CancellationToken) {
-    const check = this.checkpoint(token)
+  async renameFunction(document: Buffer, at: number, name: string, token: CancellationToken,
+      monitor: (large: boolean) => Promise<RenameProgress>) {
+    const current = this.checkpoint(token)
     const root = this.root(document.uri)
     if (!root) throw new Error('Open a trusted workspace folder to rename an exported function')
     if ([...this.roots.values()].some(other => other !== root && (within(other, root) || within(root, other)))) {
       throw new Error('Open a single folder to rename across overlapping dX workspace roots')
     }
-    const uris = await this.renameFiles(root, check)
+    const uris = await this.renameFiles(root, current)
     if (!uris.includes(document.uri)) throw new Error('Rename must start inside the project source files')
+    const progress = await monitor(uris.length > batchSize)
+    const check = () => {
+      current()
+      if (progress.token?.isCancellationRequested) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'Cancelled')
+    }
+    progress.begin('Checking dX rename', undefined, undefined, true)
+    try {
+      check()
+      return await this.renameEntries(document, at, name, root, uris, check, progress)
+    } finally {
+      progress.done()
+    }
+  }
+
+  private async renameEntries(document: Buffer, at: number, name: string, root: URI, uris: string[],
+      check: () => void, progress: WorkDoneProgressReporter) {
     const inputs = new Inputs(true)
     // A previous navigation request may predate an unwatched change to a closed file.
     const before = await this.prepare(document, document.getText(), inputs)
     check()
     const plan = before.beginRename(at, name)
     before.visitRename(plan)
-    for (let i = 0; i < uris.length; i += 12) {
-      const batch = await Promise.all(uris.slice(i, i + 12).map(uri => this.file(uri, undefined, inputs)))
+    let last = Date.now()
+    for (let i = 0; i < uris.length; i += batchSize) {
+      const batch = await Promise.all(uris.slice(i, i + batchSize).map(uri => this.file(uri, undefined, inputs)))
       for (const [j, file] of batch.entries()) {
         check()
         if (!file) throw new Error('Could not check ' + uris[i + j])
-        if (document === file) continue
-        const next = await this.prepare(file, file.getText(), inputs)
-        check()
-        next.visitRename(plan)
+        if (document !== file) {
+          const next = await this.prepare(file, file.getText(), inputs)
+          check()
+          next.visitRename(plan)
+        }
+        // Give cancellation and file notifications a turn even in a batch of expensive graphs.
+        if (j + 1 === batch.length || Date.now() - last >= 150) {
+          progress.report((i + j + 1) + ' of ' + uris.length + (uris.length === 1 ? ' file' : ' files'))
+          await new Promise(resolve => setTimeout(resolve, 0))
+          check()
+          last = Date.now()
+        }
       }
-      await new Promise(resolve => setTimeout(resolve, 0))
-      check()
     }
     const preview = this.engine.finishRename(plan)
+    progress.report('Verifying workspace inputs')
     const changed = () => new ResponseError(LSPErrorCodes.ContentModified, 'The project changed during rename')
     const latest = await this.renameFiles(root, check)
     if (latest.length !== uris.length || latest.some((uri, i) => uri !== uris[i])) throw changed()
     const reads = [...inputs.values.values()]
-    for (let i = 0; i < reads.length; i += 12) {
-      const batch = reads.slice(i, i + 12)
+    for (let i = 0; i < reads.length; i += batchSize) {
+      const batch = reads.slice(i, i + batchSize)
       const actual = await Promise.all(batch.map(({path}) => this.read(root, path)))
       check()
       for (const [j, {source}] of batch.entries()) {

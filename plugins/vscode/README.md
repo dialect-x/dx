@@ -90,7 +90,9 @@ The result is `(export "cost" charge)`.
 List any other exports the host needs when switching to explicit exports.
 
 The server checks one trusted workspace folder, including unsaved buffers and unopened files.
-It refuses a partial rename when a caller cannot be checked, the folder changes during analysis or an edit would redirect a reference.
+For a large project, follow the file count in the editor's progress indicator.
+Cancelling the check discards the whole preview.
+The server refuses a partial rename when a caller cannot be checked, the folder changes during analysis or an edit would redirect a reference.
 Other language clients need support for versioned document edits.
 Check callers outside the folder separately.
 

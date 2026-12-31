@@ -1,6 +1,6 @@
 import {
   CodeActionKind, CompletionItemKind, ErrorCodes, LSPErrorCodes, MarkupKind, ResponseError,
-  SymbolKind, TextDocumentSyncKind, type CancellationToken, type Connection, type Diagnostic,
+  SymbolKind, TextDocumentSyncKind, WorkDoneProgressReporter, type CancellationToken, type Connection, type Diagnostic,
   type InitializeResult, type Position, type WorkspaceEdit
 } from 'vscode-languageserver'
 import {URI} from 'vscode-uri'
@@ -80,7 +80,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         hoverProvider: true, definitionProvider: true, referencesProvider: true, callHierarchyProvider: true,
         documentSymbolProvider: true, workspaceSymbolProvider: true,
         executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
-        documentFormattingProvider: true, renameProvider: {prepareProvider: true},
+        documentFormattingProvider: true, renameProvider: {prepareProvider: true, workDoneProgress: true},
         completionProvider: {triggerCharacters: ['/']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix]},
         workspace: {workspaceFolders: {supported: true, changeNotifications: true}}
       }
@@ -224,7 +224,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const name = current.functionName(at)
     return name ? range(file, end - name.length, end) : null
   }))
-  connection.onRenameRequest(({textDocument, position, newName}, token) => revision(textDocument.uri, token, async file => {
+  connection.onRenameRequest(({textDocument, position, newName}, token, progress) => revision(textDocument.uri, token, async file => {
     try {
       const at = cursor(file, position)
       const current = await project.prepare(file)
@@ -234,7 +234,11 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         return {changes: {[file.uri]: change.edits}}
       }
       if (!versionedEdits) throw new Error('Renaming a dX function requires versioned document changes')
-      const preview = await project.renameFunction(file, at, newName, token)
+      const preview = await project.renameFunction(file, at, newName, token, async large => {
+        if (!large || !WorkDoneProgressReporter.isNullInstance(progress)) return progress
+        // Some clients can display server progress but omit a work token on F2.
+        return connection.window.createWorkDoneProgress().catch(() => progress)
+      })
       const label = 'Rename ' + preview.original + ' to ' + preview.replacement +
         (preview.implicitWasmExport ? ' (including its automatic Wasm export)' : '')
       const description = preview.implicitWasmExport ?
