@@ -163,6 +163,20 @@ A test with a seed runs up to 100 trials starting at zero and reports the first 
 Each test has a ten-second limit including all its trials.
 If the suite needs host imports, run `dx test order.dx` in a terminal.
 
+### Rerun after a save
+
+Starting in 0.4.0, use **Continuous Run** in Test Explorer with the **Run dX Tests** profile.
+Keep the suite open and turn the option on for a single test, a file or all open dX tests.
+With `order.dx` open, change the price in `price.dx` to `13` and save.
+Check the failure in **Test Results**, then restore `12` and save again.
+
+The first pass starts immediately.
+Saving a dX document or changing a watched input on disk starts another pass in the selected workspace folder.
+Several saves during a run schedule one more pass with the latest buffers.
+The selection remembers the file and test name even if you have to repair a syntax error.
+Turn off **Continuous Run** to stop.
+For tests in closed files, use the [affected test commands](#run-affected-tests) or [`dx test --watch`](https://github.com/dialect-x/dx/blob/main/docs/spec/tests.md#watching-a-project).
+
 ### Run affected tests
 
 With [dialect-X 0.3.0 or later](#install), save this example as `order.test.dx` next to `price.dx` and `order.dx`.

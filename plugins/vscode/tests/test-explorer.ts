@@ -1,9 +1,11 @@
 import * as vscode from 'vscode'
-import {runTests, selected} from '../src/test-run'
+import {followTests, runTests, selected} from '../src/test-run'
 import type {WorkspaceSummary} from '../src/protocol'
 
 interface TestProfile {
   controller: vscode.TestController
+  profile: vscode.TestRunProfile
+  completed: vscode.Event<Counts>
   interruptScan(change?: () => Promise<void>, command?: string): Promise<void>
   selectTests(choose: (items: vscode.QuickPickItem[]) =>
     Promise<vscode.QuickPickItem[]> | vscode.QuickPickItem[] | undefined): Promise<Counts | undefined>
@@ -136,6 +138,53 @@ async function interrupt(when: 'before' | 'during' | 'timeout') {
   }
 }
 
+// A continuous request can outlive the items that were visible when it started.
+async function checkContinuous(controller: vscode.TestController, group: vscode.TestItem, item: vscode.TestItem,
+    profile: vscode.TestRunProfile) {
+  const uri = group.uri!
+  const other = vscode.Uri.joinPath(uri, '..', 'unrelated.test.dx')
+  const replacement = controller.createTestItem(group.id, group.label, uri)
+  const same = controller.createTestItem(item.id, item.label, uri)
+  const sibling = controller.createTestItem(other.toString(), other.path, other)
+  const duplicate = controller.createTestItem(item.id, item.label, other)
+  const skip = new vscode.TestRunRequest(undefined, [item], profile, true)
+  const only = new vscode.TestRunRequest([item], undefined, profile, true)
+  const none = new vscode.TestRunRequest([], undefined, profile, true)
+  if (selected(skip, replacement, same) || !selected(skip, sibling, duplicate) ||
+      !selected(only, replacement, same) || selected(only, sibling, duplicate) || selected(none, replacement, same)) {
+    throw new Error('A recreated selection confused tests with the same name')
+  }
+
+  const token = new vscode.CancellationTokenSource()
+  const saves = new vscode.EventEmitter<vscode.Uri>()
+  let calls = 0
+  let busy = false
+  try {
+    const operation = followTests(only, token.token, saves.event, async () => {
+      if (busy || ++calls > 2) throw new Error('Overlapping or duplicate test runs')
+      busy = true
+      if (calls === 1) {
+        saves.fire(uri)
+        saves.fire(other)
+        await Promise.resolve()
+      } else {
+        saves.fire(vscode.Uri.parse('untitled:other'))
+      }
+      busy = false
+    })
+    // Let both passes drain their microtasks before stopping the idle listener.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    token.cancel()
+    await operation
+    saves.fire(uri)
+    await followTests(only, token.token, saves.event, async () => calls++)
+    if (calls !== 2) throw new Error('The save burst or cancellation lost its boundary')
+  } finally {
+    token.dispose()
+    saves.dispose()
+  }
+}
+
 /** Exercises the extension command with a private install, an unsaved fix and a changed dependency. */
 export async function run() {
   console.log('dX editor test host', typeof process === 'undefined' ? 'web' : 'node')
@@ -146,7 +195,7 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, interruptScan, runWithChange, selectTests} =
+  const {controller, profile, completed, interruptScan, runWithChange, selectTests} =
     await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
   const expect = async (passed: number, failed: number, command = 'dx.test') => {
     const counts = await vscode.commands.executeCommand<Counts>(command)
@@ -173,6 +222,7 @@ export async function run() {
       include(new vscode.TestRunRequest([group], [price])) !== 'valid' ||
       include(new vscode.TestRunRequest([price])) !== 'price' ||
       include(new vscode.TestRunRequest([valid], [group])) !== '') throw new Error('Incorrect test selection')
+  await checkContinuous(controller, group, price, profile)
   await change(suite, '99', '10')
   const saved = await runWithChange(suite.uri)
   if (saved.passed !== 2) throw new Error('A delayed save cancelled the test run')
@@ -282,6 +332,53 @@ export async function run() {
   await expect(3, 1)
   await change(greetings, 'HELLO, world!', 'Hello, world!')
   await expect(4, 0)
+  const source = new vscode.CancellationTokenSource()
+  let watching: Promise<void> | undefined
+  const update = async (passed: number, failed: number, action: () => Promise<void>) => {
+    let listener: vscode.Disposable | undefined
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const next = new Promise<Counts>((resolve, reject) => {
+      listener = completed(resolve)
+      timeout = setTimeout(() => reject(new Error('No continuous result after a save')), 30000)
+    })
+    try {
+      await action()
+      const result = await next
+      if (result.passed !== passed || result.failed !== failed || result.skipped || result.errored) {
+        throw new Error('Unexpected continuous result ' + JSON.stringify(result))
+      }
+    } finally {
+      clearTimeout(timeout)
+      listener?.dispose()
+    }
+  }
+  const save = async (doc: vscode.TextDocument, before: string, after: string) => {
+    await change(doc, before, after)
+    if (!await doc.save()) throw new Error('Could not save ' + doc.fileName)
+  }
+  try {
+    const request = new vscode.TestRunRequest([group], [valid], profile, true)
+    await update(0, 1, async () => { watching = Promise.resolve(profile.runHandler(request, source.token)) })
+    await update(1, 0, () => save(dependency, 'i32/T 11', 'i32/T 10'))
+    await update(0, 0, () => save(suite, '(import price)', '(import price'))
+    if (controller.items.get(suite.uri.toString())) throw new Error('A broken suite left stale items')
+    await update(1, 0, () => save(suite, '(import price', '(import price)'))
+    if (controller.items.get(suite.uri.toString()) === group) throw new Error('Expected new test items after the repair')
+    await update(0, 1, () => save(dependency, 'i32/T 10', 'i32/T 11'))
+    await update(0, 1, () => save(suite, '(import price)', '(import tax :as price)'))
+    const tax = vscode.Uri.joinPath(root, 'tax.dx')
+    if (vscode.workspace.textDocuments.some(doc => doc.uri.toString() === tax.toString())) {
+      throw new Error('Expected a closed dependency')
+    }
+    await update(1, 0, async () => {
+      await vscode.workspace.fs.writeFile(tax, new TextEncoder().encode('(export/fn cost [] i32/T 10)\n'))
+    })
+  } finally {
+    source.cancel()
+    await watching
+    source.dispose()
+  }
+  console.log('dX continuous testing followed a saved dependency and kept exclusions after a repair')
   await change(suite, 'valid', 'price')
   const refresh = new vscode.CancellationTokenSource()
   try {

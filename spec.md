@@ -248,7 +248,8 @@ The reader checks source and lockfile bytes after each run and follows repairs w
 Add [`--inline`](docs/spec/tests.md#discovering-inline-tests) to include tests in ordinary dX source and marked examples alongside `*.test.dx` suites.
 The [application check](bench/tests.md#following-a-library-edit-in-outline) ran 137 tests and reported a failing dependency and its repair in about 210 ms each.
 The [0.4.0 editor preview](plugins/vscode/README.md#run-affected-tests) includes closed modules when `dx.tests.includeInline` is enabled.
-Next, follow saved changes from Test Explorer and verify the installed workflow on all three hosts.
+Use [Continuous Run](plugins/vscode/README.md#rerun-after-a-save) in Test Explorer to follow the selected open tests after each save.
+Next, check saved data imports in the terminal watcher and verify the full installed workflow on all three hosts.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

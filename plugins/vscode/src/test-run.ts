@@ -10,8 +10,39 @@ export interface TestWorker extends vscode.Disposable {
 /** Resolves file and individual selections with explicit exclusions taking precedence. */
 export function selected(request: vscode.TestRunRequest, parent: vscode.TestItem, item: vscode.TestItem) {
   const {include, exclude} = request
-  return (!include || include.includes(parent) || include.includes(item)) &&
-    !exclude?.includes(parent) && !exclude?.includes(item)
+  // A repair can recreate both objects and two suites can use the same test name.
+  const contains = (items: readonly vscode.TestItem[] | undefined, candidate: vscode.TestItem) =>
+    items?.some(previous => previous === candidate || (request.continuous && previous.id === candidate.id &&
+      !!previous.uri && previous.uri.toString() === candidate.uri?.toString()))
+  return (!include || !!contains(include, parent) || !!contains(include, item)) &&
+    !contains(exclude, parent) && !contains(exclude, item)
+}
+
+/** Runs once and coalesces saves during a run into one more pass in the same workspace. */
+export async function followTests(request: vscode.TestRunRequest, token: vscode.CancellationToken,
+    saves: vscode.Event<vscode.Uri>, run: () => Promise<unknown>) {
+  const folder = (uri: vscode.Uri) => (vscode.workspace.getWorkspaceFolder(uri)?.uri ?? uri).toString()
+  const roots = request.include && new Set(request.include.flatMap(item => item.uri ? [folder(item.uri)] : []))
+  let pending = true
+  let resume: (() => void) | undefined
+  const saved = saves(uri => {
+    if (roots && !roots.has(folder(uri))) return
+    pending = true
+    resume?.()
+  })
+  const stopped = token.onCancellationRequested(() => resume?.())
+  try {
+    while (!token.isCancellationRequested) {
+      if (!pending) await new Promise<void>(resolve => { resume = resolve })
+      resume = undefined
+      if (token.isCancellationRequested) break
+      pending = false
+      await run()
+    }
+  } finally {
+    saved.dispose()
+    stopped.dispose()
+  }
 }
 
 /** Terminates a worker on cancellation, timeout or completion, including the startup path. */

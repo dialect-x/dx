@@ -23,6 +23,10 @@ For a [Test Explorer](../../../../plugins/vscode/tests/editor.sh) setting change
 A folder setting can write `.vscode/settings.json` and deliver a second event during the next scan.
 Check that toggling the setting removes a closed test item and that a real dependency change still cancels the run.
 
+When a selection outlives editor items, check two files with the same test name and recreate one group after a syntax error.
+Include one item and exclude the other.
+Check each choice after repair because an identifier can be unique only among siblings.
+
 ## Installed editor clients
 
 When a CLI change adds an import to a shared compiler module, check the editor before pushing.

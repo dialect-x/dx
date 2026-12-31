@@ -1,7 +1,7 @@
 import * as vscode from 'vscode'
 import {LSPErrorCodes, ResponseError, type BaseLanguageClient} from 'vscode-languageclient'
 import type {AffectedTests, ReleaseInput, TestCase} from './protocol'
-import {runTests, selected, type TestWorker} from './test-run'
+import {followTests, runTests, selected, type TestWorker} from './test-run'
 
 interface Suite {
   document?: vscode.TextDocument
@@ -46,6 +46,8 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
   const suites = new Map<string, Suite>()
   const changes = new Map<string, ReturnType<typeof setTimeout>>()
   const invalidated = new vscode.EventEmitter<void>()
+  const saved = new vscode.EventEmitter<vscode.Uri>()
+  const active = new Set<vscode.CancellationTokenSource>()
   let generation = 0
   let disposed = false
 
@@ -130,11 +132,14 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
         }
       }
     }
-    const groups = selection?.suites ?? [...suites.values()].map(suite => ({
-      ...suite, tests: suite.tests.filter(t => selected(request, suite.parent, t.item))
-    })).filter(suite => suite.tests.length)
-    const run = controller.createTestRun(request)
+    const groups = selection?.suites ?? [...suites.values()]
+      .filter(suite => !request.continuous || suite.document)
+      .map(suite => ({...suite, tests: suite.tests.filter(t => selected(request, suite.parent, t.item))}))
+      .filter(suite => suite.tests.length)
     const remaining = new Set(groups.flatMap(suite => suite.tests.map(t => t.item)))
+    // Separate each pass in Test Results and use only current items after a declaration is repaired.
+    const run = controller.createTestRun(request.continuous ?
+      new vscode.TestRunRequest([...remaining], undefined, request.profile, true, true) : request)
     const result = {passed: 0, failed: 0, errored: 0, skipped: 0, firstError: undefined as string | undefined}
     const cancel = new vscode.CancellationTokenSource()
     const stop = () => cancel.cancel()
@@ -198,6 +203,8 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
         }
       }
     } catch (error) {
+      // Dismissing the compiler download ends the watch instead of prompting again on each save.
+      if (request.continuous && error instanceof vscode.CancellationError && !cancel.token.isCancellationRequested) throw error
       if (!cancel.token.isCancellationRequested && !(error instanceof vscode.CancellationError)) {
         for (const item of remaining) fail(item, error)
       }
@@ -256,6 +263,35 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
     return execute(new vscode.TestRunRequest(items), undefined, {id: plan.selection, suites: groups})
   }
 
+  async function runProfile(request: vscode.TestRunRequest, token: vscode.CancellationToken) {
+    if (token.isCancellationRequested || !vscode.workspace.isTrusted) return
+    if (!request.continuous) {
+      await execute(request, token)
+      return
+    }
+    const cancel = new vscode.CancellationTokenSource()
+    const stop = token.onCancellationRequested(() => cancel.cancel())
+    active.add(cancel)
+    try {
+      await followTests(request, cancel.token, saved.event, async () => {
+        // An incomplete declaration can remove a suite entirely until the next save.
+        await Promise.all(vscode.workspace.textDocuments.map(discover))
+        if (!cancel.token.isCancellationRequested) await execute(request, cancel.token)
+      })
+    } catch (error) {
+      if (!(error instanceof vscode.CancellationError)) throw error
+    } finally {
+      active.delete(cancel)
+      stop.dispose()
+      cancel.dispose()
+    }
+  }
+
+  function external(uri: vscode.Uri) {
+    invalidate()
+    if (!open(uri.toString())) saved.fire(uri)
+  }
+
   const scan = () => { for (const doc of vscode.workspace.textDocuments) refresh(doc) }
   controller.refreshHandler = async () => {
     invalidate()
@@ -263,20 +299,22 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
   }
   scan()
   return [
-    controller, invalidated, {dispose() {
+    controller, invalidated, saved, {dispose() {
       disposed = true
+      for (const repeat of active) repeat.cancel()
       for (const uri of changes.keys()) clear(uri)
     }},
-    controller.createRunProfile('Run dX Tests', vscode.TestRunProfileKind.Run, async (request, token) => {
-      await execute(request, token)
-    }, true),
+    controller.createRunProfile('Run dX Tests', vscode.TestRunProfileKind.Run, runProfile, true, undefined, true),
     vscode.workspace.onDidGrantWorkspaceTrust(scan),
     vscode.workspace.onDidChangeWorkspaceFolders(invalidate),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('dx.tests.includeInline')) invalidate()
     }),
-    watch.onDidCreate(invalidate), watch.onDidDelete(invalidate),
-    watch.onDidChange(uri => { if (!open(uri.toString())) invalidate() }),
+    vscode.workspace.onDidSaveTextDocument(doc => {
+      if (doc.languageId === 'dx') saved.fire(doc.uri)
+    }),
+    watch.onDidCreate(external), watch.onDidDelete(external),
+    watch.onDidChange(uri => { if (!open(uri.toString())) external(uri) }),
     vscode.workspace.onDidOpenTextDocument(doc => {
       if (doc.languageId === 'dx') invalidate()
       refresh(doc)

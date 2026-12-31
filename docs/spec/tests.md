@@ -162,6 +162,20 @@ Each suite gets a fresh Wasm instance of the same release compiler.
 The extension verifies the names and offsets in the compiled module before running the chosen tests in a separate worker.
 The [worker checks](../../plugins/vscode/tests/runtime.test.mjs) and [editor checks](../../plugins/vscode/tests/test-explorer.ts) cover cancellation and stale inputs.
 
+### Continuous tests in the editor
+
+The [continuous run profile](../../plugins/vscode/README.md#rerun-after-a-save) in a trusted folder follows tests in open documents.
+It starts on request and refreshes the current selection on a dX save or a watched input change on disk.
+It uses the same unsaved imports as a single run.
+Edits can interrupt the current pass.
+Each request runs one pass at a time and collects saves during a run for the next pass.
+Stopping the request cancels active work and releases the save listener.
+
+The [selector](../../plugins/vscode/src/test-run.ts) preserves inclusions and exclusions by file URI and item ID when a repair creates fresh items.
+Each pass reports a separate result with the current items.
+The [editor checks](../../plugins/vscode/tests/test-explorer.ts) follow a saved dependency through failure and repair, an incomplete suite, a closed dependency and a burst of saves.
+Temporary closed suites from an affected test selection expire on edits.
+
 ## Native test discovery
 
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.

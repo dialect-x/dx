@@ -127,6 +127,7 @@ grep -Fq "dX editor test host $host" "$job/output"
 grep -Fq "$marker" "$job/output"
 if [[ $entry == tests/test-explorer.ts ]]; then
   grep -Fq 'dX selected closed tests, cancelled discovery and stopped a stale preview' "$job/output"
+  grep -Fq 'dX continuous testing followed a saved dependency and kept exclusions after a repair' "$job/output"
   grep -Fxq '(export/fn enabled [] bool/T false)' "$job/workspace/impact/flag.dx"
   for file in greeting.dx greeting.test.dx main.dx; do
     cmp "$job/terminal/$file" "$job/workspace/greet/$file"

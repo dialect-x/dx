@@ -84,7 +84,32 @@
   const dialogs = replace(replace(api.window, 'showSaveDialog', showSaveDialog), 'withProgress', withProgress)
   const window = replace(dialogs, 'showQuickPick', showQuickPick)
   const workspace = replace(replace(api.workspace, 'findFiles', findFiles), 'createFileSystemWatcher', createFileSystemWatcher)
-  const editor = replace(replace(api, 'window', window), 'workspace', workspace)
+  // Observe real test runs without replacing the compiler, worker or editor results.
+  const completed = new api.EventEmitter()
+  function createTestController(...args) {
+    const controller = api.tests.createTestController(...args)
+    let previous
+    return replace(controller, 'createTestRun', (request, ...rest) => {
+      const run = controller.createTestRun(request, ...rest)
+      if (!request.continuous) return run
+      if (previous === request) throw new Error('A new pass reused the prior result group')
+      previous = request
+      const counts = {passed: 0, failed: 0, errored: 0, skipped: 0}
+      let recording = run
+      for (const key of Object.keys(counts)) {
+        recording = replace(recording, key, (...args) => {
+          counts[key]++
+          run[key](...args)
+        })
+      }
+      return replace(recording, 'end', () => {
+        run.end()
+        completed.fire(counts)
+      })
+    })
+  }
+  const tests = replace(api.tests, 'createTestController', createTestController)
+  const editor = replace(replace(replace(api, 'window', window), 'workspace', workspace), 'tests', tests)
   ;((require) => {
     // Insert the client bundle here.
   })(name => name === 'vscode' ? editor : require(name))
@@ -102,6 +127,9 @@
     await activate(context)
     const controller = context.subscriptions.find(value => value.id === 'dialect-x.dialect-x' && value.createTestRun)
     if (!controller) throw new Error('Missing dX test controller')
-    return {controller, interruptScan, runWithChange, selectTests}
+    const profile = context.subscriptions.find(value => value.supportsContinuousRun && value.runHandler)
+    if (!profile) throw new Error('Missing continuous test profile')
+    context.subscriptions.push(completed)
+    return {controller, profile, completed: completed.event, interruptScan, runWithChange, selectTests}
   }}
 }
