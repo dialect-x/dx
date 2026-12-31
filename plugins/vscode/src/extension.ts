@@ -1,11 +1,45 @@
 import * as vscode from 'vscode'
-import type {BaseLanguageClient, LanguageClientOptions} from 'vscode-languageclient'
+import {
+  LSPErrorCodes, ResponseError, WorkDoneProgress, type BaseLanguageClient, type LanguageClientOptions
+} from 'vscode-languageclient'
 import {workspaceAccess} from './client'
 import {buildCommands} from './install'
 import {testCommands} from './testing'
 import type {TestWorker} from './test-run'
+import type {WorkspaceSummary} from './protocol'
 
 type Launch = (dist: vscode.Uri, options: LanguageClientOptions) => BaseLanguageClient
+
+let request = 0
+
+function checkWorkspace(client: BaseLanguageClient, command: string) {
+  return vscode.window.withProgress({
+    location: vscode.ProgressLocation.Notification, title: 'Checking dX workspace', cancellable: true
+  }, async (progress, token) => {
+    const workDoneToken = 'dx-check-' + ++request
+    const listener = client.onProgress(WorkDoneProgress.type, workDoneToken, update => {
+      if (update.kind === 'report') progress.report({message: update.message})
+    })
+    try {
+      const result = await client.sendRequest<WorkspaceSummary>('workspace/executeCommand', {command, workDoneToken}, token)
+      const {checked, errors, skipped} = result
+      const files = checked === 1 ? 'file' : 'files'
+      const issues = errors === 1 ? 'error' : 'errors'
+      const omitted = skipped ? ', ' + skipped + ' skipped' : ''
+      vscode.window.setStatusBarMessage(`dX checked ${checked} ${files}, ${errors} ${issues}${omitted}`, 6000)
+      return result
+    } catch (error) {
+      if (token.isCancellationRequested || error instanceof vscode.CancellationError) return
+      if (error instanceof ResponseError && error.code === LSPErrorCodes.ContentModified) {
+        vscode.window.setStatusBarMessage('dX stopped checking because the workspace changed', 6000)
+        return
+      }
+      throw error
+    } finally {
+      listener.dispose()
+    }
+  })
+}
 
 /** Starts the same worker-based LSP client on desktop and in the browser. */
 export async function connect(context: vscode.ExtensionContext, launch: Launch,
@@ -16,8 +50,12 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
     load('editor.wasm'), load('kit.wasm'), load('protocol.wasm'), load('std.tar')
   ])
   const watch = vscode.workspace.createFileSystemWatcher('**/*.{dx,lock,wit,json,csv}')
-  const client = launch(dist, {
+  const client: BaseLanguageClient = launch(dist, {
     documentSelector: [{language: 'dx'}],
+    middleware: {
+      executeCommand: (command, args, next) => command === 'dx.checkWorkspace' ?
+        checkWorkspace(client, command) : next(command, args)
+    },
     synchronize: {fileEvents: watch},
     initializationOptions: {trusted: vscode.workspace.isTrusted, assets: {editor, kit, protocol, standard}}
   })

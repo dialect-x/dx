@@ -1,5 +1,11 @@
 import * as vscode from 'vscode'
 import {runTests, selected} from '../src/test-run'
+import type {WorkspaceSummary} from '../src/protocol'
+
+interface TestProfile {
+  controller: vscode.TestController
+  interruptScan(change?: () => Promise<void>): Promise<void>
+}
 
 interface Counts {
   passed: number
@@ -85,7 +91,7 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const controller = await vscode.extensions.getExtension<vscode.TestController>('dialect-x.dialect-x')!.activate()
+  const {controller, interruptScan} = await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
   const expect = async (passed: number, failed: number) => {
     const counts = await vscode.commands.executeCommand<Counts>('dx.test')
     if (counts?.passed !== passed || counts.failed !== failed || counts.errored || counts.skipped) {
@@ -115,6 +121,20 @@ export async function run() {
   const dependency = await open('price.dx')
   await change(dependency, '10', '11')
   await expect(1, 1)
+  await interruptScan()
+  await interruptScan(async () => {
+    await change(dependency, 'i32/T 11', 'bool/T true')
+    await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', dependency.uri)
+  })
+  const scan = () => vscode.commands.executeCommand<WorkspaceSummary>('dx.checkWorkspace')
+  const broken = await scan()
+  if (broken?.checked !== 10 || broken.errors !== 3 || broken.skipped) {
+    throw new Error('Unexpected workspace after interrupted scans ' + JSON.stringify(broken))
+  }
+  await change(dependency, 'bool/T true', 'i32/T 11')
+  const repaired = await scan()
+  if (repaired?.checked !== 10 || repaired.errors) throw new Error('Workspace did not recover after the edit')
+  console.log('dX cancelled a workspace check, interrupted another with an edit and verified all ten files')
   if (!suite.isDirty || !dependency.isDirty) throw new Error('Tests saved a source buffer')
   await checkGreeting(await open('greet/main.dx'))
   const greetings = await open('greet/greeting.test.dx')

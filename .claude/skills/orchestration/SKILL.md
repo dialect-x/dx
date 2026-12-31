@@ -20,7 +20,7 @@ The primary agent owns design decisions, review, integration and publication.
 | Check an invariant across updates | `gpt-6.2-sol` | `medium` | Give a small model including deletion and reinsertion. Check the claim after mixed updates and break it in a disposable copy. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
 | Audit a bounded test migration against the original | `gpt-6.2-sol` | `medium` | Replay the old and new sequences and verify reported gaps independently. |
-| Find a counterexample for a dependency or cache rule | `gpt-6.2-sol` | `medium` | Reproduce the sequence in the real tool and show which wrong result the case detects. |
+| Find an unknown failure sequence for a dependency or cache rule | `gpt-6.2-sol` | `medium` | Reproduce the sequence in the real tool and show which wrong result the case detects. |
 | Port interacting fixtures with traps and shared state | `gpt-6.2-sol` | `high` | Check every observable effect, trap and byte comparison. |
 | Independently review a sample or resolve ambiguous semantics | `gpt-6.3-astra` | `medium` | Check conclusions against source and executable evidence. |
 

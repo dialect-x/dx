@@ -11,7 +11,34 @@
   const replace = (source, name, value) => Object.defineProperties({}, {
     ...Object.getOwnPropertyDescriptors(source), [name]: {value, enumerable: true}
   })
-  const editor = replace(api, 'window', replace(api.window, 'showSaveDialog', showSaveDialog))
+  // Pause discovery in the real client so the cancellation or edit reaches a running server request.
+  let scan
+  function withProgress(options, task) {
+    if (!scan || options.title !== 'Checking dX workspace') return api.window.withProgress(options, task)
+    if (!options.cancellable) throw new Error('Workspace progress cannot be cancelled')
+    scan.started = true
+    return task({report() {}}, scan.cancel.token)
+  }
+  async function findFiles(...args) {
+    if (scan?.started && !scan.discovered) {
+      scan.discovered = true
+      if (scan.change) await scan.change()
+      else scan.cancel.cancel()
+    }
+    return api.workspace.findFiles(...args)
+  }
+  async function interruptScan(change) {
+    scan = {cancel: new api.CancellationTokenSource(), change}
+    try {
+      const result = await api.commands.executeCommand('dx.checkWorkspace')
+      if (!scan.discovered || result !== undefined) throw new Error('Workspace check did not stop during discovery')
+    } finally {
+      scan.cancel.dispose()
+      scan = undefined
+    }
+  }
+  const window = replace(replace(api.window, 'showSaveDialog', showSaveDialog), 'withProgress', withProgress)
+  const editor = replace(replace(api, 'window', window), 'workspace', replace(api.workspace, 'findFiles', findFiles))
   ;((require) => {
     // Insert the client bundle here.
   })(name => name === 'vscode' ? editor : require(name))
@@ -29,6 +56,6 @@
     await activate(context)
     const controller = context.subscriptions.find(value => value.id === 'dialect-x.dialect-x' && value.createTestRun)
     if (!controller) throw new Error('Missing dX test controller')
-    return controller
+    return {controller, interruptScan}
   }}
 }

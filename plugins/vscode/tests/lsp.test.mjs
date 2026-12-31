@@ -6,7 +6,9 @@ import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {after, test} from 'node:test'
 import {pathToFileURL} from 'node:url'
-import {createMessageConnection, StreamMessageReader, StreamMessageWriter} from 'vscode-jsonrpc/node'
+import {
+  CancellationTokenSource, createMessageConnection, ProgressType, StreamMessageReader, StreamMessageWriter
+} from 'vscode-jsonrpc/node'
 
 // Start the actual distribution unless a caller supplies an already extracted copy.
 async function extract() {
@@ -29,7 +31,8 @@ async function server(t, inputs) {
   const proc = spawn(process.execPath, [binary, '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
   const exit = once(proc, 'exit')
   const rpc = createMessageConnection(new StreamMessageReader(proc.stdout), new StreamMessageWriter(proc.stdin))
-  const request = (method, params) => rpc.sendRequest(method, params)
+  const request = (method, params, token) => token ? rpc.sendRequest(method, params, token) : rpc.sendRequest(method, params)
+  const progress = (token, accept) => rpc.onProgress(new ProgressType(), token, accept)
   const notify = (method, params) => rpc.sendNotification(method, params)
   const events = []
   rpc.onNotification('textDocument/publishDiagnostics', event => events.push(event))
@@ -69,7 +72,7 @@ async function server(t, inputs) {
     }
     assert.fail('Missing diagnostic event for ' + name + ' in ' + JSON.stringify(events))
   }
-  return {at, change, diagnostics, id, notify, open, request, uri}
+  return {at, change, diagnostics, events, id, notify, open, progress, request, uri, capabilities: response.capabilities}
 }
 
 test('stdio lists named test ranges in the current buffer without compiling or running it', async t => {
@@ -233,6 +236,183 @@ test('overlays, closes and watched file changes recheck dependent buffers', {tim
   await writeFile(new URL(uri(price)), '(export/fn cost [] bool/T false)')
   await notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri(price), type: 2}]})
   await diagnostics(main, broken)
+})
+
+test('a workspace check catches closed callers of an unsaved API and clears repaired errors', {timeout: 15000}, async t => {
+  const inputs = {
+    'lib.dx': '(library "shop")',
+    'price.dx': '(export/fn cost [] i32/T 1)',
+    'main.dx': '(import price)\n(fn total [] i32/T (price/cost))',
+    'main.test.dx': '(import price)\n(test "one" (= (price/cost) 1))',
+    'slow.test.dx': '(test "never execute" false)',
+    '_build/omit.dx': '('
+  }
+  const {open, change, request, diagnostics, capabilities} = await server(t, inputs)
+  assert.ok(capabilities.executeCommandProvider?.commands.includes('dx.checkWorkspace'))
+  const check = () => request('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  await open('price.dx')
+  assert.deepEqual(await check(), {checked: 4, errors: 0, skipped: 0})
+  await change('price.dx', 2, {text: '(export/fn cost [] bool/T false)'})
+  assert.deepEqual(await check(), {checked: 4, errors: 2, skipped: 0})
+  for (const [file, column] of [['main.dx', 19], ['main.test.dx', 15]]) {
+    const event = await diagnostics(file, e => e.diagnostics.length)
+    assert.equal(event.version, undefined)
+    assert.equal(event.diagnostics.length, 1)
+    const [error] = event.diagnostics
+    assert.deepEqual(error.range, {start: {line: 1, character: column}, end: {line: 1, character: column + 12}})
+    assert.match(error.message, /expects i32\/T, got bool\/T/)
+  }
+  await change('price.dx', 3, {text: inputs['price.dx']})
+  for (const file of ['main.dx', 'main.test.dx']) await diagnostics(file, e => !e.diagnostics.length)
+  assert.deepEqual(await check(), {checked: 4, errors: 0, skipped: 0})
+})
+
+test('stdio workspace checks end progress without publishing interrupted results', {timeout: 15000}, async t => {
+  const inputs = {'a.dx': '(fn broken [] i32/T true)'}
+  for (let i = 0; i < 72; i++) inputs['extra' + i + '.dx'] = '(fn extra [] i32/T 42)'
+  const {progress, request, events, notify, uri} = await server(t, inputs)
+  const command = 'dx.checkWorkspace'
+  for (const workDoneToken of ['cancel', 'edit']) {
+    const source = new CancellationTokenSource()
+    const updates = []
+    const watch = progress(workDoneToken, event => {
+      updates.push(event.kind)
+      if (event.kind === 'report' && updates.length === 2) {
+        if (workDoneToken === 'cancel') source.cancel()
+        else void notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri('a.dx'), type: 2}]})
+      }
+    })
+    try {
+      await assert.rejects(request('workspace/executeCommand', {command, workDoneToken}, source.token),
+        {code: workDoneToken === 'cancel' ? -32800 : -32801})
+      assert.deepEqual(updates.slice(0, 2), ['begin', 'report'])
+      assert.equal(updates.at(-1), 'end')
+      assert.deepEqual(events, [])
+    } finally {
+      watch.dispose()
+      source.dispose()
+    }
+  }
+  assert.deepEqual(await request('workspace/executeCommand', {command}), {checked: 73, errors: 1, skipped: 0})
+  assert.deepEqual(events.map(event => event.uri), [uri('a.dx')])
+})
+
+test('one workspace diagnostic replaces a live link to the same broken dependency', {timeout: 15000}, async t => {
+  const inputs = {
+    'price.dx': '(export/fn cost [] i32/T false)',
+    'main.dx': '(import price)\n(fn total [] i32/T (price/cost))',
+    'order.dx': '(import price)\n(fn show [] i32/T (price/cost))'
+  }
+  const {open, change, notify, id, request, diagnostics, uri} = await server(t, inputs)
+  const check = () => request('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  const broken = e => e.diagnostics.length === 1
+  const clean = e => !e.diagnostics.length
+  await open('main.dx')
+  const link = await diagnostics('main.dx', broken)
+  const range = {start: {line: 0, character: 25}, end: {line: 0, character: 30}}
+  assert.deepEqual(link.diagnostics[0].relatedInformation[0].location, {uri: uri('price.dx'), range})
+  assert.deepEqual(await check(), {checked: 3, errors: 1, skipped: 0})
+  assert.equal((await diagnostics('main.dx', clean)).version, 1)
+  assert.deepEqual((await diagnostics('price.dx', broken)).diagnostics[0].range, range)
+  await open('price.dx', '(export/fn cost [] i32/T 1)')
+  assert.deepEqual(await check(), {checked: 3, errors: 0, skipped: 0})
+  assert.equal((await diagnostics('price.dx', clean)).version, 1)
+  await change('price.dx', 2, {text: '(export/fn cost [] bool/T true)'})
+  await diagnostics('main.dx', e => broken(e) && e.diagnostics[0].message.startsWith('function result'))
+  await notify('textDocument/didClose', {textDocument: id('price.dx')})
+  assert.deepEqual(await check(), {checked: 3, errors: 1, skipped: 0})
+  assert.deepEqual((await diagnostics('price.dx', broken)).diagnostics[0].range, range)
+})
+
+test('an entry over the input limit leaves the other workspace diagnostics available', {timeout: 15000}, async t => {
+  const {request, diagnostics} = await server(t, {
+    'big.dx': Array.from({length: 520}, (_, i) => '(import missing' + i + ')').join('\n'),
+    'invalid.dx': '(fn total [] i32/T true)',
+    'oversize.dx': ';' + ' '.repeat(2 * 1024 * 1024),
+    'ok.dx': '(fn ok [] i32/T 42)'
+  })
+  assert.deepEqual(await request('workspace/executeCommand', {command: 'dx.checkWorkspace'}),
+    {checked: 2, errors: 3, skipped: 2})
+  const issue = async file => (await diagnostics(file, e => e.diagnostics.length)).diagnostics[0].message
+  assert.match(await issue('big.dx'), /512 input limit/)
+  assert.match(await issue('oversize.dx'), /size limit/)
+  assert.match(await issue('invalid.dx'), /got bool\/T/)
+})
+
+test('explicit checks compare disk contents when a client sends no file notifications', {timeout: 15000}, async t => {
+  const files = {
+    'price.dx': '(export/fn cost [] i32/T 1)',
+    'main.dx': '(import price)\n(fn total [] i32/T (price/cost))',
+    'main.test.dx': '(import price)\n(test "one" (= (price/cost) 1))'
+  }
+  const {request, open, diagnostics, uri} = await server(t, files)
+  const check = async errors => assert.deepEqual(await request('workspace/executeCommand',
+    {command: 'dx.checkWorkspace'}), {checked: 3, errors, skipped: 0})
+  const write = (name, value) => writeFile(new URL(uri(name)), value, {flag: name in files ? 'w' : 'wx'})
+  await open('main.dx')
+  await check(0)
+  await write('price.dx', '(export/fn cost [] bool/T true)')
+  await check(2)
+  for (const file of ['main.dx', 'main.test.dx']) {
+    const event = await diagnostics(file, e => e.diagnostics.length)
+    assert.match(event.diagnostics[0].message, /expects i32\/T, got bool\/T/)
+  }
+  await write('price.dx', files['price.dx'])
+  await check(0)
+  await diagnostics('main.test.dx', e => !e.diagnostics.length)
+  await write('lib.dx', '(library "shop")')
+  await check(0)
+  await write('dx.lock', 'stale')
+  await check(1)
+  await diagnostics('dx.lock', e => e.diagnostics.length)
+  await rm(new URL(uri('dx.lock')))
+  await check(0)
+  await diagnostics('dx.lock', e => !e.diagnostics.length)
+})
+
+test('workspace checks follow the creation, editing and removal of inputs', {timeout: 15000}, async t => {
+  const files = {
+    'lib.dx': '(library "shop")',
+    'price.dx': '(export/fn cost [] i32/T 1)',
+    'main.dx': '(import price)\n(fn total [] i32/T (price/cost))'
+  }
+  const {request, notify, uri, diagnostics} = await server(t, files)
+  const check = async (checked, errors) => assert.deepEqual(
+    await request('workspace/executeCommand', {command: 'dx.checkWorkspace'}), {checked, errors, skipped: 0})
+  const edit = async (file, type, text) => {
+    if (type === 3) await rm(new URL(uri(file)))
+    else await writeFile(new URL(uri(file)), text, {flag: type === 1 ? 'wx' : 'w'})
+    await notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri(file), type}]})
+  }
+  const issue = async (name, pattern) => {
+    const event = await diagnostics(name, e => e.diagnostics.length)
+    assert.equal(event.diagnostics.length, 1)
+    assert.match(event.diagnostics[0].message, pattern)
+    return event.diagnostics[0].range
+  }
+  const cleared = name => diagnostics(name, e => !e.diagnostics.length)
+  await check(2, 0)
+  await edit('dx.lock', 1, 'stale')
+  await check(2, 1)
+  await issue('dx.lock', /stale dx.lock/)
+  await edit('dx.lock', 3)
+  await cleared('dx.lock')
+  await check(2, 0)
+  await edit('lib.dx', 2, '; title\r\n(library "shop"')
+  await check(2, 1)
+  assert.deepEqual(await issue('lib.dx', /unclosed delimiter/),
+    {start: {line: 1, character: 0}, end: {line: 1, character: 1}})
+  await edit('lib.dx', 3)
+  await cleared('lib.dx')
+  await check(2, 0)
+  await edit('price.dx', 3)
+  await check(1, 1)
+  await issue('main.dx', /price.dx: not found/)
+  await edit('price.dx', 1, files['price.dx'])
+  await cleared('main.dx')
+  await check(2, 0)
+  await edit('lib.dx', 1, files['lib.dx'])
+  await check(2, 0)
 })
 
 test('navigation keeps the imports read by an earlier diagnostic check', {timeout: 15000}, async t => {

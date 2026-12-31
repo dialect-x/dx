@@ -92,9 +92,22 @@ export async function run() {
   check(await vscode.workspace.applyEdit(overlay), 'Expected the unsaved dependency edit to apply')
   const problems = () => vscode.languages.getDiagnostics(main.uri).filter(d => d.source === 'dX')
   await until(() => problems().some(d => d.message.includes('bool/T')), 'Missing dependent diagnostic')
+  const order = uri('order.dx')
+  const unopened = () => vscode.languages.getDiagnostics(order).filter(d => d.source === 'dX')
+  const scan = () => execute<{checked: number, errors: number, skipped: number}>('dx.checkWorkspace')
+  const broken = await scan()
+  check(broken?.checked === 6 && broken.errors === 2 && broken.skipped === 0,
+    'Incorrect check summary ' + JSON.stringify(broken))
+  await until(() => unopened().some(d => d.message.includes('bool/T')), 'Missing unopened caller diagnostic')
+  check(!vscode.workspace.textDocuments.some(doc => doc.uri.toString() === order.toString()),
+    'Workspace check opened a caller')
   const restore = new vscode.WorkspaceEdit()
   restore.replace(price.uri, price.lineAt(1).range, '(export/fn cost [] i32/T 12)')
   check(await vscode.workspace.applyEdit(restore), 'Expected corrected dependency to apply')
   await until(() => !problems().length, 'Obsolete dependent diagnostic')
+  await until(() => !unopened().length, 'Obsolete unopened caller diagnostic')
+  const repaired = await scan()
+  check(repaired?.checked === 6 && !repaired.errors, 'Expected the repaired workspace to pass')
+  console.log('dX checked six files with unsaved edits and cleared both affected callers')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

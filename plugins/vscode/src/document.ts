@@ -1,6 +1,6 @@
 import type {
   CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, DidChangeTextDocumentParams,
-  Position, Range, TextDocumentItem
+  Diagnostic, Position, PublishDiagnosticsParams, Range, TextDocumentItem
 } from 'vscode-languageserver'
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {exchange, type Ref} from './bridge'
@@ -17,6 +17,7 @@ interface Protocol {
   put(sources: Ref, file: Ref, content: Ref): void
   calls(sources: Ref, report: Ref): Ref
   hierarchy(sites: Ref, incoming: boolean): Ref
+  reports(input: Ref, removed: Ref): Ref
 }
 
 /** Carries an editor snapshot and the matching index used by the protocol adapter. */
@@ -28,6 +29,13 @@ export interface Buffer extends TextDocument {
 export interface Site {
   item: CallHierarchyItem
   range: Range
+}
+
+/** Identifies a diagnostic and the entry that reported it. */
+export interface Finding {
+  entry: string
+  uri: string
+  diagnostic: Diagnostic
 }
 
 /** Adapts language-neutral versioned documents and call groups to the compiler's checked reports. */
@@ -76,5 +84,9 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
   function outgoing(sites: Site[]): CallHierarchyOutgoingCall[] {
     return JSON.parse(answer(api.hierarchy(pack(JSON.stringify(sites)), false)))
   }
-  return {open, change, offset, calls, incoming, outgoing}
+  function reports(findings: Finding[], removed?: string[]): PublishDiagnosticsParams[] {
+    if (!findings.length || removed?.length === 0) return []
+    return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
+  }
+  return {open, change, offset, calls, incoming, outgoing, reports}
 }

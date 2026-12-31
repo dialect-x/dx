@@ -1,5 +1,5 @@
 import {
-  CodeActionKind, CompletionItemKind, DiagnosticSeverity, ErrorCodes, LSPErrorCodes, MarkupKind, ResponseError,
+  CodeActionKind, CompletionItemKind, ErrorCodes, LSPErrorCodes, MarkupKind, ResponseError,
   SymbolKind, TextDocumentSyncKind, type CancellationToken, type Connection, type Diagnostic,
   type InitializeResult, type Position
 } from 'vscode-languageserver'
@@ -9,6 +9,7 @@ import {language} from './engine'
 import {compiler} from './kit'
 import {hierarchy, location, prepareCalls, range, references, word} from './navigation'
 import {Project} from './project'
+import {problem, WorkspaceChecks} from './diagnostic'
 import type {Assets, Files, Installed, Problem, ReleaseInput, SymbolInfo} from './protocol'
 
 function kind(tag: string) {
@@ -38,22 +39,6 @@ function whole(file: Buffer) {
   return range(file, 0, file.getText().length)
 }
 
-function problem(project: Project, file: Buffer, error: Problem): Diagnostic {
-  const related = error.target && location(project, file, error.target)
-  const imported = related && related.uri !== file.uri
-  const at = imported ? 0 : error.target?.offset ?? 0
-  const token = word(file, at)
-  const result: Diagnostic = {
-    source: 'dX', severity: DiagnosticSeverity.Error, message: error.message,
-    range: range(file, token.start, Math.max(token.end, Math.min(file.getText().length, at + 1)))
-  }
-  if (imported) {
-    result.message = error.target!.path + ': ' + error.message
-    result.relatedInformation = [{location: related, message: error.message}]
-  }
-  return result
-}
-
 function modified() {
   return new ResponseError(LSPErrorCodes.ContentModified, 'The dX source changed during the request')
 }
@@ -66,6 +51,7 @@ function message(error: unknown) {
 export function serve(connection: Connection, local?: {assets: Installed, files: Files, root: URI}) {
   let project: Project
   let kit: Assets['kit']
+  const workspace = new WorkspaceChecks(connection)
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const cancel = (uri: string) => {
     clearTimeout(timers.get(uri))
@@ -88,6 +74,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         positionEncoding: 'utf-16', textDocumentSync: {openClose: true, change: TextDocumentSyncKind.Incremental},
         hoverProvider: true, definitionProvider: true, referencesProvider: true, callHierarchyProvider: true,
         documentSymbolProvider: true, workspaceSymbolProvider: true,
+        executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
         documentFormattingProvider: true, renameProvider: {prepareProvider: true},
         completionProvider: {triggerCharacters: ['/']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix]},
         workspace: {workspaceFolders: {supported: true, changeNotifications: true}}
@@ -99,6 +86,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     connection.sendDiagnostics({uri: file.uri, version: file.version, diagnostics})
 
   function schedule(files: Buffer[]) {
+    workspace.invalidate(project)
     for (const file of files) {
       const {uri} = file
       cancel(uri)
@@ -106,13 +94,14 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       const revision = project.version(uri)
       timers.set(uri, setTimeout(async () => {
         timers.delete(uri)
+        if (workspace.covers(uri, revision)) return
         let error: Problem | undefined
         try {
           error = (await project.prepare(file)).problem()
         } catch (reason) {
           error = {message: message(reason)}
         }
-        if (project.open.get(uri) === file && project.version(uri) === revision) {
+        if (project.open.get(uri) === file && project.version(uri) === revision && !workspace.covers(uri, revision)) {
           await publish(file, error ? [problem(project, file, error)] : [])
         }
       }, 160))
@@ -169,6 +158,15 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     return word(file, project.engine.documents.offset(file, position)).start
   }
 
+  connection.onExecuteCommand(async ({command}, token, progress) => {
+    if (command !== 'dx.checkWorkspace') throw new ResponseError(ErrorCodes.InvalidParams, 'Unknown dX command')
+    progress.begin('Checking dX workspace', undefined, undefined, true)
+    try {
+      return await workspace.run(project, token, progress)
+    } finally {
+      progress.done()
+    }
+  })
   connection.onWorkspaceSymbol(async ({query}, token) => {
     const symbols = []
     for await (const symbol of project.symbols(query, token)) {

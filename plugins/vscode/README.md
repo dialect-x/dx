@@ -19,8 +19,12 @@ Use `code-insiders` in place of `code` for VS Code Insiders.
 code --install-extension dialect-x.dialect-x
 ```
 
-To try a preview, sign in to GitHub and download `dx.vsix` from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml) or [build it locally](#build-from-source).
+For an offline installation, download the [released VSIX](https://github.com/dialect-x/dx/releases/latest/download/dx.vsix) and its [checksum](https://github.com/dialect-x/dx/releases/latest/download/dx.vsix.sha256).
+Run `shasum -a 256 -c dx.vsix.sha256` in the download directory before installing the file.
 Run **Extensions: Install from VSIX…** and choose the downloaded file.
+
+To try a preview, sign in to GitHub and download `dx.vsix` from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml) or [build it locally](#build-from-source).
+Install it with `code --install-extension ./dx.vsix`.
 
 Open a trusted workspace folder to resolve imports, including unsaved dX files and library projects with `lib.dx` and `dx.lock`.
 In Restricted Mode you can edit a single buffer and use the bundled standard library.
@@ -73,6 +77,32 @@ Each file read from disk is limited to 2 MiB.
 The server reuses checked references and call sites across edits to unrelated files.
 Changing an import, adding a missing manifest or closing an unsaved dependency refreshes the affected callers.
 
+## Check a project before saving
+
+**dX: Check Workspace** is available starting with extension 0.2.0.
+If you have 0.1.4, use a [preview](#install) to try it.
+
+1. Keep `order.dx` from the [navigation example](#navigate-code) closed.
+   In `price.dx`, replace the declaration with `(export/fn cost [] bool/T true)` and leave it unsaved.
+2. Run **dX: Check Workspace** from the Command Palette in a trusted folder.
+   In **Problems**, open the error in `order.dx` to see the first `(p/cost)` that now returns a Boolean where `+` expects an integer.
+3. Undo the edit in `price.dx` and check again.
+   The error disappears without saving either file.
+
+To check the same edit in a terminal, run this in the example directory.
+The compiler reads the proposed import from standard input and reports the error at line 4, column 6 of `order.dx`.
+
+```sh
+printf '%s\n' '(export/fn cost [] bool/T true)' | dx check --stdin-import price.dx order.dx
+```
+
+The command checks open and unopened `.dx` files, including test suites, without running the code.
+It reads `lib.dx` and `dx.lock` as project inputs and follows the [workspace search limits](#navigate-code).
+The first error per entry appears at its source, so callers that share a broken import produce one report for that error.
+The summary counts unreadable or oversized entries as skipped and includes an error for each in **Problems**.
+Cancel a long check from the notification.
+An edit during the scan also stops it before it can publish partial results.
+
 ## Run tests
 
 In a trusted folder, open `order.dx` from the navigation example and add a test.
@@ -116,7 +146,9 @@ The Copilot skill explains how to use that CLI.
 
 ## Use another LSP client
 
-Download `dx-lsp.tar.gz` from the same [build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml).
+Download the [released language server](https://github.com/dialect-x/dx/releases/latest/download/dx-lsp.tar.gz) and its [checksum](https://github.com/dialect-x/dx/releases/latest/download/dx-lsp.tar.gz.sha256).
+Verify the download with `shasum -a 256 -c dx-lsp.tar.gz.sha256`.
+For preview features, use `dx-lsp.tar.gz` from the corresponding [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml).
 Extract it into a fresh directory and configure your client's language ID as `dx` and file pattern as `*.dx`.
 Use Node.js 26 to start the server and substitute the absolute path in your client settings.
 
@@ -131,6 +163,11 @@ Keep those files in the same language-server session as the project to find thei
 Supply a workspace folder or root URI for project navigation.
 The server uses UTF-16 positions and supports full and incremental document changes.
 Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
+
+If the server advertises `dx.checkWorkspace`, send `workspace/executeCommand` with `{"command":"dx.checkWorkspace"}` and an optional `workDoneToken`.
+The server checks saved inputs again even if a file notification was missed.
+It sends `textDocument/publishDiagnostics` for affected files and returns a summary such as `{"checked":2,"errors":1,"skipped":0}`.
+
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.
 The server returns an empty list for malformed test declarations and rejects requests for stale versions.
@@ -155,6 +192,12 @@ Open `order.dx` from the example and move the cursor to `p/cost`.
 Use `:lua vim.lsp.buf.definition()` to jump to the declaration.
 Use `:lua vim.lsp.buf.references()` to find both calls and the declaration.
 Use `:lua vim.lsp.buf.incoming_calls()` to see the two call sites in `total`.
+With a server that supports [workspace checks](#check-a-project-before-saving), run the following from a dX buffer.
+Use `:lua vim.diagnostic.setqflist()` to list errors across files.
+
+```vim
+:lua vim.lsp.get_clients({ name = "dx", bufnr = 0 })[1]:exec_cmd({ title = "Check workspace", command = "dx.checkWorkspace" })
+```
 
 ## Build from source
 

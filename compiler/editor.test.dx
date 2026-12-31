@@ -37,6 +37,40 @@
         ((Ok "{\"spans\":[[16,17],[36,37],[38,39]],\"replacement\":\"item\"}") true)
         (_ false)))))
 
+(test "editor diagnostics locate complete forms in the verified import and preserve ambiguous messages"
+  (let/* [
+    (revision (loose (editor/session) "(import price)\n(fn total [] i32/T (price/cost))"))
+    (report (lambda [(message text/T)] (editor/problem revision (variant _ Err message))))
+    (expected (text/format "{\"message\":\"function result expects i32/T, got bool/T\","
+      "\"target\":{\"path\":\"price.dx\",\"range\":{\"start\":{\"line\":1,\"character\":25},"
+      "\"end\":{\"line\":1,\"character\":30}}}}"))]
+    (do
+      (editor/supply revision "price.dx" true "; 😀\r\n(export/fn cost [] i32/T false)")
+      (and
+        (text/= (editor/problem revision (editor/prepare revision)) expected)
+        (text/= (report "unknown.dx:1:1: example") "{\"message\":\"unknown.dx:1:1: example\"}")
+        (text/= (report "price.dx:1:90: example") "{\"message\":\"price.dx:1:90: example\"}")
+        (text/= (report "failed: price.dx:2:1: other") "{\"message\":\"failed: price.dx:2:1: other\"}")))))
+
+(test "editor diagnostics keep manifest coordinates and a shared lock failure on their original paths"
+  (let/* [
+    (revision (editor/begin (editor/session) "shop/menu.dx" "(fn total [] i32/T 1)"))
+    (_ (editor/supply revision "shop/lib.dx" true "; title\r\n(library \"store\""))
+    (_ (editor/supply revision "shop/dx.lock" true "invalid"))
+    (broken (editor/problem revision (editor/prepare revision)))]
+    (and
+      (text/= broken (text/format "{\"message\":\"unclosed delimiter, expected )\","
+        "\"target\":{\"path\":\"shop/lib.dx\",\"range\":{\"start\":{\"line\":1,\"character\":0},"
+        "\"end\":{\"line\":1,\"character\":1}}}}"))
+      (text/contains (editor/problem revision (variant _ Err "shop/dx.lock: stale lock")) "\"path\":\"shop/dx.lock\""))))
+
+(test "editor diagnostics convert scalar columns and multiline forms to half-open UTF-16 ranges"
+  (let/* [
+    (revision (loose (editor/session) "\"😀\" (f\r\n  2)"))
+    (problem (editor/problem revision (variant _ Err "main.dx:1:5: bad: value")))]
+    (text/= problem (text/format "{\"message\":\"bad: value\",\"target\":{\"path\":\"main.dx\","
+      "\"range\":{\"start\":{\"line\":0,\"character\":5},\"end\":{\"line\":1,\"character\":4}}}}"))))
+
 (test "an unsaved library revision resolves only requested files and offers public members of each alias"
   (let/* [
     (revision (editor/begin (editor/session) "shop/src/menu.dx"

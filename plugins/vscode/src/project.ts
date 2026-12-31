@@ -1,11 +1,31 @@
 import {URI, Utils} from 'vscode-uri'
 import {LSPErrorCodes, ResponseError, type CancellationToken, type Range, type TextDocumentItem} from 'vscode-languageserver'
 import type {Buffer} from './document'
-import type {Language, Prepared} from './engine'
-import type {Edge, Files, Hit, Source} from './protocol'
+import {InputLimitError, type Language, type Prepared} from './engine'
+import type {Edge, Files, Hit, Problem, Source} from './protocol'
 import {projectPath} from './bridge'
 
 const maxSource = 2 * 1024 * 1024
+const budget = 8 * 1024 * 1024
+
+// A project with many callers can read the same dependency thousands of times in one request.
+class Inputs {
+  readonly stamp = Symbol()
+  readonly values = new Map<string, {path: string, source: Source}>()
+  private remaining = budget
+
+  async read(uri: string, path: string, load: () => Promise<Source>) {
+    const prior = this.values.get(uri)
+    if (prior) return prior.source
+    const source = await load()
+    const units = uri.length + path.length + 64 + ('content' in source ? source.content.length : source.error.length)
+    if (units <= this.remaining) {
+      this.remaining -= units
+      this.values.set(uri, {path, source})
+    }
+    return source
+  }
+}
 
 interface Outline {
   items: {kind: string, name: string, range: Range}[]
@@ -15,6 +35,8 @@ interface Outline {
 interface Checked {
   calls?: Edge[]
   occurrences?: {name: string, definition: string, hits: Hit[]}
+  problem?: Problem | null
+  checked?: symbol
 }
 
 interface Indexed extends Checked {
@@ -42,6 +64,7 @@ export class Project {
   private readonly versions = new Map<string, number>()
   private readonly index = new Map<string, Indexed>()
   private indexUnits = 0
+  private checkedInputs?: Inputs
   private readonly outlines = new Map<string, Outline>()
   private outlineUnits = 0
   private readonly modules = new Map<string, string>()
@@ -62,6 +85,7 @@ export class Project {
     const affected: Buffer[] = []
     this.revision++
     if (changed) {
+      this.checkedInputs?.values.delete(changed)
       for (const [uri, entry] of this.index) {
         if (uri !== changed && !entry.dependencies.has(changed)) continue
         this.indexUnits -= entry.units
@@ -73,6 +97,7 @@ export class Project {
     } else {
       this.index.clear()
       this.indexUnits = 0
+      this.checkedInputs = undefined
       this.outlineUnits = 0
       this.outlines.clear()
     }
@@ -118,13 +143,14 @@ export class Project {
     return root ? Utils.joinPath(root, projectPath(path)).toString() : document.uri
   }
 
-  private async read(root: URI | undefined, file: string, dependencies?: Set<string>): Promise<Source> {
+  private async read(root: URI | undefined, file: string, dependencies?: Set<string>, inputs?: Inputs): Promise<Source> {
     if (!root) return {error: 'open a trusted workspace folder to resolve project imports'}
     const path = projectPath(file)
     const uri = Utils.joinPath(root, path).toString()
     dependencies?.add(uri)
     const overlay = this.open.get(uri)
-    const source = overlay ? {content: overlay.getText()} : await this.files.read(root.toString(), path)
+    const load = () => this.files.read(root.toString(), path)
+    const source = overlay ? {content: overlay.getText()} : inputs ? await inputs.read(uri, path, load) : await load()
     if ('content' in source && source.content.length > maxSource) return {error: 'source exceeds the editor size limit'}
     return source
   }
@@ -136,21 +162,21 @@ export class Project {
   }
 
   /** Loads an unopened caller or a target while respecting the current folder grant. */
-  async file(uri: string, containing?: string) {
+  async file(uri: string, containing?: string, inputs?: Inputs) {
     const open = this.open.get(uri)
     if (open) return open
     const name = URI.parse(uri)
     const root = this.root(uri)
     const module = this.standardPath(uri)
     const source = module ? {content: this.engine.standard.get(module)} :
-      await this.read(root, entry(name, root))
+      await this.read(root, entry(name, root), undefined, inputs)
     if ('content' in source && source.content !== undefined && (!containing || source.content.includes(containing))) {
       return this.buffer({uri, text: source.content, languageId: 'dx', version: 0})
     }
   }
 
   /** Resolves the graph lazily and shares a bounded number of prepared open buffers. */
-  prepare(document: Buffer, source?: string) {
+  prepare(document: Buffer, source?: string, inputs?: Inputs) {
     const uri = document.uri
     const live = this.open.get(uri) === document
     const reuse = source === undefined && live
@@ -164,7 +190,7 @@ export class Project {
       uri, entry: entry(URI.parse(uri), root), stamp: this.version(uri), source: source ?? document.getText()
     }
     // A navigation request may reuse a graph first loaded for diagnostics.
-    const pending = this.engine.prepare(input, path => this.read(root, path, dependencies))
+    const pending = this.engine.prepare(input, path => this.read(root, path, dependencies, inputs))
       .then(compiler => ({...compiler, dependencies}))
     if (reuse) {
       this.prepared.set(uri, pending)
@@ -192,16 +218,18 @@ export class Project {
     // Keep one reference query and one edge list per source, without retaining compiler graphs.
     const source = file.getText()
     const prior = this.saved(file)
-    const {calls, occurrences} = {...prior, ...update}
+    const {calls, occurrences, problem, checked} = {...prior, ...update}
     const dependencies = new Set(prior?.dependencies)
     for (const uri of inputs) dependencies.add(uri)
     let units = source.length + file.uri.length + 128 +
       (calls?.reduce((n, e) => n + e.path.length + 64, 0) ?? 0) +
-      (occurrences ? occurrences.name.length + occurrences.definition.length + 32 * occurrences.hits.length : 0)
+      (occurrences ? occurrences.name.length + occurrences.definition.length + 32 * occurrences.hits.length : 0) +
+      (problem ? problem.message.length + (problem.target?.path.length ?? 0) + 64 : 0)
     for (const uri of dependencies) units += uri.length + 32
     const next = this.indexUnits - (this.index.get(file.uri)?.units ?? 0) + units
-    if (next <= 4 * 1024 * 1024) {
-      this.index.set(file.uri, {source, units, calls, occurrences, dependencies})
+    // Allow one full compiler project under the same source budget as the editor.
+    if (next <= budget) {
+      this.index.set(file.uri, {source, units, calls, occurrences, problem, checked, dependencies})
       this.indexUnits = next
     }
   }
@@ -230,6 +258,51 @@ export class Project {
     return calls
   }
 
+  /** Retains both checked errors and unreadable entries until their inputs change. */
+  hasCheck(uri: string) {
+    const source = this.checkedInputs?.values.get(uri)?.source
+    return this.index.get(uri)?.problem !== undefined || (source !== undefined && 'error' in source)
+  }
+
+  // Clients can miss a file notification and some stdio clients never send one.
+  private async unchanged(file: Buffer, prior: Indexed, inputs: Inputs, check: () => void) {
+    const before = this.checkedInputs
+    if (!before || before.stamp !== prior.checked) return false
+    const root = this.root(file.uri)
+    for (const uri of prior.dependencies) {
+      if (this.open.has(uri)) continue
+      const saved = before.values.get(uri)
+      if (!saved) return false
+      const source = await this.read(root, saved.path, undefined, inputs)
+      check()
+      if ('content' in source ? !('content' in saved.source) || saved.source.content !== source.content :
+          !('error' in saved.source) || saved.source.error !== source.error) return false
+    }
+    return true
+  }
+
+  private async diagnose(file: Buffer, check: () => void, inputs: Inputs) {
+    check()
+    const prior = this.saved(file)
+    if (prior?.problem !== undefined && await this.unchanged(file, prior, inputs, check)) {
+      check()
+      prior.checked = inputs.stamp
+      return prior.problem
+    }
+    check()
+    const current = this.index.get(file.uri)
+    if (current) {
+      this.index.delete(file.uri)
+      this.indexUnits -= current.units
+    }
+    this.prepared.delete(file.uri)
+    const compiler = await this.prepare(file, undefined, inputs)
+    check()
+    const problem = compiler.problem() ?? null
+    this.remember(file, compiler.dependencies, {problem, checked: inputs.stamp})
+    return problem
+  }
+
   private async *batches(uris: Set<string>, roots: URI[], check: () => void) {
     for (const folder of roots) {
       check()
@@ -245,6 +318,41 @@ export class Project {
       yield inputs.slice(i, i + 12)
     }
     check()
+  }
+
+  /** Checks source entries and unsaved overlays without retaining closed compiler graphs or running tests. */
+  async *checks(check: () => void) {
+    if (!this.trusted) throw new Error('Trust this workspace before checking project files')
+    if (!this.roots.size) throw new Error('Open a workspace folder to check dX files')
+    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
+    const inputs = new Inputs()
+    for await (const paths of this.batches(uris, [...this.roots.values()], check)) {
+      // The compiler loads manifests while resolving each entry.
+      const sources = paths.filter(uri => uri.endsWith('.dx') && !uri.endsWith('/lib.dx'))
+      const batch = await Promise.all(sources.map(uri => this.file(uri, undefined, inputs)))
+      for (const [i, file] of batch.entries()) {
+        check()
+        const uri = sources[i]
+        if (!file) {
+          const source = inputs.values.get(uri)?.source
+          const why = source && 'error' in source ? ' (' + source.error + ')' : ''
+          yield {uri, skipped: 'Could not read this file for the dX workspace check' + why}
+          continue
+        }
+        try {
+          const error = await this.diagnose(file, check, inputs)
+          yield {uri, file, error}
+        } catch (reason) {
+          check()
+          if (!(reason instanceof InputLimitError)) throw reason
+          yield {uri, skipped: reason.message}
+        }
+      }
+      // Cached results and open overlays may otherwise starve cancellation messages.
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    check()
+    this.checkedInputs = inputs
   }
 
   private async outline(uri: string, check: () => void) {

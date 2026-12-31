@@ -13,7 +13,7 @@ interface Editor {
   'may-reference'(content: Ref, name: Ref, qualified: boolean): number
   occurrences(input: Ref, name: Ref, definition: Ref): Ref
   calls(input: Ref): Ref
-  check(input: Ref): Ref
+  problem(revision: Ref, input: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
   'test-list'(content: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
@@ -27,6 +27,9 @@ interface Editor {
 }
 
 type Read = (file: string) => Promise<Source>
+
+/** Identifies an individual entry that the editor cannot prepare within its resource limits. */
+export class InputLimitError extends Error {}
 
 /** Hosts the dX compiler and LSP document adapter in the same isolated worker. */
 export function language(assets: Assets | Installed) {
@@ -59,7 +62,7 @@ export function language(assets: Assets | Installed) {
         const path = text(api.pending(revision, i))
         if (!path) break
         paths.add(path)
-        if (paths.size + inputs > 512) throw new Error('The dX project exceeds the 512 input limit')
+        if (paths.size + inputs > 512) throw new InputLimitError('The dX project exceeds the 512 input limit')
       }
       if (!paths.size) break
       inputs += paths.size
@@ -71,7 +74,7 @@ export function language(assets: Assets | Installed) {
           const reply = replies[j]
           if ('content' in reply) {
             remaining -= reply.content.length
-            if (remaining < 0) throw new Error('The dX project exceeds the source size limit')
+            if (remaining < 0) throw new InputLimitError('The dX project exceeds the source size limit')
             files.set(projectPath(path), reply.content)
             api.supply(revision, pack(path), true, pack(reply.content))
           } else {
@@ -97,11 +100,8 @@ export function language(assets: Assets | Installed) {
     }
 
     function problem(): Problem | undefined {
-      const message = text(api.diagnostic(api.check(prepared)))
-      if (!message) return
-      const match = message.match(/^(.+?:\d+:\d+): ([\s\S]*)$/)
-      const target = match && locate(match[1])?.target
-      return target ? {message: match![2], target} : {message}
+      const report = text(api.problem(revision, prepared))
+      return report ? JSON.parse(report) : undefined
     }
 
     function details(at: number): Details {

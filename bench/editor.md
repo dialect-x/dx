@@ -51,6 +51,27 @@ All 60 replies contained the same 38 paths and UTF-16 ranges as the independent 
 The [worker tests](../plugins/vscode/tests/runtime.test.mjs) also count dependency reads and change a module two imports away.
 The [stdio tests](../plugins/vscode/tests/lsp.test.mjs) check that a caller disappears when a change breaks type checking and returns at the correct range after repair.
 
+## Checking a workspace
+
+Start the [standalone server](../plugins/vscode/README.md#use-another-lsp-client) with the [v0.39.0 compiler directory](https://github.com/dialect-x/dx/tree/v0.39.0/compiler) as its workspace.
+Send `workspace/executeCommand` with `{"command":"dx.checkWorkspace"}` twice.
+Open a new `other-not-saved.dx` with `(fn probe [] i32/T 1)`, replace `1` with `false` and close it without saving.
+Repeat the check after each notification.
+
+These are medians from three fresh server processes on Linux amd64 with Node.js 26.
+Each time covers the request through the final reply, including discovery and validation of closed inputs.
+
+| Measurement | First | Repeat | Open | Edit | Close |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Elapsed milliseconds | 9,682 | 55 | 50 | 52 | 48 |
+| Entries checked | 146 | 146 | 147 | 147 | 146 |
+| Errors | 0 | 0 | 0 | 1 | 0 |
+
+No files were skipped.
+The single error belonged to the unsaved buffer.
+The [worker test](../plugins/vscode/tests/runtime.test.mjs) counts compiler requests independently of disk reads.
+It verifies that a repeated check prepares no entries and changing a dependency prepares just that file, its caller and the caller's test.
+
 ## Editor check latency
 
 Run `bench/check-session.sh --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.

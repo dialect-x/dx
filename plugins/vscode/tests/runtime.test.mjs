@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {Worker} from 'node:worker_threads'
 import {build} from 'esbuild'
-import {createMessageConnection, PortMessageReader, PortMessageWriter} from 'vscode-jsonrpc/node'
+import {CancellationTokenSource, createMessageConnection, PortMessageReader, PortMessageWriter} from 'vscode-jsonrpc/node'
 import {URI, Utils} from 'vscode-uri'
 
 async function archive(t) {
@@ -31,6 +32,12 @@ async function archive(t) {
     assets: [{name: 'dx-tools.tar.gz', digest, id: 91, size: bytes.length}]}}
 }
 
+async function bundledAssets() {
+  const load = file => readFile('dist/' + file)
+  return {editor: await load('editor.wasm'), kit: await load('kit.wasm'),
+    protocol: await load('protocol.wasm'), standard: await load('std.tar')}
+}
+
 async function client(t, options = {}) {
   const worker = new Worker(new URL('../dist/server.js', import.meta.url))
   const rpc = createMessageConnection(new PortMessageReader(worker), new PortMessageWriter(worker))
@@ -39,9 +46,7 @@ async function client(t, options = {}) {
     await worker.terminate()
   })
   rpc.listen()
-  const load = file => readFile('dist/' + file)
-  const assets = {editor: await load('editor.wasm'), kit: await load('kit.wasm'),
-    protocol: await load('protocol.wasm'), standard: await load('std.tar')}
+  const assets = await bundledAssets()
   rpc.onRequest('dx/read', options.read ?? (({path}) => path === 'number.dx' ?
     {content: '(export/fn count [] i32/T 42)'} : {error: 'not found'}))
   await rpc.sendRequest('initialize', {processId: null, rootUri: 'file:///project', capabilities: {},
@@ -332,6 +337,140 @@ test('repeated calls and references reuse checked results until an indirect inpu
   assert.equal(reads, 8)
 })
 
+test('a repeat workspace check prepares only callers of changed inputs', {timeout: 8000}, async () => {
+  // Count compiler requests independently of reads that revalidate closed files on disk.
+  const result = await build({
+    stdin: {contents: "export {Project} from './src/project'; export {language} from './src/engine'", resolveDir: process.cwd()},
+    platform: 'node', format: 'cjs', bundle: true, write: false, target: 'es2022'
+  })
+  const bundle = {}
+  new Function('module', 'require', result.outputFiles[0].text)(bundle, createRequire(import.meta.url))
+  const {Project, language} = bundle.exports
+  const engine = language(await bundledAssets())
+  const prepared = []
+  const prepare = engine.prepare
+  engine.prepare = (input, read) => {
+    prepared.push(input.entry)
+    return prepare(input, read)
+  }
+  const files = new Map([
+    ['price.dx', '(export/fn cost [] i32/T 1)'],
+    ['order.dx', '(import price)\n(export/fn total [] i32/T (price/cost))'],
+    ['order.test.dx', '(import order)\n(test "one" (= (order/total) 1))'],
+    ['other.dx', '(fn other [] i32/T 2)']
+  ])
+  const folder = URI.parse('file:///project')
+  const uri = name => Utils.joinPath(folder, name).toString()
+  const project = new Project(engine, {
+    list: async () => [...files.keys()],
+    read: async (_, path) => files.has(path) ? {content: files.get(path)} : {error: 'not found'}
+  }, true)
+  project.roots.set(folder.toString(), folder)
+  async function check(expected, errors = 0) {
+    const entries = await Array.fromAsync(project.checks(() => {}))
+    assert.equal(entries.length, 4)
+    assert.equal(entries.filter(e => e.error).length, errors)
+    assert.deepEqual(prepared.splice(0).sort(), [...expected].sort())
+  }
+  const callers = ['order.dx', 'order.test.dx', 'price.dx']
+  await check(files.keys())
+  await check([])
+  files.set('price.dx', '(export/fn cost [] bool/T true)')
+  await check(callers, 2)
+  await check([], 2)
+  const price = uri('price.dx')
+  project.open.set(price, project.buffer({uri: price, languageId: 'dx', version: 1, text: '(export/fn cost [] i32/T 1)'}))
+  project.invalidate(price)
+  await check(callers)
+  project.invalidate(uri('other.dx'))
+  await check(['other.dx'])
+  project.close(price)
+  await check(callers, 2)
+})
+
+test('a workspace check reports shared errors once and identifies unreadable sources', {timeout: 8000}, async t => {
+  const files = new Map([
+    ['price.dx', '(export/fn cost [] i32/T false)'],
+    ['cart.dx', '(import price)\n(fn total [] i32/T (price/cost))'],
+    ['order.dx', '(import price)\n(fn show [] i32/T (price/cost))'],
+    ['blocked.dx', undefined]
+  ])
+  const reads = []
+  const rpc = await client(t, {read({path}) {
+    reads.push(path)
+    return files.get(path) ? {content: files.get(path)} : {error: 'cannot read source'}
+  }})
+  rpc.onRequest('dx/list', () => [...files.keys()])
+  const events = new Map()
+  rpc.onNotification('textDocument/publishDiagnostics', ({uri, diagnostics}) => events.set(uri, diagnostics))
+  const check = () => rpc.sendRequest('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  const price = 'file:///project/price.dx'
+  const blocked = 'file:///project/blocked.dx'
+  const expected = {checked: 3, errors: 2, skipped: 1}
+  assert.deepEqual(await check(), expected)
+  assert.equal(reads.filter(path => path === 'lib.dx').length, 1)
+  assert.equal(reads.filter(path => path === 'price.dx').length, 1)
+  assert.deepEqual([...events.keys()].sort(), [blocked, price])
+  assert.equal(events.get(price).length, 1)
+  assert.match(events.get(price)[0].message, /bool\/T/)
+  assert.match(events.get(blocked)[0].message, /Could not read/)
+  reads.length = 0
+  assert.deepEqual(await check(), expected)
+  assert.equal(reads.filter(path => path === 'lib.dx').length, 1)
+  const changed = (uri, type) => rpc.sendNotification('workspace/didChangeWatchedFiles', {changes: [{uri, type}]})
+  await changed('file:///project/cart.dx', 2)
+  await rpc.sendRequest('workspace/symbol', {query: 'total'})
+  assert.match(events.get(blocked)[0]?.message ?? '', /Could not read/)
+  assert.equal(events.get(price).length, 1)
+  files.set('blocked.dx', '(fn answer [] i32/T 42)')
+  await changed(blocked, 2)
+  await rpc.sendRequest('workspace/symbol', {query: 'answer'})
+  assert.deepEqual(events.get(blocked), [])
+  assert.deepEqual(await check(), {checked: 4, errors: 1, skipped: 0})
+  assert.deepEqual(events.get(blocked), [])
+  files.set('price.dx', '(export/fn cost [] i32/T 3)')
+  await changed(price, 2)
+  assert.deepEqual(await check(), {checked: 4, errors: 0, skipped: 0})
+  assert.deepEqual(events.get(price), [])
+  assert.ok(reads.includes('lib.dx'))
+})
+
+for (const cancel of [true, false]) {
+  test('workspace checks publish no partial results after ' + (cancel ? 'cancellation' : 'an edit'),
+    {timeout: 8000}, async t => {
+      const blocked = Promise.withResolvers()
+      const resume = Promise.withResolvers()
+      const rpc = await client(t, {read({path}) {
+        if (path === 'broken.dx') return {content: '(fn broken [] i32/T false)'}
+        if (path === 'main.dx') return {content: '(import wait)\n(fn total [] i32/T (wait/value))'}
+        if (path === 'wait.dx') {
+          blocked.resolve()
+          return resume.promise
+        }
+        return {error: 'not found'}
+      }})
+      rpc.onRequest('dx/list', () => ['broken.dx', 'main.dx'])
+      const events = []
+      rpc.onNotification('textDocument/publishDiagnostics', event => events.push(event))
+      const source = new CancellationTokenSource()
+      t.after(() => source.dispose())
+      const pending = rpc.sendRequest('workspace/executeCommand', {command: 'dx.checkWorkspace'}, source.token)
+      await blocked.promise
+      if (cancel) source.cancel()
+      else await rpc.sendNotification('workspace/didChangeWatchedFiles', {
+        changes: [{uri: 'file:///project/broken.dx', type: 2}]
+      })
+      // A later request confirms the server has processed the notification before the read completes.
+      await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'missing'}), {code: -32602})
+      resume.resolve({content: '(export/fn value [] i32/T 1)'})
+      await assert.rejects(pending, {code: cancel ? -32800 : -32801})
+      assert.deepEqual(events, [])
+      assert.deepEqual(await rpc.sendRequest('workspace/executeCommand', {command: 'dx.checkWorkspace'}),
+        {checked: 2, errors: 1, skipped: 0})
+      assert.equal(events.length, 1)
+    })
+}
+
 test('a workspace symbol index refreshes just the changed declaration source', {timeout: 8000}, async t => {
   const files = {'a.dx': '(fn left [] i32/T 0)', 'b.dx': '(fn right [] i32/T 0)'}
   const reads = []
@@ -377,6 +516,8 @@ test('editing a closed caller during discovery reports a modified workspace', {t
 test('a restricted workspace uses only the active buffer and bundled sources', {timeout: 8000}, async t => {
   let reads = 0
   const rpc = await client(t, {trusted: false, read() { reads++; return {error: 'not found'} }})
+  rpc.onRequest('dx/list', () => { reads++; return [] })
+  await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'dx.checkWorkspace'}), /Trust this workspace/)
   const price = 'file:///project/price.dx'
   const main = 'file:///project/main.dx'
   const open = (uri, text) => rpc.sendNotification('textDocument/didOpen',

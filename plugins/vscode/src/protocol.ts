@@ -1,3 +1,5 @@
+import type {Range} from 'vscode-languageserver'
+
 /** Carries one immutable editor buffer and its workspace revision. */
 export interface BufferInput {
   uri: string
@@ -50,7 +52,14 @@ export interface TestCase {
 /** Links a compiler error to the input that caused it. */
 export interface Problem {
   message: string
-  target?: Target
+  target?: {path: string, range: Range}
+}
+
+/** Counts checked entries, distinct diagnostics and skipped entries in a completed scan. */
+export interface WorkspaceSummary {
+  checked: number
+  errors: number
+  skipped: number
 }
 
 /** Supplies a verified release archive to the isolated compiler. */

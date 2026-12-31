@@ -9,6 +9,7 @@
 (import test-case)
 (import std/array)
 (import std/formatter)
+(import std/json)
 (import std/line-index)
 (import std/map)
 (import std/option)
@@ -199,6 +200,65 @@
 (export/fn offset [(content text/T) (line i32/T) (column i32/T)] i32/T
   (option/value-or (line-index/maybe-offset (line-index/create content) line column) -1))
 
+(fn point [(lines line-index/T) (at i32/T)] text/T
+  (let pos (line-index/utf16-position lines at)
+    (text/format "{\"line\":" (get pos line) ",\"character\":" (get pos column) "}")))
+
+; Prefer the written expression and keep a reader error on a complete scalar.
+(fn problem-end [(content text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length content)) at
+    (do
+      (match (reader/read content)
+        ((Ok doc)
+          (match (array/find (get doc written) (lambda [item] (= (get item start) at)))
+            ((Some item) (return (get item end)))
+            (_ ())))
+        (_ ()))
+      (if (line-index/is-editor-boundary content (+ at 1)) (+ at 1) (+ at 2)))))
+
+(fn located [(revision Revision) (name text/T) (line i32/T) (column i32/T) (detail text/T)] text/T
+  (let/* [
+    (content (if (text/starts-with name "std/")
+      (match (map/get (get (get revision session) standard) name) ((Some s) s) (_ (return "")))
+      (match (map/get (get revision files) name) ((Some (Ok s)) s) (_ (return "")))))
+    (lines (line-index/create content))
+    (at (if (= line 0) 0 (match (line-index/maybe-offset lines line column)
+      ((Some i) i) (_ (return "")))))
+    (end (if (= line 0) at (problem-end content at)))]
+    (text/format "{\"message\":" (json/quote detail) ",\"target\":{\"path\":" (json/quote name)
+      ",\"range\":{\"start\":" (point lines at) ",\"end\":" (point lines end) "}}}")))
+
+; A reader failure in a manifest carries both the resolver path and the parser's label.
+(fn locate-problem [(revision Revision) (message text/T)] text/T
+  (let/* [
+    (at (match (text/index-of message ": ") ((Some i) i) (_ (return ""))))
+    (parts (text/split (text/slice-code-units message 0 at) ":"))
+    (detail (text/slice-code-units message (+ at 2) (text/code-unit-length message)))]
+    (match parts
+      ((:array name row col)
+        (match (text/parse-i32 row)
+          ((Some line) :when (> line 0)
+            (match (text/parse-i32 col)
+              ((Some column) (located revision name line column detail))
+              (_ "")))
+          (_ "")))
+      ((:array name) :when (or (text/= name "lib.dx") (text/ends-with name "/lib.dx")
+        (text/= name "dx.lock") (text/ends-with name "/dx.lock"))
+        (if (text/starts-with detail "manifest:")
+          (locate-problem revision (text/format name (text/slice-code-units detail
+            (text/code-unit-length "manifest") (text/code-unit-length detail))))
+          (located revision name 0 0 detail)))
+      (_ ""))))
+
+; Checks a revision and reports its first problem at a verified UTF-16 range in a supplied input.
+; Returns empty text on success and preserves an unrecognized diagnostic in full.
+(export/fn problem [(revision Revision) (input (result/T pipeline/Prepared text/T))] text/T
+  (match (adapter/check input)
+    ((Ok _) "")
+    ((Err message)
+      (let report (locate-problem revision message)
+        (if (text/= report "") (text/format "{\"message\":" (json/quote message) "}") report)))))
+
 (export "memory" (memory transfer/page)) ; Shares one bounded page with the host.
 (export "units" transfer/text-buffer) ; Reserves packed text for the host.
 (export "copy-units" transfer/read-text) ; Copies one input page.
@@ -206,7 +266,6 @@
 (export "length" transfer/unit-count) ; Counts result units.
 (export "copy-text" transfer/write-text) ; Copies one output page.
 (export "symbols" editor-symbol/describe-source) ; Describes complete top-level declarations.
-(export "check" adapter/check) ; Checks a prepared revision.
 (export "references" adapter/references-offset) ; Lists references in the entry.
 (export "diagnostic" adapter/diagnostic) ; Reads a failure message.
 (export "answer" adapter/answer) ; Reads a successful reply.
