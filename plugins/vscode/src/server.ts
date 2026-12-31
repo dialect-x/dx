@@ -1,5 +1,5 @@
 import {
-  CodeActionKind, CompletionItemKind, ErrorCodes, LSPErrorCodes, MarkupKind, ResponseError,
+  CodeActionKind, CompletionItemKind, ErrorCodes, FileChangeType, LSPErrorCodes, MarkupKind, ResponseError,
   SymbolKind, TextDocumentSyncKind, WorkDoneProgressReporter, type CancellationToken, type Connection, type Diagnostic,
   type InitializeResult, type Position, type WorkspaceEdit
 } from 'vscode-languageserver'
@@ -136,7 +136,11 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     void connection.sendDiagnostics({uri: textDocument.uri, diagnostics: []})
   })
   connection.onDidChangeWatchedFiles(({changes}) => {
-    for (const change of changes) schedule(project.invalidate(change.uri))
+    for (const {uri, type} of changes) {
+      // A delayed save notification cannot change the buffer that supplies this input.
+      if (type === FileChangeType.Changed && project.open.has(uri)) continue
+      schedule(project.invalidate(uri))
+    }
   })
   connection.onNotification('workspace/didChangeWorkspaceFolders', ({event}) => {
     for (const folder of event.removed) project.roots.delete(folder.uri)

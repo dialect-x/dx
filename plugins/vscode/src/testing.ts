@@ -95,7 +95,11 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
       }), vscode.workspace.onDidCloseTextDocument(document => {
         if (document.languageId === 'dx' && document.isDirty) stop()
         if (groups.some(g => g.document === document)) stop()
-      }), watch.onDidCreate(stop), watch.onDidChange(stop), watch.onDidDelete(stop)]
+      }), watch.onDidCreate(stop), watch.onDidDelete(stop), watch.onDidChange(uri => {
+        // Buffer edits cancel above, even when the editor also reports the save later.
+        const changed = uri.toString()
+        if (!vscode.workspace.textDocuments.some(doc => doc.languageId === 'dx' && doc.uri.toString() === changed)) stop()
+      })]
     for (const item of remaining) run.enqueued(item)
     const fail = (item: vscode.TestItem, error: unknown) => {
       if (!remaining.delete(item)) return

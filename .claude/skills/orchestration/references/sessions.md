@@ -10,6 +10,11 @@ Reproduce the result by blocking a later read, changing an earlier dependency an
 Check the obsolete value on the previous build, then require a content change error and a fresh result on the next request.
 The [worker tests](../../../../plugins/vscode/tests/runtime.test.mjs) exercise this without a timing threshold.
 
+For test runs after saving, deliver a late filesystem change for the open buffer while an import read is paused.
+Repeat with a real buffer edit and with a closed import in the same change batch.
+Only the first request should complete.
+Exercise the [Test Explorer listener](../../../../plugins/vscode/tests/test-explorer.ts) separately because the client can cancel the run before the server sees it.
+
 ## Installed editor clients
 
 For a packaged extension, place the test entry point inside the extracted extension and assert the actual host kind and the final test message.

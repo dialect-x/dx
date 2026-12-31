@@ -105,6 +105,55 @@ test('the released compiler runs only selected pure cases and reports the first 
   assert.match(blocked[0].message, /host imports/)
 })
 
+for (const event of ['late save', 'buffer edit', 'closed import change']) {
+  test('compiling tests during a ' + event, {timeout: 10000}, async t => {
+    const fixture = await archive(t)
+    const waiting = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    let value = 42
+    const rpc = await client(t, {async read({path}) {
+      if (path === 'number.dx') return {content: '(export/fn count [] i32/T 7)'}
+      if (path !== 'value.dx') return {error: 'not found'}
+      const content = '(export/fn get-count [] i32/T ' + value + ')'
+      waiting.resolve()
+      await resume.promise
+      return {content}
+    }})
+    const uri = 'file:///project/example.test.dx'
+    const dependency = 'file:///project/number.dx'
+    const open = (uri, text) => rpc.sendNotification('textDocument/didOpen', {
+      textDocument: {uri, languageId: 'dx', version: 1, text}
+    })
+    await open(dependency, '(import value) (export/fn count [] i32/T (value/get-count))')
+    await open(uri, '(import number) (test "answer" (= (number/count) 42))')
+    const request = {uri, documentVersion: 1, version: fixture.release.tag_name, archive: fixture.bytes}
+    const listed = await rpc.sendRequest('dx/testList', {uri, version: 1})
+    const pending = rpc.sendRequest('dx/testModule', request)
+    await waiting.promise
+    const paths = [dependency, uri]
+    if (event === 'buffer edit') {
+      await rpc.sendNotification('textDocument/didChange', {textDocument: {uri: dependency, version: 2},
+        contentChanges: [{text: '(export/fn count [] i32/T 8)'}]})
+    }
+    if (event === 'closed import change') {
+      value = 9
+      paths.push('file:///project/value.dx')
+    }
+    await rpc.sendNotification('workspace/didChangeWatchedFiles', {changes: paths.map(uri => ({uri, type: 2}))})
+    await rpc.sendRequest('textDocument/documentSymbol', {textDocument: {uri}})
+    resume.resolve()
+    const result = async bytes => (await runTests(bytes, listed)).find(e => e.type === 'result').error
+    if (event === 'late save') {
+      assert.equal(await result(await pending), undefined)
+      // Closing the dependency makes its different disk contents visible again.
+      await rpc.sendNotification('textDocument/didClose', {textDocument: {uri: dependency}})
+    } else {
+      await assert.rejects(pending, {code: -32801})
+    }
+    assert.match(await result(await rpc.sendRequest('dx/testModule', request)), /false/)
+  })
+}
+
 // Bundle the browser-facing command module against a test host with in-memory workspace storage.
 async function host(t, rpc, fixture) {
   const commands = new Map()

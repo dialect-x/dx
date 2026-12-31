@@ -37,8 +37,33 @@
       scan = undefined
     }
   }
+  // Deliver one pending disk event as the test run subscribes, without a timing delay.
+  let pending
+  function createFileSystemWatcher(...args) {
+    const events = api.workspace.createFileSystemWatcher(...args)
+    return Object.create(events, {onDidChange: {value(listener, receiver, subscriptions) {
+      const subscription = events.onDidChange(listener, receiver, subscriptions)
+      if (pending) {
+        const uri = pending
+        pending = undefined
+        listener.call(receiver, uri)
+      }
+      return subscription
+    }}})
+  }
+  async function runWithChange(uri) {
+    pending = uri
+    try {
+      const result = await api.commands.executeCommand('dx.test')
+      if (pending) throw new Error('The test run did not subscribe to file changes')
+      return result
+    } finally {
+      pending = undefined
+    }
+  }
   const window = replace(replace(api.window, 'showSaveDialog', showSaveDialog), 'withProgress', withProgress)
-  const editor = replace(replace(api, 'window', window), 'workspace', replace(api.workspace, 'findFiles', findFiles))
+  const workspace = replace(replace(api.workspace, 'findFiles', findFiles), 'createFileSystemWatcher', createFileSystemWatcher)
+  const editor = replace(replace(api, 'window', window), 'workspace', workspace)
   ;((require) => {
     // Insert the client bundle here.
   })(name => name === 'vscode' ? editor : require(name))
@@ -56,6 +81,6 @@
     await activate(context)
     const controller = context.subscriptions.find(value => value.id === 'dialect-x.dialect-x' && value.createTestRun)
     if (!controller) throw new Error('Missing dX test controller')
-    return {controller, interruptScan}
+    return {controller, interruptScan, runWithChange}
   }}
 }

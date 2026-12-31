@@ -5,6 +5,7 @@ import type {WorkspaceSummary} from '../src/protocol'
 interface TestProfile {
   controller: vscode.TestController
   interruptScan(change?: () => Promise<void>): Promise<void>
+  runWithChange(uri: vscode.Uri): Promise<Counts>
 }
 
 interface Counts {
@@ -130,7 +131,8 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, interruptScan} = await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
+  const {controller, interruptScan, runWithChange} =
+    await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
   const expect = async (passed: number, failed: number) => {
     const counts = await vscode.commands.executeCommand<Counts>('dx.test')
     if (counts?.passed !== passed || counts.failed !== failed || counts.errored || counts.skipped) {
@@ -156,7 +158,10 @@ export async function run() {
       include(new vscode.TestRunRequest([price])) !== 'price' ||
       include(new vscode.TestRunRequest([valid], [group])) !== '') throw new Error('Incorrect test selection')
   await change(suite, '99', '10')
-  await expect(2, 0)
+  const saved = await runWithChange(suite.uri)
+  if (saved.passed !== 2) throw new Error('A delayed save cancelled the test run')
+  const changed = await runWithChange(vscode.Uri.joinPath(root, 'price.dx'))
+  if (changed.skipped !== 2) throw new Error('A closed dependency change did not cancel the test run')
   const dependency = await open('price.dx')
   await change(dependency, '10', '11')
   await expect(1, 1)
