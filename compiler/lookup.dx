@@ -2241,6 +2241,41 @@
   (if (text/starts-with file "std/") (read true file)
     (result/map-error (cli/read-file-text file :follow false) library-input/read-error)))
 
+; The third grant is a new private directory, separate from the project and the standard library.
+(fn stage-rename [(file text/T) (content text/T)] (result/T unit/T text/T)
+  (let data (try/result (utf8/encode content) :map-error (lambda [_] "invalid text in project rename"))
+    (result/map-error (cli/replace-file-at 5 file data)
+      (lambda [why] (text/format "cannot stage rename " file ": " why)))))
+
+; Only the compiler's checked revisions reach the host, never paths or spans from the proposal.
+(fn prepare-rename [(data text/T) (directory text/T)] (result/T unit/T text/T)
+  (let/* [
+    (review (try/result (project-rename/accept data cli/read-directory project-read :standard directory)))
+    (paths (try/result (array/try-map-indexed (get review revisions) (lambda [i item] (result/T text/T text/T)
+      (do
+        (try/result (stage-rename (text/format "before-" i) (get item before)))
+        (try/result (stage-rename (text/format "after-" i) (get item after)))
+        (variant _ Ok (text/format (get item path) "\u0000")))))))]
+    (do
+      (try/result (stage-rename "snapshot" (get review snapshot)))
+      (stage-rename "paths" (text/join paths "")))))
+
+(fn apply-rename [(base text/T) (standard text/T) (mode text/T)] unit/T
+  (let/* [
+    (data (match (cli/read-stdin-text)
+      ((Ok content) content)
+      ((Err why) (return (do (cli/eprintln (library-input/read-error why)) (cli/exit 1))))))
+    (answer (match mode
+      ("--apply" (prepare-rename data (option/value-or (path/maybe-relative base (path/join standard "std")) "")))
+      ("--confirm" (project-rename/confirm data cli/read-directory project-read))
+      (_ (return (cli/exit 2)))))]
+    (match answer
+      ((Ok _) ())
+      ((Err why)
+        (do
+          (cli/eprintln (session-request/diagnostic (variant _ None) why (locations base standard false)))
+          (cli/exit 1))))))
+
 (fn rename-project [(entry text/T) (base text/T) (standard text/T) (mode text/T) (row text/T) (column text/T) (name text/T)] unit/T
   (let/* [
     (directory (option/value-or (path/maybe-relative base (path/join standard "std")) ""))
@@ -2292,6 +2327,8 @@
           :when (and (get entry separate) (option/is-none owner) (! (get entry block))
             (! (get entry library)) (! (get entry find-library)) (option/is-none (get entry library-root)))
           (match names
+            ((:array "--all" base standard mode) :when (match query ((Rename) (text/= root ".")) (_ false))
+              (apply-rename base standard mode))
             ((:array "--all" base standard mode row column name) :when (match query ((Rename) true) (_ false))
               (rename-project root base standard mode row column name))
             ((:array "--all" base standard :rest args) :when (match query ((Check) true) (_ false))

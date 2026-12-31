@@ -94,7 +94,7 @@ rename_output() {
 }
 # Link the staged file exclusively even when another reviewer chose the same output.
 publish_preview() {
-  if apple_tools; then
+  if [[ $OSTYPE == darwin* ]]; then
     perl -e 'link $ARGV[0], $ARGV[1] or die "Cannot publish $ARGV[1]: $!\n"' -- "$1" "$2"
   else ln -T -- "$1" "$2"
   fi
@@ -146,6 +146,7 @@ inspection_forms() {
       if [[ $1 == rename ]]; then
         forms[0]+=' NAME'
         forms+=('dx rename [--compiler FILE.wasm] [--workspace DIR] --all [--stdin-file] FILE.dx {LINE COLUMN | --offset N | --select QUERY} NAME')
+        forms+=('dx rename [--compiler FILE.wasm] [--workspace DIR] --apply (PLAN.json | -)')
       fi ;;
   esac
 }
@@ -1555,6 +1556,21 @@ inspect_source() {
   compiler=$resolved
   [[ -f $compiler && -r $compiler ]] || { echo "Cannot open inspection compiler: $compiler" >&2; exit 1; }
   stream_arguments "$compiler" "$workspace" "$@" || { echo 'Expected UTF-8 inspection arguments.' >&2; exit 2; }
+  if [[ ${query[0]} == rename-apply ]]; then
+    [[ $# == 1 && ( $label == - || $label != -* ) ]] || inspection_usage 2
+    workspace_root "${workspace:-.}" || { echo "Cannot open project workspace: ${workspace:-.}" >&2; exit 1; }
+    if [[ $label != - ]]; then
+      [[ -f $label && ! -L $label ]] || { echo "Expected a saved rename preview: $label" >&2; exit 1; }
+      exec < "$label"
+    fi
+    stream_work && mkdir "$work/rename" || { echo 'Cannot prepare project rename.' >&2; exit 1; }
+    if [[ -n $local_seed ]]; then checkout_for_query; fi
+    "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" --dir "$work/rename::private" "$compiler" \
+      --std-preopen --entry . rename -- --all "$root" "$repo" --apply || exit 1
+    source "$repo/tools/rename-files.sh"
+    apply_project_rename "$root" "$work/rename"
+    exit
+  fi
   if [[ ${query[0]} == rename-project ]]; then
     [[ $# == 4 && $label == *.dx && $label != -* && -n $4 ]] || inspection_usage 1
     workspace_root "${workspace:-.}" || { echo "Cannot open project workspace: ${workspace:-.}" >&2; exit 1; }
@@ -1826,7 +1842,11 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     enable_library_search "$1"
     shift
   fi
-  if [[ $mode == rename && ${1-} == --all ]]; then
+  if [[ $mode == rename && ${1-} == --apply ]]; then
+    [[ -z $invalid && $find_library == 0 && $# == 2 && -n $2 ]] || inspection_usage 2
+    query=(rename-apply)
+    inspect_source "${local_seed:-$selected}" "$2"
+  elif [[ $mode == rename && ${1-} == --all ]]; then
     if (( find_library )); then inspection_usage 1; fi
     query=(rename-project)
     variant=1

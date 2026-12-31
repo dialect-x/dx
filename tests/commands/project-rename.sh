@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Exercises saved project renames and interrupts the real host operations at controlled boundaries.
+set -euCo pipefail
+unset CDPATH
+repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx rename.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd -P -- "$work"
+work=$PWD
+export DX_CACHE_DIR="$work/cache"
+project="$work/my project"
+sources="$project/café shop"
+mkdir -p "$sources" bin
+printf '; 😀 cost\r\n(export/fn cost [] i32/T 4)\r\n(module/exports explicit)\r\n(export "cost" cost)\r\n' > original-a
+printf '(import a)\n(test "cost" (= (a/cost) 4))' > original-b
+printf '; 😀 cost\r\n(export/fn invoice [] i32/T 4)\r\n(module/exports explicit)\r\n(export "cost" invoice)\r\n' > expected-a
+printf '(import a)\n(test "cost" (= (a/invoice) 4))' > expected-b
+a="$sources/a.dx" b="$sources/b.test.dx"
+cp original-a "$a"
+cp original-b "$b"
+chmod 750 "$a"
+chmod 640 "$b"
+echo '(fn spare [] i32/T 1)' > "$project/spare.dx"
+dx=("$BASH" "$repo/dx" rename --workspace "$project")
+"${dx[@]}" --all "$b" --select '(atom a/cost)' invoice > review.json
+grep -Fq '"implicitWasmExport":false' review.json
+grep -Fq '"path":"café shop/b.test.dx"' review.json
+info() {
+  if [[ $OSTYPE == darwin* ]]; then stat -f '%d:%i:%Lp:%l' "$1"
+  else stat -c '%d:%i:%a:%h' -- "$1"
+  fi
+}
+a_info=$(info "$a")
+b_info=$(info "$b")
+unchanged() {
+  cmp original-a "$a"
+  cmp original-b "$b"
+  [[ $(info "$a") == "$a_info" && $(info "$b") == "$b_info" ]] || exit 1
+  [[ -z $(find "$project" -name '.dx-rename-*') ]] || exit 1
+}
+reject() {
+  local wanted=$1 status=0
+  shift
+  "${dx[@]}" "$@" >|out 2>|err || status=$?
+  if [[ $status != "$wanted" || -s out || ! -s err ]]; then
+    echo "Unexpected rename status $status for $*" >&2
+    cat out err >&2
+    exit 1
+  fi
+}
+
+unchanged
+reject 2 --apply
+reject 2 --apply review.json extra
+reject 2 --find-library --apply review.json
+reject 1 --apply - </dev/null
+reject 1 --apply missing.json
+reject 1 --all "$a" 2 12 café
+grep -Fq 'invalid declaration name' err
+sed 's/invoice/total/' review.json > changed.json
+reject 1 --apply changed.json
+grep -Fq 'review a new rename preview' err
+printf '\377' > invalid.json
+reject 1 --apply invalid.json
+echo '(import a) (fn later [] i32/T (a/cost))' > "$sources/later.dx"
+reject 1 --apply review.json
+rm "$sources/later.dx"
+echo '; changed comment' >> "$b"
+reject 1 --apply review.json
+cat original-b >| "$b"
+ln "$b" other-name
+reject 1 --apply review.json
+rm other-name
+mv "$b" outside
+ln -s "$work/outside" "$b"
+reject 1 --apply review.json
+[[ -L $b ]] || exit 1
+rm "$b"
+mv outside "$b"
+chmod 444 "$b"
+reject 1 --apply review.json
+chmod 640 "$b"
+mv "$sources" elsewhere
+ln -s "$work/elsewhere" "$sources"
+reject 1 --apply review.json
+[[ -L $sources ]] || exit 1
+rm "$sources"
+mv elsewhere "$sources"
+unchanged
+
+# Both macOS Perl and the Linux utilities end their argument list with the source and destination.
+cat > inject <<'SH'
+#!/bin/bash
+set -eu
+op=${0##*/}
+last=${!#}
+previous=$(($#-1))
+from=${!previous}
+fault() { echo "$FAULT" >> "$FIXTURE/events"; }
+if [[ $op == chmod && $from == 640 && $last == */new && $FAULT == stage ]]; then
+  fault
+  exit 1
+elif [[ $last == */old && $from == ./b.test.dx ]]; then
+  case $FAULT in
+    withdraw|save|delete)
+      fault
+      if [[ $FAULT == delete ]]; then rm ./a.dx; fi
+      exit 1 ;;
+    interrupt)
+      fault
+      command -p "$op" "$@"
+      kill -TERM "$PPID"
+      exit ;;
+  esac
+elif [[ $last == ./b.test.dx && $from == */new ]]; then
+  case $FAULT in
+    publish) fault; exit 1 ;;
+    competing) fault; command -p mv "$FIXTURE/competing" ./b.test.dx ;;
+    caller) fault; echo '(import a) (fn extra [] i32/T (a/cost))' > ./extra.dx ;;
+    input) fault; echo '(fn spare [] i32/T 2)' > ../spare.dx ;;
+  esac
+elif [[ $last == */withdrawn && $from == ./a.dx && $FAULT == save ]]; then
+  fault
+  command -p mv -f "$FIXTURE/editor" ./a.dx
+fi
+command -p "$op" "$@"
+SH
+chmod +x inject
+for op in mv ln perl chmod; do ln -s ../inject "bin/$op"; done
+export FIXTURE=$work
+interrupted() {
+  : >|events
+  FAULT=$1 PATH="$work/bin:$PATH" reject 1 --apply review.json
+  grep -Fxq "$1" events || { cat err >&2; exit 1; }
+}
+for reason in stage withdraw publish interrupt caller input; do
+  interrupted "$reason"
+  if [[ $reason == caller ]]; then rm "$sources/extra.dx"; fi
+  if [[ $reason == input ]]; then
+    grep -Fq 'spare.dx: changed during rename' err
+    grep -Fxq '(fn spare [] i32/T 2)' "$project/spare.dx"
+    echo '(fn spare [] i32/T 1)' >| "$project/spare.dx"
+  fi
+  unchanged
+done
+
+recover() {
+  local dirs=("$sources"/.dx-rename-*)
+  [[ ${#dirs[@]} == 1 ]] || exit 1
+  grep -Fq "Recovery directory: ${dirs[0]}" err
+  cmp "$1" "${dirs[0]}/old"
+  mv -f "${dirs[0]}/old" "$2"
+  rm -rf -- "${dirs[0]}"
+  unchanged
+}
+
+# A save that fills a vacant destination must survive the failed exclusive install.
+echo '; competing file' > competing
+competing_info=$(info competing)
+interrupted competing
+[[ $(info "$b") == "$competing_info" && $(info "$a") == "$a_info" ]] || exit 1
+grep -Fxq '; competing file' "$b"
+recover original-b "$b"
+
+# Compare the editor's exact inode after a save between rollback's check and move.
+echo '; saved by editor' > editor
+editor_info=$(info editor)
+interrupted save
+[[ $(info "$a") == "$editor_info" && $(info "$b") == "$b_info" ]] || exit 1
+grep -Fxq '; saved by editor' "$a"
+cmp original-b "$b"
+recover original-a "$a"
+interrupted delete
+[[ ! -e $a && $(info "$b") == "$b_info" ]] || exit 1
+recover original-a "$a"
+
+# Compare the real Wasm export and its result on either side of a dX rename.
+build_module() {
+  "$BASH" "$repo/dx" build --module "$a" -o "$1"
+  wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --invoke cost "$1" 2>|warnings | grep -Fx 4
+}
+build_module original.wasm
+"${dx[@]}" --apply - < review.json | grep -Fx 'Updated 2 files.'
+cmp expected-a "$a"
+cmp expected-b "$b"
+build_module updated.wasm
+cmp original.wasm updated.wasm
+[[ $(info "$a") == *:750:1 && $(info "$b") == *:640:1 ]] || exit 1
+reject 1 --apply review.json
+cmp expected-a "$a"
+cmp expected-b "$b"
+"${dx[@]}" --all "$a" --offset 23 cost > undo.json
+"${dx[@]}" --apply undo.json | grep -Fx 'Updated 2 files.'
+cmp original-a "$a"
+cmp original-b "$b"
+[[ -z $(find "$project" -name '.dx-rename-*') ]] || exit 1

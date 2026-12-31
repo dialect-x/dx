@@ -397,7 +397,10 @@ rename_note='Preview a rename on stdout without modifying files.
 Use --edits for a local binding to print JSON with original UTF-16 spans and the replacement.
 Use --all for an exported function in the current directory or --workspace DIR.
 Each file in the JSON preview includes a source digest and the spans to replace.
-The implicitWasmExport flag warns when the automatic Wasm export name will change.'
+The implicitWasmExport flag warns when the automatic Wasm export name will change.
+Save the preview, review its files and run dx rename --apply PLAN.json in the same workspace.
+Use --apply - to read the reviewed preview from stdin.
+Applying checks the saved project again before writing any file.'
 if [[ $1 == inspection ]]; then
   inspection_forms "$2"
   printf 'Usage: %s\n' "${forms[@]}"
@@ -687,7 +690,7 @@ describe type 'Inspect the type at a source location.' "$inspection_note" \
 $type_note"
 describe definition 'Locate a declaration.' "$inspection_note"
 describe references 'Find uses of a binding.' "$inspection_note"
-describe rename 'Preview a rename of a local binding or an exported function.' "$inspection_note
+describe rename 'Preview a rename or apply a reviewed project rename.' "$inspection_note
 $rename_note"
 describe bindings 'List bindings in a source file.' "$inspection_note"
 describe calls 'Inspect calls in a source file.' "$inspection_note"

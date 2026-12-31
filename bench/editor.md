@@ -124,7 +124,15 @@ Set `compiler` to the command Wasm file being measured.
 
 The [preview](../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) changes `symbol/lookup` at 140 locations across 31 files.
 Check the automatic export warning and compare the JSON byte for byte, including all source digests and UTF-16 spans.
-Applying the edits in a disposable copy and rebuilding `lookup.dx` produced the same compiler bytes.
+On a disposable copy, save the output in a new file and inspect it before using the same compiler to apply the edits.
+
+```sh
+./dx rename --compiler "$compiler" --workspace "$src" --apply "$plan"
+```
+
+When comparing with v0.40.0, exclude only the new `reviewSha256` property from the development preview.
+Check the original digests, replace the indicated UTF-16 spans independently and compare all 151 files and their permission bits.
+Building `lookup.dx` before and after the rename must produce identical compiler bytes.
 
 The measurements below used Wasmtime 48.0.11 on Linux amd64 with a 128 MiB initial GC heap.
 Both commands were compiled ahead of time with Wasmtime and ran on the same CPU core.

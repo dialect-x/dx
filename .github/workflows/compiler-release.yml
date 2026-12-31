@@ -56,7 +56,7 @@ jobs:
         run: |
           tests/commands.sh --compiler "$PWD/release/dx.wasm" --jobs 3 --timings \
             checkout-stdin checkout-suite checkout-workspace checkout-batch checkout-markdown checkout-session \
-            project-check launcher build-session select-cache
+            project-check project-rename launcher build-session select-cache
       - name: Prepare the Linux ARM64 Wasmtime C API
         run: bash .github/wasmtime-c-api.sh
       - name: Reproduce, install and upgrade the archive without Node on Linux ARM64
@@ -117,7 +117,7 @@ jobs:
         run: |
           export PATH="/bin:$PATH"
           tests/commands.sh --jobs 3 --timings script-runner clock component-boolean component-guide \
-            csv-json formats http libraries paste search select-directory compile-session project-check
+            csv-json formats http libraries paste search select-directory compile-session project-check project-rename
       - name: Exercise portable fixtures and generic method effects under Apple's Bash
         if: github.event_name == 'workflow_dispatch'
         run: |

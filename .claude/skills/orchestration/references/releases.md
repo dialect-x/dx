@@ -7,6 +7,8 @@ An absent listing under one publisher does not establish that the extension name
 After a successful upload, allow time for Marketplace validation before diagnosing an installation failure.
 Check the public listing and install by ID with fresh `--user-data-dir` and `--extensions-dir` directories.
 Verify the installed version and [follow a definition](sessions.md#installed-editor-clients) before reporting availability.
+Compare the install directory with the VSIX's `extension/` tree, ignoring only generated package metadata.
+If the installation includes `.vsixmanifest`, compare it separately with `extension.vsixmanifest` at the archive root.
 
 ## Milestone and version
 

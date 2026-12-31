@@ -35,7 +35,7 @@ tools=(
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt
   migrate-exports.dx test-files.dx test-capture.wat test-case.wat test-portable.sh test-host.c test-host.sh compiler-worker.h compile-host.sh
   build-host.c build-host.sh capability-host.c clock-host.h monotonic-clock.wat command-engine.h native-command.c script-host.h process-host.h child-host.h tcp-host.h
-  command-help.sh portable-session.sh publish-module.sh component-command.sh eval-command.sh stream.sh test-command.sh dx-completion.bash dx-completion.fish dx-completion.zsh
+  command-help.sh portable-session.sh publish-module.sh rename-files.sh component-command.sh eval-command.sh stream.sh test-command.sh dx-completion.bash dx-completion.fish dx-completion.zsh
 )
 sources=()
 for file in "${tools[@]}"; do sources+=("$repo/tools/$file"); done

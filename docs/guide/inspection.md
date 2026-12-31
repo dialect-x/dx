@@ -109,6 +109,7 @@ It changes the declaration in `greeting.dx`, the call in `main.dx` and two uses 
 The call becomes `greeting/parser`.
 The flag `implicitWasmExport` is true because a module built from `greeting.dx` would also expose the new name.
 No files change on disk.
+See [applying a reviewed rename](cli.md#apply-a-reviewed-rename) to save the preview and update a working copy of the example.
 
 If you already have several starts, pass them with `--offsets` to share one checking pass.
 Both commands return a JSON array in request order with `null` for positions that have no answer.

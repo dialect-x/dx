@@ -86,3 +86,27 @@ The [position checker](../../compiler/position.dx) resolves selector offsets dir
 Use `--offset N` with `type` or `definition` in the self-hosted launcher and checker session.
 The [in-memory compiler](../../tools/in-memory.mjs) exposes the same queries on immutable snapshots.
 The checker rejects offsets outside the source or inside a surrogate pair and accepts a cursor at the end.
+
+## Applying reviewed renames
+
+Only `dx rename --apply PLAN.json` and its stdin form `dx rename --apply -` write a [project rename](../guide/cli.md#apply-a-reviewed-rename).
+The compiler reads the proposed function identity and replacement and finds the exported declaration in the checked caller graphs.
+It rebuilds the entire preview from the saved workspace and accepts the exact JSON with or without its final line feed.
+The `reviewSha256` digest binds the preview to the file inventory and the other source, dependency and metadata reads, including missing inputs.
+This detects stale edits and does not authenticate the author.
+
+The [compiler](../../compiler/lookup.dx) sends only its own paths, source bytes and replacements to a private staging directory.
+The [launcher](../../tools/rename-files.sh) prepares every replacement beside its target before moving any original.
+It requires writable regular files with a single link and ordinary permission bits.
+It rejects linked ancestors below the workspace, checks the original bytes and preserves the permission bits on each new file.
+The compiler checks the remaining inputs and source inventory again before and after publication.
+
+Each original moves into a private directory before an exclusive link installs the new file.
+An error rolls these steps back in reverse order.
+The [host checks](../../tests/commands/project-rename.sh) interrupt publication, add a caller and save a competing edit as rollback withdraws a replacement.
+If a concurrent save or deletion prevents restoration, the command leaves the conflicting path alone and reports the recovery directory containing the original as `old`.
+
+This is a sequence of filesystem operations.
+Other readers can briefly see missing files or a partially updated project.
+A crash or forced termination can leave adjacent `.dx-rename-*` directories for manual recovery.
+Ownership, extended attributes and access control lists are outside the permission guarantee.

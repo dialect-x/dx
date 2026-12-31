@@ -238,3 +238,69 @@
       (result/is-err (attempt "p/fee"))
       (result/is-err (attempt "_"))
       (result/is-err (attempt "cost")))))
+
+(fn inventory [(extra bool/T)] directory/Reader
+  (lambda [_] (result/T (array/T directory/Entry) directory/Error)
+    (let names (if extra
+      (array/literal text/T "order.dx" "other.dx" "cost.dx" "sales.test.dx")
+      (array/literal text/T "order.dx" "other.dx" "cost.dx"))
+      (variant _ Ok (array/map names (lambda [path] (new directory/Entry path (variant _ File))))))))
+
+(test "review from either entry returns the same saved revisions and preserves every unedited code unit"
+  (let/* [
+    (list (inventory true))
+    (name "invoice")
+    (proposal (project-rename/preview "order.dx" (variant _ Coordinates 2 24) name list store))
+    (source (project-rename/preview "cost.dx" (variant _ Coordinates 2 5) name list store
+      :draft (variant _ Some (result/value-or (store "cost.dx") ""))))]
+    (match proposal
+      ((Ok reply)
+        (and
+          (match source ((Ok same) (text/= same reply)) (_ false))
+          (match (project-rename/accept (text/format reply "\n") list store)
+            ((Ok {revisions (:array a b c)})
+              (and
+                (text/= (get a path) "cost.dx")
+                (text/= (get b path) "order.dx")
+                (text/= (get c path) "sales.test.dx")
+                (array/all (array/literal _ a b c) (lambda [revision]
+                  (text/= (get revision before) (result/value-or (store (get revision path)) ""))))
+                (text/= (get a after) (text/format "; 😀 cost\r\n(fn invoice [] i32/T 4) (export invoice)\r\n"
+                  "(module/exports explicit)\r\n(export \"cost\" invoice)\r\n"
+                  "(fn price [(cost i32/T)] i32/T cost)\r\n"
+                  "(fn repeat [] i32/T (let calculate invoice (calculate)))\r\n"))
+                (text/= (get b after) "(import cost :as p)\n(fn total [] i32/T (+ (p/invoice) (p/invoice)))")
+                (text/= (get c after) "(import cost)\n(test \"cost\" (= (cost/invoice) 4))")))
+            (_ false))))
+      (_ false))))
+
+(test "a review binds the replacement and untouched inputs and refuses a new caller or modified JSON"
+  (let/* [
+    (list (inventory false))
+    (proposal (project-rename/preview "cost.dx" (variant _ Coordinates 2 5) "fee" list store))
+    (changed (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "other.dx") (variant _ Ok "(export/fn cost [] bool/T true)") (store path))))]
+    (match proposal
+      ((Ok reply)
+        (let refuses (lambda [(from text/T) (to text/T)]
+          (result/is-err (project-rename/accept (text/replace reply from to) list store)))
+          (and
+            (match (project-rename/accept reply list store)
+              ((Ok {:snapshot})
+                (and
+                  (result/is-ok (project-rename/confirm snapshot list store))
+                  (result/is-err (project-rename/confirm snapshot list changed))
+                  (result/is-err (project-rename/confirm snapshot (inventory true) store))))
+              (_ false))
+            (result/is-err (project-rename/accept reply list changed))
+            (result/is-err (project-rename/accept reply (inventory true) store))
+            (refuses "fee" "charge")
+            (refuses "fee" "café")
+            (refuses "order.dx" "../other.dx")
+            (refuses "cost.dx:2:5" "../cost.dx:2:5")
+            (refuses "\"spans\":[" "\"spans\":[[0,1],")
+            (refuses "\"sha256\":\"" "\"sha256\":\"0")
+            (refuses "false" "true")
+            (refuses "{\"definition\"" "{\"extra\":1,\"definition\"")
+            (refuses "reviewSha256" "missing"))))
+      (_ false))))

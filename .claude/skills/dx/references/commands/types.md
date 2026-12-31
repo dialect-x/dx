@@ -171,11 +171,28 @@ Keep a stable host name with `(module/exports explicit)` and a quoted export suc
 Check the other required host exports when switching the module to explicit exports.
 
 Each entry in `files` contains a project-relative `path`, the original UTF-8 source's `sha256` and half-open UTF-16 `spans` in ascending order.
-Verify every digest before applying anything.
-Apply the replacement from the last span to the first in each original buffer.
-Run the preview again if a source or its dependencies changed.
-The command never writes files.
+This preview never writes files.
+When consuming spans in your own editor, verify every digest and apply the replacement from the last span to the first in each original buffer.
 
 Use this preview for exported dX functions other than `main`.
 It refuses incomplete projects, edits outside the project and changes that would redirect a reference.
 Check external consumers separately.
+
+## Apply a reviewed rename
+
+If `dx rename --help` lists `--apply`, follow the [terminal walkthrough](../../../../../docs/guide/cli.md#apply-a-reviewed-rename) in a working copy.
+Save the exact output of `dx rename --all` in a new file and inspect it before writing.
+Run `dx rename --apply PLAN.json` from the same project or pass `--workspace DIR` before `--apply`.
+Use `--apply -` for an already reviewed preview on stdin.
+
+The `reviewSha256` field covers the proposal, project inventory and other checked inputs, including manifest and lock probes.
+It detects accidental changes.
+Anyone who can replace the review can generate a different valid proposal, so keep the reviewed file under your control.
+Do not reformat it or change a name, path or span.
+If the project or proposal changed, generate a fresh preview and review it again.
+A draft supplied with `--stdin-file` must match the saved file when applying.
+
+The [launcher](../../../../../docs/spec/positions.md#applying-reviewed-renames) keeps each original until the project checks succeed.
+Wait for other writers to finish and keep a separate backup of important work.
+If you see a recovery directory in the diagnostic, compare its `old` file with your current source before deciding what to restore.
+Run `dx check --all` and your tests after applying the change.

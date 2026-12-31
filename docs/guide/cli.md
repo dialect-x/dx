@@ -60,8 +60,32 @@ dx rename --all main.dx --select '(atom greeting/arguments)' parser
 
 The [preview](inspection.md#trace-uses-and-preview-a-rename) lists the declaration, the call and two uses in the test file.
 The flag `implicitWasmExport` also tells you that building `greeting.dx` as a module would change the exported name from `arguments` to `parser`.
-The command leaves your files alone.
+The preview leaves your files alone.
 To apply the edits in [VS Code](../../plugins/vscode/README.md#rename-an-exported-function), press **F2** on the same call and enter `parser`.
+
+### Apply a reviewed rename
+
+To make the same change in the terminal, use a build where `dx rename --help` lists `--apply`.
+Start with the original demo and save the preview under a new name.
+
+```sh
+dx rename --all main.dx --select '(atom greeting/arguments)' parser > parser.json
+cat parser.json
+```
+
+Review the three paths, the four edits and the Wasm export warning.
+If those are the changes you want, run the following commands from the same directory.
+
+```sh
+dx rename --apply parser.json
+dx check --all
+dx test
+dx run . -l Ada
+```
+
+The command reports `Updated 3 files.` and all four tests still pass.
+The greeting remains `HELLO, Ada!`.
+If someone adds a caller or changes a file during review, [make a new preview](../../.claude/skills/dx/references/commands/types.md#apply-a-reviewed-rename) before trying again.
 
 ### Try a change before saving
 

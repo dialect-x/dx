@@ -56,6 +56,13 @@ On Bash 3.2 with `set -e`, even `command false || status=$?` can exit before sav
 For [comparison checks](../../../../tests/release-loop.sh), verify that different files pass and a comparison error reports status 2.
 For a [selector session](../../../../tests/commands/select-directory.sh), fail the copy and rename separately between successful queries in one process.
 
+For [multi-file rollback](../../../../tests/commands/project-rename.sh), fail the second installation and replace the first target between the identity check and withdrawal.
+Compare the editor's original inode, permissions, link count and bytes after recovery.
+Remove the check on the withdrawn file in a disposable copy to confirm the test catches a lost save.
+
+When adding a command form, check the expected syntax count in [the help verifier](../../../../verify/help.dx).
+Run `tests/commands.sh offline-help` to compare `dx help COMMAND` and `dx COMMAND --help`.
+
 ## Portable tools and native runners
 
 When tracing [checkout cache checks](../../../../tests/checkout-portable.sh) on Bash 5, keep `BASH_XTRACEFD` off descriptor 3.

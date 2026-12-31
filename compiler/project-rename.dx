@@ -1,6 +1,7 @@
 ; @module
-; Previews a single exported function rename across independently checked entries.
+; Checks a single exported function rename across independently checked entries.
 
+(import cache-record)
 (import module)
 (import pipeline)
 (import position)
@@ -22,8 +23,12 @@
 (import std/text)
 (import std/vector)
 
-(struct Target [(path text/T) (name text/T) (location text/T) (implicit bool/T)])
-(struct Changes [(file source/Source) (starts (array/T i32/T))])
+(struct Target [(path text/T) (name text/T) (location text/T) (implicit bool/T)] :derive [equal/Eq])
+(struct Changes [(file source/Source) (edits (array/T reader/Form))])
+(struct Request [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)] :derive [json/Decode])
+
+; Pairs the exact source bytes represented by the preview with their checked replacement.
+(export/struct Revision [(path text/T) (before text/T) (after text/T)])
 (struct Uses [(file source/Source) (tokens (array/T reader/Form)) (answers (array/T text/T)) (edits (array/T reader/Form))])
 
 ; Collects the edits agreed on by all caller graphs for one function.
@@ -74,14 +79,17 @@
 (export/fn name-at [(before pipeline/Prepared) (at i32/T)] (result/T text/T text/T)
   (result/map (selected before at) (lambda [item] (get item name))))
 
+(fn create [(target Target) (name text/T)] (result/T Plan text/T)
+  (if (or (! (rename/valid-name name)) (text/= name "main")) (raise "expected an unqualified function name other than main")
+    (if (text/= name (get target name)) (raise "replacement is the current name")
+      (variant _ Ok (new Plan target name (map/create) (variant _ None))))))
+
 ; Selects a real source function, excluding generated functions and command entry points.
 (export/fn begin [(before pipeline/Prepared) (anchor pipeline/Anchor) (name text/T)] (result/T Plan text/T)
   (let/* [
     (at (try/result (pipeline/anchor-offset before anchor)))
     (target (try/result (selected before at)))]
-    (if (or (! (rename/valid-name name)) (text/= name "main")) (raise "expected an unqualified function name other than main")
-      (if (text/= name (get target name)) (raise "replacement is the current name")
-        (variant _ Ok (new Plan target name (map/create) (variant _ None)))))))
+    (create target name)))
 
 (fn candidates [(plan Plan) (unit source/Unit)] (result/T (array/T reader/Form) text/T)
   (let/* [
@@ -111,23 +119,24 @@
         (_ (raise "cannot rename an implicit reference")))))))]
     (variant _ Ok (new Uses file tokens answers edits))))
 
+(fn starts [(edits (array/T reader/Form))] (array/T i32/T)
+  (array/map edits (lambda [form] (get form start))))
+
 ; Every entry that sees a file must propose exactly the same edits, including none.
 (fn agree [(plan Plan) (file source/Source) (edits (array/T reader/Form))] (result/T unit/T text/T)
-  (let/* [
-    (path (get file path))
-    (starts (array/map edits (lambda [form] (get form start))))]
+  (let path (get file path)
     (match (map/get (get plan files) path)
       ((Some old)
         (if (! (text/= (get (get old file) text) (get file text))) (raise (text/format path ": changed during rename"))
-          (if (equal/same (get old starts) starts) (variant _ Ok ())
+          (if (equal/same (starts (get old edits)) (starts edits)) (variant _ Ok ())
             (raise (text/format path ": rename would change the binding in another caller")))))
-      (_ (variant _ Ok (map/put (get plan files) path (new Changes file starts)))))))
+      (_ (variant _ Ok (map/put (get plan files) path (new Changes file edits)))))))
 
 (fn shifts [(sites Uses) (delta i32/T)] (array/T i32/T)
-  (let starts (array/map (get sites edits) (lambda [form] (get form start)))
+  (let offsets (starts (get sites edits))
     (array/map (get sites tokens) (lambda [form]
       (let start (get form start)
-        (+ start (* delta (array/lower-bound starts start))))))))
+        (+ start (* delta (array/lower-bound offsets start))))))))
 
 (fn revised-points [(sites Uses) (after pipeline/Prepared) (delta i32/T)] (result/T position/Points text/T)
   (let/* [
@@ -201,6 +210,13 @@
         (try/result (pipeline/verify before))
         (return (array/try-for-each sources (lambda [unit]
           (agree plan (get unit source) (array/literal _))))))))
+    ; A saved proposal supplies only a candidate identity, never a trusted definition or edit.
+    (target (get plan target))
+    (actual (array/find-map units (lambda [unit]
+      (function unit units (get before index) (get target name) (get target location)))))
+    (_ (match actual
+      ((Some found) :when (equal/same found target) ())
+      (_ (raise "the exported function changed during rename"))))
     (tokens (try/result (array/try-map sources (lambda [unit] (candidates plan unit)))))
     (points (array/map-indexed sources (lambda [i unit]
       (new position/Points (get unit source) (array/map (array/get tokens i) (lambda [form] (get form start)))))))
@@ -222,9 +238,15 @@
   (let/* [
     (file (get changes file))
     (hash (try/result (source/digest file)))
-    (spans (array/map (get changes starts) (lambda [at] (text/format "[" at "," (+ at size) "]"))))]
+    (spans (array/map (starts (get changes edits)) (lambda [at] (text/format "[" at "," (+ at size) "]"))))]
     (variant _ Ok (text/format "{\"path\":" (json/quote (relative (get file path)))
       ",\"sha256\":" (json/quote hash) ",\"spans\":[" (text/join spans ",") "]}"))))
+
+(fn edited [(plan Plan)] (array/T Changes)
+  (array/filter-map (map/keys (get plan files)) (lambda [path]
+    (match (map/get (get plan files) path)
+      ((Some item) :when (> (array/length (get item edits)) 0) (variant _ Some item))
+      (_ (variant _ None))))))
 
 ; Lists sorted workspace edits as half-open UTF-16 spans against the reviewed sources.
 ; Refuses to edit dependencies outside the project's own file inventory.
@@ -236,10 +258,7 @@
     (allowed ((set/create text/T)))
     (_ (array/for-each files (lambda [file]
       (if (project-check/source-path file) (do (set/insert allowed (source/local-path file)) ()) ()))))
-    (changed (array/filter-map (map/keys (get plan files)) (lambda [path]
-      (match (map/get (get plan files) path)
-        ((Some item) :when (> (array/length (get item starts)) 0) (variant _ Some item))
-        (_ (variant _ None))))))
+    (changed (edited plan))
     (_ (if (array/any changed (lambda [item] (text/= (get (get item file) path) (get owner path)))) ()
       (raise "the selected declaration was not checked")))
     (rows (try/result (array/try-map changed (lambda [item]
@@ -251,12 +270,56 @@
       ",\"implicitWasmExport\":" (if (get owner implicit) "true" "false")
       ",\"files\":[" (text/join rows ",") "]}"))))
 
-; Checks a terminal preview against a fixed snapshot and rejects any changed input before reporting edits.
-(export/fn preview [(entry text/T) (anchor pipeline/Anchor) (name text/T) (list directory/Reader) (read source/Loader)
-  (draft (option/T text/T) :default (variant _ None)) (standard text/T :default "")] (result/T text/T text/T)
+(struct Probe [(path text/T) (value text/T)] :derive [json/Decode json/Encode])
+(struct Snapshot [(files (array/T text/T)) (probes (array/T Probe))] :derive [json/Decode json/Encode])
+(struct Checked [(reply text/T) (snapshot text/T)])
+
+; Keeps the other project inputs separate so the launcher can check them on both sides of publication.
+(export/struct Review [(revisions (array/T Revision)) (snapshot text/T)])
+
+(fn stamp [(input (result/T text/T text/T))] text/T
+  (match input
+    ((Ok code) (cache-record/text-digest code))
+    ((Err why) (text/format "-" why))))
+
+; The reply already covers every edited file, including a draft supplied in place of a saved source.
+(fn reviewed [(plan Plan) (reply text/T) (files (array/T text/T)) (inputs (map/T text/T (result/T text/T text/T)))]
+  (result/T Checked text/T)
+  (let/* [
+    (probes (array/filter-map (map/keys inputs) (lambda [path] (option/T Probe)
+      (match (map/get (get plan files) path)
+        ((Some item) :when (> (array/length (get item edits)) 0) (variant _ None))
+        (_ (match (map/get inputs path)
+          ((Some data) (variant _ Some (new Probe path (stamp data))))
+          (_ (trap))))))))
+    (snapshot (try/result (json/write (new Snapshot files probes)) :map-error (lambda [_] "cannot encode rename inputs")))
+    (digest (cache-record/text-digest (text/format reply "\n" snapshot)))
+    (body (text/format (text/slice-code-units reply 0 (- (text/code-unit-length reply) 1))
+      ",\"reviewSha256\":" (json/quote digest) "}"))]
+    (variant _ Ok (new Checked body snapshot))))
+
+(fn inventory [(files (array/T text/T)) (list directory/Reader) (edit (option/T project-check/Edit))] (result/T unit/T text/T)
+  (let/* [
+    (failures ((vector/create text/T)))
+    (latest (project-check/entries "." list edit (lambda [why] (vector/push failures why))))]
+    (if (and (= (vector/length failures) 0) (equal/same files latest)) (variant _ Ok ())
+      (raise "workspace files changed during rename"))))
+
+; Rechecks the inventory and unedited inputs without type-checking the whole project again.
+; The caller compares every edited file with the exact before or after bytes.
+(export/fn confirm [(data text/T) (list directory/Reader) (read source/Loader)] (result/T unit/T text/T)
+  (let/* [
+    (snapshot (try/result ((json/read-as Snapshot) data) :map-error (lambda [_] "invalid rename snapshot")))
+    (_ (try/result (inventory (get snapshot files) list (variant _ None))))]
+    (array/try-for-each (get snapshot probes) (lambda [probe]
+      (let path (get probe path)
+        (if (text/= (stamp (apply read path)) (get probe value)) (variant _ Ok ())
+          (raise (text/format path ": changed during rename"))))))))
+
+(fn check [(entry text/T) (start (-> source/Loader (result/T Plan text/T))) (list directory/Reader) (read source/Loader)
+  (edit (option/T project-check/Edit)) (standard text/T)] (result/T Checked text/T)
   (let/* [
     (_ (if (project-check/source-path entry) () (raise "expected a workspace source file")))
-    (edit (option/map draft (lambda [code] (new project-check/Edit entry code))))
     (inputs ((map/create text/T (result/T text/T text/T))))
     (load (lambda [(path text/T)] (result/T text/T text/T)
       (match edit
@@ -264,22 +327,58 @@
         (_ (match (map/get inputs path)
           ((Some content) content)
           (_ (let data (apply read path) (do (map/put inputs path data) data))))))))
-    (context (try/result (project/discover entry load)))
-    (graph (try/result (project/program entry context load (source/cache)) :map-error source/format-error))
-    (plan (try/result (begin (try/result (pipeline/prepare graph "function" "" :editor true)) anchor name)))
+    (plan (try/result (apply start load)))
     (report (try/result (project-check/visit "." list load (lambda [before] (visit plan before)) :edit edit :standard standard)))
     (_ (match (get report errors) ((:array why :rest) (raise why)) (_ ())))
     (files (get report files))
     (_ (if (array/any files (lambda [path] (text/= entry path))) () (raise "entry outside the selected project")))
     (reply (try/result (finish plan files)))
-    (failures ((vector/create text/T)))
-    (latest (project-check/entries "." list edit (lambda [why] (vector/push failures why))))
-    (_ (if (and (= (vector/length failures) 0) (equal/same files latest)) ()
-      (raise "workspace files changed during rename")))
+    (_ (try/result (inventory files list edit)))
     (changed (array/find (map/keys-unsorted inputs) (lambda [path]
       (match (map/get inputs path)
         ((Some prior) (! (project-check/same-input prior (apply read path))))
         (_ true)))))]
     (match changed
       ((Some path) (raise (text/format path ": changed during rename")))
-      (_ (variant _ Ok reply)))))
+      (_ (do
+        (match edit
+          ((Some item) (map/put inputs (source/local-path entry) (variant _ Ok (get item content))))
+          (_ ()))
+        (reviewed plan reply files inputs))))))
+
+; Checks a terminal preview against a fixed snapshot and rejects any changed input before reporting edits.
+(export/fn preview [(entry text/T) (anchor pipeline/Anchor) (name text/T) (list directory/Reader) (read source/Loader)
+  (draft (option/T text/T) :default (variant _ None)) (standard text/T :default "")] (result/T text/T text/T)
+  (let/* [
+    (edit (option/map draft (lambda [code] (new project-check/Edit entry code))))
+    (start (lambda [(load source/Loader)] (result/T Plan text/T)
+      (let/* [
+        (context (try/result (project/discover entry load)))
+        (graph (try/result (project/program entry context load (source/cache)) :map-error source/format-error))]
+        (begin (try/result (pipeline/prepare graph "function" "" :editor true)) anchor name))))]
+    (result/map (check entry start list read edit standard) (lambda [item] (get item reply)))))
+
+; Rebuilds the proposal from every caller and returns only the compiler's own replacements.
+; The defining file may depend on a caller's import root and need not work as an entry on its own.
+(export/fn accept [(proposal text/T) (list directory/Reader) (read source/Loader) (standard text/T :default "")]
+  (result/T Review text/T)
+  (let/* [
+    (request (try/result ((json/read-as Request) proposal) :map-error (lambda [_] "expected a project rename preview")))
+    (location (get request definition))
+    (original (get request original))
+    (path (match (text/split location ":")
+      ((:array file _ _) :when (and (editable file) (! (text/= original "main"))) file)
+      (_ (raise "invalid rename definition"))))
+    (target (new Target path original location (get request implicitWasmExport)))
+    (name (get request replacement))
+    (plan (try/result (create target name)))
+    (checked (try/result (check (relative path) (lambda [_] (variant _ Ok plan)) list read (variant _ None) standard)))
+    (reply (get checked reply))
+    (_ (if (or (text/= reply proposal) (text/= (text/format reply "\n") proposal)) ()
+      (raise "project or proposal changed, review a new rename preview")))
+    (revisions (array/map (edited plan) (lambda [item]
+      (let/* [
+        (file (get item file))
+        (code (get file text))]
+        (new Revision (relative (get file path)) code (rename/replace code (get item edits) name))))))]
+    (variant _ Ok (new Review revisions (get checked snapshot)))))

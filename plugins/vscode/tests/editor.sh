@@ -61,6 +61,13 @@ if [[ ${1-} == --testing ]]; then
     # A development run can use a seed that predates project renames for the build.
     unset DX_COMPILER
     "$cli" rename --all main.dx --select '(atom greeting/arguments)' parser > ../rename.json
+    "$cli" example greet "$job/terminal"
+    cd "$job/terminal"
+    "$cli" test > "$job/before-tests"
+    "$cli" rename --apply "$job/workspace/rename.json"
+    "$cli" test > "$job/after-tests"
+    grep -Fq '4 passed, 0 failed, 0 file errors' "$job/before-tests"
+    cmp "$job/before-tests" "$job/after-tests"
   )
   client=desktop
   if [[ $host == web ]]; then client=web; fi
@@ -77,6 +84,10 @@ node_modules/.bin/esbuild "$entry" --bundle --format=cjs --platform=browser --ex
 grep -Fq "dX editor test host $host" "$job/output"
 grep -Fq "$marker" "$job/output"
 if [[ $entry == tests/test-explorer.ts ]]; then
+  for file in greeting.dx greeting.test.dx main.dx; do
+    cmp "$job/terminal/$file" "$job/workspace/greet/$file"
+  done
+  echo "dX $host saved the same three sources as dx rename --apply"
   cmp "$job/cli.wasm" "$job/workspace/greet/before.wasm"
   cmp "$job/cli.wasm" "$job/workspace/greet/main.wasm"
   (

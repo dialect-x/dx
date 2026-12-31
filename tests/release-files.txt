@@ -208,6 +208,7 @@ tools/provider.dx
 tools/publish-module.sh
 tools/recover.dx
 tools/recovery.dx
+tools/rename-files.sh
 tools/repair.dx
 tools/repository-path.dx
 tools/repository.dx

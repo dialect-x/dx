@@ -69,6 +69,9 @@ With dX v0.40.0 or later, run `dx check --all` at the project root to check all 
 Pipe a proposed `score.dx` into `dx check --all --stdin-file score.dx` to include unopened callers.
 For an exported function, run `dx rename --all main.dx --select '(atom score/points)' total` to preview edits across the project.
 Review each path, original source digest and UTF-16 range before editing.
+If `dx rename --help` lists `--apply`, save the output in a new file and pass the reviewed bytes to `dx rename --apply PLAN.json` in the same workspace.
+If a file or caller changed, review a new preview.
+After a successful edit, run `dx check --all` and the relevant tests.
 A true `implicitWasmExport` means the automatic Wasm name would change too.
 Keep quoted host labels stable and check callers outside this project separately.
 
