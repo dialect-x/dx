@@ -61,6 +61,9 @@ Do not combine it with `--affected`, `--affected0-from`, `--files0-from`, Markdo
 The [editor compiler](../../compiler/editor.dx) follows the current import graph of each `*.test.dx` file in the innermost workspace folder.
 It records only paths read during the final resolution pass, including absent manifests and locks.
 The editor uses open buffers over disk sources and returns expression ranges without opening closed suites.
+For test discovery and execution, the editor exposes [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples) in the entry only.
+This lets an import in a marked example select a suite while leaving navigation and ordinary builds unchanged.
+Keeping each original line ending preserves UTF-16 offsets in both the example and later tests.
 A failed read or unresolved import stops the selection.
 Each suite follows the [project limits](../../plugins/vscode/README.md#navigate-code).
 A single scan also limits the saved sources, paths, error replies and entry overhead it retains to 16,777,216 UTF-16 units.

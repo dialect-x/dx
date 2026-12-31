@@ -138,6 +138,9 @@ Open Test Explorer to run a single test or a group.
 You can also run **dX: Run Tests in Active File** from the Command Palette.
 By default, Test Explorer lists named tests in open dX files and removes a file when you close it.
 Discovery reads the declarations without executing them.
+In a preview after 0.2.1, Test Explorer also includes tests in [marked examples](https://github.com/dialect-x/dx/blob/main/docs/spec/tests.md#unsaved-native-tests).
+The test range points to the expression in the original comment.
+An import inside an example counts when finding affected tests and stays local to the test run.
 
 Change `24` to `25` and run the test to see the failure at the expression.
 Correct the number and rerun without saving.

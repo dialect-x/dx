@@ -105,6 +105,41 @@ test('the released compiler runs only selected pure cases and reports the first 
   assert.match(blocked[0].message, /host imports/)
 })
 
+test('marked examples keep CRLF and emoji offsets in open and closed test runs', {timeout: 10000}, async t => {
+  const text = [
+    '; @module', '; A sample 🐾.', '; @example', '; ```dx', '; (import value)',
+    '; (test "proof 🐾" (= (value/count) 42))', '; ```', '', '(test "ordinary" false)', ''
+  ].join('\r\n')
+  const uri = 'file:///project/marked.test.dx'
+  const value = 'file:///project/value.dx'
+  const rpc = await client(t, {read: ({path}) => path === 'marked.test.dx' ? {content: text} : {error: 'not found'}})
+  rpc.onRequest('dx/list', () => ['marked.test.dx', 'value.dx'])
+  await rpc.sendNotification('textDocument/didOpen',
+    {textDocument: {uri: value, version: 1, languageId: 'dx', text: '(export/fn count [] i32/T 42)'}})
+  const {selection, suites} = await rpc.sendRequest('dx/affectedTests', {uri: value, version: 1})
+  assert.deepEqual(suites.map(suite => suite.uri), [uri])
+  const cases = suites[0].tests
+  assert.deepEqual(cases.map(c => text.slice(c.start, c.end)), ['(= (value/count) 42)', 'false'])
+  assert.deepEqual(cases.map(c => [c.range.start.line, c.range.start.character, c.range.end.character]),
+    [[5, 19, 39], [8, 17, 22]])
+  const fixture = await archive(t)
+  const input = {uri, version: fixture.release.tag_name, archive: fixture.bytes}
+  const check = async request => {
+    const bytes = await rpc.sendRequest('dx/testModule', {...input, ...request})
+    const events = await runTests(bytes, cases)
+    assert.equal(events.at(-1).type, 'done', events.at(-1).message)
+    const results = events.filter(event => event.type === 'result')
+    assert.equal(results.length, 2)
+    assert.equal(results[0].error, undefined)
+    assert.match(results[1].error, /false/)
+  }
+  await check({selection})
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, version: 1, languageId: 'dx', text}})
+  const listed = await rpc.sendRequest('dx/testList', {uri, version: 1})
+  assert.deepEqual(listed, cases.map(({name, start, end}) => ({name, start, end})))
+  await check({documentVersion: 1})
+})
+
 test('affected tests run closed callers against the open input and a shared dependency', {timeout: 10000}, async t => {
   const disk = new Map([
     ['z.test.dx', '(import helper)\r\n(test "ok🙂" (= (helper/value) 42))'],

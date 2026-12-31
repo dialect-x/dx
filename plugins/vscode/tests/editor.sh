@@ -38,12 +38,14 @@ if [[ ${1-} == --testing ]]; then
   shift
   entry=tests/test-explorer.ts
   marker='dX Test Explorer reported a failure, an unsaved fix and a changed dependency'
-  printf '%s\n' '(import price)' '(test "price" (= (price/cost) 99))' '(test "valid" [seed] (>= seed 0))' >"$job/workspace/price.test.dx"
+  printf '%s\r\n' '(import price)' '(test "price" (= (price/cost) 99))' '; @example' '; ```dx' \
+    '; (test "valid" [seed] (>= seed 0))' '; ```' '(fn ready [] bool/T true)' >"$job/workspace/price.test.dx"
   mkdir "$job/workspace/impact"
   printf '%s\n' '(export/fn enabled [] bool/T false)' >"$job/workspace/impact/flag.dx"
   printf '%s\n' '(import flag)' '(export/fn checked [] bool/T (flag/enabled))' >"$job/workspace/impact/bridge.dx"
   printf '%s\n' '(import bridge)' '(test "same" (bridge/checked))' '(test "open 🐾" (bridge/checked))' >"$job/workspace/impact/a.test.dx"
-  printf '%s\n' '(import flag)' '(test "same" (if (flag/enabled) false true))' >"$job/workspace/impact/b.test.dx"
+  printf '%s\r\n' '; @module' '; @example' '; ```dx' '; (import flag)' \
+    '; (test "same" (if (flag/enabled) false true))' '; ```' >"$job/workspace/impact/b.test.dx"
   printf '%s\n' '(test "unrelated" false)' >"$job/workspace/impact/other.test.dx"
   if [[ -n ${DX_VSCODE_ARCHIVE-} ]]; then
     cp "$DX_VSCODE_ARCHIVE" "$job/extension/test.tar.gz"

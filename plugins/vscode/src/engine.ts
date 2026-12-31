@@ -18,6 +18,7 @@ interface Editor {
   'check-problem'(scan: Ref, revision: Ref, input: Ref): Ref
   context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
+  'test-source'(content: Ref): Ref
   'test-list'(content: Ref): Ref
   'affected-tests'(revision: Ref, file: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
@@ -63,6 +64,13 @@ export function language(assets: Assets | Installed) {
 
   function symbols(source: string, published = false): SymbolInfo[] {
     return JSON.parse(text(api.symbols(pack(source), published)))
+  }
+
+  // Keep ordinary source in the navigation cache and expand only the entry of a test run.
+  function testSource(source: string) {
+    if (!source.includes('@example')) return
+    const expanded = text(api['test-source'](pack(source)))
+    return expanded === source ? undefined : expanded
   }
 
   function tests(listing: string): TestCase[] {
@@ -161,7 +169,7 @@ export function language(assets: Assets | Installed) {
   }
 
   return {
-    documents, prepare, standard, symbols,
+    documents, prepare, standard, symbols, testSource,
     /** Starts a fresh compiler cache for a single folder check. */
     beginCheck: () => api['check-begin'](),
     finishRename: (plan: Ref): Preview => JSON.parse(answer(api['rename-finish'](plan))),
@@ -169,7 +177,8 @@ export function language(assets: Assets | Installed) {
     /** Resolves the input graph through the compiler without running the test bodies. */
     async affected(input: BufferInput, file: string, read: Read) {
       const target = pack(file)
-      const {files, prepared} = await resolve(input, read, ref => api['affected-tests'](ref, target))
+      const source = testSource(input.source) ?? input.source
+      const {files, prepared} = await resolve({...input, source}, read, ref => api['affected-tests'](ref, target))
       return {files, tests: tests(answer(prepared))}
     },
     mentions: (source: string, name: string, qualified: boolean) =>
