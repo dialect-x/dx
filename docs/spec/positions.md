@@ -100,6 +100,9 @@ The checker rejects offsets outside the source or inside a surrogate pair and ac
 ## Applying reviewed renames
 
 Only `dx rename --apply PLAN.json` and its stdin form `dx rename --apply -` write a [project rename](../guide/cli.md#apply-a-reviewed-rename).
+A preview saved with v0.40.0 lacks `reviewSha256`.
+Both review and apply reject a missing or malformed digest before scanning any caller.
+[Generate and review a new preview](../guide/cli.md#apply-a-reviewed-rename) after upgrading.
 The compiler reads the proposed function identity and replacement and finds the exported declaration in the checked caller graphs.
 It rebuilds the entire preview from the saved workspace and accepts the exact JSON with or without its final line feed.
 The `reviewSha256` digest binds the preview to the file inventory and the other source, dependency and metadata reads, including missing inputs.

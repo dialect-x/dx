@@ -350,6 +350,25 @@
             (_ false))))
       (_ false))))
 
+(test "missing or malformed review digests ask for a fresh preview before scanning any caller"
+  (let/* [
+    (base "{\"definition\":\"price.dx:1:12\",\"original\":\"cost\",\"replacement\":\"fee\",\"implicitWasmExport\":false,\"files\":[]")
+    (visits ((vector/create text/T)))
+    (list (lambda [(root text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (do (vector/push visits root) (single root))))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (do (vector/push visits path) (store path))))
+    (rejects (lambda [(suffix text/T)]
+      (match (project-rename/accept (text/format base suffix "}") list load)
+        ((Err "regenerate this preview with dx rename --all to include reviewSha256") true)
+        (_ false))))]
+    (and (rejects "")
+      (rejects ",\"reviewSha256\":null")
+      (rejects ",\"reviewSha256\":1")
+      (rejects ",\"reviewSha256\":\"abc\"")
+      (rejects (text/format ",\"reviewSha256\":\"" (text/repeat "g" 64) "\""))
+      (= (vector/length visits) 0))))
+
 (test "a review binds the replacement and untouched inputs and refuses a new caller or modified JSON"
   (let/* [
     (list (inventory false))

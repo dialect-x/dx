@@ -77,6 +77,8 @@ To apply the edits in [VS Code](../../plugins/vscode/README.md#rename-an-exporte
 
 To make the same change in the terminal, use a build where `dx rename --help` lists `--review` and `--apply`.
 Start with the original demo and save the preview under a new name.
+After upgrading from v0.40.0, regenerate any saved preview with `dx rename --all`.
+The older format lacks the [review digest](../spec/positions.md#applying-reviewed-renames).
 
 ```sh
 dx rename --all main.dx --select '(atom greeting/arguments)' parser > parser.json
@@ -144,6 +146,60 @@ wasmtime run greet.wasm --shout Mira
 The command prints `HELLO, Mira!` in a directory without dX source files.
 Run `wasmtime run greet.wasm --help` to see the same options.
 The old `--loud` spelling now reports an unknown option and exits with status 2.
+
+## Keep a stable Wasm export
+
+A module can give the host a permanent name while its dX callers adopt a new one.
+Start in a separate empty directory.
+These commands create a library, a caller and a test.
+
+```sh
+cat > rate.dx <<'DX'
+(module/exports explicit)
+
+; Returns the base price in cents.
+(export/fn cost [] i32/T 42)
+(export "fixed-price" cost)
+DX
+cat > order.dx <<'DX'
+(import rate :as r)
+
+; Adds a one-cent fee.
+(export/fn total [] i32/T (+ (r/cost) 1))
+DX
+cat > order.test.dx <<'DX'
+(import order)
+
+(test "includes the fee" (= (order/total) 43))
+DX
+dx test order.test.dx
+dx build --module rate.dx -o before.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y --invoke fixed-price before.wasm
+```
+
+The host reads `42` through `fixed-price`.
+The dX test sees the total of `43`.
+Use a compiler with [review and apply](#apply-a-reviewed-rename) to rename the function from the aliased call.
+
+```sh
+dx rename --all order.dx --select '(atom r/cost)' price > price.json
+dx rename --review price.json
+```
+
+Review the three edits in two files.
+The explicit export becomes `(export "fixed-price" price)`.
+The quoted name stays the same and the caller switches to `r/price`.
+
+```sh
+dx rename --apply price.json
+dx check --all
+dx test order.test.dx
+dx build --module rate.dx -o after.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y --invoke fixed-price after.wasm
+```
+
+The same host call still returns `42` and the test still passes.
+List every stable host entry point explicitly when using [`module/exports explicit`](../../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename).
 
 ## Start with one file
 

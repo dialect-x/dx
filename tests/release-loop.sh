@@ -1535,6 +1535,51 @@ DX
   cmp documented.wasm revised.wasm
 )
 
+# Keep a real preview, callers and host entry point across a compiler switch.
+prepare_rename_upgrade() (
+  local guide=$repo/docs/guide/cli.md heading='Keep a stable Wasm export'
+  mkdir "$work/price change"
+  cd "$work/price change"
+  release_example "$guide" sh 1 "$heading" > setup.sh
+  release_example "$guide" sh 2 "$heading" > review.sh
+  release_example "$guide" sh 3 "$heading" > apply.sh
+  bash -euCo pipefail setup.sh > before.out 2> before.err || { cat before.err >&2; exit 1; }
+  grep -Fxq '1 passed, 0 failed, 0 file errors' before.out
+  grep -Fxq 42 before.out
+  dx rename --all order.dx --select '(atom r/cost)' price > previous.json
+  grep -Fq '"implicitWasmExport":false' previous.json
+  cp rate.dx original-rate
+  cp order.dx original-order
+  cp order.test.dx original-test
+)
+
+check_rename_upgrade() (
+  local op
+  cd "$work/price change"
+  if ! grep -Fq '"reviewSha256"' previous.json; then
+    for op in review apply; do
+      expect_status 1 dx rename "--$op" previous.json > "$op.out" 2> "$op.err"
+      [[ ! -s $op.out ]] || exit 1
+      grep -Fxq 'regenerate this preview with dx rename --all to include reviewSha256' "$op.err"
+    done
+  fi
+  bash -euCo pipefail review.sh > reviewed.out
+  grep -Fxq '3 edits in 2 files' reviewed.out
+  grep -Fxq '+ (export "fixed-price" price)' reviewed.out
+  if grep -Fq 'Automatic Wasm export' reviewed.out; then exit 1; fi
+  cmp original-rate rate.dx
+  cmp original-order order.dx
+  cmp original-test order.test.dx
+  bash -euCo pipefail apply.sh > after.out 2> after.err || { cat after.err >&2; exit 1; }
+  grep -Fxq 'Updated 2 files.' after.out
+  grep -Fxq '3 checked, 0 errors, 0 skipped' after.out
+  grep -Fxq '1 passed, 0 failed, 0 file errors' after.out
+  grep -Fxq 42 after.out
+  sed 's/ cost / price /;s/ cost)/ price)/' original-rate | cmp - rate.dx
+  sed 's|r/cost|r/price|' original-order | cmp - order.dx
+  cmp original-test order.test.dx
+)
+
 # Follow the first command guide with the upgraded launcher and check both edit outcomes.
 check_greet_example() (
   local guide=$repo/docs/guide/cli.md

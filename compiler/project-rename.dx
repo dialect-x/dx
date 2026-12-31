@@ -3,6 +3,7 @@
 
 (import cache-record)
 (import caller)
+(import manifest)
 (import module)
 (import pipeline)
 (import position)
@@ -26,7 +27,8 @@
 
 (struct Target [(path text/T) (name text/T) (location text/T) (implicit bool/T)] :derive [equal/Eq])
 (struct Changes [(file source/Source) (edits (array/T reader/Form))])
-(struct Request [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)] :derive [json/Decode])
+(struct Request [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)
+  (reviewSha256 (option/T json/T) :json/optional)] :derive [json/Decode])
 
 ; Pairs the exact source bytes represented by the preview with their checked replacement.
 (export/struct Revision [(path text/T) (before text/T) (after text/T) (offsets (array/T i32/T))])
@@ -383,6 +385,10 @@
   (result/T Review text/T)
   (let/* [
     (request (try/result ((json/read-as Request) proposal) :map-error (lambda [_] "expected a project rename preview")))
+    ; Older previews lack the review digest required for the byte comparison below.
+    (_ (match (get request reviewSha256)
+      ((Some (String digest)) :when (manifest/valid-hex digest 64) ())
+      (_ (raise "regenerate this preview with dx rename --all to include reviewSha256"))))
     (location (get request definition))
     (original (get request original))
     (path (match (text/split location ":")

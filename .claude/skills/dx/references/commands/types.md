@@ -204,6 +204,8 @@ Check external consumers separately.
 
 If `dx rename --help` lists `--apply`, follow the [terminal walkthrough](../../../../../docs/guide/cli.md#apply-a-reviewed-rename) in a working copy.
 Save the exact output of `dx rename --all` in a new file.
+Regenerate previews saved with v0.40.0 because they lack `reviewSha256`.
+To keep an explicit host name during a dX rename, follow the [module example](../../../../../docs/guide/cli.md#keep-a-stable-wasm-export).
 Use `dx rename --review PLAN.json` to check the saved project again and inspect each changed line without writing.
 The report shows the edit and file counts, a warning for automatic Wasm exports and one before-and-after pair per changed line.
 Each location gives the one-based line and Unicode scalar column of its first edit.

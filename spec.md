@@ -237,9 +237,11 @@ The [effect checker](docs/spec/stored.md#cursors-that-release-their-source) foll
 Use [`grapheme/cluster-end`](.claude/skills/dx/references/standard-library/unicode.md) for one step from a known UTF-16 boundary.
 The [vendor helper](support/README.md#keeping-relative-imports-in-a-vendor-tree) can preserve repository paths for locked packages that reach siblings by relative imports.
 [Project reference searches](bench/editor.md#sharing-imports-between-checks-and-lookups) share a source snapshot across validation and lookup while each checks its own bodies under one memory limit.
+[Regenerate a v0.40.0 preview](docs/guide/cli.md#apply-a-reviewed-rename) before reviewing or applying it with the new compiler.
+The [module example](docs/guide/cli.md#keep-a-stable-wasm-export) checks both the dX caller and the unchanged explicit host name through an upgrade.
 
-Next, run the complete [rename workflow](docs/spec/milestones.md#v0410-release-milestone) after upgrading a v0.40.0 installation.
-Check a saved preview from the older compiler and compare both explicit Wasm exports and callers before and after the change.
+Next, verify the [grouped v0.41.0 candidate](docs/spec/milestones.md#v0410-release-milestone) and the matching editor package on the native hosts.
+Compare all eight downloads and rerun the installed walkthrough from the previous public release.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

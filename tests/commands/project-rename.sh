@@ -116,6 +116,13 @@ reject 2 --apply review.json extra
 reject 2 --find-library --apply review.json
 reject 1 --apply - </dev/null
 reject 1 --apply missing.json
+# A preview from v0.40.0 has the same edits and no digest of the complete review.
+sed 's/,"reviewSha256":"[0-9a-f]*"//' review.json > earlier.json
+for operation in --review --apply; do
+  reject 1 "$operation" earlier.json
+  grep -Fxq 'regenerate this preview with dx rename --all to include reviewSha256' err
+  unchanged
+done
 reject 1 --all "$a" 2 12 café
 grep -Fq 'invalid declaration name' err
 sed 's/invoice/total/' review.json > changed.json
