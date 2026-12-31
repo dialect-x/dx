@@ -211,6 +211,15 @@
           "  ; @example\n  ; ```dx\n    (g \";\")\n  ; ```\n(fn f [] unit/T ())\n")))
       (_ false))))
 
+(test "editor examples preserve mixed line endings and all UTF-16 offsets"
+  (let/* [
+    (before "; @module\r\n; 🐾\r; @example\n; ~~~dx\r\n")
+    (after "; ~~~\r\n\r\n(fn f [] unit/T ())")
+    (source (text/format before "; (f)\r; (g \";\")\r\n" after))]
+    (match (comment/maybe-example-source source :preserve-endings true)
+      ((Some code) (text/= code (text/format before "  (f)\r  (g \";\")\r\n" after)))
+      (_ false))))
+
 (test "a quoted tag inside a longer fence leaves the ordinary test entry alone"
   (match (comment/maybe-example-source "; ````\n; @example\n; ```dx\n; (x)\n; ```\n; ````\n(fn f [] unit/T ())")
     ((None) true)

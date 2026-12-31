@@ -825,6 +825,7 @@ The [package comparison](../../bench/tests.md#previewing-tests-after-a-change) f
   Test a revision that repairs a broken or missing module and verify that saved listings and suite tables stay unchanged.
 - Select affected suites in VS Code, including closed callers of open files.
   Cover unsaved changes, cancellation and a stale selection in both desktop and web extension hosts.
+  Compare the test ranges and results of marked examples under CRLF with the terminal.
 - Compare the names with unfiltered discovery on a real collection.
   Measure first and repeated requests and publish the commands for reproducing the comparison.
 

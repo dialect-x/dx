@@ -11,6 +11,7 @@
 (import suite)
 (import test-case)
 (import std/array)
+(import std/comment)
 (import std/formatter)
 (import std/json)
 (import std/line-index)
@@ -110,7 +111,14 @@
   (let input (try/result (program revision))
     (pipeline/prepare-edit (get (get revision session) history) input "function" "")))
 
+; Exposes marked examples for a test entry without changing offsets in the editor buffer.
+(export/fn test-source [(content text/T)] text/T
+  (if (text/contains content "@example")
+    (option/value-or (comment/maybe-example-source content :preserve-endings true) content)
+    content))
+
 ; Lists named tests that read an edited project input without checking unrelated bodies.
+; Begin with test-source for the suite and supply dependencies in their ordinary form.
 ; Supply pending files as for prepare and discard replies while a read is pending.
 (export/fn affected-tests [(revision Revision) (file text/T)] (result/T text/T text/T)
   (let/* [
@@ -262,7 +270,7 @@
 ; Lists the entry's named tests and expression offsets without resolving imports or running code.
 ; Invalid or incomplete declarations yield an empty list until the next edit.
 (export/fn test-list [(content text/T)] text/T
-  (match (source/single (source/create "editor.dx" content))
+  (match (source/single (source/create "editor.dx" (test-source content)))
     ((Ok input)
       (match (test-case/declarations input)
         ((Ok tests) (suite/listing tests))

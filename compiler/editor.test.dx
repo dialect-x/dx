@@ -37,6 +37,26 @@
       (text/= (editor/test-list "(test \"same\" true) (test \"same\" false)") "[]")
       (text/= (editor/test-list "(fn main [] unit/T (trap))") "[]"))))
 
+(test "marked examples preserve editor offsets and add imports to test runs only"
+  (let/* [
+    (code (text/format "; @module\r\n; A sample 🐾.\r\n; @example\r\n; ```dx\r\n; (import value)\r\n"
+      "; (test \"proof 🐾\" (= (value/count) 42))\r\n; ```\r\n\r\n(test \"ordinary\" false)\r\n"))
+    (session (editor/session))
+    (original (loose session code))
+    (input (loose session (editor/test-source code)))
+    (listed (editor/test-list code))]
+    (and
+      (text/= listed "[[\"dx.test:proof 🐾\",85,105,6,19],[\"dx.test:ordinary\",134,139,9,18]]")
+      (result/is-ok (editor/prepare original))
+      (result/is-err (editor/affected-tests input "value.dx"))
+      (text/= (editor/pending input) "value.dx")
+      (do
+        (editor/supply input "value.dx" true "(export/fn count [] i32/T 42)")
+        (match (editor/affected-tests input "value.dx")
+          ((Ok found) (text/= found listed))
+          (_ false)))
+      (result/is-ok (editor/prepare original)))))
+
 (test "affected tests follow transitive overlays and drop stale reads after an edit"
   (let/* [
     (content "(import alias)\n(test \"🙂\" (alias/ok))")

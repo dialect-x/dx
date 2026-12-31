@@ -221,6 +221,7 @@ Use the compiler to validate syntax.
 Use `comment/examples` to locate runnable [documentation examples](../commands/tests.md#testing-source-examples).
 Each `Example` holds a half-open range of one-based source lines, excluding the marker and fences.
 `comment/maybe-example-source` returns the module with the example bodies exposed at their original columns and line endings normalized to LF.
+Pass `:preserve-endings true` when offsets must address the original buffer, including CRLF line breaks.
 It returns `None` when no example is marked.
 
 Use `comment/fields` with the opening delimiter's UTF-16 offset to inspect the direct children of a grouped form.

@@ -80,13 +80,14 @@ async function server(t, inputs, capabilities = {}) {
 
 test('stdio lists named test ranges in the current buffer without compiling or running it', async t => {
   const path = 'example.test.dx'
-  const text = '(import missing)\r\n(test "unicode🙂" (trap))\n(test "next" true)'
+  const text = '; @module\r\n; @example\r\n; ~~~dx\r\n; (test "marked" false)\r\n; ~~~\r\n\r\n' +
+    '(import missing)\r\n(test "unicode🙂" (trap))\n(test "next" true)'
   const {open, change, request, uri} = await server(t, {[path]: text})
   const list = version => request('dx/testList', {uri: uri(path), version})
   await open(path)
   const listed = await list(1)
   assert.deepEqual(listed.map(({name, start, end}) => [name, text.slice(start, end)]),
-    [['dx.test:unicode🙂', '(trap)'], ['dx.test:next', 'true']])
+    [['dx.test:marked', 'false'], ['dx.test:unicode🙂', '(trap)'], ['dx.test:next', 'true']])
   await change(path, 2, {text: '(test "unfinished"'})
   await assert.rejects(list(1), {code: -32801})
   assert.deepEqual(await list(2), [])
@@ -99,7 +100,7 @@ test('stdio selects closed tests by resolved input and returns directory order a
     'price.dx': '(export/fn value [] i32/T 1)',
     'a.test.dx': '(import price) (test "top" (= (price/value) 2))',
     'a/sub.test.dx': '(import price)\r\n(test "nested🙂" (= (price/value) 2))',
-    'é.test.dx': '(import price) (test "last" (= (price/value) 2))',
+    'é.test.dx': '; @module\r\n; @example\r\n; ~~~dx\r\n; (import price)\r\n; (test "last" (= (price/value) 2))\r\n; ~~~',
     'other.test.dx': '(test "other" false)'
   }
   const {open, change, request, uri} = await server(t, source)
@@ -107,6 +108,9 @@ test('stdio selects closed tests by resolved input and returns directory order a
   const preview = version => request('dx/affectedTests', {uri: uri('price.dx'), version})
   const {selection, suites} = await preview(1)
   assert.deepEqual(suites.map(s => s.uri), ['a/sub.test.dx', 'a.test.dx', 'é.test.dx'].map(uri))
+  const [example] = suites[2].tests
+  assert.equal(source['é.test.dx'].slice(example.start, example.end), '(= (price/value) 2)')
+  assert.deepEqual(example.range.start, {line: 4, character: '; (test "last" '.length})
   const [nested] = suites[0].tests
   assert.equal(nested.name, 'dx.test:nested🙂')
   assert.deepEqual(nested.range.start, {line: 1, character: '(test "nested🙂" '.length})

@@ -166,6 +166,7 @@ export async function run() {
   const price = group.children.get(encodeURIComponent('dx.test:price'))!
   const valid = group.children.get(encodeURIComponent('dx.test:valid'))!
   if (suite.getText(price.range) !== '(= (price/cost) 99)') throw new Error('Incorrect test expression')
+  if (suite.getText(valid.range) !== '(>= seed 0)') throw new Error('Incorrect example expression')
   const include = (request: vscode.TestRunRequest) =>
     [price, valid].filter(item => selected(request, group, item)).map(item => item.label).join(',')
   if (include(new vscode.TestRunRequest()) !== 'price,valid' ||
@@ -210,7 +211,7 @@ export async function run() {
   if (await selectTests(() => undefined) !== undefined || closed('a.test.dx')) throw new Error('Cancelled picker ran tests')
   const result = await selectTests(items => {
     const names = items.map(item => item.description + ' ' + item.label)
-    if (names.join() !== 'impact/a.test.dx:2 same,impact/a.test.dx:3 open 🐾,impact/b.test.dx:2 same') {
+    if (names.join() !== 'impact/a.test.dx:2 same,impact/a.test.dx:3 open 🐾,impact/b.test.dx:5 same') {
       throw new Error('Unexpected test choices ' + names.join())
     }
     return [items[2]]
@@ -220,8 +221,10 @@ export async function run() {
   }
   await expect(2, 1, affected)
   const range = closed('a.test.dx')?.children.get(encodeURIComponent('dx.test:open 🐾'))?.range
-  if (!range?.isEqual(new vscode.Range(2, 16, 2, 32)) || closed('other.test.dx')) {
-    throw new Error('Unexpected closed test items ' + JSON.stringify(range))
+  const example = closed('b.test.dx')?.children.get(encodeURIComponent('dx.test:same'))?.range
+  if (!range?.isEqual(new vscode.Range(2, 16, 2, 32)) ||
+      !example?.isEqual(new vscode.Range(4, 15, 4, 45)) || closed('other.test.dx')) {
+    throw new Error('Unexpected closed test items ' + JSON.stringify({range, example}))
   }
   if (!flag.isDirty || vscode.workspace.textDocuments.some(doc => doc.uri.path.includes('/impact/') && doc !== flag)) {
     throw new Error('Affected tests saved the input or opened a caller')

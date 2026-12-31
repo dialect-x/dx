@@ -333,7 +333,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       }
       return revision(request.uri, token, async file => {
         if (file.version !== request.documentVersion) throw modified()
-        const current = await project.prepare(file)
+        const current = await project.prepare(file, project.engine.testSource(file.getText()))
         const run = await compiler(kit, request.archive, request.version)
         return run(current.input.entry, current.files, 'tests')
       })
