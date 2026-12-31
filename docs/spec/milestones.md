@@ -854,6 +854,9 @@ Keep the catalog reusable outside the dX launcher.
 - Exercise a second service outside the compiler checkout with the published package API.
   Verify the packaged CLI and its examples on Linux amd64, Linux ARM64 and Apple Silicon without a network fetch at launch.
 
+The [greeting service](../guide/service.md) now runs from an offline copy with the [pinned service library](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service).
+The first command checks passed on [Linux ARM64](https://github.com/dialect-x/dx/actions/runs/53021180035) and [Apple Silicon](https://github.com/dialect-x/dx/actions/runs/53021184145).
+
 ## v0.5.1 release milestone
 
 The [maintenance milestone](https://github.com/dialect-x/dx/milestone/10) addresses the [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) failures.

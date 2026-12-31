@@ -46,7 +46,7 @@ example_inventory() {
 
   # Validate every source before creating the caller's directory.
   for file in "${files[@]}"; do
-    if [[ ! $file =~ ^(host|examples|support/vendor)/([a-z0-9][a-z0-9.-]*/)*[A-Za-z0-9][A-Za-z0-9.-]*$ || ! -f $repo/$file ]]; then
+    if [[ ! $file =~ ^(host|examples|support/vendor)/(([a-z0-9][a-z0-9.-]*|[.]deps)/)*[A-Za-z0-9][A-Za-z0-9.-]*$ || ! -f $repo/$file ]]; then
       echo "Invalid example file $file" >&2
       return 1
     fi

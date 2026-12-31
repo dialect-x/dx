@@ -233,9 +233,13 @@ In VS Code use **dX: Select Affected Tests...** to choose cases or **dX: Run Aff
 Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
-Next, [run one typed service](docs/spec/milestones.md#v0430-release-milestone) from the command line, an MCP client and a loopback connection.
-Start with a catalog and handler that share [one package contract](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service).
-Check the same inputs through each interface and keep the installed example usable offline.
+A development build adds [typed service files](docs/guide/service.md) after v0.42.0.
+Run `dx example catalog demo` and use `dx cli demo/greet.dx greet --name Ada` without fetching any packages.
+Plain `dx test` keeps the project's own tests separate from the locked service libraries.
+
+Next, [exercise a second service](docs/spec/milestones.md#v0430-release-milestone) outside the compiler checkout.
+Compare command arguments, JSON-RPC results and MCP tool calls from an independent client.
+Check a workspace, a Git pin and the installed toolchain on all three native targets.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

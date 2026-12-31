@@ -1,4 +1,4 @@
 ; Declares the greeting service used by dx cli, jsonrpc, mcp and rest.
 (library "greeting-service"
-  (depend protocol (path "vendor/service"))
+  (depend protocol (path ".deps/vendor/service"))
   (expose greet))

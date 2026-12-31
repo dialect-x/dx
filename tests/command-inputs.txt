@@ -11,41 +11,41 @@ examples/basket/lib.dx component-sharing packaging
 examples/basket/logic.dx component-sharing packaging
 examples/basket/wit-type.dx component-sharing packaging
 examples/basket/wit/lib.wit component-sharing packaging
-examples/catalog/greet.dx packaging service
-examples/catalog/greet.test.dx packaging service
-examples/catalog/lib.dx packaging service
-examples/catalog/pins/dx.lock vendor
-examples/catalog/pins/lib.dx vendor
-examples/catalog/vendor/mcp/handshake.dx packaging service vendor
-examples/catalog/vendor/mcp/handshake.test.dx vendor
-examples/catalog/vendor/mcp/lib.dx packaging service vendor
-examples/catalog/vendor/mcp/resource.dx packaging service vendor
-examples/catalog/vendor/mcp/resource.test.dx vendor
-examples/catalog/vendor/mcp/revision.dx packaging service vendor
-examples/catalog/vendor/mcp/revision.test.dx vendor
-examples/catalog/vendor/mcp/tool.dx packaging service vendor
-examples/catalog/vendor/mcp/tool.test.dx vendor
-examples/catalog/vendor/service/argument.dx packaging service vendor
-examples/catalog/vendor/service/argument.test.dx vendor
-examples/catalog/vendor/service/call.dx packaging service vendor
-examples/catalog/vendor/service/call.test.dx vendor
-examples/catalog/vendor/service/catalog.dx packaging service vendor
-examples/catalog/vendor/service/catalog.test.dx vendor
-examples/catalog/vendor/service/cli.dx packaging service vendor
-examples/catalog/vendor/service/cli.test.dx vendor
-examples/catalog/vendor/service/http.dx packaging service vendor
-examples/catalog/vendor/service/http.test.dx vendor
-examples/catalog/vendor/service/lib.dx packaging service vendor
-examples/catalog/vendor/service/mcp.dx packaging service vendor
-examples/catalog/vendor/service/mcp.test.dx vendor
-examples/catalog/vendor/service/rpc.dx packaging service vendor
-examples/catalog/vendor/service/rpc.test.dx vendor
-examples/catalog/vendor/service/sha1.dx packaging service vendor
-examples/catalog/vendor/service/sha1.test.dx vendor
-examples/catalog/vendor/service/tool.dx packaging service vendor
-examples/catalog/vendor/service/tool.test.dx vendor
-examples/catalog/vendor/service/ws.dx packaging service vendor
-examples/catalog/vendor/service/ws.test.dx vendor
+examples/catalog/.deps/pins/dx.lock vendor
+examples/catalog/.deps/pins/lib.dx vendor
+examples/catalog/.deps/vendor/mcp/handshake.dx packaging service vendor
+examples/catalog/.deps/vendor/mcp/handshake.test.dx vendor
+examples/catalog/.deps/vendor/mcp/lib.dx packaging service vendor
+examples/catalog/.deps/vendor/mcp/resource.dx packaging service vendor
+examples/catalog/.deps/vendor/mcp/resource.test.dx vendor
+examples/catalog/.deps/vendor/mcp/revision.dx packaging service vendor
+examples/catalog/.deps/vendor/mcp/revision.test.dx vendor
+examples/catalog/.deps/vendor/mcp/tool.dx packaging service vendor
+examples/catalog/.deps/vendor/mcp/tool.test.dx vendor
+examples/catalog/.deps/vendor/service/argument.dx packaging service vendor
+examples/catalog/.deps/vendor/service/argument.test.dx vendor
+examples/catalog/.deps/vendor/service/call.dx packaging service vendor
+examples/catalog/.deps/vendor/service/call.test.dx vendor
+examples/catalog/.deps/vendor/service/catalog.dx packaging service vendor
+examples/catalog/.deps/vendor/service/catalog.test.dx vendor
+examples/catalog/.deps/vendor/service/cli.dx packaging service vendor
+examples/catalog/.deps/vendor/service/cli.test.dx vendor
+examples/catalog/.deps/vendor/service/http.dx packaging service vendor
+examples/catalog/.deps/vendor/service/http.test.dx vendor
+examples/catalog/.deps/vendor/service/lib.dx packaging service vendor
+examples/catalog/.deps/vendor/service/mcp.dx packaging service vendor
+examples/catalog/.deps/vendor/service/mcp.test.dx vendor
+examples/catalog/.deps/vendor/service/rpc.dx packaging service vendor
+examples/catalog/.deps/vendor/service/rpc.test.dx vendor
+examples/catalog/.deps/vendor/service/sha1.dx packaging service vendor
+examples/catalog/.deps/vendor/service/sha1.test.dx vendor
+examples/catalog/.deps/vendor/service/tool.dx packaging service vendor
+examples/catalog/.deps/vendor/service/tool.test.dx vendor
+examples/catalog/.deps/vendor/service/ws.dx packaging service vendor
+examples/catalog/.deps/vendor/service/ws.test.dx vendor
+examples/catalog/greet.dx packaging service vendor
+examples/catalog/greet.test.dx packaging service vendor
+examples/catalog/lib.dx packaging service vendor
 examples/change-client.test.dx packaging
 examples/change-feed.dx packaging
 examples/change-feed.test.dx packaging

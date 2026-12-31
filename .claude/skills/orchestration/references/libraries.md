@@ -5,6 +5,9 @@
 Run the [offline reader byte check](compiler.md#command-help-and-self-hosting) after standard library changes.
 The [offline help examples](../../../../tests/offline-help.sh) can pass with a stale reader when the output stays the same.
 
+For vendored libraries with their own tests, check discovery from the parent with plain `dx test --list` before testing the libraries with an explicit workspace.
+A [packaged example](../../../../tests/commands/vendor.sh) can omit dependency tests that import sibling packages outside the default grant.
+
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../../tests/wasm/adapter.dx).
 

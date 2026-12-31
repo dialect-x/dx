@@ -1,4 +1,4 @@
 ; Hosts a conforming service file over CLI, JSON-RPC, MCP, HTTP and WebSocket.
 (library "dx-service-host"
-  (depend protocol (path "../../examples/catalog/vendor/service"))
+  (depend protocol (path "../../examples/catalog/.deps/vendor/service"))
   (expose cli jsonrpc mcp rest))

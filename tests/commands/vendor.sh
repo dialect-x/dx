@@ -12,7 +12,14 @@ verify() {
   wasmtime run -W gc=y,function-references=y,tail-call=y --dir "$root::." "$work/vendor.wasm" "$@"
 }
 verify "$repo/support" check
-verify "$repo/examples/catalog" check
+verify "$repo/examples/catalog/.deps" check
+(
+  cd "$repo/examples/catalog"
+  # Discover only the example's own tests without granting access to sibling packages.
+  "$repo/dx" test ${compiler[@]+"${compiler[@]}"} . | tail -1 | cmp - <(printf '1 passed, 0 failed, 0 file errors\n')
+  cd .deps
+  "$repo/dx" test ${compiler[@]+"${compiler[@]}"} --workspace . vendor
+)
 
 mkdir -p "$work/client/pins" "$work/origin/examples/nested/src" "$work/origin/palette"
 (

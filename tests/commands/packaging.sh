@@ -75,7 +75,7 @@ while IFS= read -r name; do
   cmp "example $name.wasm" "source $name.wasm"
 done < examples
 "$repo/dx" example catalog 'catalog project'
-for file in greet.dx greet.test.dx lib.dx vendor/service/catalog.dx vendor/mcp/tool.dx; do
+for file in greet.dx greet.test.dx lib.dx .deps/vendor/service/catalog.dx .deps/vendor/mcp/tool.dx; do
   cmp "$repo/examples/catalog/$file" "catalog project/$file"
 done
 (

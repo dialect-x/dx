@@ -11,7 +11,9 @@ You can use the same code from a shell, a JSON-RPC client, an MCP client or a lo
 
 Use a development build after v0.42.0.
 Copy the [greeting example](../../examples/catalog/greet.dx) into an empty directory.
-The example includes the service libraries, so no fetch is needed.
+The example includes the service libraries under `.deps/vendor`, so no fetch is needed.
+Plain `dx test` runs the project's own tests.
+In the dX checkout, use `./dx test --workspace examples/catalog/.deps examples/catalog/.deps/vendor` to test the complete libraries pinned in `examples/catalog/.deps/pins/dx.lock` separately.
 
 ```sh
 dx example catalog demo
