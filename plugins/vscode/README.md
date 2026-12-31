@@ -172,6 +172,7 @@ Check the failure in **Test Results**, then restore `12` and save again.
 
 The first pass starts immediately.
 Saving a dX document or changing a watched input on disk starts another pass in the selected workspace folder.
+This includes JSON and CSV files read by a dependency, even when those files are closed.
 Several saves during a run schedule one more pass with the latest buffers.
 The selection remembers the file and test name even if you have to repair a syntax error.
 Turn off **Continuous Run** to stop.

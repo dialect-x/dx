@@ -45,6 +45,8 @@ if [[ ${1-} == --testing ]]; then
   marker='dX Test Explorer reported a failure, an unsaved fix and a changed dependency'
   printf '%s\r\n' '(import price)' '(test "price" (= (price/cost) 99))' '; @example' '; ```dx' \
     '; (test "valid" [seed] (>= seed 0))' '; ```' '(fn ready [] bool/T true)' >"$job/workspace/price.test.dx"
+  printf '%s\n' '{"cost":10}' >"$job/workspace/base.json"
+  printf '%s\n' code local >"$job/workspace/rates.csv"
   mkdir "$job/workspace/impact"
   printf '%s\n' '(export/fn enabled [] bool/T false)' >"$job/workspace/impact/flag.dx"
   printf '%s\r\n' '(import flag)' '; @example' '; ```dx' '; (test "in docs" (! (checked)))' '; ```' \

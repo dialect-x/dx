@@ -370,9 +370,23 @@ export async function run() {
     if (vscode.workspace.textDocuments.some(doc => doc.uri.toString() === tax.toString())) {
       throw new Error('Expected a closed dependency')
     }
-    await update(1, 0, async () => {
-      await vscode.workspace.fs.writeFile(tax, new TextEncoder().encode('(export/fn cost [] i32/T 10)\n'))
-    })
+    const write = (uri: vscode.Uri, contents: string) => async () => {
+      await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(contents))
+    }
+    await update(1, 0, write(tax, [
+      '(import "base.json" :as base)',
+      '(import "rates.csv" :as rates)',
+      '(import std/text)',
+      '(export/fn cost [] i32/T',
+      '  (if (text/= (immutable-array/get (rates/code) 0) "local") (base/cost) 10))'
+    ].join('\n')))
+    const base = vscode.Uri.joinPath(root, 'base.json')
+    const rates = vscode.Uri.joinPath(root, 'rates.csv')
+    await update(0, 1, write(base, '{"cost":11}\n'))
+    await update(1, 0, write(rates, 'code\ntrade\n'))
+    await update(0, 1, write(rates, 'code\nlocal\n'))
+    await update(1, 0, write(base, '{"cost":10}\n'))
+    console.log('dX continuous testing reloaded closed JSON and CSV dependencies')
   } finally {
     source.cancel()
     await watching
