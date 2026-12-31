@@ -9,7 +9,14 @@
 (import std/result)
 (import std/text)
 
-(fn replace [(code text/T) (forms (array/T reader/Form)) (name text/T)] text/T
+; Recognizes exactly one unqualified symbol that can name a binding.
+(export/fn valid-name [(name text/T)] bool/T
+  (match (reader/read-one name)
+    ((Ok (Some {value (Symbol token)})) (and (text/= token name) (! (text/= name "_")) (! (text/contains name "/"))))
+    (_ false)))
+
+; Replaces sorted, disjoint name spans while preserving every other source code unit.
+(export/fn replace [(code text/T) (forms (array/T reader/Form)) (name text/T)] text/T
   (let pieces (array/init (+ 1 (array/length forms)) (lambda [i]
     (let/* [
       (start (if (= i 0) 0 (get (array/get forms (- i 1)) end)))
@@ -35,9 +42,7 @@
 (export/fn preview-prepared [(before pipeline/Prepared) (entry text/T) (standard bool/T)
   (anchor pipeline/Anchor) (name text/T) (stream bool/T :default false) (edits bool/T :default false)] (result/T text/T text/T)
   (let/* [
-    (_ (match (reader/read-one name)
-      ((Ok (Some {value (Symbol token)})) :when (and (text/= token name) (! (text/= name "_")) (! (text/contains name "/"))) ())
-      (_ (raise "expected an unqualified local name"))))
+    (_ (if (valid-name name) () (raise "expected an unqualified local name")))
     (input (get before graph))
     (file (get (array/get (get input units) 0) source))
     (at (try/result (pipeline/anchor-offset before anchor)))

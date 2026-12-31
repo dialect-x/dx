@@ -60,6 +60,15 @@ Both revisions still resolve the local bindings of every affected spelling.
 The [command checks](../../tests/commands/rename-edits.sh) compare saved and unsaved requests, ambiguous selectors and capture diagnostics.
 The [regressions](../../compiler/rename.test.dx) include type-correct capture in both directions, nested closures and shared field shorthand.
 
+The [project rename](../../compiler/project-rename.dx) previews an exported function across the sources discovered by `dx check --all`.
+It resolves both spellings before and after the proposed change in each affected entry's import graph.
+Every entry sharing a file must agree on the set of changes to it, including an empty set.
+The [project tests](../../compiler/project-rename.test.dx) cover same-type capture and a shared call that resolves to different functions under two import roots.
+An incomplete graph, an edit outside the project or a changed input invalidates the whole preview.
+The [terminal preview](../../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) records the digest of each edited source and flags automatic Wasm export name changes.
+The [language server](../../plugins/vscode/README.md#rename-an-exported-function) returns versioned edits for the same spans.
+An explicit host label stays unchanged even when the dX function named by the export changes.
+
 The self-hosted `dx references` command finds same-spelling symbols in the entry file that resolve to one definition.
 The [position tests](../../compiler/position.test.dx) cover captures and the initializer of a shadowing local.
 The editor and in-memory APIs accept a position or a selector that identifies one symbol.

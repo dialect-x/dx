@@ -54,7 +54,7 @@
     (usage (command-page (text/format "usage-" command)))
     (lines (forms usage "Usage: "))]
     (do
-      (require (= (array/length lines) (if (text/= command "type") 3 1)) command)
+      (require (= (array/length lines) (match command ("type" 3) ("rename" 2) (_ 1))) command)
       (require (equal/same lines (array/filter (text/split detail "\n") (lambda [line] (text/starts-with line "dx ")))) command))))
 
 (fn ordered [(line text/T) (terms (array/T text/T)) (index i32/T)] bool/T
@@ -421,6 +421,10 @@
               (require (text/contains (command-page (text/format "topic-" command)) (text/format "dx " command " ")) command))
             (_ (require false row))))))
       (array/for-each (array/literal text/T "type" "definition" "references" "rename" "effects" "calls" "bindings" "lint") syntax)
+      (array/for-each (array/literal text/T "topic-rename" "usage-rename") (lambda [page]
+        (do
+          (contains page (array/literal _ "--all" "[--stdin-file] FILE.dx" "--select QUERY" "NAME"))
+          (contains page (array/literal _ "implicitWasmExport" "automatic Wasm export")))))
       (includes "topic-check" "(. | --target NAME)")
       (includes "topic-run" "(. | --target NAME) [ARG ...]")
       (includes "topic-build" "(. | --target NAME) [-o OUTPUT]")

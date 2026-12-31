@@ -22,12 +22,24 @@ interface Editor {
   references(input: Ref, offset: number): Ref
   local(input: Ref, offset: number): number
   rename(input: Ref, offset: number, name: Ref): Ref
+  'rename-name'(input: Ref, offset: number): Ref
+  'rename-begin'(input: Ref, offset: number, name: Ref): Ref
+  'rename-visit'(plan: Ref, revision: Ref, input: Ref): Ref
+  'rename-finish'(plan: Ref): Ref
   format(entry: Ref, source: Ref): Ref
   repair(source: Ref): Ref
   offset(source: Ref, line: number, column: number): number
 }
 
 type Read = (file: string) => Promise<Source>
+
+interface Preview {
+  definition: string
+  original: string
+  replacement: string
+  implicitWasmExport: boolean
+  files: {path: string, spans: [number, number][]}[]
+}
 
 /** Identifies an individual entry that the editor cannot prepare within its resource limits. */
 export class InputLimitError extends Error {}
@@ -124,12 +136,19 @@ export function language(assets: Assets | Installed) {
       local: (at: number) => Boolean(api.local(prepared, at)),
       rename: (at: number, name: string): {spans: [number, number][], replacement: string} =>
         JSON.parse(answer(api.rename(prepared, at, pack(name)))),
+      functionName: (at: number) => text(api['rename-name'](prepared, at)),
+      beginRename: (at: number, name: string) => api['rename-begin'](prepared, at, pack(name)),
+      visitRename(plan: Ref) {
+        const failure = text(api['rename-visit'](plan, revision, prepared))
+        if (failure) throw new Error(failure)
+      },
       members: (alias: string): SymbolInfo[] => JSON.parse(text(api.members(revision, pack(alias))))
     }
   }
 
   return {
     documents, prepare, standard, symbols,
+    finishRename: (plan: Ref): Preview => JSON.parse(answer(api['rename-finish'](plan))),
     tests(source: string): TestCase[] {
       const rows: [string, number, number][] = JSON.parse(text(api['test-list'](pack(source))))
       return rows.map(([name, start, end]) => ({name, start, end}))

@@ -109,5 +109,20 @@ export async function run() {
   const repaired = await scan()
   check(repaired?.checked === 6 && !repaired.errors, 'Expected the repaired workspace to pass')
   console.log('dX checked six files with unsaved edits and cleared both affected callers')
+  const preview = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri,
+    cursor.translate(0, 3), 'charge')
+  check(preview?.size === 3 && preview.get(price.uri).length === 1 && preview.get(order).length === 1,
+    'Expected changes to the declaration and both callers')
+  check(preview.get(main.uri).length === 2 && preview.get(main.uri).every(item =>
+    item.newText === 'charge' && main.getText(item.range) === 'cost'), 'Rename should preserve the import alias')
+  check(price.getText(preview.get(price.uri)[0].range) === 'cost', 'Rename changed the buffer before acceptance')
+  const accepted = new vscode.WorkspaceEdit()
+  for (const [file, edits] of preview.entries()) accepted.set(file, edits)
+  check(await vscode.workspace.applyEdit(accepted), 'Could not apply the reviewed workspace edits')
+  await until(() => main.getText().includes('p/charge') && price.getText().includes('fn charge'),
+    'The accepted rename did not reach the open documents')
+  const renamed = await scan()
+  check(renamed?.checked === 6 && !renamed.errors && !renamed.skipped, 'The accepted rename broke a caller')
+  console.log('dX renamed an exported function across an unsaved source and both callers')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

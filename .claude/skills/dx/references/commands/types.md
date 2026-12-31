@@ -153,3 +153,29 @@ For example, try the two commands below with a current standalone build.
 ./dx type --compiler dx.wasm std/fold.dx 20 51
 # (-> (array/T E) Acc (-> Acc E Acc) Acc)
 ```
+
+## Preview an exported function rename
+
+Use `./dx rename --all FILE.dx LINE COLUMN NEW` in the project directory.
+Start at the declaration, a separate export or a use of the function.
+The same `--offset N` and `--select QUERY` anchors work here.
+Pass `--workspace DIR` before `--all` to choose the project explicitly or `--stdin-file` after it to supply the named file on standard input.
+
+```sh
+./dx rename --workspace examples/greet --all examples/greet/main.dx --select '(atom greeting/arguments)' parser
+```
+
+Read `definition`, `original` and `replacement` first.
+If `implicitWasmExport` is true, `dx build --module` on the defining file would change its automatic export name.
+Keep a stable host name with `(module/exports explicit)` and a quoted export such as `(export "cost" cost)`.
+Check the other required host exports when switching the module to explicit exports.
+
+Each entry in `files` contains a project-relative `path`, the original UTF-8 source's `sha256` and half-open UTF-16 `spans` in ascending order.
+Verify every digest before applying anything.
+Apply the replacement from the last span to the first in each original buffer.
+Run the preview again if a source or its dependencies changed.
+The command never writes files.
+
+Use this preview for exported dX functions other than `main`.
+It refuses incomplete projects, edits outside the project and changes that would redirect a reference.
+Check external consumers separately.

@@ -10,6 +10,24 @@
       (editor/supply revision "lib.dx" false "not found")
       revision)))
 
+(test "a failed editor rename cannot leak partial edits into a later request"
+  (let/* [
+    (session (editor/session))
+    (revision (loose session "(export/fn cost [] i32/T 1)"))
+    (input (editor/prepare revision))
+    (invalid (loose session "(fn broken [] i32/T true)"))
+    (bad (editor/rename-begin input 11 "price"))
+    (good (editor/rename-begin input 11 "fee"))]
+    (and
+      (text/= (editor/rename-name input 11) "cost")
+      (text/= (editor/rename-visit bad revision input) "")
+      (text/= (editor/rename-visit good revision input) "")
+      (! (text/= (editor/rename-visit bad invalid (editor/prepare invalid)) ""))
+      (result/is-err (editor/rename-finish bad))
+      (match (editor/rename-finish good)
+        ((Ok reply) (and (text/contains reply "\"replacement\":\"fee\"") (text/contains reply "\"spans\":[[11,15]]")))
+        (_ false)))))
+
 (test "editor discovery lists named tests without loading imports or executing code"
   (let code "(import missing)\r\n(test \"ok🙂\" true)\n(test \"a\" [seed] (= seed 0))"
     (and

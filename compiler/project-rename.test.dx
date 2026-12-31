@@ -1,0 +1,190 @@
+(import pipeline)
+(import project)
+(import project-rename)
+(import source)
+(import std/array)
+(import std/directory)
+(import std/equal)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(struct File [(path text/T) (spans (array/T (array/T i32/T))) (sha256 text/T)] :derive [json/Decode])
+(struct Preview [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)
+  (files (array/T File))] :derive [json/Decode])
+
+(fn prepare [(path text/T) (load source/Loader)] (result/T pipeline/Prepared text/T)
+  (let/* [
+    (graph (try/result (project/discover path load)))
+    (input (try/result (project/program path graph load (source/cache)) :map-error source/format-error))]
+    (pipeline/prepare input "function" "" :editor true)))
+
+(fn run [(load source/Loader) (entry text/T) (anchor pipeline/Anchor) (name text/T) (paths (array/T text/T))]
+  (result/T text/T text/T)
+  (let/* [
+    (plan (try/result (project-rename/begin (try/result (prepare entry load)) anchor name)))
+    (_ (try/result (array/try-for-each paths (lambda [path]
+      (project-rename/visit plan (try/result (prepare path load)))))))]
+    (project-rename/finish plan paths)))
+
+(fn rewrite [(file File) (source text/T) (name text/T)] text/T
+  (array/fold-right (get file spans) source (lambda [span input]
+    (text/format (text/slice-code-units input 0 (array/get span 0)) name
+      (text/slice-code-units input (array/get span 1) (text/code-unit-length input))))))
+
+(fn store [(path text/T)] (result/T text/T text/T)
+  (match path
+    ("cost.dx" (variant _ Ok (text/format
+      "; 😀 cost\r\n(fn cost [] i32/T 4) (export cost)\r\n"
+      "(module/exports explicit)\r\n(export \"cost\" cost)\r\n"
+      "(fn price [(cost i32/T)] i32/T cost)\r\n"
+      "(fn repeat [] i32/T (let calculate cost (calculate)))\r\n")))
+    ("order.dx" (variant _ Ok "(import cost :as p)\n(fn total [] i32/T (+ (p/cost) (p/cost)))"))
+    ("sales.test.dx" (variant _ Ok "(import cost)\n(test \"cost\" (= (cost/cost) 4))"))
+    ("other.dx" (variant _ Ok "(export/fn cost [] bool/T false)"))
+    (_ (raise "not found"))))
+
+(test "a rename from an aliased call edits only bound suffixes and preserves labels, shadows, comments and Unicode"
+  (let/* [
+    (paths (array/literal text/T "sales.test.dx" "other.dx" "cost.dx" "order.dx"))
+    (name "charge")
+    (from-use (run store "order.dx" (variant _ Coordinates 2 24) name paths))
+    (from-source (run store "cost.dx" (variant _ Coordinates 2 31) name paths))]
+    (match from-use
+      ((Ok reply)
+        (and
+          (match from-source ((Ok same) (text/= same reply)) (_ false))
+          (match ((json/read-as Preview) reply)
+            ((Ok {definition "cost.dx:2:5" original "cost" replacement "charge" implicitWasmExport false
+              files (:array first second third)})
+              (and
+                (text/= (get first path) "cost.dx")
+                (text/= (get second path) "order.dx")
+                (text/= (get third path) "sales.test.dx")
+                (= (text/code-unit-length (get first sha256)) 64)
+                (text/= (rewrite first (result/value-or (store "cost.dx") "") name)
+                  (text/format "; 😀 cost\r\n(fn charge [] i32/T 4) (export charge)\r\n"
+                    "(module/exports explicit)\r\n(export \"cost\" charge)\r\n"
+                    "(fn price [(cost i32/T)] i32/T cost)\r\n"
+                    "(fn repeat [] i32/T (let calculate charge (calculate)))\r\n"))
+                (text/= (rewrite second (result/value-or (store "order.dx") "") name)
+                  "(import cost :as p)\n(fn total [] i32/T (+ (p/charge) (p/charge)))")
+                (text/= (rewrite third (result/value-or (store "sales.test.dx") "") name)
+                  "(import cost)\n(test \"cost\" (= (cost/charge) 4))")))
+            (_ false))))
+      (_ false))))
+
+(test "a compile expression resolves a written call without running it and an ordinary parameter can use the same spelling"
+  (let/* [
+    (code (text/format "(export/fn cost [] i32/T (trap))\n"
+      "(fn price [] i32/T (compile (cost)))\n"
+      "(fn identity [(compile i32/T)] i32/T compile)"))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "price.dx") (variant _ Ok code) (raise "not found"))))
+    (preview (run load "price.dx" (variant _ Coordinates 2 30) "fee" (array/literal text/T "price.dx")))]
+    (match preview
+      ((Ok reply) (match ((json/read-as Preview) reply)
+        ((Ok {files (:array item)}) (text/= (rewrite item code "fee")
+          (text/format "(export/fn fee [] i32/T (trap))\n"
+            "(fn price [] i32/T (compile (fee)))\n"
+            "(fn identity [(compile i32/T)] i32/T compile)")))
+        (_ false)))
+      (_ false))))
+
+(test "a same-typed parameter cannot capture a call even when the revised entry checks"
+  (let/* [
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "cost.dx") (variant _ Ok (text/format
+        "(export/fn cost [] i32/T 4)\n"
+        "(fn total [(fee (-> i32/T))] i32/T (cost))"))
+        (raise "not found"))))
+    (attempt (run load "cost.dx" (variant _ Offset 12) "fee" (array/literal text/T "cost.dx")))]
+    (match attempt
+      ((Err why) (text/contains why "rename would change the binding"))
+      (_ false))))
+
+(fn roots [(path text/T)] (result/T text/T text/T)
+  (match path
+    ("main.dx" (variant _ Ok "(import sub/m)\n(fn top [] i32/T (m/price))"))
+    ("sub/local.dx" (variant _ Ok "(import m)\n(fn local [] i32/T (m/price))"))
+    ("sub/m.dx" (variant _ Ok "(import sub/n)\n(export/fn price [] i32/T (n/cost))"))
+    ("sub/n.dx" (variant _ Ok "(export/fn cost [] i32/T 1)"))
+    ("sub/sub/n.dx" (variant _ Ok "(export/fn cost [] i32/T 8)\n(export/fn fee [] i32/T 99)"))
+    (_ (raise "not found"))))
+
+(test "two roots must agree on a shared call even when either spelling type-checks"
+  (let refused (lambda [(a text/T) (b text/T)]
+    (match (run roots "sub/n.dx" (variant _ Offset 11) "fee" (array/literal text/T "sub/n.dx" a b))
+      ((Err "sub/m.dx: rename would change the binding in another caller") true)
+      (_ false)))
+    (and (refused "main.dx" "sub/local.dx") (refused "sub/local.dx" "main.dx"))))
+
+(test "the inventory must include every edited source and the anchor must be an exported function"
+  (and
+    (match (run store "order.dx" (variant _ Coordinates 2 26) "fee" (array/literal text/T "order.dx"))
+      ((Err "cost.dx: rename outside the selected project") true)
+      (_ false))
+    (result/is-err (run store "order.dx" (variant _ Offset 24) "fee" (array/literal text/T "order.dx")))
+    (result/is-err (run store "cost.dx" (variant _ Coordinates 5 15) "fee" (array/literal text/T "cost.dx")))))
+
+(test "only ordinary functions in the entry namespace can change automatic Wasm export names"
+  (let reports (lambda [(code text/T) (automatic bool/T)]
+    (let/* [
+      (load (lambda [(path text/T)] (result/T text/T text/T)
+        (if (text/= path "price.dx") (variant _ Ok code) (raise "not found"))))
+      (preview (run load "price.dx" (variant _ Selector "(atom cost)") "charge" (array/literal text/T "price.dx")))]
+      (match preview
+        ((Ok reply) (match ((json/read-as Preview) reply)
+          ((Ok item) (equal/same (get item implicitWasmExport) automatic))
+          (_ false)))
+        (_ false))))
+    (and
+      (reports "(export/fn cost [] i32/T 1)" true)
+      (reports "(export (fn cost [] i32/T 1))" true)
+      (reports "(export/* (fn cost [] i32/T 1))" true)
+      (reports "(module/exports explicit) (export/fn cost [] i32/T 1)" false)
+      (reports "(namespace math (export/fn cost [] i32/T 1))" false)
+      (reports "(export/fn (cost T) [(x T)] T x)" false))))
+
+(test "a closed input, missing manifest or changed file inventory invalidates the entire preview"
+  (let run (lambda [(change text/T)] (result/T text/T text/T)
+    (let/* [
+      (reads ((vector/create text/T)))
+      (list (lambda [(root text/T)] (result/T (array/T directory/Entry) directory/Error)
+        (let names (if (and (text/= change "add")
+          (array/any (array/of-vector reads) (lambda [old] (text/= old root))))
+          (array/literal text/T "cost.dx" "order.dx" "added.dx")
+          (array/literal text/T "cost.dx" "order.dx"))
+          (do
+            (vector/push reads root)
+            (variant _ Ok (array/map names (lambda [path] (new directory/Entry path (variant _ File)))))))))
+      (load (lambda [(path text/T)] (result/T text/T text/T)
+        (let seen (array/any (array/of-vector reads) (lambda [old] (text/= path old)))
+          (do
+            (vector/push reads path)
+            (if (and seen (text/= path change)) (variant _ Ok "(library \"changed\")") (store path))))))]
+      (project-rename/preview "cost.dx" (variant _ Coordinates 2 5) "fee" list load)))
+    (and
+      (result/is-ok (run "none"))
+      (match (run "lib.dx") ((Err "lib.dx: changed during rename") true) (_ false))
+      (match (run "order.dx") ((Err "order.dx: changed during rename") true) (_ false))
+      (match (run "add") ((Err "workspace files changed during rename") true) (_ false)))))
+
+(test "a new name cannot turn a checked call into a primitive or create a second declaration"
+  (let attempt (lambda [(name text/T)]
+    (let load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "a.dx") (variant _ Ok (text/format
+        "(export/fn cost [(x i32/T) (y i32/T)] i32/T (- x y))\n"
+        "(export/fn other [] i32/T (cost 1 2))"))
+        (raise "not found")))
+      (run load "a.dx" (variant _ Coordinates 1 14) name (array/literal text/T "a.dx"))))
+    (and
+      (result/is-ok (attempt "revised"))
+      (result/is-err (attempt "+"))
+      (result/is-err (attempt "other"))
+      (result/is-err (attempt "main"))
+      (result/is-err (attempt "p/fee"))
+      (result/is-err (attempt "_"))
+      (result/is-err (attempt "cost")))))

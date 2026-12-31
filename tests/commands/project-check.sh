@@ -34,6 +34,28 @@ expect_failure() {
 }
 "$dx" check --all | grep -Fx '4 checked, 0 errors, 0 skipped'
 "$dx" check "${project[@]}" 'my shop/src' | grep -Fx '3 checked, 0 errors, 0 skipped'
+# Preview the same rename from its declaration and from a caller in the sibling library.
+"$dx" rename --all common/price.dx 1 12 charge >plan
+"$dx" rename "${project[@]}" 'my shop/src/main.dx' --select '(atom price/cost)' charge | cmp - plan
+"$dx" rename --all --stdin-file common/price.dx --offset 11 charge <common/price.dx | cmp - plan
+grep -Fq '"definition":"common/price.dx:1:12","original":"cost","replacement":"charge","implicitWasmExport":true' plan
+grep -Fq '"path":"common/price.dx","sha256":"76e64a2583b75def2fa34d21269b7a422e7c312918ca392331cc0fd643eae6b6","spans":[[11,15]]' plan
+grep -Fq '"path":"my shop/src/lib.dx","sha256":"6c2a92c091f7222868e65f4c9fbba68edb154d56111d0c0ab03efec8ea60f525","spans":[[50,54]]' plan
+grep -Fq '"path":"my shop/src/main.dx","sha256":"b04d1ebd62f37acbfa721e223933b895dd125535b97ef8c1d9bb08e98939143b","spans":[[52,56]]' plan
+if grep -Fq 'order.test.dx' plan; then exit 1; fi
+printf '%s\n' '(export/fn cost [] i32/T 1)' | cmp - common/price.dx
+"$dx" rename --all --stdin-file common/price.dx --offset 11 charge <<<'(export/fn cost [] i32/T 2)' |
+  grep -Fq '804809e9b872afdc13ce1cf674a5e5a301094c3668e13f6195d228fda5da6430'
+rename_failure() {
+  local status=0
+  "$dx" rename "$@" >|out 2>|err || status=$?
+  if [[ $status != 1 || -s out || ! -s err ]]; then cat out err >&2; exit 1; fi
+}
+rename_failure --workspace 'my shop' --all common/price.dx 1 12 charge
+rename_failure --all --stdin-file 'my shop/linked.dx' 1 12 charge <<<'(export/fn cost [] i32/T 2)'
+rename_failure --all --stdin-file 'my shop/_build/draft.dx' 1 12 charge <<<'(export/fn cost [] i32/T 2)'
+rename_failure --all --stdin-file common/price.dx 1 12 charge <<<'(export/fn cost [] bool/T true)'
+grep -Fq 'my shop/src/lib.dx' err
 # The callers depend on the proposed edit through a sibling library in the grant.
 edit='(export/fn cost [] bool/T true)'
 for file in 'my shop/src/lib.dx' 'my shop/src/main.dx'; do

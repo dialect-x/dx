@@ -97,6 +97,19 @@ This prints the updated file and leaves the original untouched.
 ./dx rename tools/find-files.dx --select '(inside (form iter/filter) (atom files))' paths
 ```
 
+To rename a public function, start at its declaration or a caller.
+The development compiler can preview all the affected files in one project.
+
+```sh
+./dx rename --workspace examples/greet --all examples/greet/main.dx --select '(atom greeting/arguments)' parser
+```
+
+The [JSON preview](../../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) lists four changes across three files.
+It changes the declaration in `greeting.dx`, the call in `main.dx` and two uses in `greeting.test.dx`.
+The call becomes `greeting/parser`.
+The flag `implicitWasmExport` is true because a module built from `greeting.dx` would also expose the new name.
+No files change on disk.
+
 If you already have several starts, pass them with `--offsets` to share one checking pass.
 Both commands return a JSON array in request order with `null` for positions that have no answer.
 For example, the two `path` fields below have the same type but belong to different records.

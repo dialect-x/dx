@@ -26,6 +26,8 @@ For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), ope
 Jump from a project call into the bundled standard library and find the original caller from there.
 Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.
 Wait for the client to send an unsaved change before checking the refreshed workspace symbols.
+For a versioned rename, verify the client's advertised `workspace.workspaceEdit.documentChanges` and compare the applied buffers with the terminal preview.
+Check a closed document's null version on the wire because clients can omit null fields when decoding the response.
 
 For [navigation caches](../../../../plugins/vscode/tests/runtime.test.mjs), measure an unrelated edit and a change two imports away.
 Prime an open caller through diagnostics before asking for its calls and references.
@@ -39,9 +41,11 @@ Compare a whole checkout with its source subtree under the same grant.
 Include a manifest without consumers and a nested loose module whose import resolves to different files from two roots.
 Change only the second file and require a type error at the original use.
 
-For a rename across files, make the second module export both the original and proposed names with the same type and different results.
+For a [rename across files](../../../../compiler/project-rename.test.dx), make the second module export both the original and proposed names with the same type and different results.
 Check which declaration the shared call reaches from each root before and after the proposed edits.
 Both programs can still type-check after a shared call silently switches to a different function.
+Compare the automatic export warning with the actual exports of a module build, including a function in an inline namespace.
+Test the accepted edits in both VS Code hosts and compare them with the CLI preview.
 
 ## Unsaved tests and checked writes
 

@@ -27,6 +27,7 @@
 (import evaluation)
 (import pipeline)
 (import project-check)
+(import project-rename)
 (import preview)
 (import text-op)
 (import rename)
@@ -2236,24 +2237,41 @@
     ((Ok _) ())
     ((Err _) (do (cli/eprintln "cannot read project requests") (cli/exit 1)))))
 
+(fn project-read [(file text/T)] (result/T text/T text/T)
+  (if (text/starts-with file "std/") (read true file)
+    (result/map-error (cli/read-file-text file :follow false) library-input/read-error)))
+
+(fn rename-project [(entry text/T) (base text/T) (standard text/T) (mode text/T) (row text/T) (column text/T) (name text/T)] unit/T
+  (let/* [
+    (directory (option/value-or (path/maybe-relative base (path/join standard "std")) ""))
+    ((draft (option/T text/T)) (match mode
+      ("--saved" (variant _ None))
+      ("--buffer" (match (cli/read-stdin-text)
+        ((Ok content) (variant _ Some content))
+        ((Err why) (return (do (cli/eprintln (library-input/read-error why)) (cli/exit 1))))))
+      (_ (return (cli/exit 2)))))]
+    (match (project-rename/preview entry (anchor row column) name cli/read-directory project-read :draft draft :standard directory)
+      ((Ok reply) (cli/println reply))
+      ((Err why)
+        (do
+          (cli/eprintln (session-request/diagnostic (variant _ None) why (locations base standard false)))
+          (cli/exit 1))))))
+
 ; Checks a directory with one compiler and the same two read grants as an individual entry.
 (fn check-project [(root text/T) (base text/T) (standard text/T) (args (array/T text/T))] unit/T
   (let/* [
     (locate (locations base standard false))
     (directory (option/value-or (path/maybe-relative base (path/join standard "std")) ""))
-    (load (lambda [(file text/T)] (result/T text/T text/T)
-      (if (text/starts-with file "std/") (read true file)
-        (result/map-error (cli/read-file-text file :follow false) library-input/read-error))))
     ((change (option/T project-check/Edit)) (match args
       ((:array) (variant _ None))
       ((:array "--stdio")
-        (return (stream-project (project-check/session root cli/read-directory load :standard directory) locate)))
+        (return (stream-project (project-check/session root cli/read-directory project-read :standard directory) locate)))
       ((:array file)
         (match (cli/read-stdin-text)
           ((Ok code) (variant _ Some (new project-check/Edit file code)))
           ((Err why) (return (do (cli/eprintln (text/format file ": " (library-input/read-error why))) (cli/exit 1))))))
       (_ (return (cli/exit 2)))))
-    (report (match (project-check/check root cli/read-directory load :edit change :standard directory)
+    (report (match (project-check/check root cli/read-directory project-read :edit change :standard directory)
       ((Ok value) value)
       ((Err why) (return (do (cli/eprintln why) (cli/exit 1))))))
     (errors (array/length (get report errors)))
@@ -2268,13 +2286,16 @@
 
 (fn dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
-    ((Check) :when (match names ((:array "--all" :rest) true) (_ false))
+    ((:or (Check) (Rename)) :when (match names ((:array "--all" :rest) true) (_ false))
       (match (get entry entry)
         ((Some root)
           :when (and (get entry separate) (option/is-none owner) (! (get entry block))
             (! (get entry library)) (! (get entry find-library)) (option/is-none (get entry library-root)))
           (match names
-            ((:array "--all" base standard :rest args) (check-project root base standard args))
+            ((:array "--all" base standard mode row column name) :when (match query ((Rename) true) (_ false))
+              (rename-project root base standard mode row column name))
+            ((:array "--all" base standard :rest args) :when (match query ((Check) true) (_ false))
+              (check-project root base standard args))
             (_ (cli/exit 2))))
         (_ (cli/exit 2))))
     (_ :when (and (get entry as-module)

@@ -393,6 +393,11 @@ Use --stdin-file FILE.dx to inspect an unsaved revision with the imports and dia
 Use --find-library to resolve imports through the closest library inside the workspace.
 Use --as-module to inspect a named source under its import name in that library."
 type_note='Use --sexp with --select to query written names, spans, types and function results.'
+rename_note='Preview a rename on stdout without modifying files.
+Use --edits for a local binding to print JSON with original UTF-16 spans and the replacement.
+Use --all for an exported function in the current directory or --workspace DIR.
+Each file in the JSON preview includes a source digest and the spans to replace.
+The implicitWasmExport flag warns when the automatic Wasm export name will change.'
 if [[ $1 == inspection ]]; then
   inspection_forms "$2"
   printf 'Usage: %s\n' "${forms[@]}"
@@ -414,8 +419,7 @@ if [[ $1 == inspection ]]; then
       printf 'Print checked %s as a versioned S-expression with UTF-16 spans.\n' "$facts" ;;
     references|rename)
       if [[ $2 == rename ]]; then
-        printf '%s\n' 'Preview a local rename on stdout without modifying the file.' \
-          'Use --edits to print JSON with original UTF-16 spans and the replacement.'
+        printf '%s\n' "$rename_note"
       else printf '%s\n' 'Find same-spelling symbols in this file that resolve to the selected definition.'; fi
       printf '%s\n' 'Use a one-based line and column, a UTF-16 offset or a selector matching exactly one symbol.' ;;
     effects)
@@ -683,7 +687,8 @@ describe type 'Inspect the type at a source location.' "$inspection_note" \
 $type_note"
 describe definition 'Locate a declaration.' "$inspection_note"
 describe references 'Find uses of a binding.' "$inspection_note"
-describe rename 'Rename a binding and its references.' "$inspection_note"
+describe rename 'Preview a rename of a local binding or an exported function.' "$inspection_note
+$rename_note"
 describe bindings 'List bindings in a source file.' "$inspection_note"
 describe calls 'Inspect calls in a source file.' "$inspection_note"
 describe effects 'Explain host access for one or more functions.' "$inspection_note"

@@ -143,7 +143,10 @@ inspection_forms() {
     references|rename)
       if [[ $1 == rename ]]; then head+=" [--edits]"; fi
       forms=("$head $entry {LINE COLUMN | --offset N | --select QUERY}")
-      if [[ $1 == rename ]]; then forms[0]+=' NAME'; fi ;;
+      if [[ $1 == rename ]]; then
+        forms[0]+=' NAME'
+        forms+=('dx rename [--compiler FILE.wasm] [--workspace DIR] --all [--stdin-file] FILE.dx {LINE COLUMN | --offset N | --select QUERY} NAME')
+      fi ;;
   esac
 }
 # Wrap command prose at word boundaries without a compiler or external formatter.
@@ -1552,6 +1555,23 @@ inspect_source() {
   compiler=$resolved
   [[ -f $compiler && -r $compiler ]] || { echo "Cannot open inspection compiler: $compiler" >&2; exit 1; }
   stream_arguments "$compiler" "$workspace" "$@" || { echo 'Expected UTF-8 inspection arguments.' >&2; exit 2; }
+  if [[ ${query[0]} == rename-project ]]; then
+    [[ $# == 4 && $label == *.dx && $label != -* && -n $4 ]] || inspection_usage 1
+    workspace_root "${workspace:-.}" || { echo "Cannot open project workspace: ${workspace:-.}" >&2; exit 1; }
+    physical_source "$label" && [[ $resolved == "${root%/}/"* && ! -L $resolved &&
+      ( -f $resolved || ( $unsaved == 1 && ! -e $resolved ) ) ]] ||
+      { echo "Expected a source inside the project workspace: $root" >&2; exit 1; }
+    entry=${resolved#"${root%/}/"}
+    if [[ -n $local_seed ]]; then
+      stream_work || exit 1
+      checkout_for_query
+    fi
+    local revision=--saved
+    if (( unsaved )); then revision=--buffer; else exec </dev/null; fi
+    "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" \
+      --std-preopen --entry "$entry" rename -- --all "$root" "$repo" "$revision" "${@:2}"
+    exit
+  fi
   if ! inspection_layout "$label"; then problem=${problem:-"Cannot resolve inspection source: $label"}; fi
   if [[ -n $local_seed ]]; then
     [[ -n $work ]] || stream_work || exit 1
@@ -1806,7 +1826,12 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     enable_library_search "$1"
     shift
   fi
-  if [[ $mode == rename && ${1-} == --edits ]]; then
+  if [[ $mode == rename && ${1-} == --all ]]; then
+    if (( find_library )); then inspection_usage 1; fi
+    query=(rename-project)
+    variant=1
+    shift
+  elif [[ $mode == rename && ${1-} == --edits ]]; then
     query=(rename-edits)
     shift
   elif [[ $mode == calls && ${1-} == --bindings ]]; then

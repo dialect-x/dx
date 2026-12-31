@@ -49,7 +49,7 @@ async function client(t, options = {}) {
   const assets = await bundledAssets()
   rpc.onRequest('dx/read', options.read ?? (({path}) => path === 'number.dx' ?
     {content: '(export/fn count [] i32/T 42)'} : {error: 'not found'}))
-  await rpc.sendRequest('initialize', {processId: null, rootUri: 'file:///project', capabilities: {},
+  await rpc.sendRequest('initialize', {processId: null, rootUri: 'file:///project', capabilities: options.capabilities ?? {},
     initializationOptions: {assets, trusted: options.trusted ?? true}})
   await rpc.sendNotification('initialized', {})
   return rpc
@@ -434,6 +434,55 @@ test('a workspace check reports shared errors once and identifies unreadable sou
   assert.deepEqual(events.get(price), [])
   assert.ok(reads.includes('lib.dx'))
 })
+
+for (const event of ['cancel', 'edit', 'disk', 'new caller']) {
+  test('a project rename discards all edits after ' + event, {timeout: 8000}, async t => {
+    const waiting = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const files = new Map([
+      ['price.dx', '(export/fn cost [] i32/T 3)'],
+      ['order.dx', '(import price)\n(fn total [] i32/T (price/cost))']
+    ])
+    let suspend = true
+    const rpc = await client(t, {
+      capabilities: {workspace: {workspaceEdit: {documentChanges: true}}},
+      read({path}) {
+        if (!files.has(path)) return {error: 'not found'}
+        if (suspend && path === 'order.dx') {
+          suspend = false
+          waiting.resolve()
+          return resume.promise
+        }
+        return {content: files.get(path)}
+      }
+    })
+    rpc.onRequest('dx/list', () => [...files.keys()])
+    const uri = 'file:///project/price.dx'
+    await rpc.sendNotification('textDocument/didOpen', {textDocument: {
+      uri, version: 1, languageId: 'dx', text: files.get('price.dx')
+    }})
+    const source = new CancellationTokenSource()
+    t.after(() => source.dispose())
+    const params = {textDocument: {uri}, position: {line: 0, character: 12}, newName: 'amount'}
+    const pending = rpc.sendRequest('textDocument/rename', params, source.token)
+    const original = files.get('order.dx')
+    await waiting.promise
+    if (event === 'cancel') source.cancel()
+    if (event === 'edit') await rpc.sendNotification('textDocument/didChange', {
+      textDocument: {uri, version: 2}, contentChanges: [{text: files.get('price.dx') + ' '}]
+    })
+    if (event === 'disk') files.set('order.dx', '; moved\n' + original)
+    if (event === 'new caller') files.set('other.dx', original)
+    await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'missing'}), {code: -32602})
+    resume.resolve({content: original})
+    await assert.rejects(pending, {code: event === 'cancel' ? -32800 : -32801})
+    const retry = await rpc.sendRequest('textDocument/rename', params)
+    assert.equal(retry.documentChanges.length, files.size)
+    assert.equal(retry.documentChanges[0].edits[0].range.start.line, event === 'disk' ? 2 : 1)
+    assert.equal(retry.documentChanges.at(-1).textDocument.version, event === 'edit' ? 2 : 1)
+    assert.equal(retry.changeAnnotations, undefined)
+  })
+}
 
 for (const cancel of [true, false]) {
   test('workspace checks publish no partial results after ' + (cancel ? 'cancellation' : 'an edit'),

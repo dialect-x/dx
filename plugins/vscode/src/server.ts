@@ -1,7 +1,7 @@
 import {
   CodeActionKind, CompletionItemKind, ErrorCodes, LSPErrorCodes, MarkupKind, ResponseError,
   SymbolKind, TextDocumentSyncKind, type CancellationToken, type Connection, type Diagnostic,
-  type InitializeResult, type Position
+  type InitializeResult, type Position, type WorkspaceEdit
 } from 'vscode-languageserver'
 import {URI} from 'vscode-uri'
 import type {Buffer} from './document'
@@ -51,6 +51,8 @@ function message(error: unknown) {
 export function serve(connection: Connection, local?: {assets: Installed, files: Files, root: URI}) {
   let project: Project
   let kit: Assets['kit']
+  let versionedEdits = false
+  let annotations = false
   const workspace = new WorkspaceChecks(connection)
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const cancel = (uri: string) => {
@@ -59,6 +61,9 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   }
 
   connection.onInitialize((params): InitializeResult => {
+    const edits = params.capabilities.workspace?.workspaceEdit
+    versionedEdits = edits?.documentChanges === true
+    annotations = !!edits?.changeAnnotationSupport && params.capabilities.textDocument?.rename?.honorsChangeAnnotations === true
     const assets: Assets | Installed = local?.assets ?? params.initializationOptions?.assets
     if ('kit' in assets) kit = assets.kit
     const files: Files = local?.files ?? {
@@ -212,14 +217,39 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
 
   connection.onPrepareRename(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = cursor(file, position)
-    return (await project.prepare(file)).local(at) ? range(file, at, word(file, at).end) : null
+    const current = await project.prepare(file)
+    const end = word(file, at).end
+    if (current.local(at)) return range(file, at, end)
+    if (!versionedEdits || !project.root(file.uri)) return null
+    const name = current.functionName(at)
+    return name ? range(file, end - name.length, end) : null
   }))
   connection.onRenameRequest(({textDocument, position, newName}, token) => revision(textDocument.uri, token, async file => {
     try {
-      const result = (await project.prepare(file)).rename(cursor(file, position), newName)
-      return {changes: {[file.uri]: result.spans.map(([start, end]) =>
-        ({range: range(file, start, end), newText: result.replacement}))}}
+      const at = cursor(file, position)
+      const current = await project.prepare(file)
+      if (current.local(at)) {
+        const result = current.rename(at, newName)
+        return {changes: {[file.uri]: result.spans.map(([start, end]) =>
+          ({range: range(file, start, end), newText: result.replacement}))}}
+      }
+      if (!versionedEdits) throw new Error('Renaming a dX function requires versioned document changes')
+      const preview = await project.renameFunction(file, at, newName, token)
+      const label = 'Rename ' + preview.original + ' to ' + preview.replacement +
+        (preview.implicitWasmExport ? ' (including its automatic Wasm export)' : '')
+      const description = preview.implicitWasmExport ?
+        'Building ' + preview.definition.replace(/:\d+:\d+$/, '') + ' as a Wasm module also changes its automatic export from ' +
+          preview.original + ' to ' + preview.replacement + '.' : undefined
+      const result: WorkspaceEdit = {documentChanges: preview.files.map(({file, spans, version}) => ({
+        textDocument: {uri: file.uri, version},
+        edits: spans.map(([start, end]) => ({range: range(file, start, end), newText: preview.replacement,
+          ...(annotations ? {annotationId: 'rename'} : {})}))
+      }))}
+      if (annotations) result.changeAnnotations = {rename: {label, description, needsConfirmation: true}}
+      else if (description) void connection.sendNotification('window/showMessage', {type: 2, message: description})
+      return result
     } catch (error) {
+      if (error instanceof ResponseError) throw error
       return new ResponseError(ErrorCodes.InvalidParams, message(error))
     }
   }))

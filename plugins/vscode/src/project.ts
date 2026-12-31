@@ -4,6 +4,7 @@ import type {Buffer} from './document'
 import {InputLimitError, type Language, type Prepared} from './engine'
 import type {Edge, Files, Hit, Problem, Source} from './protocol'
 import {projectPath} from './bridge'
+import {skipped} from './worker'
 
 const maxSource = 2 * 1024 * 1024
 const budget = 8 * 1024 * 1024
@@ -14,6 +15,8 @@ class Inputs {
   readonly values = new Map<string, {path: string, source: Source}>()
   private remaining = budget
 
+  constructor(private readonly complete = false) {}
+
   async read(uri: string, path: string, load: () => Promise<Source>) {
     const prior = this.values.get(uri)
     if (prior) return prior.source
@@ -22,7 +25,7 @@ class Inputs {
     if (units <= this.remaining) {
       this.remaining -= units
       this.values.set(uri, {path, source})
-    }
+    } else if (this.complete) throw new InputLimitError('Open a smaller folder to rename a dX function')
     return source
   }
 }
@@ -304,7 +307,7 @@ export class Project {
     return checked
   }
 
-  private async *batches(uris: Set<string>, roots: URI[], check: () => void) {
+  private async collect(uris: Set<string>, roots: URI[], check: () => void) {
     for (const folder of roots) {
       check()
       for (const path of await this.files.list(folder.toString())) {
@@ -313,12 +316,89 @@ export class Project {
         if (this.root(uri) === folder) uris.add(uri)
       }
     }
+    check()
+  }
+
+  private async *batches(uris: Set<string>, roots: URI[], check: () => void) {
+    await this.collect(uris, roots, check)
     const inputs = [...uris]
     for (let i = 0; i < inputs.length; i += 12) {
       check()
       yield inputs.slice(i, i + 12)
     }
     check()
+  }
+
+  private async renameFiles(root: URI, check: () => void) {
+    const files = new Set<string>()
+    await this.collect(files, [root], check)
+    for (const uri of this.open.keys()) {
+      if (files.has(uri) || this.root(uri) !== root || !uri.endsWith('.dx')) continue
+      const path = entry(URI.parse(uri), root)
+      if (path.split('/').some(part => skipped.includes(part))) continue
+      // Include a new unsaved file only if the host confirms that it has no disk entry.
+      const disk = await this.files.read(root.toString(), path)
+      check()
+      if (!('error' in disk) || disk.error !== 'not found') throw new Error('Cannot verify workspace file ' + path)
+      files.add(uri)
+    }
+    return [...files].sort()
+  }
+
+  /** Checks every entry in one trusted folder and returns the exact reviewed documents for a versioned edit. */
+  async renameFunction(document: Buffer, at: number, name: string, token: CancellationToken) {
+    const check = this.checkpoint(token)
+    const root = this.root(document.uri)
+    if (!root) throw new Error('Open a trusted workspace folder to rename an exported function')
+    if ([...this.roots.values()].some(other => other !== root && (within(other, root) || within(root, other)))) {
+      throw new Error('Open a single folder to rename across overlapping dX workspace roots')
+    }
+    const uris = await this.renameFiles(root, check)
+    if (!uris.includes(document.uri)) throw new Error('Rename must start inside the project source files')
+    const inputs = new Inputs(true)
+    // A previous navigation request may predate an unwatched change to a closed file.
+    const before = await this.prepare(document, document.getText(), inputs)
+    check()
+    const plan = before.beginRename(at, name)
+    before.visitRename(plan)
+    for (let i = 0; i < uris.length; i += 12) {
+      const batch = await Promise.all(uris.slice(i, i + 12).map(uri => this.file(uri, undefined, inputs)))
+      for (const [j, file] of batch.entries()) {
+        check()
+        if (!file) throw new Error('Could not check ' + uris[i + j])
+        if (document === file) continue
+        const next = await this.prepare(file, file.getText(), inputs)
+        check()
+        next.visitRename(plan)
+      }
+      await new Promise(resolve => setTimeout(resolve, 0))
+      check()
+    }
+    const preview = this.engine.finishRename(plan)
+    const changed = () => new ResponseError(LSPErrorCodes.ContentModified, 'The project changed during rename')
+    const latest = await this.renameFiles(root, check)
+    if (latest.length !== uris.length || latest.some((uri, i) => uri !== uris[i])) throw changed()
+    const reads = [...inputs.values.values()]
+    for (let i = 0; i < reads.length; i += 12) {
+      const batch = reads.slice(i, i + 12)
+      const actual = await Promise.all(batch.map(({path}) => this.read(root, path)))
+      check()
+      for (const [j, {source}] of batch.entries()) {
+        const next = actual[j]
+        if ('content' in source ? !('content' in next) || source.content !== next.content :
+            !('error' in next) || source.error !== next.error) throw changed()
+      }
+    }
+    const files = await Promise.all(preview.files.map(async ({path, spans}) => {
+      const uri = Utils.joinPath(root, projectPath(path)).toString()
+      const file = await this.file(uri, undefined, inputs)
+      if (!file || !uris.includes(uri)) throw changed()
+      const source = file.getText()
+      if (spans.some(([start, end]) => source.slice(start, end) !== preview.original)) throw changed()
+      return {file, spans, version: this.open.get(uri)?.version ?? null}
+    }))
+    check()
+    return {...preview, files}
   }
 
   /** Checks source entries and unsaved overlays without retaining closed compiler graphs or running tests. */

@@ -62,7 +62,7 @@ Save the caller in `order.dx`.
 - Use **Go to Symbol in Workspace** to find `cost` by name, including declarations in unopened files.
   The search matches part of a top-level name regardless of case and includes unsaved changes.
 - Type `p/` for public members or open the document outline to see local declarations.
-- Use **Rename Symbol** on a local binding.
+- Use **Rename Symbol** on a local binding or [an exported function](#rename-an-exported-function).
   The compiler refuses a rename that changes what a reference means.
 - Use **Format Document** for dX indentation.
   A quick fix can insert missing delimiters when the dX reader accepts the repair.
@@ -76,6 +76,23 @@ Each project graph accepts up to 512 requested inputs and 8,388,608 UTF-16 code 
 Each file read from disk is limited to 2 MiB.
 The server reuses checked references and call sites across edits to unrelated files.
 Changing an import, adding a missing manifest or closing an unsaved dependency refreshes the affected callers.
+
+## Rename an exported function
+
+Use a [development preview](#install) for project renames.
+The Marketplace version 0.1.4 supports local bindings only.
+
+In the [navigation example](#navigate-code), press **F2** on `p/cost` in `order.dx`, type `charge` and review the edits.
+The declaration in `price.dx` changes to `charge` and both calls become `p/charge`.
+The preview flags the automatic Wasm export name change that would occur when building `price.dx` as a module.
+To preserve a host name, use `(module/exports explicit)` and `(export "cost" cost)` before renaming.
+The result is `(export "cost" charge)`.
+List any other exports the host needs when switching to explicit exports.
+
+The server checks one trusted workspace folder, including unsaved buffers and unopened files.
+It refuses a partial rename when a caller cannot be checked, the folder changes during analysis or an edit would redirect a reference.
+Other language clients need support for versioned document edits.
+Check callers outside the folder separately.
 
 ## Check a project before saving
 
@@ -184,6 +201,7 @@ Start Neovim in your project directory so it uses one workspace for the project 
 vim.filetype.add({ extension = { dx = "dx" } })
 vim.lsp.config("dx", {
   cmd = { "node", "/path/to/dx-lsp/dist/server.js", "--stdio" },
+  capabilities = { workspace = { workspaceEdit = { documentChanges = true } } },
   filetypes = { "dx" },
   root_dir = vim.fn.getcwd(),
 })
@@ -194,6 +212,9 @@ Open `order.dx` from the example and move the cursor to `p/cost`.
 Use `:lua vim.lsp.buf.definition()` to jump to the declaration.
 Use `:lua vim.lsp.buf.references()` to find both calls and the declaration.
 Use `:lua vim.lsp.buf.incoming_calls()` to see the two call sites in `total`.
+The `documentChanges` setting tells the server that Neovim can apply versioned edits.
+With a [project rename preview](#rename-an-exported-function), try `:lua vim.lsp.buf.rename("charge")` on `p/cost`.
+Review both changed buffers before saving.
 With a server that supports [workspace checks](#check-a-project-before-saving), run the following from a dX buffer.
 Use `:lua vim.diagnostic.setqflist()` to list errors across files.
 

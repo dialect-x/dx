@@ -21,7 +21,7 @@ async function extract() {
 const binary = process.env.DX_LSP ?? await extract()
 const standard = name => pathToFileURL(join(dirname(binary), '..', 'std', name)).href
 
-async function server(t, inputs) {
+async function server(t, inputs, capabilities = {}) {
   const root = await mkdtemp(join(tmpdir(), 'dx lsp-'))
   const uri = file => pathToFileURL(join(root, file)).href
   for (const [name, source] of Object.entries(inputs)) {
@@ -35,7 +35,9 @@ async function server(t, inputs) {
   const progress = (token, accept) => rpc.onProgress(new ProgressType(), token, accept)
   const notify = (method, params) => rpc.sendNotification(method, params)
   const events = []
+  const messages = []
   rpc.onNotification('textDocument/publishDiagnostics', event => events.push(event))
+  rpc.onNotification('window/showMessage', event => messages.push(event))
   rpc.listen()
   t.after(async () => {
     try {
@@ -51,7 +53,7 @@ async function server(t, inputs) {
       await rm(root, {recursive: true, force: true})
     }
   })
-  const response = await request('initialize', {processId: null, capabilities: {}, rootUri: uri('')})
+  const response = await request('initialize', {processId: null, capabilities, rootUri: uri('')})
   assert.equal(response.capabilities.positionEncoding, 'utf-16')
   assert.equal(response.capabilities.textDocumentSync.change, 2)
   assert.equal(response.capabilities.callHierarchyProvider, true)
@@ -72,7 +74,7 @@ async function server(t, inputs) {
     }
     assert.fail('Missing diagnostic event for ' + name + ' in ' + JSON.stringify(events))
   }
-  return {at, change, diagnostics, events, id, notify, open, progress, request, uri, capabilities: response.capabilities}
+  return {at, change, diagnostics, events, id, messages, notify, open, progress, request, uri, capabilities: response.capabilities}
 }
 
 test('stdio lists named test ranges in the current buffer without compiling or running it', async t => {
@@ -546,6 +548,100 @@ test('navigation keeps the imports read by an earlier diagnostic check', {timeou
   await update(source['rate.dx'])
   await diagnostics(main, clean)
   await check(expected)
+})
+
+const renameClient = {
+  workspace: {workspaceEdit: {documentChanges: true, changeAnnotationSupport: {groupsOnLabel: true}}},
+  textDocument: {rename: {prepareSupport: true, honorsChangeAnnotations: true}}
+}
+
+test('a client without change annotations sees the automatic Wasm name and the module that defines it', async t => {
+  const source = '(export/fn cost [] i32/T 5)'
+  const {open, request, at, messages, change, uri} = await server(t, {
+    'price.dx': source,
+    'order.dx': '(import price :as p)\n(fn total [] i32/T (p/cost))'
+  }, {workspace: {workspaceEdit: {documentChanges: true}}})
+  await open('order.dx')
+  const rename = () => request('textDocument/rename', {...at('order.dx', 1, 22), newName: 'charge'})
+  const result = await rename()
+  assert.equal(result.changeAnnotations, undefined)
+  assert.deepEqual(result.documentChanges.map(({textDocument, edits}) =>
+    [textDocument.uri, textDocument.version, edits[0].annotationId]), [
+    [uri('order.dx'), 1, undefined], [uri('price.dx'), null, undefined]
+  ])
+  assert.deepEqual(messages, [{
+    type: 2, message: 'Building price.dx as a Wasm module also changes its automatic export from cost to charge.'
+  }])
+  await open('price.dx')
+  await change('price.dx', 2, {text: '(module/exports explicit)\n' + source + '\n(export "cost" cost)'})
+  const explicit = await rename()
+  assert.equal(explicit.documentChanges[1].edits.length, 2)
+  assert.equal(messages.length, 1)
+})
+
+test('function rename checks a draft, an aliased call and a closed test before returning versioned edits', async t => {
+  const disk = {
+    'price.dx': '(export/fn cost [] i32/T 5)',
+    'main.dx': '(import price :as p)\n(fn total [] i32/T (+ (p/cost) (p/cost)))',
+    'order.test.dx': '(import price)\n(test "cost" (= (price/cost) 5))',
+    'other.dx': '(export/fn cost [] bool/T false)'
+  }
+  const {open, request, at, change, uri} = await server(t, disk, renameClient)
+  await open('main.dx')
+  await open('price.dx')
+  const price = '; 😀 cost\r\n(fn cost [] i32/T 5) (export cost)\r\n(module/exports explicit)\r\n(export "cost" cost)'
+  await change('price.dx', 3, {text: price})
+  const cursor = at('main.dx', 1, 27)
+  assert.deepEqual(await request('textDocument/prepareRename', cursor), {
+    start: {line: 1, character: 25}, end: {line: 1, character: 29}
+  })
+  const rename = point => request('textDocument/rename', {...point, newName: 'charge'})
+  const edit = await rename(cursor)
+  assert.deepEqual(await rename(at('price.dx', 1, 30)), edit)
+  assert.equal(edit.changeAnnotations.rename.needsConfirmation, true)
+  assert.equal(edit.changeAnnotations.rename.label, 'Rename cost to charge')
+  assert.equal(edit.changeAnnotations.rename.description, undefined)
+  const rows = edit.documentChanges.map(change => {
+    const {textDocument, edits} = change
+    const positions = edits.map(({range: {start, end}, newText, annotationId}) => {
+      assert.equal(newText, 'charge')
+      assert.equal(annotationId, 'rename')
+      assert.equal(end.character - start.character, 4)
+      return [start.line, start.character]
+    })
+    return [textDocument.uri, textDocument.version, positions]
+  })
+  assert.deepEqual(rows, [
+    [uri('main.dx'), 1, [[1, 25], [1, 34]]],
+    [uri('order.test.dx'), null, [[1, 23]]],
+    [uri('price.dx'), 3, [[1, 4], [1, 29], [3, 15]]]
+  ])
+  for (const [path, code] of Object.entries(disk)) assert.equal(await readFile(new URL(uri(path)), 'utf8'), code)
+  await change('price.dx', 4, {text: disk['price.dx']})
+  const warning = (await rename(cursor)).changeAnnotations.rename
+  assert.match(warning.label, /automatic Wasm export/)
+  assert.match(warning.description, /price\.dx.*cost to charge/)
+  await writeFile(new URL(uri('order.test.dx')), '(test "broken" 3)')
+  await assert.rejects(rename(cursor), /order\.test\.dx/)
+})
+
+test('function rename refuses a shared source with different import roots and clients without versioned edits', async t => {
+  const files = {
+    'main.dx': '(import sub/m)\n(fn top [] i32/T (m/price))',
+    'sub/local.dx': '(import m)\n(fn local [] i32/T (m/price))',
+    'sub/m.dx': '(import sub/n)\n(export/fn price [] i32/T (n/cost))',
+    'sub/n.dx': '(export/fn cost [] i32/T 1)',
+    'sub/sub/n.dx': '(export/fn cost [] i32/T 8)\n(export/fn fee [] i32/T 99)'
+  }
+  for (const versioned of [true, false]) {
+    const {open, request, at} = await server(t, files, versioned ? renameClient : {})
+    await open('sub/n.dx')
+    const cursor = at('sub/n.dx', 0, 12)
+    const range = await request('textDocument/prepareRename', cursor)
+    assert.equal(!!range, versioned)
+    await assert.rejects(request('textDocument/rename', {...cursor, newName: 'fee'}),
+      versioned ? /another caller/ : /versioned/)
+  }
 })
 
 test('incremental changes, checked rename, declaration filtering and delimiter repair', {timeout: 15000}, async t => {

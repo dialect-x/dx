@@ -19,8 +19,11 @@
 ; Replaces a source in memory for the whole scan, including its consumers.
 (export/struct Edit [(file text/T) (content text/T)])
 
-; Lists distinct errors and counts reused results as part of the checked source entries.
-(export/struct Report [(checked i32/T) (reused i32/T) (skipped i32/T) (errors (array/T text/T))])
+; Lists discovered paths and distinct errors, counting reused results as checked entries.
+(export/struct Report [(checked i32/T) (reused i32/T) (skipped i32/T) (errors (array/T text/T)) (files (array/T text/T))])
+
+; Validates a prepared entry in its original resolution context.
+(export/type Visitor (-> pipeline/Prepared (result/T unit/T text/T)))
 
 (struct Issue [(message text/T) (relative text/T)])
 
@@ -45,7 +48,7 @@
 
 (struct Scan [(mut checked i32/T) (mut reused i32/T) (mut skipped i32/T)
   (modules (set/T text/T)) (errors (vector/T Issue)) (edit (option/T Edit)) (mut used bool/T)
-  (mut remaining i32/T) (current Snapshot) (same (set/T text/T)) (mut space i32/T)])
+  (mut remaining i32/T) (current Snapshot) (same (set/T text/T)) (mut space i32/T) (visit (option/T Visitor))])
 
 (fn issue [(scan Scan) (message text/T) (relative text/T :default "")] unit/T
   (vector/push (get scan errors) (new Issue message relative)))
@@ -58,12 +61,20 @@
         (variant _ Some (get item message))
         (variant _ None))))))
 
-(fn descend [(item directory/Visit)] bool/T
-  (match (get item name)
+(fn included [(name text/T)] bool/T
+  (match name
     ((:or ".git" ".local" "_build" "node_modules" "target") false)
     (_ true)))
 
-(fn entries [(scan Scan) (root text/T) (list directory/Reader) (edit (option/T Edit))] (array/T text/T)
+(fn descend [(item directory/Visit)] bool/T
+  (included (get item name)))
+
+; Checks whether an unsaved source belongs to the same directory tree as discovered entries.
+(export/fn source-path [(file text/T)] bool/T
+  (and (module/valid-path file) (text/ends-with file ".dx") (array/all (text/split file "/") included)))
+
+; Lists the sources in one project, including an optional new buffer and reporting every unreadable directory.
+(export/fn entries [(root text/T) (list directory/Reader) (edit (option/T Edit)) (failed (-> text/T unit/T))] (array/T text/T)
   (let/* [
     (names ((set/create text/T)))
     (walk (directory/walk root list :descend descend))]
@@ -71,7 +82,7 @@
       (iter/for-each walk (lambda [step]
         (match step
           ((Ok {kind (File) :path}) :when (text/ends-with path ".dx") (do (set/insert names path) ()))
-          ((Err {:path}) (issue scan (text/format path ": cannot read directory")))
+          ((Err {:path}) (apply failed (text/format path ": cannot read directory")))
           (_ ()))))
       (match edit
         ((Some {:file}) :when (or (text/= root ".") (text/starts-with file (text/format root "/")))
@@ -85,8 +96,8 @@
     (path/join "std" (option/value-or (path/file-name file) ""))
     (source/local-path file)))
 
-; A missing manifest matters just as much as a present import.
-(fn equal [(old (result/T text/T text/T)) (data (result/T text/T text/T))] bool/T
+; Compares two source reads, including an absent manifest or lock.
+(export/fn same-input [(old (result/T text/T text/T)) (data (result/T text/T text/T))] bool/T
   (match old
     ((Ok before) (match data ((Ok after) (text/= before after)) (_ false)))
     ((Err before) (match data ((Err after) (text/= before after)) (_ false)))))
@@ -109,12 +120,13 @@
                 (set scan remaining (- (get scan remaining) units))
                 (map/put cache file data)
                 (match (map/get (get (get state previous) inputs) file)
-                  ((Some old) :when (equal old data) (do (set/insert (get scan same) file) ()))
+                  ((Some old) :when (same-input old data) (do (set/insert (get scan same) file) ()))
                   (_ ())))
               ())
             data)))))))
 
-(fn verify [(answer Answer) (file text/T) (name text/T) (load source/Loader) (cache source/Cache) (history pipeline/History)]
+(fn verify [(answer Answer) (file text/T) (name text/T) (load source/Loader) (cache source/Cache) (history pipeline/History)
+  (visit (option/T Visitor))]
   (result/T unit/T text/T)
   (let/* [
     (standard (text/starts-with name "std/"))
@@ -129,7 +141,9 @@
       ((Err why) (raise (source/format-error why)))))
     (_ (set answer modules (project/modules program)))
     (prepared (try/result (pipeline/prepare-edit history program "function" "")))]
-    (pipeline/verify prepared)))
+    (match visit
+      ((Some inspect) (apply inspect prepared))
+      (_ (pipeline/verify prepared)))))
 
 ; Probing an obsolete import must not count as using an edit after its caller drops it.
 (fn consume [(scan Scan) (path text/T)] unit/T
@@ -179,13 +193,13 @@
       (answer (new Answer (project/metadata file content) (array/literal _) (variant _ None)))]
       (do
         (set/insert paths name)
-        (match (verify answer file name track cache history)
+        (match (verify answer file name track cache history (get scan visit))
           ((Err why) (set answer problem (variant _ Some (new Issue why ""))))
           (_ ()))
         (if (> (get scan space) 0) (remember scan file (new Saved (set/values-unsorted paths) answer)) ())
         answer)))))
 
-(fn run [(state Session) (edit (option/T Edit)) (budget i32/T)]
+(fn run [(state Session) (edit (option/T Edit)) (budget i32/T) (visit (option/T Visitor))]
   (result/T Report text/T)
   (let/* [
     (root (get state root))
@@ -196,9 +210,9 @@
         (raise "invalid project edit"))
       (_ ())))
     (change (option/map edit (lambda [item] (with item {file (identity (get item file) standard)}))))
-    (scan (new Scan 0 0 0 (set/create) (vector/create) change false (get state limit) (empty) (set/create) budget))
+    (scan (new Scan 0 0 0 (set/create) (vector/create) change false (get state limit) (empty) (set/create) budget visit))
     (load (loader scan state))
-    (names (entries scan root (get state list) edit))
+    (names (entries root (get state list) edit (lambda [message] (issue scan message))))
     (cache (source/cache))
     (history (pipeline/history))]
     (do
@@ -224,13 +238,13 @@
       (if (and (= (array/length names) 0) (= (vector/length (get scan errors)) 0))
         (issue scan (text/format root ": no dX files found")) ())
       (set state previous (get scan current))
-      (variant _ Ok (new Report (get scan checked) (get scan reused) (get scan skipped) (messages scan))))))
+      (variant _ Ok (new Report (get scan checked) (get scan reused) (get scan skipped) (messages scan) names)))))
 
 ; Rediscovers entries and reuses results only when all observed reads still agree.
 ; The proposed change applies only to this request.
 (export/fn recheck [(state Session) (edit (option/T Edit) :default (variant _ None))]
   (result/T Report text/T)
-  (run state edit (get state limit)))
+  (run state edit (get state limit) (variant _ None)))
 
 ; Checks regular dX files in sorted path order under a workspace-relative directory.
 ; Reports the first error from each entry once and keeps scanning after a failure.
@@ -238,4 +252,11 @@
 (export/fn check [(root text/T) (list directory/Reader) (read source/Loader)
   (edit (option/T Edit) :default (variant _ None)) (standard text/T :default "")]
   (result/T Report text/T)
-  (run (session root list read :standard standard) edit 0))
+  (run (session root list read :standard standard) edit 0 (variant _ None)))
+
+; Runs a custom validation pass over every prepared entry without reusing prior results.
+; The visitor checks the entire entry and can collect related facts during the same pass.
+(export/fn visit [(root text/T) (list directory/Reader) (read source/Loader) (validate Visitor)
+  (edit (option/T Edit) :default (variant _ None)) (standard text/T :default "")]
+  (result/T Report text/T)
+  (run (session root list read :standard standard) edit 0 (variant _ Some validate)))
