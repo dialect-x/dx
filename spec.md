@@ -224,28 +224,21 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.42.0 release](releases/v0.42.0.md) finds the tests for a saved or unsaved change from the terminal and VS Code.
-Use `dx upgrade` for the installed toolchain and [dialect-X 0.3.0](plugins/vscode/README.md#run-affected-tests) for Test Explorer.
-[Preview the suites](docs/guide/cli.md#test-a-change) with `dx test --list --affected FILE --explain` and omit `--list` to run them.
-Use `--affected0-from -` for [NUL-terminated paths](docs/spec/tests.md#reading-test-paths) or pipe a proposed edit into `dx test --stdin-import MODULE.dx DIR` to [test its callers](docs/spec/tests.md#selecting-tests-before-saving).
-In VS Code use **dX: Select Affected Tests...** to choose cases or **dX: Run Affected Tests** to run them all.
+The [v0.43.0 release](releases/v0.43.0.md) runs one [typed service](docs/guide/service.md) from scripts, JSON-RPC clients, MCP tools and loopback listeners.
+Use `dx upgrade` for the installed toolchain and [dialect-X 0.3.1](plugins/vscode/README.md#explore-a-service) for the service examples and TCP declarations in VS Code.
+Try `dx example catalog demo` and `dx cli demo/greet.dx greet --name Ada` offline.
+Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service) that needs its library.
+The [Outline service](docs/guide/service.md#inspect-source-from-a-client) uses the same API with workspace or locked Git dependencies.
+
+[Preview affected tests](docs/guide/cli.md#test-a-change) with `dx test --list --affected FILE --explain` and omit `--list` to run them.
+Use `--affected0-from -` for [NUL-terminated paths](docs/spec/tests.md#reading-test-paths) or pipe an edit into `dx test --stdin-import MODULE.dx DIR` to [test its callers](docs/spec/tests.md#selecting-tests-before-saving).
+VS Code offers [the same selection in Test Explorer](plugins/vscode/README.md#run-affected-tests).
 
 Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
-The [v0.43.0 candidate](releases/v0.43.0.md) adds [typed service files](docs/guide/service.md).
-Run `dx example catalog demo` and use `dx cli demo/greet.dx greet --name Ada` without fetching any packages.
-Plain `dx test` keeps the project's own tests separate from the locked service libraries.
-
-The [Outline service](docs/guide/service.md#inspect-source-from-a-client) handles public symbol and documentation requests with the same workspace or [Git dependencies](docs/guide/service.md#use-a-git-dependency).
-The installed launcher runs a loose service file and a read-only project without Git or Node at launch.
-Use `dx deps --registry --affected . .` in the copied service to see its [outer package](docs/spec/dependencies.md#selecting-affected-packages).
-The same query in the dX checkout with `--affected examples/catalog` includes `tools/service`.
-For [a nested module](docs/guide/service.md#write-a-service), use `dx cli --workspace . src/inbox/query.dx --help` to resolve its library within that directory.
-Without a workspace or adjacent manifest a standalone service receives only its own source and the packaged protocol libraries.
-
-[dialect-X 0.3.1](plugins/vscode/README.md#explore-a-service) includes service instructions for Copilot and the `tcp/send-interim` declaration used by local WebSocket listeners.
-Next, check the [complete service workflow](docs/spec/milestones.md#v0430-release-milestone) on three native targets and compare the four downloads and their checksums with the local build.
+The [v0.44.0 milestone](docs/spec/milestones.md#v0440-release-milestone) focuses on the time from a local edit to a useful result.
+Next, reuse verified service commands and check that changes to their inputs still force a rebuild.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

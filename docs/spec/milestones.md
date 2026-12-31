@@ -59,7 +59,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.40.0 | [Check and rename a project API across its callers](https://github.com/dialect-x/dx/milestone/49) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.40.0) |
 | v0.41.0 | [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.41.0) |
 | v0.42.0 | [Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.42.0) |
-| v0.43.0 | [Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52) | [Next release](#v0430-release-milestone) |
+| v0.43.0 | [Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.43.0) |
+| v0.44.0 | [Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53) | [Next release](#v0440-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -863,6 +864,26 @@ The installed [service checks](../../tests/commands/service.sh) also cover a sin
 The checkout suite passed on [Linux ARM64](https://github.com/dialect-x/dx/actions/runs/53024921185) and [Apple Silicon](https://github.com/dialect-x/dx/actions/runs/53024917803) after the standalone launch fix.
 The registry now follows [explicit nested dependencies](dependencies.md#selecting-affected-packages) in the copied project.
 For [nested services](../guide/service.md#write-a-service), the workspace check selects the requested module even if another file has the same name under the library's source root.
+
+The [native candidate](https://github.com/dialect-x/dx/actions/runs/53029566504) passed on all three hosts.
+The [release build](https://github.com/dialect-x/dx/actions/runs/53031942538) reproduced the four downloads and their checksums.
+Try the [service walkthrough](../../releases/v0.43.0.md) with [dialect-X 0.3.1](https://github.com/dialect-x/dx/actions/runs/53032477421).
+
+## v0.44.0 release milestone
+
+[Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53).
+Keep the time from an edit to a useful result short for scripts, services and projects with multiple suites.
+
+- Reuse a verified command across service calls while preserving each invocation's input, arguments and grants.
+  Measure first and repeated calls and exercise dependency changes and failed builds.
+- Preview and run tests for changes in a Git working tree, including staged edits, untracked files, moves and deletions.
+  Compare with a chosen commit and explain the selection.
+  Keep explicit file selection available without Git.
+- Follow edits through a failing test and a successful repair without restarting the test command.
+  Include changes to helpers, test files and library manifests.
+  Check interruption and cleanup, new tests and removal of obsolete results.
+- Compare the selected tests with independent fresh runs in a multi-library workspace.
+  Verify the installed commands on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone
 
