@@ -15,7 +15,7 @@ async function until(test: () => boolean, message: string) {
 /** Exercises actual VS Code provider commands in a fresh development profile. */
 export async function run() {
   console.log('dX editor test host', typeof process === 'undefined' ? 'web' : 'node')
-  const extension = vscode.extensions.getExtension('dialect-x.dx')
+  const extension = vscode.extensions.getExtension('dialect-x.dialect-x')
   check(extension, 'Expected the dX extension')
   const {icon, contributes} = extension.packageJSON
   const language = contributes.languages.find((item: {id: string}) => item.id === 'dx')

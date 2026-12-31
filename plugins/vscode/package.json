@@ -1,6 +1,6 @@
 {
-  "name": "dx",
-  "displayName": "dX",
+  "name": "dialect-x",
+  "displayName": "dialect-X",
   "publisher": "dialect-x",
   "version": "0.1.4",
   "icon": "media/icon-dark-256.png",
@@ -10,6 +10,7 @@
     "theme": "dark"
   },
   "keywords": [
+    "dX",
     "dialect-X",
     "WebAssembly",
     "WasmGC"

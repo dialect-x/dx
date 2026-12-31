@@ -13,7 +13,7 @@
     await api.workspace.fs.writeFile(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'), data)
     await context.globalState.update('dx.compiler', {version, digest, size: data.length, asset: 1})
     await activate(context)
-    const controller = context.subscriptions.find(value => value.id === 'dialect-x.dx' && value.createTestRun)
+    const controller = context.subscriptions.find(value => value.id === 'dialect-x.dialect-x' && value.createTestRun)
     if (!controller) throw new Error('Missing dX test controller')
     return controller
   }}

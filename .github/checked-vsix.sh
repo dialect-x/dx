@@ -13,8 +13,8 @@ api=repos/$repo/actions
 [[ -z $digest || $digest =~ ^[0-9a-f]{64}$ ]] || exit 1
 manifest=plugins/vscode/package.json
 jq -e --arg version "$version" '
-  .publisher == "dialect-x" and .name == "dx" and .version == $version' "$manifest" >/dev/null || {
-  echo "Expected dialect-x.dx $version in the checkout." >&2
+  .publisher == "dialect-x" and .name == "dialect-x" and .version == $version' "$manifest" >/dev/null || {
+  echo "Expected dialect-x.dialect-x $version in the checkout." >&2
   exit 1
 }
 work=$(scratch_directory vsix)
@@ -48,6 +48,6 @@ fi
 gh api "$api/artifacts/$artifact/zip" >"$work/dx.vsix"
 printf '%s  %s\n' "${hash#sha256:}" "$work/dx.vsix" | sha256sum --check --quiet - >&2
 unzip -p "$work/dx.vsix" extension/package.json | cmp - "$manifest" >&2
-printf 'Verified dialect-x.dx %s from run %s at %s\n%s  dx.vsix\n' \
+printf 'Verified dialect-x.dialect-x %s from run %s at %s\n%s  dx.vsix\n' \
   "$version" "$run" "$(jq -r .head_sha "$work/run")" "${hash#sha256:}" >&2
 printf 'artifact=%s\n' "$artifact"

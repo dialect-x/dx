@@ -162,7 +162,7 @@ Preview runs and compiler tags never publish to Marketplace.
 3. To publish, repeat the dispatch with the SHA-256 of the reviewed `dx.vsix`.
    The `vscode-marketplace` environment limits [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_publish-with-github-actions-and-trusted-publishing) to the publishing job on `main`.
    It downloads the same artifact by ID, checks the digest again and sends the file to Marketplace.
-4. Install `dialect-x.dx` by ID in a fresh VS Code profile and [check navigation](../../plugins/vscode/README.md#install).
+4. Install `dialect-x.dialect-x` by ID in a fresh VS Code profile and [check navigation](../../plugins/vscode/README.md#install).
 
 ### Checking the final tag
 

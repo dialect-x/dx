@@ -19,7 +19,7 @@ function message(item: vscode.TestItem, text: string) {
 /** Discovers named tests in open editors and runs explicit selections in isolated workers. */
 export function testCommands(client: BaseLanguageClient, acquire: () => Promise<ReleaseInput>,
     worker: () => Promise<TestWorker>, watch: vscode.FileSystemWatcher) {
-  const controller = vscode.tests.createTestController('dialect-x.dx', 'dX')
+  const controller = vscode.tests.createTestController('dialect-x.dialect-x', 'dX')
   const suites = new Map<string, Suite>()
   const changes = new Map<string, ReturnType<typeof setTimeout>>()
   let disposed = false

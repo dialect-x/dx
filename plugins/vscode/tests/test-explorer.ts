@@ -44,7 +44,7 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const controller = await vscode.extensions.getExtension<vscode.TestController>('dialect-x.dx')!.activate()
+  const controller = await vscode.extensions.getExtension<vscode.TestController>('dialect-x.dialect-x')!.activate()
   const expect = async (passed: number, failed: number) => {
     const counts = await vscode.commands.executeCommand<Counts>('dx.test')
     if (counts?.passed !== passed || counts.failed !== failed || counts.errored || counts.skipped) {

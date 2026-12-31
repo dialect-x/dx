@@ -8,14 +8,15 @@ Editing requires no download, shell command or local Wasmtime installation.
 ## Install
 
 Use VS Code 1.110 or later.
-In the Extensions view, search for `@id:dialect-x.dx` and choose **Install**.
+If you installed the earlier `dialect-x.dx` preview, uninstall that preview in this window first so only one dX server starts.
+In the Extensions view, search for `@id:dialect-x.dialect-x` and install **dialect-X**.
 For [Remote SSH](https://code.visualstudio.com/docs/remote/ssh#_managing-extensions), connect first and install dX in the SSH window.
 
 For a local project, you can also install from a terminal on the machine running the editor.
 Use `code-insiders` in place of `code` for VS Code Insiders.
 
 ```sh
-code --install-extension dialect-x.dx
+code --install-extension dialect-x.dialect-x
 ```
 
 To try a preview, sign in to GitHub and download `dx.vsix` from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml) or [build it locally](#build-from-source).
