@@ -138,7 +138,7 @@ Open Test Explorer to run a single test or a group.
 You can also run **dX: Run Tests in Active File** from the Command Palette.
 By default, Test Explorer lists named tests in open dX files and removes a file when you close it.
 Discovery reads the declarations without executing them.
-In a preview after 0.2.1, Test Explorer also includes tests in [marked examples](https://github.com/dialect-x/dx/blob/main/docs/spec/tests.md#unsaved-native-tests).
+Starting in 0.3.0, Test Explorer also includes tests in [marked examples](https://github.com/dialect-x/dx/blob/main/docs/spec/tests.md#unsaved-native-tests).
 The test range points to the expression in the original comment.
 An import inside an example counts when finding affected tests and stays local to the test run.
 
@@ -154,7 +154,7 @@ If the suite needs host imports, run `dx test order.dx` in a terminal.
 
 ### Run affected tests
 
-With an [extension preview](#install) after 0.2.1, save this example as `order.test.dx` next to `price.dx` and `order.dx`.
+With [dialect-X 0.3.0 or later](#install), save this example as `order.test.dx` next to `price.dx` and `order.dx`.
 Close the test file.
 
 ```dx
@@ -227,7 +227,7 @@ It sends `textDocument/publishDiagnostics` for affected files and returns a summ
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.
 The server returns an empty list for malformed test declarations and rejects requests for stale versions.
-In a preview after 0.2.1, send `dx/affectedTests` with the same parameters for an open input such as `price.dx`.
+With server 0.3.0 or later, send `dx/affectedTests` with the same parameters for an open input such as `price.dx`.
 The response contains a numeric `selection` and an ordered `suites` array.
 Each suite has a `uri` and a `tests` array of the same test records with an additional LSP `range` in UTF-16.
 A new request replaces the selection.

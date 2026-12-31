@@ -34,7 +34,7 @@ Its [four tests](../../examples/greet/greeting.test.dx) supply arguments directl
 
 ### Test a change
 
-With a development build after v0.41.0, stay in `demo` and check which tests depend on the parser.
+With dX v0.42.0 or later, stay in `demo` and check which tests depend on the parser.
 The first command lists the four tests and their source locations.
 The second runs just the case that passes a flag.
 
@@ -72,7 +72,7 @@ This command exits with status 1 because the loud greeting still has to start wi
 Run `dx test --affected greeting.dx --filter loud` again to see the saved version pass.
 Both commands leave the parser and its tests unchanged.
 
-In the editor, open `greeting.dx` in the [VS Code preview](../../plugins/vscode/README.md#run-affected-tests) and run **dX: Select Affected Tests...**.
+Open `greeting.dx` with [dialect-X 0.3.0 or later in VS Code](../../plugins/vscode/README.md#run-affected-tests) and run **dX: Select Affected Tests...**.
 You can choose the case containing `loud` even when `greeting.test.dx` is closed.
 
 ### Check all callers before saving
