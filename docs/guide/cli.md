@@ -48,6 +48,18 @@ The [selector](../spec/tests.md#selecting-tests-by-input) follows imports throug
 Repeat `--affected FILE` to try several changes together.
 The project can be outside a Git checkout.
 
+If a build job already has a list of changed files, end each path with a NUL byte and pipe it to `--affected0-from -`.
+The following command lists the same four tests once, even though the parser appears twice.
+
+```sh
+printf '%s\0' main.dx greeting.dx ./greeting.dx | dx test --list --affected0-from -
+```
+
+In a Git project, use `git diff --name-only --diff-filter=ACMR -z HEAD` from the repository root as the producer for added, copied, modified and renamed files.
+This compares tracked files with the last commit.
+Include untracked inputs explicitly with `--affected FILE` or supply a [saved list](../spec/tests.md#reading-test-paths).
+An empty change list reports no tests and exits with status 1.
+
 For unsaved changes, open `greeting.dx` in the [VS Code preview](../../plugins/vscode/README.md#run-affected-tests) and run **dX: Select Affected Tests...**.
 You can choose the case containing `loud` even when `greeting.test.dx` is closed.
 

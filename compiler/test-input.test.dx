@@ -4,27 +4,35 @@
 (import std/option)
 (import std/text)
 
-(test "requested inputs keep their spelling and stop at the command"
-  (match (test-input/filter (array/literal _ "--input" "/a b/λ.dx" "--input" "/a b/λ.dx"
-    "--input" "/a\nb/other.dx" "--selected" "--input" "name.test.dx"))
+(fn plain [(input text/T)] (option/T test-input/Filter)
+  (test-input/filter (array/literal _ "--inputs" "--selected" "name.test.dx")
+    (lambda [] (variant _ Some input))))
+
+(fn explain [(input text/T)] (option/T test-input/Filter)
+  (test-input/filter (array/literal _ "--explain-inputs" "--discover")
+    (lambda [] (variant _ Some input))))
+
+(test "requested paths keep embedded newlines and stop before the cache records"
+  (match (plain "/a b/λ.dx\u0000/a b/λ.dx\u0000/a\nb/other.dx\u0000\u0000message\u0000a.test.dx\u0000")
     ((Some request)
       (and (= (map/size (get request paths)) 2)
         (map/contains (get request paths) "/a b/λ.dx")
         (map/contains (get request paths) "/a\nb/other.dx")
-        (equal/same (get request args) (array/literal _ "--selected" "--input" "name.test.dx"))))
+        (text/= (get request records) "message\u0000a.test.dx\u0000")
+        (equal/same (get request args) (array/literal _ "--selected" "name.test.dx"))))
     (_ false)))
 
-(test "an ordinary listing keeps its arguments"
-  (let args (array/literal _ "--discover" "/entry" "--input")
-    (match (test-input/filter args)
+(test "an ordinary listing keeps its arguments and never reads stdin"
+  (let args (array/literal _ "--discover" "/entry" "--inputs")
+    (match (test-input/filter args (lambda [] (trap)))
       ((Some request)
         (and (= (map/size (get request paths)) 0) (equal/same (get request args) args)))
       (_ false))))
 
 (test "explanations keep the first input spelling and clear the reason on a miss"
-  (let request (option/value-or (test-input/filter (array/literal _
-    "--explain-input" "/work/a" "./link/a" "--explain-input" "/work/a" "a"
-    "--explain-input" "/work/b" "two\nlines" "--discover")) (test-input/all))
+  (let request (option/value-or
+    (explain "/work/a\u0000./link/a\u0000/work/a\u0000a\u0000/work/b\u0000two\nlines\u0000\u0000")
+    (test-input/all))
     (and
       (test-input/explaining request)
       (test-input/included request (variant _ Some "/work/a"))
@@ -35,9 +43,13 @@
       (text/= (get request cause) ""))))
 
 (test "malformed input prefixes cannot widen selection to every suite"
-  (and (option/is-none (test-input/filter (array/literal _ "--explain-input" "/file" "" "--discover")))
-    (option/is-none (test-input/filter (array/literal _ "--explain-input" "/file" "f" "--input" "/b" "--selected")))
-    (option/is-none (test-input/filter (array/literal _ "--input")))
-    (option/is-none (test-input/filter (array/literal _ "--input" "/file.dx")))
-    (option/is-none (test-input/filter (array/literal _ "--input" "relative.dx" "--selected")))
-    (option/is-none (test-input/filter (array/literal _ "--input" "" "--selected")))))
+  (and
+    (option/is-none (plain ""))
+    (option/is-none (plain "\u0000\u0000"))
+    (option/is-none (plain "/a\u0000"))
+    (option/is-none (plain "/a\u0000relative.dx\u0000\u0000"))
+    (option/is-none (explain "/a\u0000\u0000"))
+    (option/is-none (explain "/a\u0000x\u0000/b\u0000\u0000"))
+    (option/is-none (test-input/filter (array/literal _ "--inputs") (lambda [] (trap))))
+    (option/is-none (test-input/filter (array/literal _ "--inputs" "--discover")
+      (lambda [] (variant _ None))))))

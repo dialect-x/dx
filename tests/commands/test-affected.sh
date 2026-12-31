@@ -51,6 +51,43 @@ done
 printf '%s\0' 'two λ/c.test.dx' 'two λ/b.test.dx' 'two λ/a.test.dx' > paths
 run_selected 0 --files0-from - --list "${affected[@]}" <paths
 printf '%s\n' 'two λ/b.test.dx:2:16 second' 'two λ/a.test.dx:2:15 first' | cmp - out
+# Changed files and suite roots have independent order and at most one can use stdin.
+printf '%s\0' link/value.dx 'two λ/helper.dx' 'two λ/value.dx' > 'changed inputs'
+run_selected 0 --explain --affected0-from - 'two λ' <'changed inputs'
+cmp expected out
+cmp reasons err
+run_selected 0 --explain --affected0-from 'changed inputs' --files0-from - --list <paths
+printf '%s\n' 'two λ/b.test.dx:2:16 second' 'two λ/a.test.dx:2:15 first' | cmp - out
+printf '%s\n' 'two λ/b.test.dx: input link/value.dx' 'two λ/a.test.dx: input two λ/helper.dx' | cmp - err
+run_selected 0 --explain --affected 'two λ/value.dx' --affected0-from - --affected link/helper.dx --files0-from paths <'changed inputs'
+printf '%s\n' 'two λ/b.test.dx: input two λ/value.dx' 'two λ/a.test.dx: input two λ/helper.dx' | cmp - err
+run_selected 0 --affected0-from - --affected link/value.dx 'two λ' </dev/null
+cmp expected out
+run_selected 1 --affected0-from - 'two λ' </dev/null
+[[ ! -s out ]]
+printf '%s\n' 'No tests found' | cmp - err
+run_selected 1 --explain --affected0-from - --list --filter first 'two λ' </dev/null
+[[ ! -s out ]]
+printf '%s\n' 'No tests match "first"' | cmp - err
+printf 'link/value.dx\0incomplete' > partial
+run_selected 1 --affected0-from partial 'two λ'
+[[ ! -s out ]]
+printf '%s\n' 'Expected a NUL byte after the last changed input path.' | cmp - err
+printf 'link/value.dx\0\0' > empty-field
+run_selected 1 --affected0-from - 'two λ' <empty-field
+[[ ! -s out ]]
+printf '%s\n' 'Empty changed input path in --affected0-from input.' | cmp - err
+run_selected 1 --affected0-from 'two λ'
+grep -Fq 'Expected a regular changed input path list' err
+for arg in --files0-from --affected0-from; do
+  run_selected 2 --affected0-from - "$arg" - <'changed inputs'
+  grep -Fq 'Usage: dx test' err
+done
+run_selected 2 --stdin-file suite.dx --affected0-from - </dev/null
+grep -Fq 'Usage: dx test' err
+run_selected 2 --affected0-from 'changed inputs' --markdown
+grep -Fq 'Usage: dx test' err
+
 run_selected 0 --affected 'two λ/a.test.dx' 'two λ/a.test.dx'
 grep -Fxq '1 passed, 0 failed, 0 file errors' out
 run_selected 1 --explain --affected 'two λ/c.test.dx' 'two λ'
@@ -148,8 +185,9 @@ if [[ -d $DX_CACHE_DIR/dx-tests-v4 ]]; then
 fi
 printf '%s\n' 'batch/00.test.dx: input batch/value.dx' 'batch/17.test.dx: input batch/value.dx' \
   'batch/34.test.dx: input batch/value.dx' > parallel
+printf '%s\0' batch/value.dx > batch-inputs
 for pass in mixed warm; do
-  run_selected 0 --explain --jobs 2 --list --affected batch/value.dx batch
+  run_selected 0 --explain --jobs 2 --list --affected0-from batch-inputs batch
   cmp names out
   cmp parallel err
   # Recheck the middle suite between two hits without moving the name.
@@ -163,7 +201,8 @@ done
 odd=$'two\nlines.test.dx'
 printf '%s\n' '(test "a\u0000b" true)' > "$odd"
 for pass in cold warm; do
-  run_selected 0 --explain --list --affected "$odd" "$odd"
+  printf '%s\0' "$odd" >| odd-inputs
+  run_selected 0 --explain --list --affected0-from - "$odd" <odd-inputs
   printf '%s:1:18 a\0b\n' "$odd" | cmp - out
   printf '%s\n' '"two\nlines.test.dx": input "two\nlines.test.dx"' | cmp - err
 done

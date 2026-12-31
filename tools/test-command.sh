@@ -47,24 +47,40 @@ select_portable_tests() {
   source "$repo/tools/test-portable.sh" || return 1
   portable_tests=1
 }
-# Read the complete selection before running any test or considering implicit discovery.
+# Read each path list completely before starting discovery.
 read_test_inputs() {
-  local LC_ALL=C path=
+  local LC_ALL=C path= kind=$1 option=$2
   while IFS= read -r -d '' path; do
     if [[ -z $path ]]; then
-      echo 'Empty test path in --files0-from input.' >&2
+      printf 'Empty %s path in %s input.\n' "$kind" "$option" >&2
       return 1
     fi
-    test_roots+=("$path")
+    if [[ $option == --affected0-from ]]; then
+      if [[ $path == */ ]]; then
+        printf 'Expected a changed file path without a trailing slash: %s\n' "$path" >&2
+        return 1
+      fi
+      test_affected+=("$path")
+    else test_roots+=("$path")
+    fi
   done
   if [[ -n $path ]]; then
-    echo 'Expected a NUL byte after the last test path.' >&2
+    printf 'Expected a NUL byte after the last %s path.\n' "$kind" >&2
+    return 1
+  fi
+}
+read_test_path_list() {
+  if [[ $3 == - ]]; then read_test_inputs "$1" "$2"
+  elif [[ -f $3 ]]; then read_test_inputs "$1" "$2" <"$3"
+  else
+    printf 'Expected a regular %s path list: %s\n' "$1" "$3" >&2
     return 1
   fi
 }
 # Parse once so focused tests, listings and discovery accept the same options.
 test_request() {
-  local list=0 has_page=0 number path root
+  local list=0 has_page=0 number path root changes0=
+  local -a after=()
   test_compiler=$repo/lib/dx.wasm
   if [[ ${1-} == --compiler && -n ${2-} ]]; then
     test_compiler=$2
@@ -80,7 +96,13 @@ test_request() {
       --explain) test_explain=1 ;;
       --affected)
         [[ -n ${2-} && $2 != -* && $2 != */ ]] || test_usage
-        test_affected+=("$2")
+        if [[ -n $changes0 ]]; then after+=("$2")
+        else test_affected+=("$2")
+        fi
+        shift ;;
+      --affected0-from)
+        [[ -z $changes0 && -n ${2-} ]] || test_usage
+        changes0=$2
         shift ;;
       --files0-from)
         [[ -z $test_inputs0 && -n ${2-} ]] || test_usage
@@ -121,22 +143,26 @@ test_request() {
     esac
     shift
   done
-  if (( ${#test_affected[@]} )); then
+  if (( ${#test_affected[@]} )) || [[ -n $changes0 ]]; then
     [[ -z $unsaved && $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
-    stream_arguments "${test_affected[@]}" || return 1
   elif (( test_explain )); then test_usage
   fi
   if [[ -n $test_inputs0 ]]; then
     [[ -z $unsaved && $resident == 0 && ${#test_roots[@]} == 0 ]] || test_usage
-    # The macOS checkout relaunches with a private compiler, so only that process should read the list.
+  fi
+  if [[ -n $test_inputs0 || -n $changes0 ]]; then
+    [[ $test_inputs0 != - || $changes0 != - ]] || test_usage
+    # The macOS checkout relaunches with a private compiler, so only that process should read the lists.
     if [[ -n $local_seed && $OSTYPE == darwin* ]]; then return 0; fi
-    if [[ $test_inputs0 == - ]]; then read_test_inputs || exit 1
-    elif [[ -f $test_inputs0 ]]; then read_test_inputs <"$test_inputs0" || exit 1
-    else
-      printf 'Expected a regular test path list: %s\n' "$test_inputs0" >&2
-      exit 1
+    if [[ -n $test_inputs0 ]]; then read_test_path_list test --files0-from "$test_inputs0" || exit 1; fi
+    if [[ -n $changes0 ]]; then
+      read_test_path_list 'changed input' --affected0-from "$changes0" || exit 1
+      if (( ${#after[@]} )); then test_affected+=("${after[@]}"); fi
+      # An empty union uses the ordinary empty suite list, including its name filter diagnostic.
+      if (( ! ${#test_affected[@]} )); then test_roots=(); test_inputs0=$changes0; fi
     fi
   fi
+  if (( ${#test_affected[@]} )); then stream_arguments "${test_affected[@]}" || return 1; fi
   if (( find_library )) && [[ $unsaved == stdin ]]; then test_usage; fi
   if [[ $library_option == --as-module ]]; then
     # A module must have a source path inside its library.
@@ -968,6 +994,8 @@ finish_listings() {
 }
 # Share one compiler heap across siblings while recording each suite's focused build heap.
 list_suites() {
+  local selection=$1
+  shift
   local label=$1 dir entry heap=134217728 compiler=$session_image
   local -a source=()
   inspection_file "${discovery_workspace:-}" --saved-test || return 2
@@ -977,7 +1005,7 @@ list_suites() {
     plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$group_heap")
   fi
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${listing_grant[@]+"${listing_grant[@]}"} "$session_image" --std-preopen \
-    "${source[@]}" test-list -- ${test_affected[@]+"${test_affected[@]}"} "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
+    "${source[@]}" test-list -- ${test_affected[@]+"${test_affected[@]}"} "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" <"$selection"
 }
 # Each worker sees only its own source directory and the standard library.
 list_test_file() (
@@ -985,7 +1013,7 @@ list_test_file() (
   if [[ $label == *.dx && -z $page_lock ]]; then
     local session_image=$test_compiler digest= shared_heap=0 group_heap=0
     local -a listing_grant=()
-    list_suites "$label"
+    list_suites /dev/null "$label"
     exit $?
   fi
   local -a source=() grant=() change=()
@@ -1324,7 +1352,12 @@ cached_listings() {
   local -a reader=("${compiler_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}"
     "$test_record" ${test_affected[@]+"${test_affected[@]}"} "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
   if (( count < 32 || limit == 1 )); then
-    if "${reader[@]}" <"$work/files" >"$work/plan"; then
+    local request=$work/files
+    if (( ${#test_affected[@]} )); then
+      request=$work/selected-files
+      cat "$test_prefix" "$work/files" >"$request" || return 1
+    fi
+    if "${reader[@]}" <"$request" >"$work/plan"; then
       read_test_records files <"$work/plan"
       return
     elif [[ $? == 3 && $action != --selected && -s $work/plan ]]; then
@@ -1347,7 +1380,10 @@ cached_listings() {
     starts+=("$start")
     (
       set -o pipefail
-      printf '%s\0' "${files[0]}" "${files[@]:start:end-start}" | "${reader[@]}"
+      {
+        if (( ${#test_affected[@]} )); then cat "$test_prefix" || exit 2; fi
+        printf '%s\0' "${files[0]}" "${files[@]:start:end-start}"
+      } | "${reader[@]}"
     ) >"$work/read-$start" &
     readers+=("$!")
   done
@@ -1775,6 +1811,28 @@ run_plan() {
   local -a report=(--batch "$first_seed" "$cases")
   report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
+# Keep changed inputs off the process command line, including when several readers share the selection.
+write_test_inputs() {
+  local input resolved parent= root
+  for input in "${test_affected[@]}"; do
+    lexical_source "$input"
+    if [[ $parent != "${resolved%/*}/" ]]; then
+      parent=${resolved%/*}/
+      if ! physical_directory "$parent"; then
+        printf 'Expected a test input path with an existing parent: %s\n' "$input" >&2
+        return 1
+      fi
+    fi
+    resolved=${root%/}/${resolved##*/}
+    if [[ -L $resolved || ( -e $resolved && ! -f $resolved ) ]]; then
+      printf 'Expected a test input path with an existing parent: %s\n' "$input" >&2
+      return 1
+    fi
+    printf '%s\0' "$resolved" || return 1
+    if (( test_explain )); then printf '%s\0' "$input" || return 1; fi
+  done
+  printf '\0'
+}
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (
   local work= i=1 j=0 limit execution_limit=1 size value failed=0 retry=0 dir file verified_ready=0
@@ -1782,19 +1840,15 @@ list_discovered() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/$test_list_dir digest=
   local test_tables=${DX_CACHE_DIR:-$repo/_build}/$test_table_dir
   local -a listing_grant=()
-  local resolved input
-  local -a requested=()
-  for input in ${test_affected[@]+"${test_affected[@]}"}; do
-    if ! physical_source "$input" || [[ -L $resolved || ( -e $resolved && ! -f $resolved ) ]]; then
-      printf 'Expected a test input path with an existing parent: %s\n' "$input" >&2
-      exit 1
-    fi
-    if (( test_explain )); then requested+=(--explain-input "$resolved" "$input")
-    else requested+=(--input "$resolved")
-    fi
-  done
-  test_affected=(${requested[@]+"${requested[@]}"})
+  local test_prefix=/dev/null
   stream_work || exit 2
+  if (( ${#test_affected[@]} )); then
+    test_prefix=$work/changed-inputs
+    write_test_inputs >"$test_prefix" || exit 1
+    if (( test_explain )); then test_affected=(--explain-inputs)
+    else test_affected=(--inputs)
+    fi
+  fi
   if [[ -z $local_seed ]]; then
     cp -- "$session_image" "$work/dx.wasm" || exit 2
     session_image=$work/dx.wasm
@@ -1918,7 +1972,7 @@ list_discovered() (
     fi
     out+=("$work/$j.out")
     err+=("$work/$j.err")
-    list_suites "${group[@]}" >"$work/$j.out" 2>"$work/$j.err" &
+    list_suites "$test_prefix" "${group[@]}" >"$work/$j.out" 2>"$work/$j.err" &
     pids+=("$!")
     j=$((j+1))
     if (( ${#pids[@]} == limit )); then collect_listing_slot || exit 2; fi

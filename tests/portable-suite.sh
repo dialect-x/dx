@@ -92,8 +92,12 @@ DX
   # An input graph can reject another miss without starting the compiler.
   verify 1 list --list --affected state.dx
   verify 1 '' --list --affected state.dx
+  printf 'state.dx\0' > changed-inputs
+  verify 1 '' --list --affected0-from changed-inputs
   # The first request for matching tests must still check them.
   verify 0 list --list --filter marked
+  printf 'state.dx\0pick.test.dx\0' >| changed-inputs
+  verify 0 '' --list --affected0-from changed-inputs
   verify 0 '' --list
   printf '%s\n' 'pick.test.dx:3:18 marked' 'pick.test.dx:6:15 plain' | cmp - out
   verify 1 '' --list --filter 'no "match"'

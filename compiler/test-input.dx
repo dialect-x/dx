@@ -1,5 +1,5 @@
 (import std/array)
-(import std/equal)
+(import std/cli)
 (import std/json)
 (import std/map)
 (import std/option)
@@ -7,37 +7,46 @@
 
 ; Selects by absolute paths while retaining the caller's spelling for explanations.
 (export/struct Filter [(paths (map/T text/T unit/T)) (labels (map/T text/T text/T))
-  (args (array/T text/T)) (mut cause text/T)])
+  (args (array/T text/T)) (records text/T) (mut cause text/T)])
 
 ; Includes every suite without reporting a reason.
 (export/fn all [] Filter
-  (new Filter (map/create) (map/create) (array/literal text/T) ""))
+  (new Filter (map/create) (map/create) (array/literal text/T) "" ""))
 
 ; Reports whether the caller requested one explanation for each selected suite.
 (export/fn explaining [(request Filter)] bool/T
   (> (map/size (get request labels)) 0))
 
-(fn read [(args (array/T text/T)) (request Filter) (i i32/T)] (option/T Filter)
-  (match (array/maybe-get args i)
-    ((None) (variant _ None))
-    ((Some (:as (:or "--input" "--explain-input") flag))
-      (let/* [
-        (explain (text/= flag "--explain-input"))
-        (path (try/option (array/maybe-get args (+ i 1))))
-        (label (if explain (try/option (array/maybe-get args (+ i 2))) path))]
-        (if (or (! (text/starts-with path "/")) (text/= label "")
-          (and (> i 0) (! (equal/same explain (explaining request))))) (variant _ None)
-          (do
-            (if (and explain (! (map/contains (get request paths) path)))
-              (map/put (get request labels) path label) ())
-            (map/put (get request paths) path ())
-            (read args request (+ i (if explain 3 2)))))))
-    (_ (variant _ Some (with request {args (if (= i 0) args
-      (try/option (array/slice args i (array/length args))))})))))
+(fn read [(parts (array/T text/T)) (request Filter) (explain bool/T) (i i32/T)] (option/T Filter)
+  (if (= i (array/length parts)) (variant _ Some request)
+    (let/* [
+      (path (array/get parts i))
+      (label (if explain (try/option (array/maybe-get parts (+ i 1))) path))]
+      (if (or (! (text/starts-with path "/")) (text/= label "")) (variant _ None)
+        (do
+          (if (and explain (! (map/contains (get request paths) path)))
+            (map/put (get request labels) path label) ())
+          (map/put (get request paths) path ())
+          (read parts request explain (+ i (if explain 2 1))))))))
 
-; Reads the same absolute path prefix for cached and fresh test listings.
-(export/fn filter [(args (array/T text/T))] (option/T Filter)
-  (read args (all) 0))
+; Reads NUL-terminated absolute paths and optional display names up to the empty field.
+; Leaves any following suite records for the cache reader.
+(export/fn filter [(args (array/T text/T)) (load (-> (option/T text/T)))] (option/T Filter)
+  (match args
+    ((:array (:as (:or "--inputs" "--explain-inputs") flag) :rest names)
+      (let/* [
+        (_ (if (= (array/length names) 0) (return (variant _ None)) ()))
+        (fields (try/option (text/split-once (try/option (apply load)) "\u0000\u0000")))
+        (prefix (get fields first))
+        (_ (if (text/= prefix "") (return (variant _ None)) ()))
+        (request (with (all) {args names records (get fields second)}))]
+        (read (text/split prefix "\u0000") request (text/= flag "--explain-inputs") 0)))
+    ((:array) (variant _ None))
+    (_ (variant _ Some (with (all) {args args})))))
+
+; Reads stdin only for discovery requests with a changed input list.
+(export/fn request [(args (array/T text/T))] (option/T Filter)
+  (filter args (lambda [] (option/of-result (cli/read-stdin-text)))))
 
 ; Records the first matching input of a resolved suite for its subsequent explanation.
 (export/fn included [(request Filter) (input (option/T text/T))] bool/T

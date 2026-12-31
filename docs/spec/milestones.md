@@ -816,6 +816,8 @@ The [package comparison](../../bench/tests.md#previewing-tests-after-a-change) f
   Match direct and transitive dependencies across loose files, libraries and pinned packages.
 - Explain which input selected each suite.
   Combine several inputs with a test name filter and preserve discovery order and exit status.
+  Accept NUL-terminated changed paths from build jobs independently of the suite list.
+  Check an empty change set, a truncated final path and input larger than the system argument limit.
 - Use the same dependency information on a first run and a repeat.
   Check edits, newly present manifests, missing inputs, lock changes, moved imports and a damaged cache.
   Keep a full test run independent of every partial run.
