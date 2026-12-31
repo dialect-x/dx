@@ -87,9 +87,11 @@
     },
     "lsp": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "470294d687911d467212d05e669dbb25d546c51f23308277fa7227d88e98c92e",
-      "digest": "3abbc6d250d4aa7c636f753adc626bf722efaf0b2fc7016d9695ba349cc96031",
+      "commit": "97f6a39d468870438403d3b3ec47b4381c071ee47b7d89a7689c6c1813c20c80",
+      "digest": "0ae28b3ca6346347c8593c05b93feb7ff302c5965e3103eb08d54f507f834768",
       "files": [
+        "diagnostic.dx",
+        "diagnostic.test.dx",
         "document.dx",
         "document.test.dx",
         "lib.dx",

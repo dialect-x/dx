@@ -1,0 +1,70 @@
+(import diagnostic)
+(import document)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn span [(column i32/T)] document/Range
+  (new document/Range (new document/Position 2 column) (new document/Position 2 (+ column 1))))
+
+(fn finding [(entry text/T) (uri text/T) (message text/T) (column i32/T :default 0)] diagnostic/Finding
+  (new diagnostic/Finding entry uri (diagnostic/create (span column) message :severity (variant _ Some 1))))
+
+(test "removing one contributor replaces only its unsupported message at a shared target"
+  (let items (array/literal _ (finding "a" "target" "first") (finding "b" "target" "second"))
+    (and
+      (match (diagnostic/group items)
+        ((Ok (:array {uri "target" diagnostics (:array {message "first"} {message "second"})})) true)
+        (_ false))
+      (match (diagnostic/withdraw items (array/literal _ "a"))
+        ((Ok (:array {uri "target" diagnostics (:array {message "second"})})) true)
+        (_ false))
+      (match (diagnostic/withdraw items (array/literal _ "b"))
+        ((Ok (:array {uri "target" diagnostics (:array {message "first"})})) true)
+        (_ false)))))
+
+(test "a shared diagnostic disappears only after its last contributor leaves"
+  (let items (array/literal _ (finding "a" "x" "same") (finding "b" "x" "same") (finding "a" "x" "same"))
+    (and
+      (match (diagnostic/group items) ((Ok (:array {diagnostics (:array {message "same"})})) true) (_ false))
+      (match (diagnostic/withdraw items (array/literal _ "a" "a" "unknown")) ((Ok (:array)) true) (_ false))
+      (match (diagnostic/withdraw items (array/literal _ "b")) ((Ok (:array)) true) (_ false))
+      (match (diagnostic/withdraw items (array/literal _ "a" "b"))
+        ((Ok (:array {uri "x" diagnostics (:array)})) true)
+        (_ false)))))
+
+(test "publication order follows first occurrence and different positions stay distinct"
+  (let items (array/literal _ (finding "a" "x" "hit" 4) (finding "a" "y" "hit")
+    (finding "b" "x" "hit" 0) (finding "b" "z" "other") (finding "a" "y" "hit"))
+    (and
+      (match (diagnostic/group items)
+        ((Ok (:array {uri "x" diagnostics (:array {range {start {character 4}}} {range {start {character 0}}})}
+          {uri "y" diagnostics (:array _)} {uri "z"})) true)
+        (_ false))
+      (match (diagnostic/withdraw items (array/literal _ "a"))
+        ((Ok (:array {uri "x" diagnostics (:array {range {start {character 0}}})}
+          {uri "y" diagnostics (:array)})) true)
+        (_ false))
+      (match (diagnostic/withdraw items (array/literal text/T)) ((Ok (:array)) true) (_ false))
+      (match (diagnostic/group (array/literal diagnostic/Finding)) ((Ok (:array)) true) (_ false)))))
+
+(fn tagged [(code json/T)] diagnostic/T
+  (new diagnostic/T (span 1) "shared" (variant _ Some 2) (variant _ Some "tool") (variant _ Some code)
+    (variant _ None) (variant _ Some (array/literal _ 1)) (variant _ None) (variant _ Some (variant json/T String "😀"))))
+
+(test "code types and severity survive a shared range and invalid metadata fails the whole batch"
+  (let/* [
+    (issue (lambda [(code json/T)] (new diagnostic/Finding "a" "uri" (tagged code))))
+    (input (array/literal _ (issue (variant _ String "42")) (issue (variant _ Number "42"))
+      (new diagnostic/Finding "b" "uri" (diagnostic/create (span 1) "shared"))))]
+    (and
+      (match (diagnostic/group input)
+        ((Ok (:array {diagnostics (:array {code (Some (String "42"))} {code (Some (Number "42"))} {severity (None)})})) true)
+        (_ false))
+      (match ((json/decode diagnostic/T) (json/of (tagged (variant _ Number "42"))))
+        ((Ok {severity (Some 2) code (Some (Number "42")) source (Some "tool") tags (Some (:array 1))
+          data (Some (String "😀"))}) true)
+        (_ false))
+      (result/is-err (diagnostic/group (array/literal _ (array/get input 0) (issue (variant _ Number "NaN"))))))))

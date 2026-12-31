@@ -18,6 +18,23 @@
           (text/= (protocol/content next) "😀cost")
           (text/= (protocol/failure (protocol/change next message)) "stale LSP version"))))))
 
+(test "the editor replaces only unsupported errors at a common URI and rejects malformed findings"
+  (let/* [
+    (point "{\"line\":1,\"character\":5}")
+    (span (text/format "{\"start\":" point ",\"end\":" point "}"))
+    (error (text/format "{\"range\":" span ",\"message\":\"unknown\",\"severity\":1,\"source\":\"dX\"}"))
+    (item (text/format "{\"entry\":\"cart\",\"uri\":\"price\",\"diagnostic\":" error "}"))
+    (other (text/replace (text/replace item "cart" "order") "unknown" "invalid"))
+    (input (text/format "[" item "," other "]"))
+    (expected (text/format "[{\"uri\":\"price\",\"diagnostics\":[" error "]}]"))]
+    (and
+      (text/= (protocol/answer (protocol/reports input "[\"order\"]")) expected)
+      (text/= (protocol/answer (protocol/reports input "[\"order\",\"cart\"]"))
+        "[{\"uri\":\"price\",\"diagnostics\":[]}]")
+      (text/= (protocol/answer (protocol/reports (text/format "[" item "," item "]") "")) expected)
+      (result/is-err (protocol/reports "[{}]" ""))
+      (result/is-err (protocol/reports input "[1]")))))
+
 (test "checked call edges point at the callee token and reject stale source"
   (let/* [
     (files (protocol/sources))

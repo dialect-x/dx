@@ -1,4 +1,5 @@
 (import analysis/call)
+(import lsp/diagnostic :as issue)
 (import lsp/document)
 (import lsp/navigation)
 (import std/array)
@@ -73,11 +74,25 @@
     (result/map-error (if incoming (json/write (navigation/incoming sites)) (json/write (navigation/outgoing sites)))
       (lambda [_] "cannot encode hierarchy"))))
 
-; Returns the reason a call report failed.
+; Groups all findings or replaces the affected reports after an input changes.
+; An empty removal string starts a new scan and a JSON array names invalidated entries.
+(export/fn reports [(input text/T) (removed text/T)] (result/T text/T text/T)
+  (let/* [
+    (raw (try/result (json/read input) :map-error (lambda [_] "expected diagnostic JSON")))
+    (findings (try/result ((json/decode (array/T issue/Finding)) raw) :map-error (lambda [_] "invalid diagnostics")))
+    (changes (if (text/= removed "") (issue/group findings)
+      (let/* [
+        (items (try/result (json/read removed) :map-error (lambda [_] "expected removal JSON")))
+        (names (try/result ((json/decode (array/T text/T)) items) :map-error (lambda [_] "invalid entry list")))]
+        (issue/withdraw findings names))))
+    (updates (try/result changes :map-error (lambda [_] "cannot group diagnostics")))]
+    (result/map-error (json/write updates) (lambda [_] "cannot encode diagnostics"))))
+
+; Returns the reason a protocol report failed.
 (export/fn diagnostic [(reply (result/T text/T text/T))] text/T
   (match reply ((Err why) why) (_ "")))
 
-; Retrieves a successful call report.
+; Retrieves a successful protocol report.
 (export/fn answer [(reply (result/T text/T text/T))] text/T
   (match reply ((Ok value) value) (_ (trap))))
 

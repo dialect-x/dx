@@ -1,0 +1,82 @@
+(import document)
+(import navigation)
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Points to the documentation of a diagnostic code.
+(export/struct CodeDescription [(href text/T)] :derive [json/Encode json/Decode])
+
+; Links another source location to a diagnostic.
+(export/struct Related [(location navigation/Location) (message text/T)] :derive [json/Encode json/Decode])
+
+; Describes a diagnostic at a half-open UTF-16 range with optional LSP metadata.
+(export/struct T [(range document/Range) (message text/T)
+  (severity (option/T i32/T) :json/optional) (source (option/T text/T) :json/optional)
+  (code (option/T json/T) :json/optional) (codeDescription (option/T CodeDescription) :json/optional)
+  (tags (option/T (array/T i32/T)) :json/optional) (relatedInformation (option/T (array/T Related)) :json/optional)
+  (data (option/T json/T) :json/optional)] :derive [json/Encode json/Decode])
+
+; Creates a diagnostic with an optional severity and source label.
+(export/fn create [(span document/Range) (message text/T) (severity (option/T i32/T) :default (variant _ None))
+  (source (option/T text/T) :default (variant _ None))] T
+  (new T span message severity source (variant _ None) (variant _ None) (variant _ None) (variant _ None) (variant _ None)))
+
+; Records which input reported a diagnostic and where the editor should display it.
+(export/struct Finding [(entry text/T) (uri text/T) (diagnostic T)] :derive [json/Encode json/Decode])
+
+; Replaces the diagnostics for a document, clearing them when the array is empty.
+(export/struct Report [(uri text/T) (diagnostics (array/T T))] :derive [json/Encode json/Decode])
+
+(struct Issue [(value T) (mut supported bool/T)])
+(struct File [(uri text/T) (ordered (vector/T Issue)) (issues (map/T text/T Issue))])
+
+(fn record [(file File) (value T) (supported bool/T)] (result/T unit/T json/WriteError)
+  (let key (try/result (json/write value))
+    (do
+      (match (map/get (get file issues) key)
+        ((Some existing) (if supported (set existing supported true) ()))
+        (_ (let fresh (new Issue value supported)
+          (do (map/put (get file issues) key fresh) (vector/push (get file ordered) fresh)))))
+      (variant _ Ok ()))))
+
+(fn report [(file File) (initial bool/T)] (option/T Report)
+  (let/* [
+    (issues (array/of-vector (get file ordered)))
+    (visible (array/filter-map issues (lambda [issue] (option/T T)
+      (if (get issue supported) (variant _ Some (get issue value)) (variant _ None)))))]
+    (if (or initial (< (array/length visible) (array/length issues)))
+      (variant _ Some (new Report (get file uri) visible)) (variant _ None))))
+
+(fn reports [(findings (array/T Finding)) (removed (option/T (set/T text/T)))] (result/T (array/T Report) json/WriteError)
+  (let/* [
+    (files ((map/create text/T File)))
+    (order ((vector/create File)))
+    (add (lambda [(finding Finding)]
+      (let/* [
+        (uri (get finding uri))
+        (file (match (map/get files uri)
+          ((Some existing) existing)
+          (_ (let fresh (new File uri (vector/create) (map/create))
+            (do (map/put files uri fresh) (vector/push order fresh) fresh)))))
+        (supported (match removed ((Some entries) (! (set/contains entries (get finding entry)))) (_ true)))]
+        (record file (get finding diagnostic) supported))))
+    (_ (try/result (array/try-for-each findings add)))]
+    (variant _ Ok (array/filter-map (array/of-vector order)
+      (lambda [file] (report file (option/is-none removed)))))))
+
+; Groups findings by URI and compact diagnostic JSON in first-seen order.
+; Distinct codes, severity levels and related locations survive at the same range.
+(export/fn group [(findings (array/T Finding))] (result/T (array/T Report) json/WriteError)
+  (reports findings (variant _ None)))
+
+; Returns replacements only for documents that lose a diagnostic when entries are removed.
+; A shared diagnostic stays visible until its last reporting entry disappears.
+(export/fn withdraw [(findings (array/T Finding)) (entries (array/T text/T))] (result/T (array/T Report) json/WriteError)
+  (reports findings (variant _ Some (set/of-iter (iter/of-array entries)))))
