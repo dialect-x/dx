@@ -230,9 +230,11 @@ Save `dx rename --all` output and run `dx rename --review PLAN.json` to inspect 
 Apply the same proposal with `dx rename --apply PLAN.json` in the original project.
 Both commands check the saved sources and [only the apply command writes files](docs/spec/positions.md#applying-reviewed-renames).
 [Workspace checks](bench/editor.md#comparing-workspace-checks) can share validated bodies across callers with the same imported trait implementations.
+The [installed walkthrough](tests/release-loop.sh) rejects a stale plan even when a caller saves a comment outside the proposed edits.
+A fresh preview preserves the save and changes only the four references in the greeting project.
 
-Next, verify that the installed CLI rejects a stale plan after another editor saves a caller.
-Check each file against the editor's saved contents before applying a fresh proposal and [running the project](docs/guide/cli.md#apply-a-reviewed-rename).
+Next, measure where [project searches](bench/editor.md#renaming-an-exported-function) spend time when a declaration has few callers.
+Compare the CLI and editor locations and keep diagnosing broken callers elsewhere in the project.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

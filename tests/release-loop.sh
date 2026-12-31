@@ -1576,11 +1576,27 @@ check_greet_example() (
   grep -Fxq 'Automatic Wasm export changes from "arguments" to "parser".' reviewed.out
   grep -Fxq '+ (export/fn parser [] (command/Parser text/T)' reviewed.out
   cmp original greeting.dx
+  # A save outside all four spans changes the digest but leaves the readable diff alone.
+  cp main.dx original-main
+  printf '\n; Saved after review.\n' >> greeting.test.dx
+  cp greeting.test.dx saved-test
+  mv parser.json stale.json
+  expect_status 1 dx rename --apply stale.json > stale.out 2> stale.err
+  [[ ! -s stale.out ]] || exit 1
+  grep -Fq 'project or proposal changed, review a new rename preview' stale.err
+  cmp original greeting.dx
+  cmp original-main main.dx
+  cmp saved-test greeting.test.dx
+  bash -euCo pipefail ../review.sh > refreshed.out
+  cmp reviewed.out refreshed.out
   bash -euCo pipefail ../apply.sh > applied.out
   grep -Fxq 'Updated 3 files.' applied.out
   grep -Fxq '3 checked, 0 errors, 0 skipped' applied.out
   grep -Fxq '4 passed, 0 failed, 0 file errors' applied.out
   grep -Fxq 'HELLO, Ada!' applied.out
+  sed 's/export\/fn arguments /export\/fn parser /' original | cmp - greeting.dx
+  sed 's/greeting\/arguments/greeting\/parser/g' original-main | cmp - main.dx
+  sed 's/greeting\/arguments/greeting\/parser/g' saved-test | cmp - greeting.test.dx
   cp greeting.dx renamed
   expect_status 2 bash -euCo pipefail ../reject.sh > rejected.out 2> rejected.err
   grep -Fq 'FAIL keep the name unchanged in a loud greeting' rejected.err
