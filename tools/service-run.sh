@@ -57,12 +57,13 @@ service_request() {
   [[ -f $file && ! -L $file ]] || service_error "Expected a regular file at $file"
   dir=.
   if [[ $file == */* ]]; then dir=${file%/*}; fi
-  if [[ ! -e $dir/lib.dx && ! -L $dir/lib.dx ]]; then
-    [[ -z $workspace ]] || service_error 'Expected lib.dx beside the service in the workspace'
+  if [[ -z $workspace && ! -e $dir/lib.dx && ! -L $dir/lib.dx ]]; then
     # A standalone service receives just the packaged protocol and its own source.
     source "$repo/tools/example.sh"
     create_work
-    example_inventory copy catalog "$work/app"
+    example_inventory copy catalog "$work/template"
+    mkdir -- "$work/app"
+    mv -- "$work/template/lib.dx" "$work/template/.deps" "$work/app/"
     cp -- "$file" "$work/app/snippet.dx"
     DX_SERVICE_ORIGINAL=$file "$repo/dx" "$service_mode" ${flags[@]+"${flags[@]}"} "$work/app/snippet.dx" "$@"
     exit
@@ -107,7 +108,8 @@ service_diagnostic() {
           *) message=$reason ;;
         esac
         printf '%s: dx %s: %s\n' "$input" "$service_mode" "$message" ;;
-      "$service_input":*) printf '%s%s\n' "$input" "${line#"$service_input"}" ;;
+      "$service_resolved":*) printf '%s%s\n' "$input" "${line#"$service_resolved"}" ;;
+      "$service_relative":*) printf '%s%s\n' "$input" "${line#"$service_relative"}" ;;
       *) printf '%s\n' "$line" ;;
     esac
   done

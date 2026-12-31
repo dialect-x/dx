@@ -150,7 +150,8 @@
       (_ (library-input/load dir "." record :candidate candidate)))))
 
 (struct Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
-  (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T) (candidate (option/T library-input/Candidate))])
+  (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T) (candidate (option/T library-input/Candidate))
+  (sibling (option/T text/T))])
 
 ; Listings report decoding errors against the stream even when imports have a named entry.
 (fn stream-source [(input Input)] (result/T text/T text/T)
@@ -214,6 +215,13 @@
           (variant _ None)))
         (_ (if (and (option/is-some candidate) (option/is-none graph))
           (raise (text/format path ": --candidate requires a source file in a library")) ()))
+        (resolver (match (get input sibling)
+          ((Some name)
+            (match graph
+              ((Some context) (variant option/T Some (try/result (library/sibling-resolver context path name))))
+              (_ (raise (text/format (path/resolve (path/parent path) (text/format name ".dx"))
+                ": expected a lib.dx library declaration inside the workspace")))))
+          (_ (option/map graph library/resolver))))
         (name (if (get input as-module)
           (match graph
             ((Some context) (try/result (library/module-name context path)))
@@ -221,7 +229,7 @@
           ""))]
         (result/map-error (source/load-entry path
           (match trial ((Some edit) (source/with-import load edit)) (_ load))
-          standard block (option/map graph library/resolver)
+          standard block resolver
           :reuse reuse :overlay buffer :workspace-entry (or named find (option/is-some owner)) :entry-name name
           :import-source import-source)
           (lambda [problem] (entry-error problem path (and named (! find) (! (get input library))))))))
@@ -2387,6 +2395,11 @@
               (check-project root base standard args))
             (_ (cli/exit 2))))
         (_ (cli/exit 2))))
+    (_ :when (and (option/is-some (get entry sibling))
+      (! (and (get entry library) (option/is-some (get entry entry)) (! (get entry as-module))
+        (match query ((Build) true) (_ false))
+        (match names ((:array "--buffer" _ _) true) (_ false)))))
+      (do (cli/eprintln "--sibling-import requires a library build from a buffer") (cli/exit 1)))
     (_ :when (and (get entry as-module)
       (or (option/is-none (get entry entry)) (option/is-some (get entry library-root))
         (! (match query
@@ -2617,7 +2630,7 @@
         (match (match options ((:array "--library-root" _ :rest names) names) (_ options))
           ((:array "session" (:as (:or "inspect" "publish") mode) root standard)
             (session (new Input (variant _ Some entry) true true false library false (variant _ None)
-              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner false (variant _ None))
+              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner false (variant _ None) (variant _ None))
               (array/literal text/T mode root standard)))
           (_ (cli/exit 2)))))
     (_ (cli/exit 2))))
@@ -2628,16 +2641,17 @@
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
     (command/combine4
       (command/combine4
-        (command/combine
+        (command/combine3
           (command/combine4
             (command/option "entry" "e" "FILE" "Load this file and local imports or select a library directory for deps.")
             (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
             (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
             (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
             (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false
-              (variant _ None) (variant _ None) false (variant _ None) false (variant _ None))))
+              (variant _ None) (variant _ None) false (variant _ None) false (variant _ None) (variant _ None))))
           (command/flag "as-module" :help "Resolve the entry under its library import name.")
-          (lambda [input named] (with input {as-module named})))
+          (command/option "sibling-import" "" "NAME" "Resolve this import beside a generated entry.")
+          (lambda [input named sibling] (with input {as-module named sibling sibling})))
         (command/flag "library" :help "Resolve imports through lib.dx beside the entry.")
         (command/flag "find-library" :help "Search the entry directory and its ancestors inside the workspace for a library declaration.")
         (command/option "library-root" "" "DIR" "Resolve imports through this package inside the workspace.")

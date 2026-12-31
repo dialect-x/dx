@@ -81,7 +81,8 @@ When `dx example --list` includes `catalog`, run `dx example catalog demo` and `
 Use `dx cli demo/greet.dx --help` to list methods and `dx cli demo/greet.dx greet --name Ada` to call one.
 Keep the exported `catalog` and `handle` signatures in the example.
 Use `dx jsonrpc` or `dx mcp` with the same file for standard input and output.
-For a project that imports a sibling library, put `--workspace DIR` immediately after the command name.
+For a service below its `lib.dx` or one that imports a sibling library, put `--workspace DIR` immediately after the command name.
+Include the manifest and its local dependencies in that directory.
 Start a loopback listener only on request with an explicit port, connection count and timeout.
 
 ## Conventions

@@ -83,6 +83,39 @@ reject_service 'bad body.dx:1:29: function result expects i32/T' cli 'bad body.d
 printf '(export/fn catalog [] i32/T 42)\n' >'bad result.dx'
 reject_service 'bad result.dx: dx cli: catalog must return catalog/Catalog, got i32/T' cli 'bad result.dx'
 
+printf '(import greet)\n' >unrelated.dx
+reject_service 'unrelated.dx:1:1: greet.dx: not found' cli unrelated.dx
+reject_service 'unrelated.dx: expected a lib.dx library declaration' cli --workspace . unrelated.dx
+
+# The entry chooses the nested query while its own import chooses the source root's query.
+nested='nested project/src/inbox/query.dx'
+mkdir -p "${nested%/*}"
+cat >'nested project/lib.dx' <<'DX'
+(library "nested" (source "src") (depend protocol (path "../sample project/.deps/vendor/service")))
+DX
+printf '; Returns the greeting prefix.\n(export/fn hello [] text/T "Hello, ")\n' >'nested project/src/query.dx'
+{
+  printf '(import query)\n'
+  sed 's/"Hello, "/(query\/hello)/' "$file"
+} >"$nested"
+"$dx" cli --workspace . "$nested" greet --name --workspace | cmp - <(printf 'Hello, --workspace!\n')
+reject_service 'query.dx: not found' cli "$nested"
+reject_service 'expected a lib.dx library declaration' cli --workspace 'nested project/src' "$nested"
+reject_service 'inside the granted workspace' cli --workspace 'sample project' "$nested"
+cp "$file" 'nested project/query.dx'
+reject_service 'expected a local .dx module under nested project/src' cli --workspace . 'nested project/query.dx'
+cp 'sample project/private.dx' "${nested%/*}/private.dx"
+reject_service "${nested%/*}/private.dx: dx rest: export handle" rest --workspace . --port 9000 "${nested%/*}/private.dx"
+sed 's|^(export/fn catalog \[\]|(export/fn catalog [(x i32/T)]|' "$file" >"${nested%/*}/argument.dx"
+reject_service 'catalog must take no arguments' jsonrpc --workspace . "${nested%/*}/argument.dx"
+cp 'bad body.dx' "${nested%/*}/body.dx"
+reject_service "${nested%/*}/body.dx:1:29: function result expects i32/T" cli --workspace . "${nested%/*}/body.dx"
+ln -s "${nested%/*}" linked
+reject_service 'Cannot resolve service file: linked/query.dx' cli --workspace . linked/query.dx
+ln -s query.dx "${nested%/*}/alias.dx"
+reject 'regular file' cli --workspace . "${nested%/*}/alias.dx"
+test ! -e "${nested%/*}/dx-service.dx"
+
 # A silent notification between two requests must leave the reply order intact.
 cat >rpc-input <<'JSON'
 {"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}
@@ -94,6 +127,8 @@ cmp rpc - <<'JSON'
 {"jsonrpc":"2.0","id":1,"result":"Hello, Ada!"}
 {"jsonrpc":"2.0","id":"two","result":"HELLO, Bo!"}
 JSON
+
+"$dx" jsonrpc --workspace . "$nested" <rpc-input | cmp - rpc
 
 # Make a separate Git origin from the installed runtime sources and grant Git only during setup.
 prepare_service_pin() (
@@ -125,7 +160,7 @@ check_locked_service() (
 )
 check_locked_service
 
-"$dx" mcp "$file" >early <<'JSON'
+"$dx" mcp --workspace . "$nested" >early <<'JSON'
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":"too soon","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}}}
 JSON

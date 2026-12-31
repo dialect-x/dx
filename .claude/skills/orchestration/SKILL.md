@@ -124,6 +124,9 @@ Change only that field to a present value in a disposable fixture and require th
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
 For a read-only review, ask for a specific counterexample and verify it against the real code and a deliberately incorrect alternative.
+When a shortcut discards candidates, give Sol the exact rule and what counts as a distinct solution.
+Ask for a proof or counterexample in one request without tools.
+Check the surviving choices against an independent exhaustive reference on small inputs and include ties at the cutoff.
 Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
 Run negative controls in a separate copy while a worker still owns its checkout, even after it reports a file ready for review.
 Use the [test migration checklist](references/test-migrations.md) for checkout isolation, command traces, resident sessions and Node removal.

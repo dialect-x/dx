@@ -862,6 +862,7 @@ An independent comparison over 200 modules checked 353 results and 447 expected 
 The installed [service checks](../../tests/commands/service.sh) also cover a single file and a disconnected Git pin.
 The checkout suite passed on [Linux ARM64](https://github.com/dialect-x/dx/actions/runs/53024921185) and [Apple Silicon](https://github.com/dialect-x/dx/actions/runs/53024917803) after the standalone launch fix.
 The registry now follows [explicit nested dependencies](dependencies.md#selecting-affected-packages) in the copied project.
+For [nested services](../guide/service.md#write-a-service), the workspace check selects the requested module even if another file has the same name under the library's source root.
 
 ## v0.5.1 release milestone
 

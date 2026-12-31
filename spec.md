@@ -241,8 +241,10 @@ The [Outline service](docs/guide/service.md#inspect-source-from-a-client) handle
 The installed launcher runs a loose service file and a read-only project without Git or Node at launch.
 Use `dx deps --registry --affected . .` in the copied service to see its [outer package](docs/spec/dependencies.md#selecting-affected-packages).
 The same query in the dX checkout with `--affected examples/catalog` includes `tools/service`.
-Next, verify the [complete service workflow](docs/spec/milestones.md#v0430-release-milestone) on three native targets.
-Check argument and transport diagnostics from the packaged commands before tagging a candidate.
+For [a nested module](docs/guide/service.md#write-a-service), use `dx cli --workspace . src/inbox/query.dx --help` to resolve its library within that directory.
+Without a workspace or adjacent manifest a standalone service receives only its own source and the packaged protocol libraries.
+
+Next, check the [complete service workflow](docs/spec/milestones.md#v0430-release-milestone) through an upgrade from v0.42.0 and verify the candidate on three native targets.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

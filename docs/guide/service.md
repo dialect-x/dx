@@ -102,14 +102,18 @@ See the [transport limits](../spec/network.md) for message sizes and timeouts.
 Start with the copied [manifest](../../examples/catalog/lib.dx).
 Use the [service package](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service) under the local dependency name `protocol`.
 The service module and its tests share that dependency.
-Use `--workspace DIR` immediately after the command name when a project depends on a sibling library.
+Use `--workspace DIR` immediately after the command name when a service sits below its manifest or depends on a sibling library.
+The launcher searches for the nearest library declaration up to and including `DIR`.
+For example, if `lib.dx` declares `(source "src")`, run `dx cli --workspace . src/inbox/query.dx --help` from the project root.
+This selects `inbox/query` even when `src/query.dx` also exists.
+Imports inside the service still start at the declared source directory.
 For a Git dependency, [fetch the pinned sources](library.md) before running the service.
 
 - Export `catalog` with no arguments and a result of type `catalog/Catalog` from `protocol/catalog`.
 - Export `handle` with a `text/T` method name, `json/T` parameters and a result of type `(result/T json/T call/Error)` from `protocol/call`.
 
 The launcher compiles a temporary entry point without writing a module into the project.
-For a standalone file with no adjacent `lib.dx`, it supplies the bundled protocol libraries in a temporary directory.
+Without `--workspace` or an adjacent `lib.dx`, the launcher copies the service file and bundled protocol libraries into a temporary directory.
 Keep sibling imports in a project with a manifest.
 
 ## Use a Git dependency

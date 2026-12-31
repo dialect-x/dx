@@ -3041,6 +3041,7 @@ if [[ $mode == check && ${1-} == --all ]]; then
   exit
 fi
 find_library=0
+if [[ -n $service_mode && -n $workspace ]]; then enable_library_search; fi
 if [[ ( $mode == check && ${1-} == --as-module ) ||
       ( ( $mode == check || $mode == build ) && ${1-} == --find-library ) ]]; then
   if (( $# < 2 )); then
@@ -3631,9 +3632,16 @@ prepare_stdin() {
     else
       lexical_source "$buffer_label"
       label=$resolved
-      if [[ -n $service_mode ]]; then service_virtual=$label; fi
+      if [[ -n $service_mode ]]; then
+        service_virtual=$label
+        service_resolved=${label%/*}/$service_module.dx
+        [[ ! -L $service_resolved && $service_resolved -ef $service_input ]] ||
+          service_error "Cannot resolve service file: $service_input"
+      fi
       stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
-        echo "Cannot resolve input buffer: $label" >&2
+        if [[ -n $service_mode ]]; then echo "Cannot resolve service file: $service_input" >&2
+        else echo "Cannot resolve input buffer: $label" >&2
+        fi
         exit 1
       }
     fi
@@ -3642,6 +3650,10 @@ prepare_stdin() {
       exit 1
     fi
     buffer_source=("${source[@]}")
+    if [[ -n $service_mode ]]; then
+      service_relative=${service_resolved#"${dir%/}/"}
+      buffer_source+=(--sibling-import "$service_module")
+    fi
     requested=$dir
     if [[ $mode == build && -n $output ]]; then
       local parent=. path

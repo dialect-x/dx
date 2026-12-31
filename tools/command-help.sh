@@ -501,18 +501,20 @@ Use --type to check an expression and print its inferred type without running it
 Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
 Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
 Nullable integers, text and arrays display null when absent."
-describe cli 'Run a conforming service file as a command-line program.' \
+service_note='Put --workspace DIR before the file and any listener options to find the nearest library inside DIR.
+Without a workspace, use an adjacent lib.dx or run a standalone file with the bundled protocol.'
+describe cli 'Run a conforming service file as a command-line program.' "$service_note" \
 'The file exports catalog and handle.
 Use dx cli FILE.dx --help to list methods.
 Use dx cli FILE.dx METHOD --name VALUE to invoke one method.'
-describe jsonrpc 'Serve a conforming service file as JSON-RPC.' \
+describe jsonrpc 'Serve a conforming service file as JSON-RPC.' "$service_note" \
 'Without --port, read one JSON-RPC document per standard-input line.
 With --port PORT, reply when one JSON-RPC document is complete on a loopback connection and grant --allow-listen automatically.
 Each WebSocket text message uses the same JSON-RPC handler after an HTTP upgrade on dx rest.'
-describe mcp 'Serve a conforming service file as MCP tools on standard input.' \
+describe mcp 'Serve a conforming service file as MCP tools on standard input.' "$service_note" \
 'Read one MCP JSON-RPC document per line.
 Send initialize and notifications/initialized before tools/list or tools/call.'
-describe rest 'Serve a conforming service file as HTTP JSON on loopback.' \
+describe rest 'Serve a conforming service file as HTTP JSON on loopback.' "$service_note" \
 'Use --port PORT to listen on 127.0.0.1 for one connection by default.
 Use --count for up to 1024 connections and --timeout for 1 to 30000 ms per accept and per exchange.
 GET / lists methods, GET /METHOD reads the query and POST /METHOD reads a JSON body.

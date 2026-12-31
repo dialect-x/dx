@@ -346,6 +346,19 @@
               (_ (raise "namespace is missing from dx.lock"))))
           (_ (apply load path)))))))
 
+; Resolves one import in a generated entry beside the entry itself.
+; All imports in the selected module still use the library's source root.
+(export/fn sibling-resolver [(graph Graph) (entry text/T) (name text/T)] (result/T source/Resolver text/T)
+  (let/* [
+    (_ (if (or (! (module/valid-path name)) (text/contains name "/")) (raise "expected a sibling module name") ()))
+    (file (path/resolve (path/parent entry) (text/format name ".dx")))
+    (sibling (try/result (module-name graph file)))
+    (base (resolver graph))]
+    (variant _ Ok (with base {target (lambda [owner path inline]
+      (if (and (! inline) (text/= owner "") (text/= path name))
+        (variant _ Ok sibling)
+        (apply (get base target) owner path inline)))}))))
+
 (fn pin-info [(graph Graph) (dir text/T) (json bool/T)] text/T
   (match (snapshot graph dir)
     ((None) "")

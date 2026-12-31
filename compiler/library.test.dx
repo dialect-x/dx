@@ -170,6 +170,31 @@
               (_ false)))
           (_ false))))))
 
+(test "a generated entry can import a sibling without changing the selected module's own imports"
+  (let load (lambda [(file text/T)] (result/T text/T text/T)
+    (match file
+      ("src/nested/query.dx" (variant _ Ok "(import query)"))
+      ("src/query.dx" (variant _ Ok ""))
+      (_ (project file))))
+    (match (library/resolve "." load)
+      ((Ok graph)
+        (let entry "src/nested/entry.dx"
+          (and
+            (result/is-err (library/sibling-resolver graph entry "../query"))
+            (result/is-err (library/sibling-resolver graph "other/entry.dx" "query"))
+            (result/is-err (library/sibling-resolver graph "src/pkg/entry.dx" "query"))
+            (match (library/sibling-resolver graph entry "query")
+              ((Ok resolver)
+                (match (source/load-entry entry load true (variant _ None) (variant _ Some resolver)
+                  :overlay (variant _ Some "(import query :as api)"))
+                  ((Ok {units (:array
+                    {body {imports (:array {alias "api" target "app/nested/query"})}}
+                    {source {path "src/nested/query.dx"} body {imports (:array {target "app/query"})}}
+                    {source {path "src/query.dx"}})}) true)
+                  (_ false)))
+              (_ false)))))
+      (_ false))))
+
 (test "JSON files are private to each library even when a same-named namespace is exposed"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
