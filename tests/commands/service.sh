@@ -19,6 +19,8 @@ chmod +x bin/git
 ln -s git bin/node
 export PATH="$work/bin:$PATH"
 "$dx" example catalog 'sample project'
+"$dx" deps --registry --affected . --print0 'sample project' | cmp - <(printf '.\0')
+"$dx" deps --registry --pin-group . --print0 'sample project' | cmp - <(printf '.\0')
 file='sample project/greet.dx'
 cp "$file" 'one file.dx'
 printf '%s\n' '(fn unrelated [] unit/T ())' >'sample project/dx-service.dx'

@@ -53,7 +53,7 @@ The second command reports the following package.
   A name can appear at several paths.
 - Each `source` is relative to that library's directory.
   The `expose` and `targets` arrays list public namespaces and declared target names in sorted order.
-- A library declaration ends traversal of that subtree, including any nested fixtures.
+- A library declaration ends discovery of packages in that subtree, including any nested fixtures.
   A plain source module named `lib.dx` permits traversal.
   The scan skips symlink entries, hidden subdirectories, `_build` and `node_modules`.
 - The command reads directory entries and regular `lib.dx` files.
@@ -129,6 +129,25 @@ It resolves each `path` relative to its declaring library.
 Two packages with the same name remain distinct.
 A Git pin refers to the selected commit, so it creates no edge to a working directory.
 
+A package can keep private libraries below its own directory.
+For `--affected` and `--pin-group`, dX follows the paths explicitly named by manifests, including paths under a hidden directory.
+It checks each directory and the final `lib.dx` without following symbolic links.
+The scan leaves unrelated fixtures alone.
+If a nested library depends on another package, the containing package inherits that dependency.
+A separate consumer of the nested library also depends on its containing package.
+
+Use the directory from the ordinary registry listing as the starting point.
+For example, the [greeting service](../guide/service.md) keeps two libraries under `.deps` and the [launcher](../../tools/service/lib.dx) uses one of them.
+Both queries below list `examples/catalog` and `tools/service` from this checkout.
+
+```sh
+./dx deps --registry --affected examples/catalog .
+./dx deps --registry --pin-group tools/service .
+```
+
+The nested directories remain internal.
+Pass an individual module to [`dx test --affected`](tests.md#selecting-tests-by-input) for a file-level selection.
+
 Scan the whole collection to include callers outside a subject.
 The command checks every declaration and rejects a missing local dependency or an unknown changed directory before writing any output.
 If a local dependency falls outside a subtree scan, start higher and give the changed directory relative to that root.
@@ -150,7 +169,7 @@ dx deps --registry --pin-group incubator/demo .
 ```
 
 The scan follows each local path in both directions.
-It keeps different directories distinct, ignores Git edges and visits cycles once.
+It groups [nested libraries](#selecting-affected-packages) with the package containing them, ignores Git edges and visits cycles once.
 Repeat `--pin-group` for several starting directories.
 The result lists each directory once in registry order.
 A missing local library or unknown starting directory fails the whole listing.

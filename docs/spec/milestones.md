@@ -859,6 +859,9 @@ The first command checks passed on [Linux ARM64](https://github.com/dialect-x/dx
 [Outline](https://github.com/dialect-x/app/blob/7e9c989cc44df70a9dcd16eeba7eb9bcb762f9cf07580e1e247b731ff86d4cfb/app/README.md#outline-as-a-service) passed the same requests with local workspace dependencies and [locked Git sources](../guide/service.md#use-a-git-dependency).
 The Python MCP client 1.30.0 received structured results and matching JSON text.
 An independent comparison over 200 modules checked 353 results and 447 expected errors.
+The installed [service checks](../../tests/commands/service.sh) also cover a single file and a disconnected Git pin.
+The checkout suite passed on [Linux ARM64](https://github.com/dialect-x/dx/actions/runs/53024921185) and [Apple Silicon](https://github.com/dialect-x/dx/actions/runs/53024917803) after the standalone launch fix.
+The registry now follows [explicit nested dependencies](dependencies.md#selecting-affected-packages) in the copied project.
 
 ## v0.5.1 release milestone
 

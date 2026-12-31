@@ -30,6 +30,9 @@ Run the remaining examples from `demo`.
 The CLI passes every argument after the file name to the service.
 Use `dx cli greet.dx greet --help` for the fields of one method.
 
+Run `dx deps --registry --affected . .` inside `demo` to see the [package that contains the service](../spec/dependencies.md#selecting-affected-packages).
+Use `dx test --list --affected .deps/vendor/service/catalog.dx` to find the greeting test through its dependency on the catalog.
+
 ## Send messages over standard input
 
 `dx jsonrpc` reads one [JSON-RPC](rpc.md) document per line.

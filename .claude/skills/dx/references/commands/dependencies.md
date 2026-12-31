@@ -16,6 +16,8 @@ Discovery needs no network access.
 Use [`--registry --affected PACKAGE DIR`](../../../../../docs/spec/dependencies.md#selecting-affected-packages) to include the changed package and every library that depends on it through local paths.
 Repeat `--affected` with another directory to select both sets of consumers.
 Scan from a common root that includes all their local dependencies.
+For nested dependencies use the enclosing package from the ordinary registry listing as the starting directory.
+The query follows explicit paths inside that package and leaves unrelated fixtures alone.
 The command leaves Git pins alone.
 
 Before revising several Git pins, use [`--registry --pin-group PACKAGE DIR`](../../../../../docs/spec/dependencies.md#finding-packages-to-pin-together) to follow local paths in both directions.

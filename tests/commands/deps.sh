@@ -304,6 +304,30 @@ expect_text "$stderr" 'Expected a package directory in the registry: "ui/vector"
 deps 1 "${granted[@]}" --registry --affected stable/app --print0 .
 expect_text "$stderr" 'Z/lib.dx: local dependency "absent" is missing from the registry'
 [[ ! -e stable/demo/dx.lock && ! -e stable/demo/_build ]]
+# Explicit nested dependencies belong to the public package, even when another package shares them.
+mkdir -p bundle/{app/.vendor/{wire,peer,unused},client,base}
+put "$registry/bundle/app" '(library "app" (depend wire (path ".vendor/wire")))'
+put "$registry/bundle/app/.vendor/wire" '(library "wire" (depend peer (path "../peer")))'
+put "$registry/bundle/app/.vendor/peer" '(library "peer" (depend base (path "../../../base")))'
+put "$registry/bundle/app/.vendor/unused" '(library'
+put "$registry/bundle/base" '(library "base")'
+put "$registry/bundle/client" '(library "client" (depend wire (path "../app/.vendor/wire")))'
+deps 0 "${compiler[@]}" --registry --print0 bundle
+printf '%s\0' app base client | cmp - "$stdout"
+deps 0 "${granted[@]}" --registry --affected base --print0 bundle
+printf '%s\0' app base client | cmp - "$stdout"
+deps 0 "${compiler[@]}" --registry --affected app --print0 bundle
+printf '%s\0' app client | cmp - "$stdout"
+deps 0 "${compiler[@]}" --registry --pin-group client --print0 bundle
+printf '%s\0' app base client | cmp - "$stdout"
+deps 1 "${compiler[@]}" --registry --pin-group . bundle/app
+expect_text "$stderr" '.vendor/peer/lib.dx: local dependency "../base" is missing from the registry'
+deps 1 "${compiler[@]}" --registry --affected app/.vendor/wire --print0 bundle
+expect_text "$stderr" 'Expected a package directory in the registry'
+mv bundle/app/.vendor bundle/app/bundled
+ln -s bundled bundle/app/.vendor
+deps 1 "${compiler[@]}" --registry --affected base --print0 bundle
+expect_text "$stderr" 'local dependency "app/.vendor/wire" is missing from the registry'
 mkdir broken
 put "$registry/broken" '(library "bad" (expose x x))'
 deps 1 "${compiler[@]}" --json --registry

@@ -1,5 +1,5 @@
 ; @module
-; Lists library declarations in a directory tree without resolving their dependencies.
+; Lists package declarations and traces local dependencies for registry queries.
 
 (import manifest)
 (import source)
@@ -64,7 +64,8 @@
 (export/enum Filter (All) (Subject text/T) (Affected (array/T text/T)) (PinGroup (array/T text/T)))
 
 ; A pin group follows each local path in both directions.
-(struct Links [(known (set/T text/T)) (neighbors (map/T text/T (list/T text/T))) (together bool/T)])
+(struct Links [(known (set/T text/T)) (neighbors (map/T text/T (list/T text/T)))
+  (targets (vector/T text/T)) (folders (map/T text/T Folder)) (together bool/T)])
 
 (fn connect [(links Links) (from text/T) (to text/T)] unit/T
   (let neighbors (get links neighbors)
@@ -76,6 +77,7 @@
     (array/for-each (get data dependencies) (lambda [dep]
       (let target (path/resolve dir (get dep directory))
         (do
+          (vector/push (get links targets) target)
           (connect links target dir)
           (if (get links together) (connect links dir target) ())))))))
 
@@ -90,7 +92,8 @@
           rest)
         seen))))
 
-(fn select-linked [(items (array/T Package)) (links Links) (roots (array/T text/T))]
+(fn select-linked [(items (array/T Package)) (links Links) (roots (array/T text/T))
+  (workspace text/T) (read directory/Reader) (load source/Loader)]
   (result/T (array/T Package) text/T)
   (let/* [
     (known (get links known))
@@ -103,6 +106,7 @@
     (_ (match (array/find dirs missing)
       ((Some dir) (raise (text/format "Expected a package directory in the registry: " (json/quote dir))))
       (_ ())))
+    (_ (try/result (expand links workspace read load 0)))
     (_ (match (array/find (map/keys neighbors) missing)
       ((Some dir)
         (match (map/get neighbors dir)
@@ -130,6 +134,68 @@
             (try/result (subjects file input)))))))
       (variant _ Ok (variant _ None)))))
 
+(fn has-manifest [(entries (array/T directory/Entry))] bool/T
+  (array/any entries (lambda [entry]
+    (match entry ({name "lib.dx" kind (File)} true) (_ false)))))
+
+(struct Folder [(children (set/T text/T)) (manifest bool/T)])
+
+; Reuse the child names when many declared paths share a parent directory.
+(fn folder [(links Links) (read directory/Reader) (dir text/T)] (result/T Folder text/T)
+  (match (map/get (get links folders) dir)
+    ((Some cached) (variant _ Ok cached))
+    (_
+      (let/* [
+        (entries (try/result (apply read dir) :map-error (lambda [_] (text/format dir ": cannot list directory"))))
+        (children ((set/create text/T)))
+        (found (new Folder children (has-manifest entries)))]
+        (do
+          (array/for-each entries (lambda [entry]
+            (match entry
+              ({:name kind (Directory)} (do (set/insert children name) ()))
+              (_ ()))))
+          (map/put (get links folders) dir found)
+          (variant _ Ok found))))))
+
+; Check each named directory before reading its children so links never become package roots.
+(fn declared-path [(links Links) (read directory/Reader) (dir text/T) (steps (list/T text/T))] (result/T bool/T text/T)
+  (let here (try/result (folder links read dir))
+    (match steps
+      ((Empty) (variant _ Ok (get here manifest)))
+      ((Link part rest)
+        (if (set/contains (get here children) part)
+          (declared-path links read (child dir part) rest)
+          (variant _ Ok false))))))
+
+; Only descend along an explicit path below a package found during discovery.
+(fn enclosing [(links Links) (read directory/Reader) (dir text/T) (steps (list/T text/T))]
+  (result/T (option/T text/T) text/T)
+  (match true
+    (_ :when (or (text/= dir "..") (text/starts-with dir "../")) (variant _ Ok (variant _ None)))
+    (_ :when (set/contains (get links known) dir)
+      (variant _ Ok (if (try/result (declared-path links read dir steps)) (variant _ Some dir) (variant _ None))))
+    (_ :when (text/= dir ".") (variant _ Ok (variant _ None)))
+    (_ (match (path/file-name dir)
+      ((Some name) (enclosing links read (path/parent dir) (list/prepend name steps)))
+      (_ (variant _ Ok (variant _ None)))))))
+
+; A nested library belongs to its outer package in either direction of a path query.
+; Inspect each declaration once and append its own dependencies to the same queue.
+(fn expand [(links Links) (workspace text/T) (read directory/Reader) (load source/Loader) (at i32/T)]
+  (result/T unit/T text/T)
+  (let targets (get links targets)
+    (if (= at (vector/length targets)) (variant _ Ok ())
+      (let/* [
+        (dir (vector/get targets at))
+        (_ (if (set/contains (get links known) dir) ()
+          (match (try/result (enclosing links read dir (list/empty)))
+            ((Some owner)
+              (match (try/result (inspect dir workspace load (variant _ Some links)))
+                ((Some _) (do (connect links dir owner) (connect links owner dir)))
+                (_ ())))
+            (_ ()))))]
+        (expand links workspace read load (+ at 1))))))
+
 (fn children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
   (let dirs (array/filter entries (lambda [entry]
     (match entry
@@ -148,9 +214,7 @@
     ((Link dir rest)
       (let/* [
         (entries (try/result (apply read dir) :map-error (lambda [_] (text/format dir ": cannot list directory"))))
-        (found (array/any entries (lambda [entry]
-          (match entry ({name "lib.dx" kind (File)} true) (_ false)))))
-        (package (if found (try/result (inspect dir workspace load links)) (variant (option/T Package) None)))
+        (package (if (has-manifest entries) (try/result (inspect dir workspace load links)) (variant (option/T Package) None)))
         (next (match package
           ((Some item) (do (vector/push packages item) rest))
           ((None) (children dir entries rest))))]
@@ -177,9 +241,10 @@
       (visit (list/prepend "." (list/empty)) workspace read load (vector/create) links)))
     (linked (lambda [(roots (array/T text/T)) (together bool/T)]
       (let/* [
-        (links (new Links ((set/create text/T)) ((map/create text/T (list/T text/T))) together))
+        (links (new Links ((set/create text/T)) ((map/create text/T (list/T text/T)))
+          (vector/create) ((map/create text/T Folder)) together))
         (items (try/result (scan (variant _ Some links))))]
-        (select-linked items links roots))))
+        (select-linked items links roots workspace read load))))
     (packages (match filter
       ((All) (try/result (scan (variant _ None))))
       ((Subject name)

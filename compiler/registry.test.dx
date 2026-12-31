@@ -2,6 +2,7 @@
 (import std/array)
 (import std/directory)
 (import std/result)
+(import std/set)
 (import std/text)
 
 (fn dir [(name text/T)] directory/Entry
@@ -219,3 +220,81 @@
         (declarations file))) (variant _ Json) :filter (variant _ Affected (array/literal _ "base")))
       ((Err why) (and (text/contains why "other/lib.dx") (text/contains why "missing")))
       (_ false))))
+
+(fn packages [(name text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (variant _ Ok (match name
+    ("." (array/literal _ (dir "base") (dir "client") (dir "tool") (dir "other")))
+    ("tool" (array/literal _ (manifest) (dir ".deps") (dir "fixture") (new directory/Entry "linked" (variant _ Symlink))))
+    ("tool/.deps" (array/literal _ (dir "wire") (dir "peer") (dir "spare") (dir "loose")))
+    ("tool/.deps/loose" (array/literal _ (new directory/Entry "lib.dx" (variant _ Symlink))))
+    ((:or "base" "client" "other" "tool/.deps/wire" "tool/.deps/peer") (array/literal _ (manifest)))
+    (_ (trap)))))
+
+(fn declared [(file text/T)] (result/T text/T text/T)
+  (variant _ Ok (match file
+    ("base/lib.dx" "(library \"base\")")
+    ("other/lib.dx" "(library \"other\")")
+    ("client/lib.dx" "(library \"client\" (depend shared (path \"../tool/.deps/wire\")))")
+    ("tool/lib.dx" "(library \"tool\" (depend protocol (path \".deps/wire\")))")
+    ("tool/.deps/wire/lib.dx" "(library \"wire\" (depend peer (path \"../peer\")))")
+    ("tool/.deps/peer/lib.dx" "(library \"peer\" (depend back (path \"../wire\")) (depend base (path \"../../../base\")))")
+    (_ (trap)))))
+
+(test "path queries follow declared nested dependencies and report only their owning packages"
+  (let report (lambda [(filter registry/Filter)] (registry/report "." packages declared (variant _ Paths) :filter filter))
+    (and
+      (match (report (variant _ All))
+        ((Ok "base\u0000client\u0000other\u0000tool\u0000") true)
+        (_ false))
+      (match (report (variant _ Affected (array/literal _ "base")))
+        ((Ok "base\u0000client\u0000tool\u0000") true)
+        (_ false))
+      (match (report (variant _ Affected (array/literal _ "tool")))
+        ((Ok "client\u0000tool\u0000") true)
+        (_ false))
+      (match (report (variant _ Affected (array/literal _ "client")))
+        ((Ok "client\u0000") true)
+        (_ false))
+      (match (report (variant _ PinGroup (array/literal _ "client")))
+        ((Ok "base\u0000client\u0000tool\u0000") true)
+        (_ false))
+      (match (report (variant _ Affected (array/literal _ "tool/.deps/wire")))
+        ((Err why) (text/contains why "Expected a package directory"))
+        (_ false)))))
+
+(test "two declared packages under a shared directory read its children once"
+  (let seen ((set/create text/T))
+    (match (registry/report "." (lambda [name]
+      (if (and (text/= name "tool/.deps") (! (set/insert seen name)))
+        (raise (variant _ Io 1))
+        (packages name))) declared (variant _ Paths) :filter (variant _ Affected (array/literal _ "base")))
+      ((Ok "base\u0000client\u0000tool\u0000") true)
+      (_ false))))
+
+(test "the registry checks each declared component without opening links or walking unrelated fixtures"
+  (array/all (array/literal _ "linked/missing" ".deps/missing" ".deps/loose" "../../outside") (lambda [path]
+    (match (registry/report "." packages (lambda [file]
+      (if (text/= file "tool/lib.dx")
+        (variant _ Ok (text/format "(library \"tool\" (depend bad (path \"" path "\")))"))
+        (declared file))) (variant _ Json) :filter (variant _ PinGroup (array/literal _ "base")))
+      ((Err why) (and (text/contains why "tool/lib.dx") (text/contains why "missing from the registry")))
+      (_ false)))))
+
+(test "a public root accepts declared internal packages and rejects paths above the scan"
+  (let/* [
+    (read (lambda [(name text/T)] (result/T (array/T directory/Entry) directory/Error) (match name
+      ("." (variant _ Ok (array/literal _ (manifest) (dir "src"))))
+      ("src" (variant _ Ok (array/literal _ (manifest))))
+      (_ (trap)))))
+    (report (lambda [(path text/T)] (registry/report "." read (lambda [file]
+      (match file
+        ("lib.dx" (variant _ Ok (text/format "(library \"root\" (depend code (path \"" path "\")))")))
+        ("src/lib.dx" (variant _ Ok "(library \"source\")"))
+        (_ (trap)))) (variant _ Paths) :filter (variant _ Affected (array/literal _ ".")))))]
+    (and
+      (match (report "src")
+        ((Ok ".\u0000") true)
+        (_ false))
+      (match (report "../outside")
+        ((Err why) (text/contains why "../outside"))
+        (_ false)))))
