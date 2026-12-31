@@ -237,7 +237,8 @@ VS Code offers [the same selection in Test Explorer](plugins/vscode/README.md#ru
 Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
-The [v0.44.0 milestone](docs/spec/milestones.md#v0440-release-milestone) focuses on the time from a local edit to a useful result.
+The [v0.44.0 candidate](releases/v0.44.0.md) shortens the time from a local edit to a useful result.
+Follow the [milestone checks](docs/spec/milestones.md#v0440-release-milestone) for the CLI and editor.
 Repeated CLI, MCP and JSON-RPC calls over standard input [reuse a verified command](docs/spec/launcher.md#library-commands).
 The [installed greeting](bench/launch.md#starting-a-service-again) took 35 ms on a repeat call after a 123 ms first call on Linux amd64.
 In a Git project use [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree) to preview suites for staged edits, untracked files, moves and deletions.
@@ -250,7 +251,7 @@ Add [`--inline`](docs/spec/tests.md#discovering-inline-tests) to include tests i
 The [application check](bench/tests.md#following-a-library-edit-in-outline) ran 137 tests and reported a failing dependency and its repair in about 210 ms each.
 The [0.4.0 editor preview](plugins/vscode/README.md#run-affected-tests) includes closed modules when `dx.tests.includeInline` is enabled.
 Use [Continuous Run](plugins/vscode/README.md#rerun-after-a-save) in Test Explorer to follow the selected open tests after each save.
-Next, verify the installed workflow on Linux amd64, Linux ARM64 and Apple Silicon.
+Next, verify upgrades from v0.43.0 and check the same archive on Linux amd64, Linux ARM64 and Apple Silicon.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.
