@@ -17,10 +17,11 @@ The [command tests](../../tests/commands/project-check.sh) change files between 
 
 Within one scan, the [caller cache](../../compiler/caller.dx) shares successful checks of ordinary imported functions across loose entries.
 Each entry still loads and resolves its entire graph, including the standard library.
-The cache compares the source path and digest, resolved imports and definition requests for every namespace against the first snapshot seen by that name.
+For each reusable namespace the cache compares the source path and digest, resolved imports and definition requests against the first snapshot seen by that name.
 The set of standard modules, the set of imported namespaces with `impl` declarations and the presence of checked storage must agree.
 A method can depend on an implementation outside its own import graph.
 The entry and all modules that import it, including cycles, always get fresh checks.
+They cannot supply an import to the remaining modules, so their source snapshots use none of the caller cache budget.
 If one of them supplies a global implementation or is a standard module, the checker checks the entire graph again.
 A changed input, a package resolver, a missing reader snapshot or a nonstandard recursive type group also requires a full check.
 

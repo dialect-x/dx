@@ -218,6 +218,29 @@ Compare the report bytes after each invocation and regenerate the preview separa
 
 Resident memory includes Wasmtime and its heap growth on these particular runs.
 
+### Searches with one caller
+
+Use the same 151 files and compare two names with a single caller against the more common `lookup`.
+
+```sh
+./dx references --compiler "$compiler" --workspace "$src" --all "$src/view.dx" 404 12
+./dx references --compiler "$compiler" --workspace "$src" --all "$src/symbol.dx" 100 12
+```
+
+Check each JSON response byte for byte and compare the editor locations with and without the definition.
+Both searches have two locations including the declaration.
+The compiler still checks all 151 entries for errors.
+
+The [baseline](https://github.com/dialect-x/dx/tree/da780c7ef914bf6d6c0006b6dafa4ddfb98b39337d31ed93ce2958401f2e5ef6) counted the active entry and its importers against the snapshot budget even though the checker must revisit them.
+The cache ran out while reading `program.test.dx` and the final 56 entries could share no results.
+The following runs used the same limit and the same core, with the baseline first and last.
+
+| Symbol | Count all inputs | Count only potentially reusable imports |
+| --- | ---: | ---: |
+| `view/needs-expansion` | 12.13 s and 12.14 s | 9.36 s and 9.32 s |
+| `symbol/remember-targets` | 13.07 s and 12.91 s | 9.87 s and 9.91 s |
+| `symbol/lookup` | 13.05 s and 12.65 s | 12.54 s and 12.30 s |
+
 ## Editor check latency
 
 Run `bench/check-session.sh --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.

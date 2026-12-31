@@ -232,9 +232,10 @@ Both commands check the saved sources and [only the apply command writes files](
 [Workspace checks](bench/editor.md#comparing-workspace-checks) can share validated bodies across callers with the same imported trait implementations.
 The [installed walkthrough](tests/release-loop.sh) rejects a stale plan even when a caller saves a comment outside the proposed edits.
 A fresh preview preserves the save and changes only the four references in the greeting project.
+[Project searches](bench/editor.md#searches-with-one-caller) reserve the shared cache for potentially reusable imports.
 
-Next, measure where [project searches](bench/editor.md#renaming-an-exported-function) spend time when a declaration has few callers.
-Compare the CLI and editor locations and keep diagnosing broken callers elsewhere in the project.
+Next, check [a known iterator passed through `iter/of-pull`](https://github.com/dialect-x/dx/issues/297) under an empty effect bound.
+Keep the source release on exhaustion and reject a pull with host effects or an unknown replacement through a mutable alias.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

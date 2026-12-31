@@ -228,6 +228,37 @@
       (result/is-ok (check history "d.dx" "(import prices)" load))
       (= (caller/reused history) 3))))
 
+(test "large entries and their cycles leave a small cache available for independent imports"
+  (let/* [
+    (history (caller/cache 1024))
+    (padding (text/format "; " (text/repeat "a" 2048) "\n"))
+    (entry (text/format padding "(import peer) (import prices) (fn value [] i32/T (peer/read))"))
+    (peer (text/format padding "(import entry) (import prices) (export/fn read [] i32/T (prices/cost))"))
+    (bad (text/format entry " (fn bad [] i32/T false)"))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "peer.dx") (variant _ Ok peer) (fixture path))))
+    (fresh (check (caller/cache 0) "entry.dx" bad load))]
+    (and
+      (result/is-ok (check history "before.dx" "(import prices)" load))
+      (result/is-ok (check history "entry.dx" entry load))
+      (= (caller/reused history) 3)
+      (match fresh ((Err why) (text/contains why "expects i32/T, got bool/T")) (_ false))
+      (equal/same fresh (check history "entry.dx" bad load))
+      (let hits (caller/reused history)
+        (and (result/is-ok (check history "after.dx" "(import prices)" load))
+          (= (caller/reused history) (+ hits 3)))))))
+
+(test "the same budget still limits imported snapshots"
+  (let/* [
+    (history (caller/cache 1024))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "big.dx") (variant _ Ok (text/format "; " (text/repeat "a" 2048))) (fixture path))))]
+    (and
+      (result/is-ok (check history "a.dx" "(import prices)" load))
+      (result/is-ok (check history "b.dx" "(import prices) (import big)" load))
+      (result/is-ok (check history "c.dx" "(import prices)" load))
+      (= (caller/reused history) 0))))
+
 (test "a full or disabled scan cache continues to report fresh errors"
   (let/* [
     (run (lambda [(limit i32/T)]

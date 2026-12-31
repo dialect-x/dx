@@ -79,7 +79,11 @@
           (map/put requests (get (get first source) path) (array/map items (lambda [item] (get item at)))))
         (_ ())))))
     (units (get input units))
-    (_ (if (array/all units (lambda [unit] (matches history unit requests))) () (return (variant _ None))))
+    ; An entry and its importers never publish or reuse facts and cannot supply a dependency to the remaining units.
+    (excluded (get scope fresh))
+    (_ (if (array/all units (lambda [unit]
+      (or (set/contains excluded (get (get unit body) owner)) (matches history unit requests))))
+      () (return (variant _ None))))
     ; An implementation can supply a method to a function that never imported its provider.
     (providers (array/sorted (get scope providers)))
     (name (text/format (if (symbol/has-checked-storage index) "+" "-") (text/join providers "\u0000")))
@@ -89,7 +93,7 @@
         (let fresh ((map/create text/T (array/T text/T)))
           (do (map/put (get history groups) name fresh) fresh)))
       (_ (return (variant _ None)))))]
-    (variant _ Some (new Pass history known (get scope fresh) (map/create)))))
+    (variant _ Some (new Pass history known excluded (map/create)))))
 
 ; Reuses only a declaration checked as an import on both sides.
 ; Functions have unique names even when generated declarations share an offset.
