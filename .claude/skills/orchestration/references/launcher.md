@@ -208,3 +208,7 @@ When changing directory grants for [checked edits](../../../../tests/commands/se
 Check both directories after the operation because shell command substitution can silently select the wrong one.
 Also pass the same path through a directory link followed by `..` to the editor and its tests.
 Use distinct contents at the two possible destinations so a lexical path cleanup cannot silently run the wrong suite.
+
+For publication through staging directories, run the [project rename checks](../../../../tests/commands/project-rename.sh) on Linux and macOS.
+Vary the directory link count when a regular file appears and verify that cleanup still succeeds.
+Vary the directory permissions separately and confirm that publication stops with the original files intact.

@@ -6,13 +6,20 @@ rename_attributes() {
   fi
 }
 
+# Directory link counts can change when we add the replacement or move the original into the stage.
+rename_directory() {
+  local attributes
+  attributes=$(rename_attributes "$1") || return 1
+  printf '%s:%s\n' "${attributes%:*:*}" "${attributes##*:}"
+}
+
 # Pin the working directory for this operation and reject redirected ancestors.
 rename_enter() {
   local full=${rename_targets[$1]}
   cd -P -- "${full%/*}/" && [[ ${PWD%/} == "${full%/*}" ]] || return 1
   target=./${full##*/}
   stage=${rename_stages[$1]-}
-  [[ -z $stage || ( -d $stage && ! -L $stage && $(rename_attributes "$stage") == "${rename_dirs[$1]}" ) ]]
+  [[ -z $stage || ( -d $stage && ! -L $stage && $(rename_directory "$stage") == "${rename_dirs[$1]}" ) ]]
 }
 
 rename_matches() {
@@ -68,7 +75,7 @@ rename_stage() {
   rename_old[i]=$attributes
   stage=$(mktemp -d ./.dx-rename-XXXXXXXX) || return 1
   rename_stages[i]=$stage
-  rename_dirs[i]=$(rename_attributes "$stage") || { rmdir "$stage"; return 1; }
+  rename_dirs[i]=$(rename_directory "$stage") || { rmdir "$stage"; return 1; }
   rename_count=$((i+1))
   (set -C; cat "$rename_inputs/after-$i" > "$stage/new") && chmod "$permissions" "$stage/new" || return 1
   attributes=$(rename_attributes "$stage/new") || return 1

@@ -135,6 +135,7 @@ cat original-b >| "$b"
 ln "$b" other-name
 reject 1 --apply review.json
 rm other-name
+unchanged
 mv "$b" outside
 ln -s "$work/outside" "$b"
 reject 1 --apply review.json
@@ -144,6 +145,7 @@ mv outside "$b"
 chmod 444 "$b"
 reject 1 --apply review.json
 chmod 640 "$b"
+unchanged
 mv "$sources" elsewhere
 ln -s "$work/elsewhere" "$sources"
 reject 1 --apply review.json
@@ -161,7 +163,21 @@ last=${!#}
 previous=$(($#-1))
 from=${!previous}
 fault() { echo "$FAULT" >> "$FIXTURE/events"; }
-if [[ $op == chmod && $from == 640 && $last == */new && $FAULT == stage ]]; then
+# A staging directory can gain links as regular files appear inside it.
+if [[ $op == stat ]]; then
+  attributes=$("$STAT" "$@")
+  if [[ -d $last && -f $last/new && $attributes == *:*:*:* ]]; then
+    # An unexpected mode change must still block publication.
+    if [[ $FAULT == directory && ! -s $FIXTURE/events ]]; then
+      fault
+      attributes=${attributes%:*}:777
+    fi
+    printf '%s:99:%s\n' "${attributes%:*:*}" "${attributes##*:}"
+  else
+    printf '%s\n' "$attributes"
+  fi
+  exit
+elif [[ $op == chmod && $from == 640 && $last == */new && $FAULT == stage ]]; then
   fault
   exit 1
 elif [[ $last == */old && $from == ./b.test.dx ]]; then
@@ -190,15 +206,16 @@ fi
 command -p "$op" "$@"
 SH
 chmod +x inject
-for op in mv ln perl chmod; do ln -s ../inject "bin/$op"; done
-export FIXTURE=$work
+for op in mv ln perl chmod stat; do ln -s ../inject "bin/$op"; done
+STAT=$(command -v stat)
+export FIXTURE=$work STAT
 interrupted() {
   reason=$1
   : >|events
   FAULT=$1 PATH="$work/bin:$PATH" reject 1 --apply review.json
   grep -Fxq "$1" events || failure "$LINENO" "missing operation"
 }
-for reason in stage withdraw publish interrupt caller input; do
+for reason in stage directory withdraw publish interrupt caller input; do
   interrupted "$reason"
   if [[ $reason == caller ]]; then rm "$sources/extra.dx"; fi
   if [[ $reason == input ]]; then
