@@ -36,6 +36,68 @@
         ((Ok {checked 3 skipped 0 errors (:array)}) true)
         (_ false)))))
 
+(test "a project session reuses exact inputs and clears a shared failure after the draft closes"
+  (let/* [
+    (list (files (array/literal text/T "price.dx" "main.test.dx" "main.dx" "other.dx" "lib.dx")))
+    (reads ((vector/create text/T)))
+    (read (lambda [(path text/T)] (result/T text/T text/T)
+      (do
+        (vector/push reads path)
+        (match path
+          ("other.dx" (variant _ Ok "(fn one [] i32/T 1)"))
+          (_ (fixture path))))))
+    (state (project-check/session "." list read))
+    (draft (lambda [(name text/T) (code text/T)]
+      (project-check/recheck state :edit (variant _ Some (new project-check/Edit name code)))))
+    (failed (lambda [(count i32/T)]
+      (match (draft "price.dx" "(export/fn cost [] i32/T true)")
+        ((Ok {checked 4 :reused errors (:array "price.dx:1:26: function result expects i32/T, got bool/T")})
+          (= reused count))
+        (_ false))))
+    (clean (lambda [(count i32/T)]
+      (match (project-check/recheck state)
+        ((Ok {checked 4 :reused skipped 0 errors (:array)}) (= reused count))
+        (_ false))))]
+    (and
+      (clean 0)
+      (clean 4)
+      (= (vector/length reads) 12)
+      (failed 1)
+      (failed 4)
+      (= (vector/length reads) 22)
+      (clean 1)
+      (match (draft "other.dx" "(fn one [] i32/T 2)")
+        ((Ok {checked 4 reused 3 errors (:array)}) true)
+        (_ false))
+      (clean 3)
+      (match (draft "new.dx" "(fn one [] i32/T 3)")
+        ((Ok {checked 5 reused 4 errors (:array)}) true)
+        (_ false))
+      (clean 4))))
+
+(test "a dependency outside the session budget keeps its caller fresh and leaves small entries reusable"
+  (let/* [
+    (list (files (array/literal text/T "main.dx" "other.dx")))
+    (read (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("other.dx" (variant _ Ok "(fn one [] i32/T 1)"))
+        ("price.dx" (variant _ Ok (text/format "(export/fn cost [] i32/T 1)" (text/repeat " " 2048))))
+        ("lib.dx" (raise "not found"))
+        (_ (fixture path)))))
+    (state (project-check/session "." list read :limit 2048))
+    (normal (lambda [(count i32/T)]
+      (match (project-check/recheck state)
+        ((Ok {checked 2 :reused errors (:array)}) (= reused count))
+        (_ false))))]
+    (and
+      (normal 0)
+      (normal 1)
+      (match (project-check/recheck state :edit
+        (variant _ Some (new project-check/Edit "price.dx" "(export/fn cost [] bool/T true)")))
+        ((Ok {checked 3 reused 1 errors (:array "main.dx:2:20: function result expects i32/T, got bool/T")}) true)
+        (_ false))
+      (normal 1))))
+
 (test "one unreadable source and one directory error leave other project checks available"
   (let/* [
     (item (lambda [(name text/T) (kind directory/Kind)] directory/Entry (new directory/Entry name kind)))
@@ -101,6 +163,9 @@
         ((Ok {errors (:array "sub/m.dx:1:1: sub/sub/n.dx: not found")}) true)
         (_ false))))
     (change "(export/fn one [] bool/T true)")
+    (state (project-check/session "." list read))
+    (drop (lambda []
+      (project-check/recheck state :edit (variant _ Some (new project-check/Edit "z.dx" "(fn other [] i32/T 2)")))))
     (mismatch (lambda [(file text/T)]
       (match (edit file change)
         ((Ok {errors (:array "sub/m.dx:1:41: function result expects i32/T, got bool/T")}) true)
@@ -113,7 +178,22 @@
       (missing "sub/m.dx" (text/format code " (test \"one\" true)"))
       (missing "sub/m.dx" (text/format code " (export/fn main [] unit/T ())"))
       (mismatch "sub/n.dx")
-      (mismatch "sub/sub/n.dx"))))
+      (mismatch "sub/sub/n.dx")
+      (match (project-check/recheck state)
+        ((Ok {checked 3 reused 0 errors (:array)}) true)
+        (_ false))
+      (match (drop)
+        ((Ok {checked 3 reused 2 errors (:array "sub/m.dx:1:1: sub/sub/n.dx: not found")}) true)
+        (_ false))
+      (match (project-check/recheck state)
+        ((Ok {checked 3 reused 2 errors (:array)}) true)
+        (_ false))
+      (match (project-check/recheck state :edit (variant _ Some (new project-check/Edit "sub/sub/n.dx" change)))
+        ((Ok {checked 4 reused 2 errors (:array "sub/m.dx:1:41: function result expects i32/T, got bool/T")}) true)
+        (_ false))
+      (match (project-check/recheck state)
+        ((Ok {checked 3 reused 2 errors (:array)}) true)
+        (_ false)))))
 
 (test "an ordinary lib.dx inherits its parent library and an unreadable lock cannot be ignored"
   (let/* [

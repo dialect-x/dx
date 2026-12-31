@@ -2,6 +2,21 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
+## Project checks
+
+Each [project request](commands.md#rechecking-a-project) scans the directory again.
+The [checker](../../compiler/project-check.dx) compares the contents or read error of each input against the previous request, including absent manifests, locks and transitive imports.
+It keeps the first diagnostic and the resolved module paths for each reusable entry.
+It recomputes the set of distinct errors because adding or removing another caller can change how a loose module resolves.
+Reading a former dependency to validate a cached result does not make an unused draft part of the project.
+
+The session reserves separate limits of 8,388,608 UTF-16 units for input contents and for results including paths and estimated entry overhead.
+An entry with a missing snapshot is checked again.
+The [session tests](../../compiler/project-check.test.dx) use a small limit to force this case while an unrelated file stays reusable.
+The [command tests](../../tests/commands/project-check.sh) change files between replies without restarting the process.
+
+## File checks
+
 The [REPL loader](../../compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.
 The [namespace collector](../../compiler/module.dx) remembers which declarations can provide exports, packed traits or standard library functions that need checking before use.
 These lists preserve source order and malformed forms so later passes can report their original diagnostics.

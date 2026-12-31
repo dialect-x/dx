@@ -338,7 +338,7 @@ tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
 tests/release-loop.sh checkout-portable lint packed-view
 tests/select.mjs select
-tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json extension formats http libraries local-definitions packed-view paste position-queries repository-queries search select-data select-directory select-resident select-session type-query type-reports
+tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json extension formats http libraries local-definitions packed-view paste position-queries project-check repository-queries search select-data select-directory select-resident select-session type-query type-reports
 tests/step-inference.test.dx local-inference
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner

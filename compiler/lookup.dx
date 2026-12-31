@@ -1049,17 +1049,23 @@
     ((None) (variant _ Entry (get request source)))
     ((Some file) (variant _ Import (source/create file (get request source))))))
 
-; Check one named buffer under the current grant without retaining its imports or diagnostics.
-(fn check-entry [(cache SessionCache) (file text/T) (code text/T)] (result/T byte-array/T text/T)
+; Require a real parent and a regular file or an unused name in the session grant.
+(fn draft-directory [(file text/T)] (result/T text/T text/T)
   (let/* [
-    (input (get cache input))
     (dir (path/parent file))
     (_ (match (cli/path-kind-at 3 dir)
       ((Ok (Directory)) ())
       (_ (raise (text/format file ": expected an entry directory inside the session root")))))
     (_ (match (cli/path-kind-at 3 file)
       ((:or (Ok (File)) (Err 44)) ())
-      (_ (raise (text/format file ": expected a regular file or a new entry")))))
+      (_ (raise (text/format file ": expected a regular file or a new entry")))))]
+    (variant _ Ok dir)))
+
+; Check one named buffer under the current grant without retaining its imports or diagnostics.
+(fn check-entry [(cache SessionCache) (file text/T) (code text/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (input (get cache input))
+    (dir (try/result (draft-directory file)))
     (library (if (get input find-library) false
       (match (cli/path-kind-at 3 (path/resolve dir "lib.dx"))
         ((Ok (File)) true)
@@ -2197,21 +2203,56 @@
     ((:array _ _ _ "--import-buffer" file) (variant _ Some file))
     (_ (variant _ None))))
 
+(fn project-request [(line text/T)] (result/T (option/T project-check/Edit) text/T)
+  (match line
+    ("check" (variant _ Ok (variant _ None)))
+    (_ :when (text/starts-with line "check-entry ")
+      (match (try/result (session-request/try-parse line))
+        ({query "check-entry" file (Some file) source code}
+          (do
+            (try/result (draft-directory file))
+            (variant _ Ok (variant _ Some (new project-check/Edit file code)))))
+        (_ (raise "expected a named entry"))))
+    (_ (raise "expected check or check-entry"))))
+
+(fn project-reply [(state project-check/Session) (line text/T) (locate (-> text/T text/T))]
+  (result/T text/T text/T)
+  (let/* [
+    (edit (try/result (project-request line)))
+    (report (try/result (project-check/recheck state :edit edit)))
+    (errors (array/map (get report errors) (lambda [message]
+      (json/quote (session-request/diagnostic (variant _ None) message locate)))))]
+    (variant _ Ok (text/format "{\"ok\":" (= (array/length errors) 0)
+      ",\"checked\":" (get report checked) ",\"reused\":" (get report reused)
+      ",\"skipped\":" (get report skipped) ",\"errors\":[" (text/join errors ",") "]}"))))
+
+(fn stream-project [(state project-check/Session) (locate (-> text/T text/T))] unit/T
+  (match (cli/fold-stdin-lines () (lambda [_ line] (result/T unit/T text/T)
+    (do
+      (cli/println (match (project-reply state line locate)
+        ((Ok answer) answer)
+        ((Err message) (session-failure message))))
+      (variant _ Ok ()))))
+    ((Ok _) ())
+    ((Err _) (do (cli/eprintln "cannot read project requests") (cli/exit 1)))))
+
 ; Checks a directory with one compiler and the same two read grants as an individual entry.
 (fn check-project [(root text/T) (base text/T) (standard text/T) (args (array/T text/T))] unit/T
   (let/* [
     (locate (locations base standard false))
     (directory (option/value-or (path/maybe-relative base (path/join standard "std")) ""))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (if (text/starts-with file "std/") (read true file)
+        (result/map-error (cli/read-file-text file :follow false) library-input/read-error))))
     ((change (option/T project-check/Edit)) (match args
       ((:array) (variant _ None))
+      ((:array "--stdio")
+        (return (stream-project (project-check/session root cli/read-directory load :standard directory) locate)))
       ((:array file)
         (match (cli/read-stdin-text)
           ((Ok code) (variant _ Some (new project-check/Edit file code)))
           ((Err why) (return (do (cli/eprintln (text/format file ": " (library-input/read-error why))) (cli/exit 1))))))
       (_ (return (cli/exit 2)))))
-    (load (lambda [(file text/T)] (result/T text/T text/T)
-      (if (text/starts-with file "std/") (read true file)
-        (result/map-error (cli/read-file-text file :follow false) library-input/read-error))))
     (report (match (project-check/check root cli/read-directory load :edit change :standard directory)
       ((Ok value) value)
       ((Err why) (return (do (cli/eprintln why) (cli/exit 1))))))
@@ -2221,7 +2262,7 @@
     (if (= errors 0) (cli/println summary)
       (do
         (array/for-each (get report errors) (lambda [message]
-          (cli/eprintln (option/value-or (session-request/inspection-error (variant _ None) message locate) message))))
+          (cli/eprintln (session-request/diagnostic (variant _ None) message locate))))
         (cli/eprintln summary)
         (cli/exit 1)))))
 

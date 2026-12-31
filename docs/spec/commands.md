@@ -106,6 +106,35 @@ An unreadable file contributes both an error and a skip.
 A clean CLI check prints the summary on standard output and returns status 0.
 An empty directory, a failed check or an unused edit reports the errors and summary on standard error and returns status 1.
 
+### Rechecking a project
+
+Use `dx check --all --stdio [DIR]` to check successive changes in one process.
+Send `check` for the files on disk or `check-entry PATH_JSON SOURCE_JSON` for a single proposed change.
+Give two JSON strings on one line.
+Use a relative `.dx` path under `DIR` or under the grant when you pass `--workspace` before `--all`.
+The parent directory must exist and the file can be new.
+Each draft affects all callers for one request.
+
+Try changing the greeting command's parser to return an integer.
+
+```sh
+./dx check --all --stdio examples/greet <<'EOF'
+check
+check
+check-entry "greeting.dx" "(export/fn arguments [] i32/T 1)"
+check
+EOF
+```
+
+Read one JSON reply per line.
+The second check of this unchanged example returns `{"ok":true,"checked":3,"reused":3,"skipped":0,"errors":[]}`.
+The third reports the affected callers and the fourth checks the saved project again.
+The `reused` count is part of `checked`.
+The `errors` array contains the same distinct messages as an individual project check.
+An invalid request returns `ok` set to `false` and a `diagnostic` string.
+Read `ok` for each request because the process continues after an error and exits successfully at the end of input.
+See [session inputs](sessions.md#project-checks) for the reuse rules.
+
 ## Finding the library for a nested entry
 
 On macOS and Linux, use `--find-library` to choose the closest enclosing library for each entry.

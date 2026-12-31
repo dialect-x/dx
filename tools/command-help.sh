@@ -54,7 +54,7 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate LOCK FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
-    'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdin-file FILE.dx] [DIR]'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdio | --stdin-file FILE.dx] [DIR]'
     'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
@@ -498,6 +498,8 @@ Use --provider-dependency NAME and --provider-target NAME TARGET to use a publis
 describe check 'Check types and diagnostics.' "$project_note" "$source_note" \
 'Use --all to check the current folder or DIR, including unopened commands and tests.
 Add --stdin-file FILE.dx after --all to try one unsaved change across the project.
+With --all --stdio, send check or check-entry PATH_JSON SOURCE_JSON to recheck the whole folder.
+Each reply reports the checked and reused counts, skipped files and errors.
 Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
 Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.
 Use --candidate LOCK FILE.dx to check a caller offline against a proposed lock without installing it.

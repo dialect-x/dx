@@ -58,10 +58,12 @@ Use `dx check` for full syntax and type checking.
 Use `./dx check FILE` to validate a library or script and its imports.
 In the v0.40.0 development checkout use [`./dx check --all DIR`](../../../../../docs/spec/commands.md#checking-a-project) for every source and test in a project.
 Pipe a proposed edit to `./dx check --workspace . --all --stdin-file prices/rate.dx shop` to find affected commands and tests without saving or running them.
+For repeated edits use [`./dx check --all --stdio DIR`](../../../../../docs/spec/commands.md#rechecking-a-project) and send `check` or `check-entry PATH_JSON SOURCE_JSON` on separate lines.
+Read each reply's `ok` field and compare `reused` with `checked` to see how many source results were reused.
 For a single command target, `./dx check .` keeps its existing meaning.
 Use `./dx check --workspace . app/main.dx` to allow imports from sibling libraries inside the workspace.
-On Linux amd64, both forms can check libraries without Node and reuse a successful check after verifying its inputs.
-It is silent on success and reports file compilation errors on stderr.
+On Linux amd64, single-file checks can check libraries without Node and reuse a successful check after verifying its inputs.
+A single-file check is silent on success and reports compilation errors on stderr.
 The compiler checks every function body in the entry and reachable project modules without rendering WAT.
 [Standard imports](../../../../../docs/spec/lowering.md) supply declarations and signatures, so check a standard module directly to validate its bodies.
 Checking never invokes the script.

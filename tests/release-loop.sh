@@ -1554,6 +1554,9 @@ check_greet_example() (
   grep -Fxq '3 checked, 2 errors, 0 skipped' callers.err
   cmp original greeting.dx
   expect '3 checked, 0 errors, 0 skipped' dx check --all
+  printf '%s\n' check check | dx check --all --stdio > repeated.out
+  printf '%s\n' '{"ok":true,"checked":3,"reused":0,"skipped":0,"errors":[]}' \
+    '{"ok":true,"checked":3,"reused":3,"skipped":0,"errors":[]}' | cmp - repeated.out
   expect_status 2 bash -euCo pipefail ../step-3 > rejected.out 2> rejected.err
   grep -Fq 'FAIL keep the name unchanged in a loud greeting' rejected.err
   cmp original greeting.dx

@@ -3,7 +3,7 @@
 set -euCo pipefail
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx project check.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+source "$repo/tests/stdio-session.sh"
 cd -P -- "$work"
 export DX_CACHE_DIR="$PWD/cache"
 mkdir -p 'my shop/src' common empty bin
@@ -74,6 +74,68 @@ grep -Fq 'inside the project workspace' err
 expect_failure 1 --all --stdin-file 'my shop/linked.dx' <<<"$edit"
 expect_failure 2 --all --stdin-file
 expect_failure 2 --all --target greet
+expect_failure 2 --all --stdio --stdin-file greeting.dx
+# Read each answer before changing the next file so the worker has to notice disk edits itself.
+start_timed_session 45 "$dx" check "${project[@]}" --stdio 'my shop'
+request() {
+  printf '%s\n' "$1" >&3
+  expect_line "$2"
+}
+clean='{"ok":true,"checked":3,"reused":0,"skipped":0,"errors":[]}'
+warm='{"ok":true,"checked":3,"reused":3,"skipped":0,"errors":[]}'
+one=$(sed -n 1p expected)
+two=$(sed -n 2p expected)
+broken="{\"ok\":false,\"checked\":3,\"reused\":0,\"skipped\":0,\"errors\":[\"$one\",\"$two\"]}"
+request check "$clean"
+request check "$warm"
+request 'check-entry "my shop/linked.dx" "()" ' \
+  '{"ok":false,"diagnostic":"my shop/linked.dx: expected a regular file or a new entry"}'
+request 'check-entry "../elsewhere.dx" "()" ' '{"ok":false,"diagnostic":"expected a relative .dx entry path"}'
+request 'check-entry "missing/new.dx" "()" ' \
+  '{"ok":false,"diagnostic":"missing/new.dx: expected an entry directory inside the session root"}'
+request 'build' '{"ok":false,"diagnostic":"expected check or check-entry"}'
+request check "$warm"
+request "check-entry \"common/price.dx\" \"$edit\"" "$broken"
+request check "$clean"
+cp -p common/price.dx original
+printf '%s\n' "$edit" >|common/price.dx
+touch -r original common/price.dx
+request check "$broken"
+mv original common/price.dx
+request check "$clean"
+# Preserve the timestamp and length while changing a public name.
+mv common/price.dx original
+sed 's/cost/fare/' original >common/price.dx
+touch -r original common/price.dx
+expect_failure 1 "${project[@]}" 'my shop'
+one=$(sed -n 1p err)
+two=$(sed -n 2p err)
+request check "{\"ok\":false,\"checked\":3,\"reused\":0,\"skipped\":0,\"errors\":[\"$one\",\"$two\"]}"
+mv original common/price.dx
+request check "$clean"
+echo stale >'my shop/dx.lock'
+expect_failure 1 "${project[@]}" 'my shop'
+lock=$(sed -n 1p err)
+request check "{\"ok\":false,\"checked\":3,\"reused\":0,\"skipped\":0,\"errors\":[\"$lock\"]}"
+rm 'my shop/dx.lock'
+request check "$clean"
+printf '\377' >'my shop/src/invalid.dx'
+expect_failure 1 "${project[@]}" 'my shop'
+unreadable=$(sed -n 1p err)
+request check "{\"ok\":false,\"checked\":3,\"reused\":3,\"skipped\":1,\"errors\":[\"$unreadable\"]}"
+rm 'my shop/src/invalid.dx'
+request check "$warm"
+request 'check-entry "my shop/src/extra.dx" "(fn one [] i32/T 1)"' \
+  '{"ok":true,"checked":4,"reused":3,"skipped":0,"errors":[]}'
+[[ ! -e 'my shop/src/extra.dx' ]]
+request check "$warm"
+# The sibling appeared in the last graph but neither caller needs it any more.
+echo '(export/fn total [] i32/T 1)' >|'my shop/src/lib.dx'
+echo '(fn main [] unit/T ())' >|'my shop/src/main.dx'
+request "check-entry \"common/price.dx\" \"$edit\"" \
+  '{"ok":false,"checked":3,"reused":0,"skipped":0,"errors":["common/price.dx: not an input of the selected project"]}'
+request check "$warm"
+stop_session
 # The selected toolchain owns the standard namespace even when the grant starts at std.
 "$dx" check --all "$repo/std" | grep -Eq '^[1-9][0-9]* checked, 0 errors, 0 skipped$'
 "$dx" check --workspace "$repo" --all "$repo/std" | grep -Eq '^[1-9][0-9]* checked, 0 errors, 0 skipped$'

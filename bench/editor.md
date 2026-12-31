@@ -72,6 +72,46 @@ The single error belonged to the unsaved buffer.
 The [worker test](../plugins/vscode/tests/runtime.test.mjs) counts compiler requests independently of disk reads.
 It verifies that a repeated check prepares no entries and changing a dependency prepares just that file, its caller and the caller's test.
 
+### Rechecking in a terminal
+
+Run the development checkout's [project session](../docs/spec/commands.md#rechecking-a-project) against the same 146 files.
+From the checkout root, set `src` to the absolute path to the unmodified v0.39.0 compiler directory.
+
+```sh
+./dx check --all --stdio "$src"
+```
+
+Send `check` twice.
+Next send `check-entry "other-not-saved.dx" "(fn probe [] i32/T 1)"`, then replace `1` with `false` and repeat the request.
+Send `check` to drop the draft.
+For an edit with callers, obtain the replacement source with this selector in a second terminal.
+
+```sh
+./dx select --source '(replace (atom clock-import) clock-role :expect 3)' "$src/session-request.dx"
+```
+
+Send `check-entry "session-request.dx"` followed by a space and the JSON string containing the entire replacement.
+Send that line twice and finish with `check`.
+Read each reply before timing the next request.
+
+These are medians across three fresh Linux amd64 sessions with Wasmtime 48.0.11 and a prebuilt compiler.
+The first request includes startup.
+Every request includes reading the current inputs.
+
+| Request | Milliseconds | Checked | Reused | Errors |
+| --- | ---: | ---: | ---: | ---: |
+| First check | 15,352 | 146 | 0 | 0 |
+| Repeat | 19 | 146 | 146 | 0 |
+| New file | 21 | 147 | 146 | 0 |
+| Error in new file | 19 | 147 | 146 | 1 |
+| Drop new file | 19 | 146 | 146 | 0 |
+| Rename exported function | 1,211 | 146 | 142 | 1 |
+| Repeat rename | 19 | 146 | 146 | 1 |
+| Restore saved project | 1,488 | 146 | 142 | 0 |
+
+The rename rechecked `session-request.dx`, its test, `lookup.dx` and the indirect caller `resident-command.dx`.
+Both the fresh check of `lookup.dx` with `--stdin-import` and the project session located the unbound name at line 412, column 4.
+
 ## Editor check latency
 
 Run `bench/check-session.sh --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.

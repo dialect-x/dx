@@ -60,6 +60,11 @@ Repeat the check under both Bash versions because a background reader can interr
 
 ## Reuse and publication
 
+For [project checks](../../../../tests/commands/project-check.sh), compare each session reply with a fresh check under the same grant.
+Change the consuming project's lock, restore it and remove a caller that supplied an import root.
+Test the input limit with enough result space for a full diagnostic and a smaller unrelated entry.
+Otherwise a second eviction can hide whether the unrelated result was reusable.
+
 When reviewing [checker session reuse](../../../../tests/commands/checkout-check.sh), send identical drafts to two imported files for which only one replacement type-checks.
 Switch back to the first file and check the saved entry again.
 

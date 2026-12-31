@@ -2936,7 +2936,10 @@ fi
 if [[ $mode == check && ${1-} == --all ]]; then
   shift
   overlay=
-  if [[ ${1-} == --stdin-file ]]; then
+  if [[ ${1-} == --stdio ]]; then
+    overlay=--stdio
+    shift
+  elif [[ ${1-} == --stdin-file ]]; then
     [[ $# -ge 2 && $2 == *.dx && $2 != -* ]] || { usage; exit 2; }
     overlay=$2
     shift 2
@@ -2953,7 +2956,9 @@ if [[ $mode == check && ${1-} == --all ]]; then
   fi
   # Pass one optional overlay to the same compiler process that visits every caller.
   set -- --std-preopen --entry "$entry" check -- --all "$root" "$repo"
-  if [[ -n $overlay ]]; then
+  if [[ $overlay == --stdio ]]; then
+    set -- "$@" --stdio
+  elif [[ -n $overlay ]]; then
     physical_source "$overlay" && [[ $resolved == "${root%/}/"* && ! -L $resolved &&
       ( ! -e $resolved || -f $resolved ) ]] ||
       { echo "Expected --stdin-file inside the project workspace: $root" >&2; exit 1; }
