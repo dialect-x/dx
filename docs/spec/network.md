@@ -9,6 +9,8 @@ The [TCP adapter](../../std/tcp.dx) transfers chunks of up to 64 KiB without exp
 The EOF-delimited client and server limit each message to 64 KiB.
 The [chunked input API](../../.claude/skills/dx/references/standard-library/tcp.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
 Its handler can reply before EOF and the host closes the connection after the last reply chunk.
+A handler can use `tcp/send-interim` to acknowledge a protocol upgrade before reading a second message from the same peer.
+The host counts those bytes against the same reply limit and leaves the exchange deadline unchanged.
 The [server](../../examples/serve.dx) accepts a bounded number of requests in sequence and reuses the [shared JSON-RPC handler](../../examples/shared/rpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 An accept failure ends the listener.
@@ -17,6 +19,7 @@ The JSON-RPC and HTTP servers both report the failure on stderr and continue if 
 A timeout on the last connection or a handler error ends the call.
 The [release project](../../tests/release-project.sh) tests a native HTTP server, a script client and listener timeouts on all three platforms.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
+Use `tests/commands.sh --native service` for the [service commands](../guide/service.md), including an independent client that waits for the WebSocket upgrade and the pong between text fragments.
 
 ## HTTP message framing
 

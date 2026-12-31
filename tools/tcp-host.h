@@ -202,7 +202,8 @@ static int tcp_accept(tcp_server_t *server) {
 }
 
 static int tcp_read_chunk(tcp_server_t *server, uint8_t *buffer) {
-  if (!buffer || server->peer < 0 || server->eof || server->sent) return -2;
+  // A protocol upgrade can require a reply before the next read on the same deadline.
+  if (!buffer || server->peer < 0 || server->eof) return -2;
   int room = TCP_LIMIT - server->received;
   int capacity = room < TCP_PAGE ? room : TCP_PAGE;
   int n = tcp_recv(server->peer, buffer, capacity, server->deadline, -3);

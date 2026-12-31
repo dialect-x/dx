@@ -1,0 +1,94 @@
+; @module
+; Parses command-line arguments against a service catalog.
+
+(import argument)
+(import call)
+(import catalog)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Distinguishes a help request from a method invocation.
+(export/enum Outcome
+  (Help text/T)
+  (Invoke text/T json/T))
+
+(fn catalog-help [(service catalog/Catalog)] text/T
+  (text/join (array/map (get service methods)
+    (lambda [method] (text/format (get method name) "  " (get method summary)))) "\n"))
+
+(fn param-help [(param catalog/Param)] text/T
+  (text/format "  --" (get param name)
+    (match (get param kind)
+      ((Boolean) "")
+      ((Text) " TEXT")
+      ((Integer) " INTEGER")
+      ((Json) " JSON"))
+    (if (get param required) "" " (optional)")
+    "  " (get param summary)))
+
+(fn method-help [(method catalog/Method)] text/T
+  (text/join (array/prepend (text/format (get method name) "  " (get method summary))
+    (array/map (get method params) param-help)) "\n"))
+
+(fn wants-help [(args (array/T text/T))] bool/T
+  (or (= (array/length args) 0)
+    (match (array/maybe-get args 0)
+      ((Some token) (or (text/= token "-h") (text/= token "--help")))
+      ((None) true))))
+
+(fn read-args [(method catalog/Method) (args (array/T text/T)) (at i32/T) (out (vector/T json/Member))]
+  (result/T json/T text/T)
+  (if (= at (array/length args))
+    (variant _ Ok (variant json/T Object (array/of-vector out)))
+    (let token (array/get args at)
+      (if (! (text/starts-with token "--")) (raise (text/format "unexpected argument " token))
+        (let/* [
+          (body (text/slice-code-units token 2 (text/code-unit-length token)))
+          (parts (text/split-once body "="))
+          (name (match parts ((Some pair) (get pair first)) (_ body)))
+          (param (try/option (catalog/find-param method name) :error (text/format "unknown option --" name)))
+          (flag (match (get param kind) ((Boolean) true) (_ false)))
+          (raw (match parts
+            ((Some pair) (get pair second))
+            ((None)
+              (if flag "true"
+                (try/option (array/maybe-get args (+ at 1)) :error (text/format "missing value for --" name))))))
+          (value (try/result (argument/parse param raw)))]
+          (do
+            (vector/push out (new json/Member name value))
+            (read-args method args (+ at (if (or flag (option/is-some parts)) 1 2)) out)))))))
+
+; Parses arguments after the program name.
+; An empty list or `--help` describes the catalog.
+; `METHOD --help` describes one method.
+; @returns Help text or a method name with a JSON object of arguments.
+(export/fn parse [(service catalog/Catalog) (args (array/T text/T))] (result/T Outcome text/T)
+  (if (wants-help args) (variant _ Ok (variant _ Help (catalog-help service)))
+    (let name (array/get args 0)
+      (match (catalog/find service name)
+        ((None) (raise (text/format "unknown method " name)))
+        ((Some method)
+          (if (match (array/maybe-get args 1)
+            ((Some token) (or (text/= token "-h") (text/= token "--help")))
+            ((None) false))
+            (variant _ Ok (variant _ Help (method-help method)))
+            (variant _ Ok (variant _ Invoke name
+              (try/result (read-args method args 1 ((vector/create json/Member))))))))))))
+
+; Parses arguments and invokes the selected method.
+; Help returns a JSON string so a caller can print it.
+(export/fn run [(service catalog/Catalog) (handler call/Handler) (args (array/T text/T))]
+  (result/T json/T text/T)
+  (match (try/result (parse service args))
+    ((Help body) (variant _ Ok (variant json/T String body)))
+    ((Invoke name params)
+      (result/map-error (call/invoke service handler name params)
+        (lambda [error]
+          (match error
+            ((Unknown method) (text/format "unknown method " method))
+            ((Invalid message) message)
+            ((Failed message) message)))))))

@@ -1,0 +1,88 @@
+; @module
+; Validates named JSON arguments and invokes one catalog method.
+
+(import catalog)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Reports a missing method, a rejected argument or a handler failure.
+(export/enum Error
+  (Unknown text/T)
+  (Invalid text/T)
+  (Failed text/T))
+
+; Runs one named method with a JSON object of arguments.
+; The handler receives the validated object and returns a JSON result.
+(export/type Handler (-> text/T json/T (result/T json/T Error)))
+
+(fn empty-object [] json/T
+  (variant json/T Object (array/literal _)))
+
+(fn object-params [(params json/T)] (result/T json/T Error)
+  (match params
+    ((Null) (variant _ Ok (empty-object)))
+    ((Object _) (variant _ Ok params))
+    (_ (raise (variant _ Invalid "Expected named parameters")))))
+
+(fn kind-ok [(kind catalog/Kind) (value json/T)] bool/T
+  (match kind
+    ((Text) (match value ((String _) true) (_ false)))
+    ((Integer) (result/is-ok (json/decode-i32 value)))
+    ((Boolean) (match value ((Bool _) true) (_ false)))
+    ((Json) true)))
+
+(fn kind-label [(kind catalog/Kind)] text/T
+  (match kind
+    ((Text) "text")
+    ((Integer) "integer")
+    ((Boolean) "boolean")
+    ((Json) "JSON")))
+
+(fn check-param [(param catalog/Param) (params json/T)] (result/T unit/T Error)
+  (match (json/field params (get param name))
+    ((None)
+      (if (get param required)
+        (raise (variant _ Invalid (text/format "missing " (get param name))))
+        (variant _ Ok ())))
+    ((Some value)
+      (if (kind-ok (get param kind) value) (variant _ Ok ())
+        (raise (variant _ Invalid
+          (text/format (get param name) " must be " (kind-label (get param kind)))))))))
+
+(fn check-fields [(method catalog/Method) (members (array/T json/Member))] (result/T unit/T Error)
+  (let seen ((set/create text/T))
+    (array/try-for-each members
+      (lambda [member]
+        (let key (get member key)
+          (match (catalog/find-param method key)
+            ((None) (raise (variant _ Invalid (text/format "unknown field " key))))
+            ((Some _)
+              (if (set/insert seen key) (variant _ Ok ())
+                (raise (variant _ Invalid (text/format "duplicate field " key)))))))))))
+
+(fn check-params [(method catalog/Method) (params json/T)] (result/T json/T Error)
+  (let object (try/result (object-params params))
+    (match object
+      ((Object members)
+        (do
+          (try/result (check-fields method members))
+          (try/result (array/try-for-each (get method params)
+            (lambda [param] (check-param param object))))
+          (variant _ Ok object)))
+      (_ (raise (variant _ Invalid "Expected named parameters"))))))
+
+; Looks up a method, checks its named arguments and calls the handler.
+; Each named argument may appear only once.
+; Absent or null parameters become an empty object.
+; @returns The handler result or a typed service error.
+(export/fn invoke [(catalog catalog/Catalog) (handler Handler) (name text/T) (params json/T)]
+  (result/T json/T Error)
+  (match (catalog/find catalog name)
+    ((None) (raise (variant _ Unknown name)))
+    ((Some method)
+      (let object (try/result (check-params method params))
+        (apply handler name object)))))

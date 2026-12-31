@@ -55,10 +55,10 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate LOCK FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdio | --stdin-file FILE.dx] [DIR]'
-    'dx cli FILE.dx [ARG ...]'
-    'dx jsonrpc [--port PORT] [--count N] [--timeout MS] FILE.dx'
-    'dx mcp FILE.dx'
-    'dx rest --port PORT [--count N] [--timeout MS] FILE.dx'
+    'dx cli [--workspace DIR] FILE.dx [ARG ...]'
+    'dx jsonrpc [--workspace DIR] [--port PORT [--count N] [--timeout MS]] FILE.dx'
+    'dx mcp [--workspace DIR] FILE.dx'
+    'dx rest [--workspace DIR] --port PORT [--count N] [--timeout MS] FILE.dx'
     'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
@@ -511,9 +511,10 @@ With --port PORT, reply when one JSON-RPC document is complete on a loopback con
 Each WebSocket text message uses the same JSON-RPC handler after an HTTP upgrade on dx rest.'
 describe mcp 'Serve a conforming service file as MCP tools on standard input.' \
 'Read one MCP JSON-RPC document per line.
-initialize, tools/list and tools/call use the service catalog.'
+Send initialize and notifications/initialized before tools/list or tools/call.'
 describe rest 'Serve a conforming service file as HTTP JSON on loopback.' \
-'Use --port PORT to listen on 127.0.0.1.
+'Use --port PORT to listen on 127.0.0.1 for one connection by default.
+Use --count for up to 1024 connections and --timeout for 1 to 30000 ms per accept and per exchange.
 GET / lists methods, GET /METHOD reads the query and POST /METHOD reads a JSON body.
 An HTTP Upgrade request switches the same port to one WebSocket JSON-RPC message.'
 describe run 'Run a script, build target or Wasm command.' "$project_note" \
@@ -611,7 +612,7 @@ Try dx example extension edit to copy the guest, its tests and the C host into e
 Use dx example greet demo for a first command with typed arguments and tests.
 In demo, run dx test and dx run . -l Ada.
 Use dx example catalog demo to copy the greeting service.
-In demo, run dx fetch --locked . and dx cli greet.dx greet --name Ada.
+In demo, run dx test . and dx cli greet.dx greet --name Ada offline.
 Use dx example service relay to copy a local change feed, its clients and tests.
 Use dx example dusk harbor to copy a game, both pilots and the offline browser host.
 In harbor, run dx test or follow examples/dusk/play.md to play.

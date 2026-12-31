@@ -123,6 +123,11 @@ help_contains() {
   printf '%s\n' catalog csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping | cmp - "$work/projects"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" help example > "$work/example-help"
   grep -Fq 'dx example greet demo' "$work/example-help"
+  grep -Fq 'dx example catalog demo' "$work/example-help"
+  for verb in cli jsonrpc mcp rest; do
+    PATH=$index/bin DX_COMPILER=missing "$index/dx" "$verb" --help > "$work/$verb-help"
+    help_contains "$work/$verb-help" "dx $verb [--workspace DIR]"
+  done
   grep -Fq 'dx example service relay' "$work/example-help"
   grep -Fq 'dx example dusk harbor' "$work/example-help"
   # Every listed file must be usable before the destination appears.

@@ -1,0 +1,68 @@
+(import call)
+(import catalog)
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn greet-catalog [] catalog/Catalog
+  (match (catalog/create (array/literal _
+    (new catalog/Method "greet" "Greet someone."
+      (array/literal _
+        (new catalog/Param "name" (variant _ Text) true "Who to greet.")
+        (new catalog/Param "loud" (variant _ Boolean) false "Use capitals.")))))
+    ((Ok built) built)
+    (_ (new catalog/Catalog (array/literal _)))))
+
+(fn greet [(name text/T) (params json/T)] (result/T json/T call/Error)
+  (match (json/field params "name")
+    ((Some (String who))
+      (variant _ Ok (variant json/T String (text/format "Hello, " who "!"))))
+    (_ (raise (variant _ Failed "name")))))
+
+(fn object [(name text/T)] json/T
+  (variant json/T Object (array/literal _
+    (new json/Member "name" (variant json/T String name)))))
+
+(test "a valid named call reaches the handler"
+  (match (call/invoke (greet-catalog) greet "greet" (object "Ada"))
+    ((Ok (String "Hello, Ada!")) true)
+    (_ false)))
+
+(test "missing, mistyped and unknown fields never reach the handler"
+  (and
+    (match (call/invoke (greet-catalog) greet "greet" (variant json/T Object (array/literal _)))
+      ((Err (Invalid "missing name")) true)
+      (_ false))
+    (match (call/invoke (greet-catalog) greet "greet"
+      (variant json/T Object (array/literal _
+        (new json/Member "name" (variant json/T Bool true)))))
+      ((Err (Invalid "name must be text")) true)
+      (_ false))
+    (match (call/invoke (greet-catalog) greet "greet"
+      (variant json/T Object (array/literal _
+        (new json/Member "name" (variant json/T String "Ada"))
+        (new json/Member "extra" (variant json/T Bool true)))))
+      ((Err (Invalid "unknown field extra")) true)
+      (_ false))))
+
+(test "an unknown method and positional parameters are rejected"
+  (and
+    (match (call/invoke (greet-catalog) greet "missing" (object "Ada"))
+      ((Err (Unknown "missing")) true)
+      (_ false))
+    (match (call/invoke (greet-catalog) greet "greet"
+      (variant json/T Array (array/literal _ (variant json/T String "Ada"))))
+      ((Err (Invalid "Expected named parameters")) true)
+      (_ false))))
+
+(test "null parameters become an empty object"
+  (match (catalog/create (array/literal _
+    (new catalog/Method "ping" "Ping." (array/literal _))))
+    ((Ok built)
+      (match (call/invoke built
+        (lambda [_ _] (variant _ Ok (variant json/T String "pong")))
+        "ping" (variant json/T Null))
+        ((Ok (String "pong")) true)
+        (_ false)))
+    (_ false)))

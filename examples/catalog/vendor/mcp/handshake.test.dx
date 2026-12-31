@@ -1,0 +1,67 @@
+(import handshake)
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/result)
+(import std/text)
+
+(struct Empty [] :derive [json/Encode json/Decode])
+(struct Features [(sampling Empty)] :derive [json/Encode json/Decode])
+(struct Peer [(name text/T) (version text/T)] :derive [json/Encode json/Decode])
+(struct (Request I) [(protocolVersion text/T) (capabilities json/T) (clientInfo I)] :derive [json/Encode])
+(struct Response [(protocolVersion text/T) (capabilities Features) (serverInfo Peer)] :derive [json/Decode])
+
+(fn peer [] Peer (new Peer "fixture" "1"))
+
+(fn request [(caps json/T)] json/T
+  (json/of (new (Request Peer) "2025-11-25" caps (peer))))
+
+(fn extension [] json/T
+  (variant _ Object (array/literal _
+    (new json/Member "sampling" (json/of (new Empty)))
+    (new json/Member "x-exact" (variant _ Number "18446744073709551615")))))
+
+(test "a client request accepts a specific capability record"
+  (match ((json/decode (handshake/Initialize Features)) (request (extension)))
+    ((Ok {protocolVersion "2025-11-25" clientInfo {name "fixture" version "1"}}) true)
+    (_ false)))
+
+(test "open capabilities retain an unknown number across a text round trip"
+  (let value (request (extension))
+    (match ((json/decode (handshake/Initialize handshake/Capabilities)) value)
+      ((Ok params)
+        (match (json/write params)
+          ((Ok line)
+            (match ((json/read-as (handshake/Initialize handshake/Capabilities)) line)
+              ((Ok {capabilities caps})
+                (match (map/get caps "x-exact") ((Some (Number "18446744073709551615")) true) (_ false)))
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
+(test "server results carry the negotiated revision and server identity"
+  (let value (json/of (new (handshake/InitializeResult Features) "2025-06-18"
+    (new Features (new Empty)) (new handshake/Info "server" "2")))
+    (and
+      (match ((json/decode Response) value)
+        ((Ok {protocolVersion "2025-06-18" serverInfo {name "server" version "2"}}) true)
+        (_ false))
+      (result/is-err ((json/decode (handshake/Initialize Features)) value))
+      (result/is-err ((json/decode (handshake/InitializeResult Features)) (request (extension)))))))
+
+(test "an identity requires an object with both name and version"
+  (let/* [
+    (caps (json/of (new Empty)))
+    (bad (json/of (new (Request text/T) "2025-11-25" caps "fixture")))
+    (partial (variant json/T Object (array/literal _ (new json/Member "name" (json/of "fixture")))))]
+    (and
+      (result/is-err ((json/decode (handshake/Initialize Empty)) bad))
+      (result/is-err ((json/decode handshake/Info) partial)))))
+
+(test "open capabilities reject duplicate keys and non-objects"
+  (let/* [
+    (member (new json/Member "x" (json/of (new Empty))))
+    (dup (variant json/T Object (array/literal _ member member)))]
+    (and
+      (result/is-err ((json/decode (handshake/Initialize handshake/Capabilities)) (request dup)))
+      (result/is-err ((json/decode (handshake/Initialize handshake/Capabilities)) (request (json/of false)))))))

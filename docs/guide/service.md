@@ -3,38 +3,106 @@
 [Documentation](../index.md#walkthroughs) · [JSON-RPC and HTTP](rpc.md) · [Glossary](../glossary.md)
 
 A service file exports `catalog` and `handle`.
-The catalog names each method, its summary and its named parameters.
-The handler receives a method name and a JSON object of arguments.
-The same file can then run as a CLI, JSON-RPC, MCP or HTTP service.
+The catalog describes each method and its named parameters.
+The handler receives the method name and a checked JSON object of arguments.
+You can use the same code from a shell, a JSON-RPC client, an MCP client or a local HTTP client.
 
-Copy the [greeting example](../../examples/catalog/greet.dx) with `./dx example catalog demo`, then fetch and run it.
+## Start offline
+
+Use a development build after v0.42.0.
+Copy the [greeting example](../../examples/catalog/greet.dx) into an empty directory.
+The example includes the service libraries, so no fetch is needed.
 
 ```sh
-./dx example catalog demo
+dx example catalog demo
 cd demo
-dx fetch --locked .
 dx test .
+dx cli greet.dx --help
 dx cli greet.dx greet --name Ada
+# Hello, Ada!
+dx cli greet.dx greet --name=Sam --loud
+# HELLO, Sam!
 ```
 
-From the compiler checkout, run the same file in place.
+Run the remaining examples from `demo`.
+The CLI passes every argument after the file name to the service.
+Use `dx cli greet.dx greet --help` for the fields of one method.
+
+## Send messages over standard input
+
+`dx jsonrpc` reads one [JSON-RPC](rpc.md) document per line.
+A batch occupies one line and a notification has no reply.
 
 ```sh
-./dx cli examples/catalog/greet.dx --help
-./dx cli examples/catalog/greet.dx greet --name Ada
-printf '%s\n' '{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}' | ./dx jsonrpc examples/catalog/greet.dx
-printf '%s\n' \
-  '{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"tester","version":"1"},"capabilities":{}},"id":1}' \
-  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}},"id":2}' \
-  | ./dx mcp examples/catalog/greet.dx
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"greet","params":{"name":"Ada"}}' | dx jsonrpc greet.dx
+# {"jsonrpc":"2.0","id":1,"result":"Hello, Ada!"}
 ```
 
-`dx jsonrpc --port 9000 FILE.dx` replies when one JSON-RPC document is complete on a loopback connection.
-`dx rest --port 9000 FILE.dx` maps `GET /` to the method list, `GET /METHOD` to query fields and `POST /METHOD` to a JSON body.
-A valid WebSocket upgrade on that port accepts one JSON-RPC text message.
-The launcher grants `--allow-listen` for the chosen port.
+For an MCP client, set the command to `dx` and the arguments to `mcp` followed by the absolute path of `greet.dx`.
+The client and server exchange one message per line.
+Keep the process running between [initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) and tool calls.
 
-The [service package](https://github.com/dialect-x/pkg/tree/main/incubator/protocol/service) owns the catalog and the transport adapters.
-The file owns the methods.
-The launcher owns sockets, grants and timeouts.
+```sh
+dx mcp greet.dx <<'JSON'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"demo","version":"1"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}}}
+JSON
+```
+
+The first reply advertises tools.
+The next two describe `greet` and return the greeting as text.
+A tool request before the handshake completes returns error `-32002` without calling the handler.
+
+## Listen on loopback
+
+Set up the [native build tools](scripts.md#native-build-tools) for the listener commands.
+In one terminal, accept three connections.
+
+```sh
+dx rest --port 9000 --count 3 --timeout 30000 greet.dx
+```
+
+After the listener prints its address, send these requests in another terminal.
+
+```sh
+curl -sS http://127.0.0.1:9000/
+curl -sS 'http://127.0.0.1:9000/greet?name=Ada&loud'
+curl -sS -H 'Content-Type: application/json' -d '{"name":"Sam"}' http://127.0.0.1:9000/greet
+```
+
+`GET /` lists methods and their summaries.
+`GET /METHOD` reads query parameters and `POST /METHOD` reads a JSON object.
+Address the listener as `127.0.0.1` or `localhost`.
+If a browser supplies an `Origin`, it must use HTTP on the same host and port.
+These checks also apply to WebSocket upgrades.
+
+A WebSocket client can connect to `ws://127.0.0.1:9000/` on a new listener, wait for the upgrade and send one JSON-RPC text message.
+The server handles fragmented text and pings, sends any reply and closes the connection.
+
+For raw TCP, run `dx jsonrpc --port 9000 greet.dx`.
+Send one UTF-8 JSON-RPC object or batch on each connection.
+The server replies as soon as the object or batch is complete.
+Read through EOF for the full reply.
+
+Both listeners grant only the selected port on `127.0.0.1`.
+The defaults are one connection and 10,000 ms per accept and per exchange.
+Set `--count` from 1 to 1,024 and `--timeout` from 1 to 30,000 ms before the file name.
+A timed-out or disconnected peer consumes its connection slot.
+See the [transport limits](../spec/network.md) for message sizes and timeouts.
+
+## Write a service
+
+Start with the copied [manifest](../../examples/catalog/lib.dx).
+Use the [service package](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service) under the local dependency name `protocol`.
+The service module and its tests share that dependency.
+Use `--workspace DIR` immediately after the command name when a project depends on a sibling library.
+For a Git dependency, [fetch the pinned sources](library.md) before running the service.
+
+- Export `catalog` with no arguments and a result of type `catalog/Catalog` from `protocol/catalog`.
+- Export `handle` with a `text/T` method name, `json/T` parameters and a result of type `(result/T json/T call/Error)` from `protocol/call`.
+
+The launcher compiles a temporary entry point without writing a module into the project.
+For a standalone file with no adjacent `lib.dx`, it supplies the bundled protocol libraries in a temporary directory.
+Keep sibling imports in a project with a manifest.

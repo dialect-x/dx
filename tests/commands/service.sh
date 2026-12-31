@@ -1,130 +1,119 @@
 #!/usr/bin/env bash
-set -euo pipefail
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
-server=
-trap 'if [[ -n $server ]]; then kill "$server" 2>/dev/null || :; wait "$server" 2>/dev/null || :; fi; rm -rf -- "$work"' EXIT
-file=$repo/examples/catalog/greet.dx
+# Exercise the service commands without a network fetch or a writable project.
+set -euCo pipefail
+repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory service-test)
+trap 'rm -rf -- "$work"' EXIT
+export DX_CACHE_DIR="$work/cache"
+dx=$repo/dx
+cd "$work"
+mkdir bin
+cat >bin/git <<'BLOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$0" >> "${0%/*}/used"
+exit 77
+BLOCK
+chmod +x bin/git
+ln -s git bin/node
+export PATH="$work/bin:$PATH"
+"$dx" example catalog 'sample project'
+file='sample project/greet.dx'
+cp "$file" 'one file.dx'
+printf '%s\n' '(fn unrelated [] unit/T ())' >'sample project/dx-service.dx'
+ln -s missing 'sample project/unrelated'
+"$dx" cli "$file" --help | grep -Fx 'greet  Greet someone.'
+"$dx" cli "$file" greet --help | grep -F -- '--name TEXT'
+"$dx" cli --workspace . "$file" greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+"$dx" cli "$file" greet --name '' --loud=false | cmp - <(printf 'Hello, !\n')
+"$dx" cli "$file" greet --name --port | cmp - <(printf 'Hello, --port!\n')
+"$dx" cli "$file" greet --name=other.dx --loud | cmp - <(printf 'HELLO, other.dx!\n')
+"$dx" cli 'one file.dx' greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+test ! -e 'sample project/dx-service-1.dx'
+cmp "$file" 'one file.dx'
+test ! -e 'sample project/_build'
+test ! -e 'sample project/dx.lock'
 
-"$repo/dx" cli "$file" --help > "$work/help"
-grep -Fq 'greet  Greet someone.' "$work/help"
-"$repo/dx" cli "$file" greet --name Ada > "$work/cli"
-grep -Fxq 'Hello, Ada!' "$work/cli"
-
-printf '%s\n' '{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}' | "$repo/dx" jsonrpc "$file" > "$work/rpc"
-grep -Fq '"result":"Hello, Ada!"' "$work/rpc"
-
-printf '%s\n' \
-  '{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"tester","version":"1"},"capabilities":{}},"id":1}' \
-  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}},"id":2}' \
-  | "$repo/dx" mcp "$file" > "$work/mcp"
-grep -Fq '"text":"Hello, Ada!"' "$work/mcp"
-
-port=
-for candidate in $(seq 19080 19180); do
-  if ! (echo >/dev/tcp/127.0.0.1/"$candidate") 2>/dev/null; then
-    port=$candidate
-    break
-  fi
-done
-[[ -n $port ]]
-
-"$repo/dx" rest --port "$port" --count 3 --timeout 10000 "$file" > "$work/rest.out" 2> "$work/rest.err" &
-server=$!
-ready=0
-for _ in $(seq 80); do
-  if grep -Fq "listening on 127.0.0.1:$port" "$work/rest.out"; then
-    ready=1
-    break
-  fi
-  if ! kill -0 "$server" 2>/dev/null; then
-    cat "$work/rest.err" >&2
+reject() {
+  local status=0 message=$1
+  shift
+  "$dx" "$@" </dev/null >|out 2>|err || status=$?
+  if [[ $status != 2 || -s out ]] || ! grep -Fq -- "$message" err; then
+    cat out err >&2
     exit 1
   fi
-  sleep 0.15
-done
-[[ $ready == 1 ]]
+}
+reject 'Only cli' mcp "$file" --port 9000
+reject 'only once' rest --port 9000 --port 9001 "$file"
+reject 'Expected --port' rest "$file"
+reject 'Expected --port' jsonrpc --timeout 100 "$file"
+reject '1 through 65535' jsonrpc --port 65536 "$file"
+reject '1 through 1024' rest --port 9000 --count 0 "$file"
+reject '1 through 30000' rest --port 9000 --timeout 30001 "$file"
+reject 'Unknown option' jsonrpc --invalid "$file"
+reject 'regular file' cli missing.dx
+status=0
+"$dx" cli "$file" greet --name Ada --name Jo >|out 2>|err || status=$?
+[[ $status == 1 && ! -s out ]]
+grep -Fx 'duplicate field name' err
 
-python3 - "$port" <<'PY'
-import socket, os, base64, sys
-port = int(sys.argv[1])
-
-def exchange(payload):
-    sock = socket.create_connection(("127.0.0.1", port), 5)
-    sock.sendall(payload)
-    data = sock.recv(4096)
-    sock.close()
-    return data
-
-get = exchange(b"GET /greet?name=Ada HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-assert b'"Hello, Ada!"' in get, get
-body = b'{"name":"Ada"}'
-post = exchange(
-    b"POST /greet HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: "
-    + str(len(body)).encode() + b"\r\n\r\n" + body)
-assert b'"Hello, Ada!"' in post, post
-key = base64.b64encode(os.urandom(16)).decode()
-message = b'{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}'
-mask = os.urandom(4)
-masked = bytes(b ^ mask[i % 4] for i, b in enumerate(message))
-frame = bytes([0x81, 0x80 | len(message)]) + mask + masked
-upgrade = (
-    f"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-    f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-).encode() + frame
-reply = exchange(upgrade)
-assert b"101 Switching Protocols" in reply, reply
-assert b'"result":"Hello, Ada!"' in reply, reply
-PY
-wait "$server"
-server=
-
-rpc_port=
-for candidate in $(seq 19181 19280); do
-  if ! (echo >/dev/tcp/127.0.0.1/"$candidate") 2>/dev/null; then
-    rpc_port=$candidate
-    break
-  fi
-done
-[[ -n $rpc_port ]]
-
-"$repo/dx" jsonrpc --port "$rpc_port" --count 1 --timeout 10000 "$file" > "$work/jsonrpc.out" 2> "$work/jsonrpc.err" &
-server=$!
-ready=0
-for _ in $(seq 80); do
-  if grep -Fq "listening on 127.0.0.1:$rpc_port" "$work/jsonrpc.out"; then
-    ready=1
-    break
-  fi
-  if ! kill -0 "$server" 2>/dev/null; then
-    cat "$work/jsonrpc.err" >&2
+# Errors in generated calls belong to the service while actual source errors retain their spans.
+reject_service() {
+  local status=0 message=$1
+  shift
+  "$dx" "$@" </dev/null >|out 2>|err || status=$?
+  if [[ $status != 1 || -s out ]] || ! grep -Fq -- "$message" err || grep -Eq 'dx-service[.-]|snippet\.dx' err; then
+    cat out err >&2
     exit 1
   fi
-  sleep 0.15
-done
-[[ $ready == 1 ]]
+}
+sed 's|^(export/fn handle |(fn handle |' "$file" >'sample project/private.dx'
+reject_service 'sample project/private.dx: dx rest: export handle' rest --port 9000 'sample project/private.dx'
+sed 's|^(export/fn handle |(fn original |' "$file" >'invalid handler.dx'
+printf '\n(export/fn handle [] i32/T 7)\n' >>'invalid handler.dx'
+reject_service 'invalid handler.dx: dx mcp: handle must match call/Handler' mcp 'invalid handler.dx'
+printf '(export/fn catalog [] i32/T ())\n' >'bad body.dx'
+reject_service 'bad body.dx:1:29: function result expects i32/T' cli 'bad body.dx'
+printf '(export/fn catalog [] i32/T 42)\n' >'bad result.dx'
+reject_service 'bad result.dx: dx cli: catalog must return catalog/Catalog, got i32/T' cli 'bad result.dx'
 
-python3 - "$rpc_port" <<'PY'
-import socket, sys
-port = int(sys.argv[1])
-message = b'{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}'
-sock = socket.create_connection(("127.0.0.1", port), 5)
-sock.sendall(message)
-sock.settimeout(5)
-data = sock.recv(4096)
-sock.close()
-assert b'"result":"Hello, Ada!"' in data, data
-PY
-wait "$server"
-server=
+# A silent notification between two requests must leave the reply order intact.
+"$dx" jsonrpc "$file" >rpc <<'JSON'
+{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}
+{"jsonrpc":"2.0","method":"greet","params":{"name":"Silent"}}
+{"jsonrpc":"2.0","method":"greet","params":{"name":"Bo","loud":true},"id":"two"}
+JSON
+cmp rpc - <<'JSON'
+{"jsonrpc":"2.0","id":1,"result":"Hello, Ada!"}
+{"jsonrpc":"2.0","id":"two","result":"HELLO, Bo!"}
+JSON
 
-"$repo/dx" example catalog "$work/catalog"
-(
-  cd "$work/catalog"
-  "$repo/dx" fetch --locked .
-  "$repo/dx" cli greet.dx greet --name Ada > "$work/copied-cli"
-  printf '%s\n' '{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}' | "$repo/dx" jsonrpc greet.dx > "$work/copied-rpc"
-)
-grep -Fxq 'Hello, Ada!' "$work/copied-cli"
-grep -Fq '"result":"Hello, Ada!"' "$work/copied-rpc"
+"$dx" mcp "$file" >early <<'JSON'
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":"too soon","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}}}
+JSON
+cmp early - <<'JSON'
+{"jsonrpc":"2.0","id":"too soon","error":{"code":-32002,"message":"Server not initialized"}}
+JSON
+"$dx" mcp "$file" >mcp <<'JSON'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"fixture","version":"1"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"other"}}
+JSON
+test "$(wc -l <mcp)" -eq 4
+sed -n '1p' mcp | grep -F '"protocolVersion":"2025-11-25"'
+sed -n '2p' mcp | grep -F '"required":["name"]'
+sed -n '3p' mcp | grep -Fx '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Hello, Ada!"}],"isError":false}}'
+sed -n '4p' mcp | grep -F '"code":-32602'
+test ! -e bin/used
+
+if [[ ${1-} == --native ]]; then
+  "$dx" run --allow-listen 127.0.0.1:9000 "$repo/tests/fixtures/tcp-interim.dx"
+  python3 -IS "$repo/tests/fixtures/service-client.py" "$dx" "$file"
+fi
+test ! -e bin/used
+test ! -e 'sample project/_build'
+test ! -e 'sample project/dx.lock'
+echo 'Service commands used the offline catalog and left the project unchanged'

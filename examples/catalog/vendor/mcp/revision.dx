@@ -1,0 +1,177 @@
+; @module
+; Builds and checks MCP per-request metadata, discovery and complete results.
+
+(import handshake)
+(import std/array)
+(import std/decimal)
+(import std/f64)
+(import std/json)
+(import std/jsonrpc :as rpc)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Returns the handshake revision identifier 2025-11-25.
+(export/fn legacy [] text/T "2025-11-25")
+
+; Returns the per-request revision identifier 2026-07-28.
+(export/fn modern [] text/T "2026-07-28")
+
+; An older peer can omit the result type, but cannot supply an unknown one.
+(fn complete-kind [(value json/T) (explicit bool/T)] bool/T
+  (match (json/field value "resultType")
+    ((Some (String "complete")) true)
+    ((None) (! explicit))
+    (_ false)))
+
+(fn object [(value json/T)] bool/T
+  (match value
+    ((Object fields)
+      (let seen ((set/create text/T))
+        (array/all fields (lambda [field] (set/insert seen (get field key))))))
+    (_ false)))
+
+(fn key-version [] text/T "io.modelcontextprotocol/protocolVersion")
+
+(fn key-capabilities [] text/T "io.modelcontextprotocol/clientCapabilities")
+
+(fn key-info [] text/T "io.modelcontextprotocol/clientInfo")
+
+(fn reserved [(value json/T)] bool/T
+  (array/any (array/literal _ "resultType" "ttlMs" "cacheScope")
+    (lambda [name] (option/is-some (json/field value name)))))
+
+(fn without-meta [(items (array/T json/Member))] (array/T json/Member)
+  (array/filter items (lambda [item] (! (text/= (get item key) "_meta")))))
+
+; Merge protocol fields with extension metadata only at the _meta boundary.
+; Nested application values retain their representation and order.
+(fn extend [(payload json/T) (extra json/T) (code i32/T)] (result/T json/T rpc/Error)
+  (let/* [
+    (error (new rpc/Error {code code message "expected distinct MCP metadata fields"}))
+    (prior (match (json/field payload "_meta")
+      ((None) (array/literal json/Member))
+      ((Some (Object items)) items)
+      (_ (raise error))))
+    (fields (match extra ((Object items) items) (_ (raise error))))
+    (combined (try/option (array/concat (array/literal _ prior fields)) :error error))
+    (updated (variant json/T Object combined))]
+    (if (object updated) (variant _ Ok updated) (raise error))))
+
+(struct Discovery [(supportedVersions (array/T text/T)) (capabilities json/T)] :derive [json/Encode json/Decode])
+(struct Cache [(ttlMs json/T) (cacheScope text/T)] :derive [json/Decode])
+
+; Builds the _meta member from the client's identity and capability object.
+(export/fn metadata [(name text/T) (version text/T) (capabilities json/T)] (result/T json/Member rpc/Error)
+  (if (object capabilities)
+    (variant _ Ok (new json/Member "_meta" (variant _ Object (array/literal _
+      (new json/Member (key-version) (json/of (modern)))
+      (new json/Member (key-info) (json/of (new handshake/Info name version)))
+      (new json/Member (key-capabilities) capabilities)))))
+    (raise (new rpc/Error {code -32602 message "expected MCP client capabilities object"}))))
+
+; Adds one validated _meta member to object parameters and rejects conflicting keys.
+(export/fn attach [(meta json/Member) (params json/T)] (result/T json/T rpc/Error)
+  (match params
+    ((Object fields) :when (object params)
+      (let/* [
+        (_ (if (text/= (get meta key) "_meta") () (raise (new rpc/Error {code -32602 message "expected MCP _meta member"}))))
+        (combined (try/result (extend params (get meta value) -32602)))
+        (entry (new json/Member "_meta" combined))
+        (joined (try/option (array/concat (array/literal _ (array/literal _ entry) (without-meta fields))) :error
+          (new rpc/Error {code -32603 message "MCP parameters too large"})))
+        (request (variant json/T Object joined))
+        (_ (try/result (validate request)))]
+        (variant _ Ok request)))
+    (_ (raise (new rpc/Error {code -32602 message "expected MCP parameters object"})))))
+
+; Checks completion and, for cacheable methods, a known scope and a finite nonnegative TTL in whole milliseconds.
+; Passes an omitted result type unless explicit is true.
+(export/fn complete [(value json/T) (cacheable bool/T) (explicit bool/T :default false)] bool/T
+  (and (object value) (complete-kind value explicit)
+    (or (! cacheable)
+      (match ((json/decode Cache) value)
+        ((Ok {ttlMs (:as (Number raw) ttl) cacheScope (:or "public" "private")})
+          (and (decimal/is-integer raw)
+            (match (json/decode-f64 ttl)
+              ((Ok ms) (and (f64/is-finite ms) (f64/>= ms (f64/from-i32 0))))
+              (_ false))))
+        (_ false)))))
+
+; Reads an object of capabilities when discovery includes the per-request revision.
+(export/fn capabilities [(value json/T)] (option/T json/T)
+  (match ((json/decode Discovery) value)
+    ((Ok {supportedVersions versions capabilities (:as (Object _) caps)})
+      :when (and (object value) (object caps) (array/any versions (lambda [v] (text/= v (modern))))) (variant _ Some caps))
+    (_ (variant _ None))))
+
+(struct Unsupported [(supported (array/T text/T)) (requested text/T)] :derive [json/Encode])
+
+(struct ResultFields [(resultType text/T) (_meta json/T)
+  (ttlMs (option/T i32/T) :json/optional) (cacheScope (option/T text/T) :json/optional)] :derive [json/Encode])
+
+(fn versions [] (array/T text/T) (array/literal _ (modern)))
+
+(fn meta [(params json/T)] json/T (option/value-or (json/field params "_meta") (variant _ Null)))
+
+; Recognizes discovery and the presence of per-request protocol fields before validation.
+(export/fn indicated [(method text/T) (params json/T)] bool/T
+  (or (text/= method "server/discover")
+    (match params
+      ((Object fields) (array/any fields (lambda [item]
+        (and (text/= (get item key) "_meta")
+          (let value (get item value)
+            (or (option/is-some (json/field value (key-version)))
+              (option/is-some (json/field value (key-capabilities)))
+              (option/is-some (json/field value (key-info)))))))))
+      (_ false))))
+
+(fn unsupported [(requested text/T)] rpc/Error
+  (new rpc/Error {code -32022 message "Unsupported protocol version"
+    data (json/of (new Unsupported (versions) requested))}))
+
+; Checks the per-request version and client capabilities, returning a JSON-RPC error on failure.
+(export/fn validate [(params json/T)] (result/T unit/T rpc/Error)
+  (let/* [
+    (value (meta params))
+    (_ (if (match value ((Object _) (! (object value))) (_ false))
+      (raise (new rpc/Error {code -32602 message "duplicate MCP metadata field"})) ()))
+    (_ (match params
+      ((Object _) :when (! (object params)) (raise (new rpc/Error {code -32602 message "duplicate MCP parameter"})))
+      (_ ())))]
+    (match (json/field value (key-version))
+      ((Some (String version)) :when (text/= version (modern))
+        (match (json/field value (key-capabilities))
+          ((Some caps) :when (object caps) (variant _ Ok ()))
+          (_ (raise (new rpc/Error {code -32602 message "expected MCP client capabilities"})))))
+      ((Some (String version)) (raise (unsupported version)))
+      (_ (raise (new rpc/Error {code -32602 message "expected MCP protocol version string"}))))))
+
+; Builds the discovery payload for a server that accepts the per-request revision.
+(export/fn discovery [(capabilities json/T)] (result/T json/T rpc/Error)
+  (if (object capabilities) (variant _ Ok (json/of (new Discovery (versions) capabilities)))
+    (raise (new rpc/Error {code -32603 message "expected MCP server capabilities object"}))))
+
+(fn result-fields [(value json/T) (name text/T) (version text/T) (cached bool/T)] (result/T json/T rpc/Error)
+  (let/* [
+    (info (new json/Member "io.modelcontextprotocol/serverInfo" (json/of (new handshake/Info name version))))
+    (metadata (try/result (extend value (variant _ Object (array/literal _ info)) -32603)))]
+    (variant _ Ok (json/of (new ResultFields "complete" metadata
+      (if cached (variant _ Some 0) (variant _ None))
+      (if cached (variant _ Some "private") (variant _ None)))))))
+
+; Marks an object result complete and adds the supplied server identity.
+; Adds a private zero TTL for cacheable operations.
+(export/fn decorate [(value json/T) (name text/T) (version text/T) (cacheable bool/T)] (result/T json/T rpc/Error)
+  (match value
+    ((Object fields)
+      (if (or (! (object value)) (reserved value))
+        (raise (new rpc/Error {code -32603 message "duplicate or reserved MCP result field"}))
+        (match (try/result (result-fields value name version cacheable))
+          ((Object extra)
+            (let joined (try/option (array/concat (array/literal _ (without-meta fields) extra)) :error
+              (new rpc/Error {code -32603 message "MCP result too large"}))
+              (variant _ Ok (variant _ Object joined))))
+          (_ (raise (new rpc/Error {code -32603 message "invalid MCP result metadata"}))))))
+    (_ (raise (new rpc/Error {code -32603 message "invalid MCP result"})))))

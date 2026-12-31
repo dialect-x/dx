@@ -1,0 +1,74 @@
+; @module
+; Describes named service methods and their JSON parameters.
+;
+; A catalog is the contract shared by CLI, JSON-RPC, MCP and HTTP adapters.
+; The caller owns transport, permissions and the handler that runs each method.
+
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Selects the JSON type accepted by one named parameter.
+(export/enum Kind (Text) (Integer) (Boolean) (Json))
+
+; Describes one named parameter of a service method.
+(export/struct Param
+  [(name text/T) (kind Kind) (required bool/T) (summary text/T)])
+
+; Describes one callable method and its named parameters.
+(export/struct Method
+  [(name text/T) (summary text/T) (params (array/T Param))])
+
+; Holds a validated list of methods in declaration order.
+(export/struct Catalog [(methods (array/T Method))])
+
+; Diagnoses a catalog that cannot be published.
+(export/enum BuildError
+  (EmptyMethod)
+  (EmptyParam text/T)
+  (DuplicateMethod text/T)
+  (DuplicateParam text/T text/T))
+
+(fn empty-name [(name text/T)] bool/T
+  (= (text/code-unit-length name) 0))
+
+(fn same-method [(left Method) (right text/T)] bool/T
+  (text/= (get left name) right))
+
+(fn same-param [(left Param) (right text/T)] bool/T
+  (text/= (get left name) right))
+
+(fn check-params [(method text/T) (params (array/T Param))] (result/T unit/T BuildError)
+  (let seen ((set/create text/T))
+    (array/try-for-each params
+      (lambda [param]
+        (let name (get param name)
+          (if (empty-name name) (raise (variant _ EmptyParam method))
+            (if (set/insert seen name) (variant _ Ok ())
+              (raise (variant _ DuplicateParam method name)))))))))
+
+(fn check-methods [(methods (array/T Method))] (result/T unit/T BuildError)
+  (let seen ((set/create text/T))
+    (array/try-for-each methods
+      (lambda [method]
+        (let name (get method name)
+          (if (empty-name name) (raise (variant _ EmptyMethod))
+            (if (set/insert seen name) (check-params name (get method params))
+              (raise (variant _ DuplicateMethod name)))))))))
+
+; Builds a catalog after rejecting empty or duplicate names.
+; @returns The catalog or the first structural problem in declaration order.
+(export/fn create [(methods (array/T Method))] (result/T Catalog BuildError)
+  (do
+    (try/result (check-methods methods))
+    (variant _ Ok (new Catalog methods))))
+
+; Finds a method by its exact name.
+(export/fn find [(catalog Catalog) (name text/T)] (option/T Method)
+  (array/find (get catalog methods) (lambda [method] (same-method method name))))
+
+; Finds a parameter of one method by its exact name.
+(export/fn find-param [(method Method) (name text/T)] (option/T Param)
+  (array/find (get method params) (lambda [param] (same-param param name))))

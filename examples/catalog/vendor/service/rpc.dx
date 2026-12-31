@@ -1,0 +1,36 @@
+; @module
+; Dispatches JSON-RPC 2.0 messages through a service catalog.
+
+(import call)
+(import catalog)
+(import std/array)
+(import std/json)
+(import std/jsonrpc)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn protocol-error [(error call/Error)] jsonrpc/Error
+  (match error
+    ((Unknown name) (new jsonrpc/Error {code -32601 message (text/format "Method not found: " name)}))
+    ((Invalid message) (new jsonrpc/Error {code -32602 message message}))
+    ((Failed message) (new jsonrpc/Error {code -32000 message message}))))
+
+(fn named [(params (option/T jsonrpc/Params))] (result/T json/T call/Error)
+  (match params
+    ((None) (variant _ Ok (variant json/T Object (array/literal _))))
+    ((Some (Named fields)) (variant _ Ok (variant json/T Object fields)))
+    ((Some (Positional _)) (raise (variant _ Invalid "Expected named parameters")))))
+
+(fn dispatch [(service catalog/Catalog) (handler call/Handler) (request jsonrpc/Request)]
+  (result/T json/T jsonrpc/Error)
+  (let params (try/result (named (get request params)) :map-error protocol-error)
+    (result/map-error (call/invoke service handler (get request method) params) protocol-error)))
+
+; Handles one JSON-RPC document or batch with the catalog and handler.
+; Named parameters become the service argument object.
+; Notifications omit a reply.
+; @returns Encoded JSON or no reply for a notification.
+(export/fn handle [(service catalog/Catalog) (handler call/Handler) (message text/T)]
+  (result/T (option/T text/T) json/WriteError)
+  (jsonrpc/handle message (lambda [request] (dispatch service handler request))))

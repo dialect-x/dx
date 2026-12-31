@@ -1,0 +1,63 @@
+; @module
+; Opens a WebSocket connection and handles JSON-RPC text messages without I/O.
+
+(import call)
+(import catalog)
+(import rpc)
+(import sha1)
+(import std/array)
+(import std/ascii)
+(import std/base64)
+(import std/byte-array)
+(import std/http)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Describes an invalid WebSocket opening request.
+(export/enum UpgradeError (Method) (Connection) (Version) (Key) (Body))
+
+(fn token [(request http/Request) (field text/T) (expected text/T)] bool/T
+  (array/any (http/header-values request field)
+    (lambda [value]
+      (array/any (text/split value ",")
+        (lambda [part] (text/= (ascii/lowercase (text/trim part)) expected))))))
+
+(fn accept [(key text/T)] (result/T text/T UpgradeError)
+  (let nonce (try/result (base64/decode key) :map-error (lambda [_] (variant UpgradeError Key)))
+    (if (!= (byte-array/length nonce) 16) (raise (variant _ Key))
+      (let bytes (try/result (utf8/encode (text/format key "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+        :map-error (lambda [_] (variant UpgradeError Key)))
+        (variant _ Ok (base64/encode (sha1/digest bytes)))))))
+
+; Builds the RFC 6455 opening response for a parsed HTTP/1.1 request.
+; Write these bytes before waiting for the first frame.
+; The caller decides which routes and origins to accept.
+; @returns No response for ordinary HTTP or an error for an invalid WebSocket upgrade.
+(export/fn upgrade [(request http/Request)] (result/T (option/T byte-array/T) UpgradeError)
+  (if (! (token request "Upgrade" "websocket")) (variant _ Ok (variant _ None))
+    (do
+      (if (! (text/= (get request method) "GET")) (raise (variant _ Method)) ())
+      (if (! (token request "Connection" "upgrade")) (raise (variant _ Connection)) ())
+      (if (!= (byte-array/length (get request body)) 0) (raise (variant _ Body)) ())
+      (match (http/header-values request "Sec-WebSocket-Version")
+        ((:array "13") ())
+        (_ (raise (variant _ Version))))
+      (match (http/header-values request "Sec-WebSocket-Key")
+        ((:array key)
+          (let accepted (try/result (accept key))
+            (let bytes (try/result (utf8/encode (text/format
+              "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
+              accepted "\r\n\r\n")) :map-error (lambda [_] (variant UpgradeError Key)))
+              (variant _ Ok (variant _ Some bytes)))))
+        (_ (raise (variant _ Key)))))))
+
+; Dispatches one WebSocket text payload through the catalog.
+; Notifications omit a reply.
+; Binary frames stay with the caller.
+; @returns Encoded JSON or no reply for a notification.
+(export/fn handle [(service catalog/Catalog) (handler call/Handler) (message text/T)]
+  (result/T (option/T text/T) json/WriteError)
+  (rpc/handle service handler message))

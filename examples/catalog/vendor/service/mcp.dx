@@ -1,0 +1,138 @@
+; @module
+; Dispatches MCP JSON-RPC messages through a service catalog.
+
+(import call)
+(import catalog)
+(import peer/handshake)
+(import peer/revision)
+(import peer/tool :as exchange)
+(import std/array)
+(import std/json)
+(import std/jsonrpc)
+(import std/option)
+(import std/result)
+(import std/text)
+(import tool)
+
+(fn empty-object [] json/T
+  (variant json/T Object (array/literal _)))
+
+(fn named [(params (option/T jsonrpc/Params))] (result/T json/T jsonrpc/Error)
+  (match params
+    ((None) (variant _ Ok (empty-object)))
+    ((Some (Named fields)) (variant _ Ok (variant json/T Object fields)))
+    ((Some (Positional _))
+      (raise (new jsonrpc/Error {code -32602 message "Expected named parameters"})))))
+
+(fn invalid [(message text/T)] jsonrpc/Error
+  (new jsonrpc/Error {code -32602 :message}))
+
+(fn initialize-result [(params json/T) (name text/T) (version text/T)] (result/T json/T jsonrpc/Error)
+  (match ((json/decode (handshake/Initialize handshake/Capabilities)) params)
+    ((Err _) (raise (invalid "Invalid initialize parameters")))
+    ((Ok _)
+      (let caps (variant json/T Object (array/literal _ (new json/Member "tools" (empty-object))))
+        (variant _ Ok (json/of (new (handshake/InitializeResult json/T)
+          (revision/legacy) caps (new handshake/Info name version))))))))
+
+(fn call-result [(service catalog/Catalog) (handler call/Handler) (params json/T)]
+  (result/T json/T jsonrpc/Error)
+  (let request (try/result ((json/decode exchange/Call) params) :map-error (lambda [_] (invalid "Invalid tool call")))
+    (do
+      (match (get request arguments)
+        ((None) ())
+        ((Some (Object _)) ())
+        (_ (raise (invalid "Expected an arguments object"))))
+      (let outcome (tool/invoke service handler request)
+        (match outcome
+          ((Err (Unknown name)) (raise (invalid (text/format "Unknown tool: " name))))
+          (_
+            (result/map-error (tool/result outcome)
+              (lambda [_] (new jsonrpc/Error {code -32603 message "Cannot encode tool result"})))))))))
+
+(fn dispatch [(service catalog/Catalog) (handler call/Handler)
+  (name text/T) (version text/T) (request jsonrpc/Request) (state (option/T Session))]
+  (result/T json/T jsonrpc/Error)
+  (do
+    (match state
+      ((Some current) (try/result (permitted current (get request method))))
+      (_ ()))
+    (let params (try/result (named (get request params)))
+      (match (get request method)
+        ("initialize" (initialize-result params name version))
+        ("ping" (variant _ Ok (empty-object)))
+        ("tools/list" (variant _ Ok (json/of (tool/list service))))
+        ("tools/call" (call-result service handler params))
+        (_ (raise (new jsonrpc/Error {code -32601
+          message (text/format "Method not found: " (get request method))})))))))
+
+(fn respond [(id jsonrpc/Id) (outcome (result/T json/T jsonrpc/Error))]
+  (result/T (option/T text/T) json/WriteError)
+  (variant _ Ok (variant _ Some (try/result (jsonrpc/write-response (new jsonrpc/Response id outcome))))))
+
+(fn rejected [(code i32/T) (message text/T)] (result/T (option/T text/T) json/WriteError)
+  (respond (variant _ Null) (variant _ Err (new jsonrpc/Error {:code :message}))))
+
+(enum Phase (Opening) (Waiting) (Serving))
+
+; Tracks initialization for one MCP connection.
+(export/struct/opaque Session [(mut phase Phase)])
+
+; Starts a new session awaiting an initialize request.
+(export/fn session [] Session (new Session (variant _ Opening)))
+
+(fn notice [(state Session) (request jsonrpc/Request)] unit/T
+  (match (get state phase)
+    ((Waiting) :when (text/= (get request method) "notifications/initialized")
+      (match (get request params)
+        ((Some (Positional _)) ())
+        (_ (set state phase (variant _ Serving)))))
+    (_ ())))
+
+(fn permitted [(state Session) (method text/T)] (result/T unit/T jsonrpc/Error)
+  (match method
+    ("ping" (variant _ Ok ()))
+    ("initialize" (match (get state phase)
+      ((Opening) (variant _ Ok ()))
+      (_ (raise (new jsonrpc/Error {code -32600 message "Already initialized"})))))
+    (_ (match (get state phase)
+      ((Serving) (variant _ Ok ()))
+      (_ (raise (new jsonrpc/Error {code -32002 message "Server not initialized"})))))))
+
+(fn answer [(service catalog/Catalog) (handler call/Handler) (name text/T) (version text/T)
+  (state (option/T Session)) (request jsonrpc/Request) (id jsonrpc/Id)]
+  (result/T (option/T text/T) json/WriteError)
+  (let/* [
+    (method (get request method))
+    (outcome (dispatch service handler name version request state))
+    (wire (try/result (respond id outcome)))]
+    (do
+      (match state
+        ((Some current) :when (text/= method "initialize")
+          (match outcome
+            ((Ok _) (set current phase (variant _ Waiting)))
+            (_ ())))
+        (_ ()))
+      (variant _ Ok wire))))
+
+; Handles one MCP JSON-RPC message for the 2025-11-25 revision.
+; Pass the same session for all messages on a connection to require initialization before tool use.
+; Omit it when the caller manages the handshake.
+; Notifications have no reply and never invoke tools.
+; @returns Encoded JSON or no reply for a notification.
+(export/fn handle [(service catalog/Catalog) (handler call/Handler)
+  (name text/T) (version text/T) (message text/T) (session (option/T Session) :optional)]
+  (result/T (option/T text/T) json/WriteError)
+  (match (json/read message)
+    ((Err _) (rejected -32700 "Parse error"))
+    ((Ok value)
+      (match (jsonrpc/read-request value)
+        ((Err _) (rejected -32600 "Invalid Request"))
+        ((Ok request)
+          (match (get request id)
+            ((None)
+              (do
+                (match session ((Some current) (notice current request)) ((None) ()))
+                (variant _ Ok (variant _ None))))
+            ((Some (Null)) (rejected -32600 "Invalid Request"))
+            ((Some id) (answer service handler name version session request id))))))))

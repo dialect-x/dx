@@ -75,12 +75,12 @@ while IFS= read -r name; do
   cmp "example $name.wasm" "source $name.wasm"
 done < examples
 "$repo/dx" example catalog 'catalog project'
-for file in dx.lock greet.dx greet.test.dx lib.dx; do
+for file in greet.dx greet.test.dx lib.dx vendor/service/catalog.dx vendor/mcp/tool.dx; do
   cmp "$repo/examples/catalog/$file" "catalog project/$file"
 done
 (
   cd 'catalog project'
-  "$repo/dx" fetch --locked .
+  test ! -e _build && test ! -e dx.lock
   "$repo/dx" test .
   "$repo/dx" cli greet.dx greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
 )

@@ -6,6 +6,7 @@
 (import protocol/http :as route)
 (import protocol/ws)
 (import std/array)
+(import std/ascii)
 (import std/byte-array)
 (import std/cli)
 (import std/http)
@@ -17,116 +18,187 @@
 (import std/utf8)
 (import std/websocket)
 
-(fn http-reply [(reply route/Reply)] (result/T byte-array/T text/T)
+(fn empty [] byte-array/T (byte-array/create 0))
+
+(fn join [(a byte-array/T) (b byte-array/T)] (result/T byte-array/T text/T)
+  (match (byte-array/concat (array/literal _ a b))
+    ((Some bytes) (variant _ Ok bytes))
+    ((None) (raise "reply is too large"))))
+
+(fn http-reply [(method text/T) (reply route/Reply)] (result/T byte-array/T text/T)
   (let body (try/result (utf8/encode (get reply body)) :map-error (lambda [_] "invalid reply text"))
     (result/map-error
-      (http/write-response "GET" (get reply status) body
+      (http/write-response method (get reply status) body
         :headers (array/literal _ (new http/Header "Content-Type" (get reply content-type))))
       (lambda [_] "cannot encode HTTP reply"))))
 
-(fn text-frame [(body text/T)] (result/T byte-array/T text/T)
-  (let payload (try/result (utf8/encode body) :map-error (lambda [_] "invalid reply text"))
-    (let header-bytes (try/result (websocket/write-header (variant _ FromServer) true (variant _ Text)
-      (i64/from-i32 (byte-array/length payload)))
-      :map-error (lambda [_] "cannot encode websocket frame"))
-      (match (byte-array/concat (array/literal _ header-bytes payload))
-        ((Some bytes) (variant _ Ok bytes))
-        ((None) (raise "websocket reply is too large"))))))
-
-(fn concat [(left byte-array/T) (right byte-array/T)] (result/T byte-array/T text/T)
-  (match (byte-array/concat (array/literal _ left right))
-    ((Some bytes) (variant _ Ok bytes))
-    ((None) (raise "reply is too large"))))
+(fn reject [(status i32/T)] (result/T byte-array/T text/T)
+  (result/map-error (http/write-response "GET" status (empty)) (lambda [_] "cannot encode HTTP reply")))
 
 (fn handle-http [(service catalog/Catalog) (handler call/Handler) (request http/Request)]
   (result/T byte-array/T text/T)
   (let target (url/split-target (get request target))
-    (let body (try/result (utf8/decode (get request body)) :map-error (lambda [_] "invalid UTF-8 body"))
-      (match (route/route service handler (get request method) (get target path) (get target query) body)
-        ((Ok reply) (http-reply reply))
-        ((Err message) (http-reply (new route/Reply 400 "text/plain" message)))))))
+    (match (utf8/decode (get request body))
+      ((Err _) (reject 400))
+      ((Ok body)
+        (match (route/route service handler (get request method) (get target path) (get target query) body)
+          ((Ok reply) (http-reply (get request method) reply))
+          ((Err _) (reject 500)))))))
 
-(fn unmask [(frame websocket/Header) (payload byte-array/T)] byte-array/T
-  (match (get frame mask)
-    ((None) payload)
-    ((Some key) (get (websocket/mask-chunk key 0 payload) data))))
+(fn frame [(code websocket/Opcode) (data byte-array/T)] (result/T byte-array/T text/T)
+  (let header (try/result (websocket/write-header (variant _ FromServer) true code
+    (i64/from-i32 (byte-array/length data))) :map-error (lambda [_] "cannot encode WebSocket header"))
+    (join header data)))
 
-(fn ws-reply [(service catalog/Catalog) (handler call/Handler)
-  (upgrade-bytes byte-array/T) (data byte-array/T)] (result/T (option/T byte-array/T) text/T)
-  (match (websocket/read-header (variant _ Server) data (i64/from-i32 65536))
-    ((Err (Incomplete _)) (variant _ Ok (variant _ None)))
-    ((Err _) (raise "invalid websocket frame"))
-    ((Ok frame)
-      (let need (+ (get frame size) (i64/low-bits (get frame length)))
-        (if (< (byte-array/length data) need) (variant _ Ok (variant _ None))
-          (if (! (match (get frame opcode) ((Text) true) (_ false)))
-            (raise "expected a text websocket frame")
-            (let payload (unmask frame (option/value-or
-              (byte-array/slice data (get frame size) need) (byte-array/repeat 0 0)))
-              (let message (try/result (utf8/decode payload) :map-error (lambda [_] "invalid websocket text"))
-                (match (ws/handle service handler message)
-                  ((Err _) (raise "cannot encode reply"))
-                  ((Ok (None)) (variant _ Ok (variant _ Some upgrade-bytes)))
-                  ((Ok (Some reply))
-                    (variant _ Ok (variant _ Some
-                      (try/result (concat upgrade-bytes (try/result (text-frame reply))))))))))))))))
+(fn close-frame [(payload websocket/ClosePayload)] (result/T byte-array/T text/T)
+  (let data (try/result (websocket/write-close payload) :map-error (lambda [_] "invalid close frame"))
+    (frame (variant _ Close) data)))
 
-(enum Phase
-  (Http)
-  (Socket byte-array/T byte-array/T))
+(fn send [(data byte-array/T)] (result/T unit/T text/T)
+  (result/map-error (tcp/send-interim data) (lambda [_] "cannot send interim reply")))
 
-(struct State [(reader http/Reader) (mut phase Phase)])
+; Retains at most a partial header between reads and lets the standard receiver decode split payloads.
+(struct Socket [(mut reader websocket/Receiver) (mut prefix byte-array/T) (mut left i32/T) (body text/Builder)])
 
-(fn reject [(status i32/T)] (result/T byte-array/T text/T)
-  (result/map-error (http/write-response "GET" status (byte-array/repeat 0 0))
-    (lambda [_] "cannot encode HTTP reply")))
+(fn respond [(service catalog/Catalog) (handler call/Handler) (body text/T)] (result/T byte-array/T text/T)
+  (let close (try/result (close-frame (variant _ Status 1000 "")))
+    (match (ws/handle service handler body)
+      ((Err _) (raise "cannot encode WebSocket reply"))
+      ((Ok (None)) (variant _ Ok close))
+      ((Ok (Some reply))
+        (let payload (try/result (utf8/encode reply) :map-error (lambda [_] "invalid reply text"))
+          (join (try/result (frame (variant _ Text) payload)) close))))))
+
+(fn payload [(service catalog/Catalog) (handler call/Handler) (socket Socket) (part websocket/Payload)]
+  (result/T (option/T byte-array/T) text/T)
+  (match part
+    ((TextChunk text final)
+      (do
+        (text/append (get socket body) text)
+        (if final
+          (variant _ Ok (variant _ Some (try/result (respond service handler (text/of-builder (get socket body))))))
+          (variant _ Ok (variant _ None)))))
+    ((BinaryChunk _ _) (variant _ Ok (variant _ Some (try/result (close-frame (variant _ Status 1003 ""))))))
+    ((PingData data)
+      (do
+        (try/result (send (try/result (frame (variant _ Pong) data))))
+        (variant _ Ok (variant _ None))))
+    ((CloseData close) (variant _ Ok (variant _ Some (try/result (close-frame close)))))
+    (_ (variant _ Ok (variant _ None)))))
+
+(fn slice [(data byte-array/T) (start i32/T) (end i32/T)] byte-array/T
+  (option/value-or (byte-array/slice data start end) (empty)))
+
+(fn close-code [(error websocket/ReceiveError)] i32/T
+  (match error
+    ((Order (MessageTooLarge _ _)) 1009)
+    ((InvalidText _) 1007)
+    ((InvalidClose (BadUtf8 _)) 1007)
+    (_ 1002)))
+
+(fn read-frame [(socket Socket) (chunk byte-array/T) (at i32/T)] (result/T (option/T i32/T) i32/T)
+  (let/* [
+    (prefix (get socket prefix))
+    (size (byte-array/length prefix))
+    (limit (+ at (- 14 size)))
+    (end (byte-array/length chunk))
+    (data (try/result (join prefix (slice chunk at (if (< end limit) end limit))) :map-error (lambda [_] 1011)))]
+    (match (websocket/read-header (variant _ Server) data (i64/from-i32 65536))
+      ((Err (Incomplete _))
+        (do (set socket prefix data) (variant _ Ok (variant _ None))))
+      ((Err (TooLarge _)) (raise 1009))
+      ((Err _) (raise 1002))
+      ((Ok header)
+        (do
+          (set socket reader (try/result (websocket/begin-frame (get socket reader) header)
+            :map-error close-code))
+          (set socket prefix (empty))
+          (set socket left (i64/low-bits (get header length)))
+          (variant _ Ok (variant _ Some (+ at (- (get header size) size)))))))))
+
+(fn consume [(service catalog/Catalog) (handler call/Handler) (socket Socket) (chunk byte-array/T) (at i32/T)]
+  (result/T (option/T byte-array/T) i32/T)
+  (if (= at (byte-array/length chunk)) (variant _ Ok (variant _ None))
+    (let start (if (= (get socket left) 0)
+      (try/result (read-frame socket chunk at)) (variant (option/T i32/T) Some at))
+      (match start
+        ((None) (variant _ Ok (variant _ None)))
+        ((Some pos)
+          (let/* [
+            (limit (+ pos (get socket left)))
+            (size (byte-array/length chunk))
+            (end (if (< limit size) limit size))
+            (piece (try/result (websocket/receive (get socket reader) (slice chunk pos end))
+              :map-error close-code))]
+            (do
+              (set socket reader (get piece next))
+              (set socket left (i64/low-bits (get piece remaining)))
+              (match (try/result (payload service handler socket (get piece payload)) :map-error (lambda [_] 1011))
+                ((Some data) (variant _ Ok (variant _ Some data)))
+                ((None) (consume service handler socket chunk end))))))))))
+
+(fn frames [(service catalog/Catalog) (handler call/Handler) (socket Socket) (chunk byte-array/T) (at i32/T)]
+  (result/T (option/T byte-array/T) text/T)
+  (match (consume service handler socket chunk at)
+    ((Ok reply) (variant _ Ok reply))
+    ((Err code) (variant _ Ok (variant _ Some (try/result (close-frame (variant _ Status code ""))))))))
+
+(fn local-request [(request http/Request) (port i32/T)] bool/T
+  (match (http/header-values request "Host")
+    ((:array host)
+      (let/* [
+        (name (ascii/lowercase host))
+        (suffix (text/format ":" port))
+        (local (or (text/= name "localhost") (text/= name "127.0.0.1")
+          (text/= name (text/format "localhost" suffix)) (text/= name (text/format "127.0.0.1" suffix))))]
+        (and local
+          (match (http/header-values request "Origin")
+            ((:array) true)
+            ((:array origin)
+              (let hostname (if (text/starts-with name "localhost") "localhost" "127.0.0.1")
+                (ascii/equal-ignore-case origin (text/format "http://" hostname (if (= port 80) "" suffix)))))
+            (_ false)))))
+    (_ false)))
+
+(struct State [(port i32/T) (reader http/Reader) (mut socket (option/T Socket))])
 
 (fn receive [(service catalog/Catalog) (handler call/Handler) (state State) (chunk byte-array/T)]
   (result/T (option/T byte-array/T) text/T)
-  (match (get state phase)
-    ((Socket upgrade-bytes pending)
-      (let data (try/result (concat pending chunk))
-        (do (set state phase (variant _ Socket upgrade-bytes data))
-          (ws-reply service handler upgrade-bytes data))))
-    ((Http)
+  (match (get state socket)
+    ((Some socket)
+      (if (= (byte-array/length chunk) 0) (variant _ Ok (variant _ Some (empty)))
+        (frames service handler socket chunk 0)))
+    ((None)
       (if (= (byte-array/length chunk) 0) (variant _ Ok (variant _ Some (try/result (reject 400))))
         (match (http/feed (get state reader) chunk)
           ((Ok (More)) (variant _ Ok (variant _ None)))
+          ((Ok (Complete request _)) :when (! (local-request request (get state port)))
+            (variant _ Ok (variant _ Some (try/result (reject 403)))))
           ((Ok (Complete request consumed))
             (match (ws/upgrade request)
+              ((Err _) (variant _ Ok (variant _ Some (try/result (reject 400)))))
               ((Ok (None)) (variant _ Ok (variant _ Some (try/result (handle-http service handler request)))))
-              ((Ok (Some upgrade-bytes))
-                (let rest (option/value-or (byte-array/slice chunk consumed (byte-array/length chunk))
-                  (byte-array/repeat 0 0))
-                  (do (set state phase (variant _ Socket upgrade-bytes rest))
-                    (ws-reply service handler upgrade-bytes rest))))
-              ((Err _) (variant _ Ok (variant _ Some (try/result (reject 400)))))))
+              ((Ok (Some opening))
+                (let/* [
+                  (reader (try/result (websocket/receiver (i64/from-i32 65536)) :map-error (lambda [_] "invalid limit")))
+                  (socket (new Socket reader (empty) 0 (text/builder)))]
+                  (do
+                    (try/result (send opening))
+                    (set state socket (variant _ Some socket))
+                    (frames service handler socket chunk consumed))))))
           ((Err (HeaderLimit)) (variant _ Ok (variant _ Some (try/result (reject 431)))))
           ((Err (BodyLimit)) (variant _ Ok (variant _ Some (try/result (reject 413)))))
           ((Err _) (variant _ Ok (variant _ Some (try/result (reject 400))))))))))
-
-(fn parse-int [(raw text/T) (fallback i32/T)] i32/T
-  (match (text/parse-i32 raw) ((Some n) n) ((None) fallback)))
-
-; Reads `--port`, `--count` and `--timeout` and listens on loopback.
-(export/fn launch [(service catalog/Catalog) (handler call/Handler)] unit/T
-  (match (cli/args)
-    ((:array "--port" port :rest rest)
-      (listen service handler (parse-int port 0)
-        (match rest ((:array "--count" count :rest) (parse-int count 1)) (_ 1))
-        (match rest
-          ((:array _ _ "--timeout" timeout :rest) (parse-int timeout 10000))
-          ((:array "--timeout" timeout :rest) (parse-int timeout 10000))
-          (_ 10000))))
-    (_ (do (cli/eprintln "dx rest requires --port PORT") (cli/exit 2)))))
 
 ; Serves HTTP JSON and one WebSocket JSON-RPC message per loopback connection.
 (export/fn listen [(service catalog/Catalog) (handler call/Handler)
   (port i32/T) (count i32/T) (timeout i32/T)] unit/T
   (match (tcp/serve-chunks-loopback port
-    (lambda [] (new State (http/reader) (variant _ Http)))
+    (lambda [] (new State port (http/reader) (variant _ None)))
     (lambda [state chunk] (receive service handler state chunk))
     count timeout
+    :on-peer-error (lambda [error _]
+      (cli/eprintln (match error ((Timeout) "peer timed out") (_ "peer disconnected"))))
     :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
     ((Ok _) ())
     ((Err error)

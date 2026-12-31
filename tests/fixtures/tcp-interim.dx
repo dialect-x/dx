@@ -1,0 +1,15 @@
+(import std/byte-array)
+(import std/tcp)
+
+; Checks the validation order without binding the granted port.
+(fn main [] unit/T
+  (do
+    (match (tcp/send-interim (byte-array/create 0))
+      ((Err (InvalidArgument)) ())
+      (_ (trap)))
+    (match (tcp/send-interim (byte-array/create 1064961))
+      ((Err (ReplyLimit)) ())
+      (_ (trap)))
+    (match (tcp/send-interim (byte-array/create 1))
+      ((Err (InvalidArgument)) ())
+      (_ (trap)))))

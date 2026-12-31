@@ -44,4 +44,5 @@
 - [Arguments, streams and file access](commands/streams.md)
 - [Creating, listing and walking directories](commands/directories.md)
 - [Removing entries and creating symbolic links](commands/directories.md#removing-entries-and-creating-symbolic-links)
+- [One service for CLI, JSON-RPC, MCP, HTTP and WebSocket](../../../../docs/guide/service.md)
 - [Loopback TCP, child processes and captured output](commands/processes.md)

@@ -1,0 +1,4 @@
+; Describes a typed service catalog and dispatches named JSON calls.
+(library "service"
+  (depend peer (path "../mcp"))
+  (expose catalog call rpc cli http tool mcp ws))

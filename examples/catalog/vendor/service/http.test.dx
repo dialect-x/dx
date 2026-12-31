@@ -1,0 +1,54 @@
+(import call)
+(import catalog)
+(import http)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn greet-catalog [] catalog/Catalog
+  (match (catalog/create (array/literal _
+    (new catalog/Method "greet" "Greet someone."
+      (array/literal _ (new catalog/Param "name" (variant _ Text) true "Who to greet.")))))
+    ((Ok built) built)
+    (_ (new catalog/Catalog (array/literal _)))))
+
+(fn greet [(_ text/T) (params json/T)] (result/T json/T call/Error)
+  (match (json/field params "name")
+    ((Some (String who))
+      (variant _ Ok (variant json/T String (text/format "Hello, " who "!"))))
+    (_ (raise (variant _ Failed "name")))))
+
+(test "GET / lists methods and GET /greet reads the query"
+  (and
+    (match (http/route (greet-catalog) greet "GET" "/" (variant _ None) "")
+      ((Ok reply)
+        (and (= (get reply status) 200) (text/contains (get reply body) "\"name\":\"greet\"")))
+      (_ false))
+    (match (http/route (greet-catalog) greet "GET" "/greet" (variant _ Some "name=Ada") "")
+      ((Ok reply)
+        (and (= (get reply status) 200) (text/= (get reply body) "\"Hello, Ada!\"")))
+      (_ false))))
+
+(test "POST /greet reads a JSON body and unknown methods return 404"
+  (and
+    (match (http/route (greet-catalog) greet "POST" "/greet" (variant _ None) "{\"name\":\"Ada\"}")
+      ((Ok reply)
+        (and (= (get reply status) 200) (text/= (get reply body) "\"Hello, Ada!\"")))
+      (_ false))
+    (match (http/route (greet-catalog) greet "GET" "/missing" (variant _ None) "")
+      ((Ok reply) (= (get reply status) 404))
+      (_ false))))
+
+(fn bad-request [(verb text/T) (query text/T) (body text/T)] bool/T
+  (match (http/route (greet-catalog) greet verb "/greet" (variant _ Some query) body)
+    ((Ok reply) (= (get reply status) 400))
+    (_ false)))
+
+(test "invalid query fields and malformed bodies have the same HTTP status as invalid arguments"
+  (and
+    (bad-request "GET" "missing=x" "")
+    (bad-request "GET" "name=Ada&name=Jo" "")
+    (bad-request "POST" "" "{")
+    (bad-request "POST" "" "{\"name\":false}")))

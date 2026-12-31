@@ -4,29 +4,42 @@
 (import protocol/call)
 (import protocol/catalog)
 (import protocol/rpc)
-(import std/array)
 (import std/byte-array)
 (import std/cli)
-(import std/json)
 (import std/option)
 (import std/result)
 (import std/tcp)
 (import std/text)
 (import std/utf8)
 
-(struct Buffer [(mut data byte-array/T)])
+(enum Mode (Outside) (String) (Escape))
 
-(fn buffer [] Buffer (new Buffer (byte-array/repeat 0 0)))
+(struct Buffer [(decoder utf8/Decoder) (data text/Builder) (mut depth i32/T) (mut mode Mode)])
 
-(fn concat [(left byte-array/T) (right byte-array/T)] (result/T byte-array/T text/T)
-  (match (byte-array/concat (array/literal _ left right))
-    ((Some bytes) (variant _ Ok bytes))
-    ((None) (raise "request is too large"))))
+(fn buffer [] Buffer (new Buffer (utf8/decoder) (text/builder) 0 (variant _ Outside)))
 
-(fn complete [(data byte-array/T)] bool/T
-  (match (utf8/decode data)
-    ((Err _) false)
-    ((Ok text) (match (json/read text) ((Ok _) true) ((Err _) false)))))
+; Locates the end of an RPC object or batch without reparsing all previous chunks.
+; The protocol adapter still parses and validates the complete document.
+(fn boundary [(state Buffer) (part text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length part)) false
+    (let c (text/code-unit-at part at)
+      (do
+        (match (get state mode)
+          ((Escape) (set state mode (variant _ String)))
+          ((String)
+            (match c
+              (34 (set state mode (variant _ Outside)))
+              (92 (set state mode (variant _ Escape)))
+              (_ ())))
+          ((Outside)
+            (match c
+              ((:or 91 123) (set state depth (+ (get state depth) 1)))
+              ((:or 93 125)
+                (if (<= (get state depth) 1) (return true)
+                  (set state depth (- (get state depth) 1))))
+              (34 (set state mode (variant _ String)))
+              (_ ()))))
+        (boundary state part (+ at 1))))))
 
 (fn reply-line [(service catalog/Catalog) (handler call/Handler) (line text/T)]
   (result/T (option/T text/T) text/T)
@@ -38,36 +51,26 @@
     ((None) (variant _ Ok ()))
     ((Some message) (variant _ Ok (cli/println message)))))
 
-(fn tcp-reply [(service catalog/Catalog) (handler call/Handler) (data byte-array/T)]
-  (result/T byte-array/T text/T)
-  (let message (try/result (utf8/decode data) :map-error (lambda [_] "invalid UTF-8 request"))
-    (match (try/result (reply-line service handler message))
-      ((None) (variant _ Ok (byte-array/repeat 0 0)))
-      ((Some wire) (result/map-error (utf8/encode wire) (lambda [_] "invalid reply text"))))))
+(fn tcp-reply [(service catalog/Catalog) (handler call/Handler) (message text/T)]
+  (result/T (option/T byte-array/T) text/T)
+  (let data (match (try/result (reply-line service handler message))
+    ((None) (byte-array/create 0))
+    ((Some wire) (try/result (utf8/encode wire) :map-error (lambda [_] "invalid reply text"))))
+    (variant _ Ok (variant _ Some data))))
 
 (fn receive-json [(service catalog/Catalog) (handler call/Handler) (state Buffer) (chunk byte-array/T)]
   (result/T (option/T byte-array/T) text/T)
-  (let data (try/result (concat (get state data) chunk))
-    (do
-      (set state data data)
-      (if (and (> (byte-array/length chunk) 0) (! (complete data)))
-        (variant _ Ok (variant _ None))
-        (variant _ Ok (variant _ Some (try/result (tcp-reply service handler data))))))))
-
-(fn parse-int [(raw text/T) (fallback i32/T)] i32/T
-  (match (text/parse-i32 raw) ((Some n) n) ((None) fallback)))
-
-; Reads `--port`, `--count` and `--timeout` or falls back to standard input.
-(export/fn launch [(service catalog/Catalog) (handler call/Handler)] unit/T
-  (match (cli/args)
-    ((:array "--port" port :rest rest)
-      (listen service handler (parse-int port 0)
-        (match rest ((:array "--count" count :rest) (parse-int count 1)) (_ 1))
-        (match rest
-          ((:array _ _ "--timeout" timeout :rest) (parse-int timeout 10000))
-          ((:array "--timeout" timeout :rest) (parse-int timeout 10000))
-          (_ 10000))))
-    (_ (stdio service handler))))
+  (match (utf8/decode-chunk (get state decoder) chunk)
+    ; An empty document takes the protocol adapter's parse error path.
+    ((Err _) (tcp-reply service handler ""))
+    ((Ok part)
+      (do
+        (text/append (get state data) part)
+        (if (and (> (byte-array/length chunk) 0) (! (boundary state part 0)))
+          (variant _ Ok (variant _ None))
+          (match (utf8/finish (get state decoder))
+            ((Err _) (tcp-reply service handler ""))
+            ((Ok _) (tcp-reply service handler (text/of-builder (get state data))))))))))
 
 ; Reads one JSON-RPC document per standard-input line.
 (export/fn stdio [(service catalog/Catalog) (handler call/Handler)] unit/T
@@ -88,6 +91,8 @@
   (match (tcp/serve-chunks-loopback port buffer
     (lambda [state chunk] (receive-json service handler state chunk))
     count timeout
+    :on-peer-error (lambda [error _]
+      (cli/eprintln (match error ((Timeout) "peer timed out") (_ "peer disconnected"))))
     :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
     ((Ok _) ())
     ((Err error)

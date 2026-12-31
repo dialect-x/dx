@@ -1,0 +1,22 @@
+; @module
+; Converts command options and query fields into service arguments.
+
+(import catalog)
+(import std/json)
+(import std/result)
+(import std/text)
+
+; Parses one textual value according to its declared kind.
+(export/fn parse [(param catalog/Param) (raw text/T)] (result/T json/T text/T)
+  (match (get param kind)
+    ((Text) (variant _ Ok (variant json/T String raw)))
+    ((Boolean)
+      (if (or (text/= raw "true") (text/= raw "false"))
+        (variant _ Ok (variant json/T Bool (text/= raw "true")))
+        (raise (text/format (get param name) " must be true or false"))))
+    ((Integer)
+      (match (text/parse-i32 raw)
+        ((Some n) (variant _ Ok (json/of n)))
+        ((None) (raise (text/format (get param name) " must be an integer")))))
+    ((Json)
+      (result/map-error (json/read raw) (lambda [_] (text/format (get param name) " must be JSON"))))))

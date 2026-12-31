@@ -12,6 +12,7 @@ verify() {
   wasmtime run -W gc=y,function-references=y,tail-call=y --dir "$root::." "$work/vendor.wasm" "$@"
 }
 verify "$repo/support" check
+verify "$repo/examples/catalog" check
 
 mkdir -p "$work/client/pins" "$work/origin/examples/nested/src" "$work/origin/palette"
 (

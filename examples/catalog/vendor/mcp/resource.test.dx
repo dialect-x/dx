@@ -1,0 +1,82 @@
+(import resource)
+(import revision)
+(import std/array)
+(import std/json)
+
+(struct Numbered [(uri i32/T)] :derive [json/Encode])
+(struct Blob [(uri text/T) (blob text/T)] :derive [json/Encode])
+(struct Tagged [(uri text/T) (text text/T) (mimeType i32/T)] :derive [json/Encode])
+(struct Item [(uri text/T) (text text/T)] :derive [json/Encode])
+(struct Many [(contents (array/T json/T))] :derive [json/Encode])
+(struct OutItem [(uri text/T) (mimeType text/T) (text text/T)] :derive [json/Decode])
+(struct Out [(contents (array/T OutItem))] :derive [json/Decode])
+(struct BlobItem [(uri text/T) (text text/T) (blob json/T)] :derive [json/Encode])
+
+(test "response has the expected shape"
+  (match ((json/decode Out) (resource/text-result "mem:a" "text/plain" "hello"))
+    ((Ok {contents (:array {uri "mem:a" mimeType "text/plain" text "hello"})}) true)
+    (_ false)))
+
+(test "response exposes contents directly"
+  (match (json/field (resource/text-result "mem:a" "text/plain" "x") "contents")
+    ((Some (Array (:array _))) true)
+    (_ false)))
+
+(test "projects one text item without MIME"
+  (match (resource/single-text (json/of (new Many (array/literal json/T (json/of (new Item "mem:a" ""))))))
+    ((Ok {uri "mem:a" text ""}) true)
+    (_ false)))
+
+(test "the caller sees the returned URI on a cacheable reply"
+  (match (revision/decorate (resource/text-result "mem:other" "text/plain" "λ") "store" "1" true)
+    ((Ok reply)
+      (and (revision/complete reply true :explicit true)
+        (match (resource/single-text reply)
+          ((Ok {uri "mem:other" text "λ"}) true)
+          (_ false))))
+    (_ false)))
+
+(test "requires one result when empty"
+  (match (resource/single-text (json/of (new Many (array/literal json/T))))
+    ((Err (ExpectedOne)) true)
+    (_ false)))
+
+(test "requires one result when more than one item is returned"
+  (match (resource/single-text (json/of (new Many (array/literal json/T (json/of (new Item "a" "x")) (json/of (new Item "b" "y"))))))
+    ((Err (ExpectedOne)) true)
+    (_ false)))
+
+(test "missing contents has no item"
+  (match (resource/single-text (json/of (new Item "mem:a" "x")))
+    ((Err (ExpectedOne)) true)
+    (_ false)))
+
+(test "missing required text is invalid"
+  (match (resource/single-text (json/of (new Many (array/literal json/T (json/of (new resource/Read "mem:a"))))))
+    ((Err (InvalidText)) true)
+    (_ false)))
+
+(test "a null blob excludes even well-formed text"
+  (match (resource/single-text (json/of (new Many (array/literal json/T (json/of (new BlobItem "mem:a" "x" (variant json/T Null)))))))
+    ((Err (Binary)) true)
+    (_ false)))
+
+(test "preserve a request URI with escapes"
+  (match ((json/decode resource/Read) (json/of (new resource/Read "mem:a%2fb?x=3#λ")))
+    ((Ok {uri "mem:a%2fb?x=3#λ"}) true)
+    (_ false)))
+
+(test "reject non-string request URIs"
+  (match ((json/decode resource/Read) (json/of (new Numbered 1)))
+    ((Err _) true)
+    (_ false)))
+
+(test "a blob with no text is a binary item"
+  (match (resource/single-text (json/of (new Many (array/literal _ (json/of (new Blob "mem:a" "AA=="))))))
+    ((Err (Binary)) true)
+    (_ false)))
+
+(test "ignore unrelated metadata without interpreting it"
+  (match (resource/single-text (json/of (new Many (array/literal _ (json/of (new Tagged "mem:b" "λ" 7))))))
+    ((Ok {uri "mem:b" text "λ"}) true)
+    (_ false)))

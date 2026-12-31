@@ -1,5 +1,4 @@
 ; Declares the greeting service used by dx cli, jsonrpc, mcp and rest.
 (library "greeting-service"
-  (depend protocol
-    (git "https://github.com/dialect-x/pkg.git" "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef" "incubator/protocol/service"))
+  (depend protocol (path "vendor/service"))
   (expose greet))

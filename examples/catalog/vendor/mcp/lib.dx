@@ -1,0 +1,2 @@
+; Provides pure MCP initialization, metadata, discovery, text resource and tool result helpers.
+(library "mcp" (expose handshake revision resource tool))
