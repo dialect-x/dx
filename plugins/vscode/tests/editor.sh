@@ -77,6 +77,28 @@ if [[ ${1-} == --testing ]]; then
     "$cli" test > "$job/after-tests"
     grep -Fq '4 passed, 0 failed, 0 file errors' "$job/before-tests"
     cmp "$job/before-tests" "$job/after-tests"
+
+    # Give the picker the terminal's exact suite order, including a closed example and a duplicate name.
+    cd "$job/workspace"
+    printf '%s\n' '(export/fn enabled [] bool/T true)' > "$job/draft"
+    "$cli" test --list --affected impact/flag.dx impact > impact.txt
+    "$cli" test --list --stdin-import impact/flag.dx impact < "$job/draft" > "$job/proposed"
+    cmp impact.txt "$job/proposed"
+    printf '%s\n' 'impact/a.test.dx:2:14 same' 'impact/a.test.dx:3:16 open 🐾' 'impact/b.test.dx:5:16 same' | cmp - impact.txt
+    check_failures() {
+      local expected=$1 status=0
+      shift
+      "$cli" test "$@" impact >| "$job/report" 2>| "$job/errors" || status=$?
+      [[ $status == 1 ]] && grep -Fxq "$expected, 0 file errors" "$job/report" || {
+        cat "$job/report" "$job/errors" >&2
+        exit 1
+      }
+    }
+    check_failures '2 passed, 1 failed' --stdin-import impact/flag.dx < "$job/draft"
+    grep -Fq 'impact/b.test.dx:5:16: FAIL same' "$job/errors"
+    check_failures '1 passed, 2 failed' --affected impact/flag.dx
+    check_failures '1 passed, 3 failed'
+    grep -Fq 'impact/other.test.dx:1:19: FAIL unrelated' "$job/errors"
   )
   client=desktop
   if [[ $host == web ]]; then client=web; fi

@@ -209,10 +209,12 @@ export async function run() {
   }, affected)
   const closed = (file: string) => controller.items.get(vscode.Uri.joinPath(root, 'impact', file).toString())
   if (await selectTests(() => undefined) !== undefined || closed('a.test.dx')) throw new Error('Cancelled picker ran tests')
+  const listing = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, 'impact.txt'))
+  const expected = new TextDecoder().decode(listing).trimEnd().split('\n').map(line => line.replace(/:\d+ /, ' '))
   const result = await selectTests(items => {
     const names = items.map(item => item.description + ' ' + item.label)
-    if (names.join() !== 'impact/a.test.dx:2 same,impact/a.test.dx:3 open 🐾,impact/b.test.dx:5 same') {
-      throw new Error('Unexpected test choices ' + names.join())
+    if (names.length !== expected.length || names.some((name, i) => name !== expected[i])) {
+      throw new Error('Test choices differ from the CLI ' + JSON.stringify({names, expected}))
     }
     return [items[2]]
   })
