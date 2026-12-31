@@ -4,6 +4,8 @@
 
 When assigning a new compiler entry point, include [the signature inventory](../../dx-compiler/references/migration/signatures.md) and require the `source-emission` group.
 An isolated adapter can build and pass its own tests while its private helpers are missing from the compiler coverage check.
+Run `./dx check FILE.dx` directly on a new compiler module before checking its importers.
+A public name such as `start` can work as a qualified member and still be reserved when the file is the entry point.
 
 For [command help](../../../../tools/command-help.sh), include [the expected output](../../../../verify/help.dx) in the assignment and run `tests/commands.sh offline-help` before the full bootstrap.
 For command pages, `contains` checks the terms in one logical line after verifying the width and joining indented continuations.

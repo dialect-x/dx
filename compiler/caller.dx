@@ -67,7 +67,7 @@
 
 ; Selects a group with the same standard modules, storage rules and source positions.
 ; A conflicting snapshot disables reuse for this caller without replacing any prior facts.
-(export/fn start [(history Cache) (input source/Program) (index symbol/T) (groups (array/T (array/T symbol/Cursor)))]
+(export/fn begin [(history Cache) (input source/Program) (index symbol/T) (groups (array/T (array/T symbol/Cursor)))]
   (option/T Pass)
   (let/* [
     (_ (if (<= (get history remaining) 0) (return (variant _ None)) ()))

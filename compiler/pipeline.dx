@@ -321,7 +321,7 @@
     (input (get prepared graph))
     (requests (try/result (position/definition-cursors input groups)))
     (index (symbol/for-files (get prepared index) requests))
-    (scan (option/and-then history (lambda [state] (caller/start state input index requests))))
+    (scan (option/and-then history (lambda [state] (caller/begin state input index requests))))
     (pass (try/result (check-program input index scan)))
     (answers (try/result (array/try-map requests (lambda [items] (position/definitions-in input pass items)))))]
     (do
