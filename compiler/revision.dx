@@ -342,24 +342,34 @@
     (and (set/contains changed owner)
       (or (text/starts-with owner "std/") (global-declarations unit layouts)))))
 
-(fn independent-module [(unit source/Unit)] bool/T
-  (and (written-entry unit)
-    (or (text/starts-with (get (get unit body) owner) "std/") (! (global-declarations unit true)))))
+; Identifies modules whose bodies need fresh checks and the providers that affect every caller.
+(export/struct CallerScope [(fresh (set/T text/T)) (providers (array/T text/T))])
 
-; Finds the entry and its importers for independent checks under other loose entries.
-; All global implementations and recursive groups must come from the same standard library.
-(export/fn entry-importers [(input source/Program)] (option/T (set/T text/T))
+(fn recursive-group [(unit source/Unit)] bool/T
+  (array/any (get (get unit body) declarations) (lambda [form]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "wasm/rec")} :rest)) true)
+      (_ false)))))
+
+; Collects the standard modules and imported implementations for one loose caller.
+; A provider that depends on the active entry can change resolution outside its own importers.
+(export/fn caller-scope [(input source/Program)] (option/T CallerScope)
   (let/* [
     (units (get input units))
     (entry (get input entry))
     (_ (if (and (attached input) (option/is-none (get input resolver)) (! (text/starts-with entry "std/"))
-      (array/all units independent-module)) ()
+      (array/all units written-entry)) ()
       (return (variant _ None))))
     (roots ((vector/create text/T)))
     (_ (vector/push roots entry))
-    (changed (affected units roots))]
-    (if (array/any units (lambda [unit] (global-change unit changed true)))
-      (variant _ None) (variant _ Some changed))))
+    (changed (affected units roots))
+    (providers (array/filter units (lambda [unit]
+      (or (text/starts-with (get (get unit body) owner) "std/") (global-declarations unit true)))))]
+    (if (array/any providers (lambda [unit]
+      (let owner (get (get unit body) owner)
+        (or (set/contains changed owner) (and (! (text/starts-with owner "std/")) (recursive-group unit))))))
+      (variant _ None)
+      (variant _ Some (new CallerScope changed (array/map providers (lambda [unit] (get (get unit body) owner))))))))
 
 ; An unchanged importer must lose its old definition identities when a dependency changes.
 (fn detached [(unit source/Unit)] source/Unit

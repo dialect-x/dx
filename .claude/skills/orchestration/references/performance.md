@@ -89,6 +89,10 @@ Time the scan separately from command startup and data preparation.
 
 ## Compiler and cache behavior
 
+For a [caller cache](../../../../compiler/caller.test.dx) change, include an ordinary reusable import alongside a lookup with a separate proof.
+Compare diagnostics against a cold check and count reused bodies before and after changing the provider.
+Drop the new guard in a disposable copy and confirm the test fails because a lookup that always runs can hide a broken cache key.
+
 When investigating [cache misses](../../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.
 An import dated after the cache record forces another check.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.

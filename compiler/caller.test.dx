@@ -150,6 +150,68 @@
       (result/is-ok (check history "c.dx" "(import prices)" fixture))
       (= (caller/reused history) 3))))
 
+(fn gate [(path text/T)] (result/T text/T text/T)
+  (match path
+    ("gate.dx" (variant _ Ok (text/format "(export/trait Load (get [Self] i32/T))\n"
+      "(export/fn total [] i32/T (method Load get 1))")))
+    ((:or "provider.dx" "other.dx") (variant _ Ok (text/format "(import gate)\n(fn value [(x i32/T)] i32/T x)\n"
+      "(impl gate/Load i32/T (get value))")))
+    (_ (fixture path))))
+
+(test "a global method partitions shared imports by provider even when other bodies use no methods"
+  (let/* [
+    (history (caller/cache))
+    (both "(import prices) (import gate) (import provider) (fn price [] i32/T (gate/total))")
+    (alone "(import gate) (fn price [] i32/T (gate/total))")
+    (without (check (caller/cache) "missing.dx" alone gate))
+    (first (check history "a.dx" both gate))
+    (second (check history "b.dx" "(import provider) (import gate) (import prices)" gate))
+    (hits (caller/reused history))]
+    (and
+      (result/is-ok first)
+      (result/is-ok second)
+      (>= hits 3)
+      (result/is-ok (check history "plain.dx" "(import prices)" gate))
+      (= hits (caller/reused history))
+      (result/is-ok (check history "swapped.dx" "(import prices) (import other)" gate))
+      (= hits (caller/reused history))
+      (match without ((Err why) (text/contains why "requires i32/T to implement Load")) (_ false))
+      (equal/same without (check history "missing.dx" alone gate))
+      (result/is-ok (check history "c.dx" both gate))
+      (= (caller/reused history) (* 2 hits)))))
+
+(test "a provider that becomes the entry or imports the entry checks the whole graph again"
+  (let/* [
+    (history (caller/cache))
+    (provider (text/format "(import prices) (import tax) " (result/value-or (gate "provider.dx") "")))
+    (tax "(import provider) (export/fn tax [] i32/T 2)")
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("provider.dx" (variant _ Ok provider))
+        ("tax.dx" (variant _ Ok tax))
+        (_ (gate path)))))]
+    (and
+      (result/is-ok (check history "a.dx" "(import provider)" load))
+      (result/is-ok (check history "provider.dx" provider load))
+      (= (caller/reused history) 0)
+      (result/is-ok (check history "tax.dx" tax load))
+      (= (caller/reused history) 0)
+      (result/is-ok (check history "b.dx" "(import provider)" load))
+      (>= (caller/reused history) 3))))
+
+(test "a project recursive type group keeps unrelated imports out of the caller cache"
+  (let/* [
+    (history (caller/cache))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "layout.dx")
+        (variant _ Ok "(export/struct A []) (export/struct B []) (wasm/rec [A B])")
+        (fixture path))))
+    (code "(import prices) (import layout)")]
+    (and
+      (result/is-ok (check history "a.dx" code load))
+      (result/is-ok (check history "b.dx" code load))
+      (= (caller/reused history) 0))))
+
 (test "the standard library inventory and dependency locations must both agree"
   (let/* [
     (history (caller/cache))

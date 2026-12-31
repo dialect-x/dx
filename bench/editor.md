@@ -201,10 +201,22 @@ A separate invocation of the packaged launcher applied the 140 edits in 28.95 se
 All 151 files matched the independently edited sources and original permissions.
 The command built from `lookup.dx` matched byte for byte before and after the rename.
 
-Checking the saved plan again with `--review` took 28.27 seconds through the development launcher.
+To verify the result of `--review`, check the saved plan again through the development launcher.
 Compare the original and applied source line by line and count the Unicode scalars up to the first difference.
 For this input each replacement changes its first character.
 The resulting 140 line pairs, positions and automatic Wasm export warning matched all 28,534 bytes of the report.
+
+The next comparison measured that report with the ordinary launcher and a warm Wasmtime cache on one Linux amd64 core.
+Run the [baseline](https://github.com/dialect-x/dx/tree/eb246fa51b8a1b95bc9e9e55f1026e09db46c50a33c71176a36affd82f4b065e) first and last with two requests to the changed compiler between them.
+Each invocation starts a separate process and reads the same plan and original files.
+Compare the report bytes after each invocation and regenerate the preview separately to check all source digests and spans.
+
+| Imported trait implementations | First review | Second review | Peak resident memory |
+| --- | ---: | ---: | ---: |
+| Check every body again when a project supplies an implementation | 28.28 s | 28.25 s | 560 MiB |
+| Share checks when the same namespaces supply the same implementations | 23.75 s | 25.03 s | 304 MiB |
+
+Resident memory includes Wasmtime and its heap growth on these particular runs.
 
 ## Editor check latency
 

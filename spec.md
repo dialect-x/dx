@@ -229,10 +229,10 @@ Use [`dx references --all`](.claude/skills/dx/references/commands/types.md#find-
 Save `dx rename --all` output and run `dx rename --review PLAN.json` to inspect each changed line and any automatic Wasm export warning.
 Apply the same proposal with `dx rename --apply PLAN.json` in the original project.
 Both commands check the saved sources and [only the apply command writes files](docs/spec/positions.md#applying-reviewed-renames).
-[Workspace checks](bench/editor.md#comparing-workspace-checks) share validated bodies in the terminal and the editor.
+[Workspace checks](bench/editor.md#comparing-workspace-checks) can share validated bodies across callers with the same imported trait implementations.
 
-Next, reduce the time spent checking the [151-file rename](bench/editor.md#renaming-an-exported-function).
-Compare both the proposal and the readable report byte for byte and keep the changed-input and caller checks.
+Next, verify that the installed CLI rejects a stale plan after another editor saves a caller.
+Check each file against the editor's saved contents before applying a fresh proposal and [running the project](docs/guide/cli.md#apply-a-reviewed-rename).
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

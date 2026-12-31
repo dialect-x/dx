@@ -65,13 +65,13 @@
       ((Some old) (equal/same old value))
       (_ (do (map/put (get history sources) owner value) true)))))
 
-; Selects a group with the same standard modules, storage rules and source positions.
+; Selects a group with the same global providers, storage rules and source positions.
 ; A conflicting snapshot disables reuse for this caller without replacing any prior facts.
 (export/fn begin [(history Cache) (input source/Program) (index symbol/T) (groups (array/T (array/T symbol/Cursor)))]
   (option/T Pass)
   (let/* [
     (_ (if (<= (get history remaining) 0) (return (variant _ None)) ()))
-    (excluded (try/option (revision/entry-importers input)))
+    (scope (try/option (revision/caller-scope input)))
     (requests ((map/create text/T (array/T i32/T))))
     (_ (array/for-each groups (lambda [items]
       (match items
@@ -80,18 +80,16 @@
         (_ ())))))
     (units (get input units))
     (_ (if (array/all units (lambda [unit] (matches history unit requests))) () (return (variant _ None))))
-    (standard (array/filter-map units (lambda [unit]
-      (let owner (get (get unit body) owner)
-        (if (text/starts-with owner "std/") (variant _ Some owner) (variant _ None))))))
-    ; Successful trait resolution requires a unique candidate regardless of import order.
-    (name (text/format (if (symbol/has-checked-storage index) "+" "-") (text/join (array/sorted standard) "\n")))
+    ; An implementation can supply a method to a function that never imported its provider.
+    (providers (array/sorted (get scope providers)))
+    (name (text/format (if (symbol/has-checked-storage index) "+" "-") (text/join providers "\u0000")))
     (known (match (map/get (get history groups) name)
       ((Some saved) saved)
       (_ :when (reserve history (text/code-unit-length name))
         (let fresh ((map/create text/T (array/T text/T)))
           (do (map/put (get history groups) name fresh) fresh)))
       (_ (return (variant _ None)))))]
-    (variant _ Some (new Pass history known excluded (map/create)))))
+    (variant _ Some (new Pass history known (get scope fresh) (map/create)))))
 
 ; Reuses only a declaration checked as an import on both sides.
 ; Functions have unique names even when generated declarations share an offset.
