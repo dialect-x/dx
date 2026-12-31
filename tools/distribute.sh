@@ -29,7 +29,7 @@ for file in "$repo"/std/*.dx; do
 done
 cp -- "${standard[@]}" "$out/std/"
 tools=(
-  fetch.sh version.txt example.sh examples.txt skill.sh
+  fetch.sh version.txt example.sh examples.txt skill.sh serve.dx
   host-import.dx locate.dx size.dx provider.dx provider-report.dx wit.dx wit-binding.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt

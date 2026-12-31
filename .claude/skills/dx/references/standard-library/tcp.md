@@ -65,7 +65,8 @@ To keep serving after a malformed request, return a protocol error reply such as
 A single response can span several writes.
 
 Each chunk contains up to 65,536 bytes.
-The total per direction is limited to 1,064,960 bytes, enough for the HTTP reader’s 16 KiB head and 1 MiB body.
+The high-level chunked server still limits each direction to 1,064,960 bytes, enough for the HTTP reader’s 16 KiB head and 1 MiB body.
+A low-level reply can continue past that bound in further 65,536-byte pages.
 The entire exchange shares one deadline even if the peer keeps sending bytes.
 The HTTP example still requires fixed-length framing and does not implement HTTP chunked transfer coding.
 

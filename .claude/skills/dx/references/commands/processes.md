@@ -13,6 +13,13 @@ Start the server in one terminal and run the client in another after the readine
 ./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
 ```
 
+Use `dx serve` to preview a local directory over HTTP on loopback.
+The default directory is the current folder and the default port is 8000.
+
+```sh
+dx serve --port 8080 _site
+```
+
 Place grants before the source name.
 Each direction accepts at most one exact `127.0.0.1:PORT` with a decimal port from 1 through 65535 without leading zeros.
 An absent or mismatched grant returns `Denied` before socket creation.
@@ -39,16 +46,17 @@ The host transfers bytes at offset zero of the exported `dx_tcp_memory` page.
 | Import | Operation |
 | --- | --- |
 | `exchange(port, size, timeout_ms)` | Sends the first `size` bytes and reads a reply through EOF into the same page. Returns the reply length. |
-| `listen(port, count, timeout_ms)` | Checks the inbound grant and opens the sole listener for this instance. |
+| `listen(port, count, timeout_ms)` | Checks the inbound grant and opens the sole listener for this instance. Count zero accepts peers until `close`. Timeout zero waits indefinitely for each accept and keeps a 30 second exchange budget. |
 | `accept()` | Accepts one peer and starts its exchange deadline. |
 | `read()` | Reads up to 65,536 bytes and returns the byte count or zero at EOF. |
-| `reply(size, last)` | Sends the first `size` bytes. Set `last` to zero to continue writing or one to release the peer. The final peer also releases the listener. |
+| `reply(size, last)` | Sends the first `size` bytes. Set `last` to zero to continue writing or one to release the peer. The final bounded peer also releases the listener. |
 | `close()` | Releases any pending peer and listener. Repeated calls succeed. |
 
 After accepting a peer, read until the protocol has a complete request or the peer sends EOF.
 The host rejects reads after EOF or the first reply chunk.
 Only a final reply chunk can be empty.
-Each chunk fits one page and the host caps each direction at 1,064,960 bytes per accepted peer.
+Each chunk fits one page.
+The host caps a request at 1,064,960 bytes per accepted peer and lets a reply continue in further pages.
 A read or reply timeout or connection reset releases the peer and leaves the listener available if the count allows another accept.
 The guest must then call `accept` or `close`.
 Other read or reply errors close both sockets.

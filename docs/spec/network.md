@@ -8,6 +8,8 @@ On Linux amd64, Linux ARM64 and Apple Silicon macOS the embedded host supports [
 The [TCP adapter](../../std/tcp.dx) transfers chunks of up to 64 KiB without exposing socket handles.
 The EOF-delimited client and server limit each message to 64 KiB.
 The [chunked input API](../../.claude/skills/dx/references/standard-library/tcp.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
+The low-level listener can keep accepting peers until `close` and can stream a reply larger than that bound.
+Use `dx serve` to preview a local directory with those listener settings.
 Its handler can reply before EOF and the host closes the connection after the last reply chunk.
 The [server](../../examples/serve.dx) accepts a bounded number of requests in sequence and reuses the [shared JSON-RPC handler](../../examples/shared/rpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.

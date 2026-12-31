@@ -1,0 +1,245 @@
+(import std/array)
+(import std/ascii)
+(import std/cli)
+(import std/command)
+(import std/directory)
+(import std/http)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/tcp)
+(import std/text)
+(import std/url)
+(import std/utf8)
+
+; Describes a request target that cannot name a file under the granted directory.
+(export/enum PathError (Invalid))
+
+; Holds a relative file path and whether the original target named a directory.
+(export/struct Mapped [(path text/T) (directory bool/T)])
+
+(fn has-unit [(s text/T) (unit i32/T) (i i32/T)] bool/T
+  (if (>= i (text/code-unit-length s)) false
+    (if (= (text/code-unit-at s i) unit) true
+      (has-unit s unit (+ i 1)))))
+
+(fn join-path [(base text/T) (segment text/T)] text/T
+  (if (text/= base "") segment (text/format base "/" segment)))
+
+(fn collect-path [(parts (array/T text/T)) (i i32/T) (path text/T)] (result/T text/T PathError)
+  (if (= i (array/length parts)) (variant _ Ok path)
+    (let segment (array/get parts i)
+      (if (text/= segment "") (collect-path parts (+ i 1) path)
+        (match (url/decode-component segment)
+          ((Err _) (raise (variant PathError Invalid)))
+          ((Ok decoded)
+            (if (or (text/= decoded ".") (text/= decoded "..") (text/= decoded "")
+              (has-unit decoded 0 0) (has-unit decoded 47 0) (has-unit decoded 92 0))
+              (raise (variant PathError Invalid))
+              (collect-path parts (+ i 1) (join-path path decoded)))))))))
+
+; Maps an origin-form request target onto a relative path under the granted directory.
+; Rejects parent segments, encoded separators and malformed escapes.
+; @returns the relative path and whether the target ended with a slash.
+(export/fn map-target [(target text/T)] (result/T Mapped PathError)
+  (let path (get (url/split-target target) path)
+    (if (or (= (text/code-unit-length path) 0) (!= (text/code-unit-at path 0) 47))
+      (raise (variant PathError Invalid))
+      (let mapped (try/result (collect-path (text/split path "/") 0 ""))
+        (variant _ Ok (new Mapped mapped (or (text/= path "/") (text/ends-with path "/"))))))))
+
+; Chooses a media type from the final path extension.
+(export/fn media-type [(path text/T)] text/T
+  (match (path/extension path)
+    ((None) "application/octet-stream")
+    ((Some ext)
+      (match (ascii/lowercase ext)
+        ("html" "text/html; charset=utf-8")
+        ("htm" "text/html; charset=utf-8")
+        ("css" "text/css; charset=utf-8")
+        ("js" "text/javascript; charset=utf-8")
+        ("mjs" "text/javascript; charset=utf-8")
+        ("json" "application/json")
+        ("map" "application/json")
+        ("wasm" "application/wasm")
+        ("svg" "image/svg+xml")
+        ("png" "image/png")
+        ("jpg" "image/jpeg")
+        ("jpeg" "image/jpeg")
+        ("gif" "image/gif")
+        ("webp" "image/webp")
+        ("ico" "image/x-icon")
+        ("txt" "text/plain; charset=utf-8")
+        ("md" "text/markdown; charset=utf-8")
+        ("xml" "application/xml")
+        (_ "application/octet-stream")))))
+
+(fn reason [(status i32/T)] text/T
+  (match status
+    (200 "OK")
+    (301 "Moved Permanently")
+    (400 "Bad Request")
+    (403 "Forbidden")
+    (404 "Not Found")
+    (405 "Method Not Allowed")
+    (_ "Error")))
+
+(fn encode [(s text/T)] byte-array/T
+  (match (utf8/encode s)
+    ((Ok data) data)
+    ((Err _) (trap))))
+
+(fn send-chunk [(data byte-array/T) (at i32/T) (last bool/T)] (result/T unit/T tcp/Error)
+  (let/* [
+    (remaining (- (byte-array/length data) at))
+    (size (if (> remaining 65536) 65536 remaining))
+    (final (and last (= remaining size)))]
+    (do
+      (tcp/store-page data at size)
+      (try/result (tcp/host-status (tcp/reply size (if final 1 0))))
+      (if (= remaining size) (variant _ Ok ()) (send-chunk data (+ at size) last)))))
+
+(fn send-bytes [(data byte-array/T) (last bool/T)] (result/T unit/T tcp/Error)
+  (if (= (byte-array/length data) 0)
+    (if last (result/map (tcp/host-status (tcp/reply 0 1)) (lambda [_] ()))
+      (variant _ Ok ()))
+    (send-chunk data 0 last)))
+
+(fn header-bytes [(status i32/T) (length text/T) (fields text/T)] byte-array/T
+  (encode (text/format "HTTP/1.1 " status " " (reason status) "\r\nContent-Length: " length
+    "\r\nConnection: close\r\n" fields "\r\n")))
+
+(fn send-status [(status i32/T) (body text/T) (fields text/T)] (result/T unit/T tcp/Error)
+  (let/* [
+    (payload (encode body))
+    (head (header-bytes status (text/of-i32 (byte-array/length payload)) fields))]
+    (do
+      (try/result (send-bytes head false))
+      (send-bytes payload true))))
+
+(fn file-path [(mapped Mapped)] text/T
+  (if (text/= (get mapped path) "")
+    (if (get mapped directory) "index.html" ".")
+    (if (get mapped directory) (path/join (get mapped path) "index.html") (get mapped path))))
+
+(fn location [(mapped Mapped) (target text/T)] text/T
+  (let/* [
+    (path (if (text/= (get mapped path) "") "/" (text/format "/" (get mapped path) "/")))
+    (query (get (url/split-target target) query))]
+    (match query
+      ((None) path)
+      ((Some q) (text/format path "?" q)))))
+
+(fn send-file [(method text/T) (path text/T) (size i64/T) (offset i64/T)] (result/T unit/T tcp/Error)
+  (if (or (text/= method "HEAD") (i64/= offset size))
+    (if (i64/= offset (i64/from-i32 0))
+      (send-bytes (header-bytes 200 (text/of-i64 size)
+        (text/format "Content-Type: " (media-type path) "\r\n")) true)
+      (variant _ Ok ()))
+    (let remaining (i64/- size offset)
+      (let count (if (i64/< remaining (i64/from-i32 65536)) (i64/low-bits remaining) 65536)
+        (match (cli/read-file-range path offset count :follow false)
+          ((Err _) (raise (variant tcp/Error InvalidArgument)))
+          ((Ok data)
+            (do
+              (if (and (= (byte-array/length data) 0) (i64/< offset size))
+                (raise (variant tcp/Error InvalidArgument)) ())
+              (let last (i64/= (i64/+ offset (i64/from-i32 (byte-array/length data))) size)
+                (do
+                  (if (i64/= offset (i64/from-i32 0))
+                    (try/result (send-bytes (header-bytes 200 (text/of-i64 size)
+                      (text/format "Content-Type: " (media-type path) "\r\n")) false))
+                    ())
+                  (try/result (send-bytes data last))
+                  (if last (variant _ Ok ())
+                    (send-file method path size (i64/+ offset (i64/from-i32 (byte-array/length data))))))))))))))
+
+(fn serve-file [(method text/T) (path text/T)] (result/T unit/T tcp/Error)
+  (match (cli/inspect path :follow false)
+    ((Err 44) (send-status 404 "Not Found\n" ""))
+    ((Err _) (send-status 403 "Forbidden\n" ""))
+    ((Ok info)
+      (match (get info kind)
+        ((File) (send-file method path (get info size) (i64/from-i32 0)))
+        ((Directory) (send-status 404 "Not Found\n" ""))
+        (_ (send-status 403 "Forbidden\n" ""))))))
+
+(fn serve-mapped [(method text/T) (mapped Mapped) (target text/T)] (result/T unit/T tcp/Error)
+  (let path (if (text/= (get mapped path) "") "." (get mapped path))
+    (match (cli/inspect path :follow false)
+      ((Err 44)
+        (if (get mapped directory) (serve-file method (file-path mapped))
+          (send-status 404 "Not Found\n" "")))
+      ((Err _) (send-status 403 "Forbidden\n" ""))
+      ((Ok info)
+        (match (get info kind)
+          ((Directory)
+            (if (get mapped directory) (serve-file method (file-path mapped))
+              (send-status 301 "" (text/format "Location: " (location mapped target) "\r\n"))))
+          ((File)
+            (if (get mapped directory) (send-status 404 "Not Found\n" "")
+              (send-file method path (get info size) (i64/from-i32 0))))
+          (_ (send-status 403 "Forbidden\n" "")))))))
+
+(fn respond [(request http/Request)] (result/T unit/T tcp/Error)
+  (let method (get request method)
+    (if (and (! (text/= method "GET")) (! (text/= method "HEAD")))
+      (send-status 405 "Method Not Allowed\n" "Allow: GET, HEAD\r\n")
+      (match (map-target (get request target))
+        ((Err _) (send-status 400 "Bad Request\n" ""))
+        ((Ok mapped) (serve-mapped method mapped (get request target)))))))
+
+(fn read-request [(reader http/Reader)] (result/T http/Request tcp/Error)
+  (let n (try/result (tcp/host-status (tcp/read-chunk)))
+    (if (= n 0)
+      (send-then-fail 400)
+      (let chunk (tcp/load-page n)
+        (match (http/feed reader chunk)
+          ((Ok (More)) (read-request reader))
+          ((Ok (Complete request _)) (variant _ Ok request))
+          ((Err _) (send-then-fail 400)))))))
+
+(fn send-then-fail [(status i32/T)] (result/T http/Request tcp/Error)
+  (do
+    (try/result (send-status status (text/format (reason status) "\n") ""))
+    (raise (variant tcp/Error InvalidArgument))))
+
+(fn handle-peer [] (result/T unit/T tcp/Error)
+  (match (read-request (http/reader))
+    ((Err error) (variant _ Err error))
+    ((Ok request) (respond request))))
+
+(fn describe [(port i32/T) (error tcp/Error)] text/T
+  (match error
+    ((Denied) (text/format "requires --allow-listen 127.0.0.1:" port))
+    ((InvalidArgument) "invalid listener settings")
+    ((RequestLimit) "request exceeds the transport limit")
+    ((ReplyLimit) "reply exceeds the transport limit")
+    ((Timeout) "listener timed out")
+    ((Disconnected) "peer disconnected")
+    ((Host n) (text/format "TCP error " n))))
+
+(fn serve-loop [(port i32/T)] unit/T
+  (match (tcp/host-status (tcp/accept))
+    ((Err error)
+      (do (cli/eprintln (describe port error)) (tcp/close) (cli/exit 1)))
+    ((Ok _)
+      (do
+        (match (handle-peer)
+          ((Ok _) ())
+          ((Err (Timeout)) (cli/eprintln "peer timed out"))
+          ((Err (Disconnected)) (cli/eprintln "peer disconnected"))
+          ((Err (InvalidArgument)) ())
+          ((Err error) (do (cli/eprintln (describe port error)) (tcp/close) (cli/exit 1))))
+        (serve-loop port)))))
+
+; Serves files from the granted directory on 127.0.0.1 until interrupted.
+(fn main [] unit/T
+  (let port (cli/parse-as "serve" "Serve files from the granted directory on 127.0.0.1."
+    (command/required-integer "port" "Listen port." :min 1 :max 65535))
+    (match (tcp/host-status (tcp/listen port 0 0))
+      ((Err error) (do (cli/eprintln (describe port error)) (cli/exit 1)))
+      ((Ok _)
+        (do
+          (cli/println (text/format "listening on 127.0.0.1:" port))
+          (serve-loop port))))))

@@ -179,6 +179,9 @@ usage() {
     build|check|run|inspect|compose|test|deps|fetch|select|fix|search|locate|recover|size|eval)
       printf 'Usage: dx %s [OPTIONS] ...\n' "$launcher_action" >&2
       printf "Run 'dx help %s' for arguments and examples.\n" "$launcher_action" >&2 ;;
+    serve)
+      printf '%s\n' 'Usage: dx serve [--port PORT] [DIR]' \
+        "Run 'dx help serve' for arguments and examples." >&2 ;;
     *)
       printf '%s\n' 'Usage: dx [COMMAND] [OPTIONS]' \
         "Run 'dx --help' to list commands." >&2 ;;
@@ -283,7 +286,7 @@ fi
 # For example, "dx search --help" searches for a literal string.
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
-    run|fmt|inspect|locate|fix|skill) command_help help "$1"; exit ;;
+    run|fmt|inspect|locate|fix|skill|serve) command_help help "$1"; exit ;;
     eval|check|build|select|test|deps|fetch|recover|size|example|compose) command_help direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       command_help inspection "$1"
@@ -319,6 +322,48 @@ if [[ ${1-} == upgrade || ${1-} == update ]]; then
     exit 2
   fi
 fi
+# Serve a local directory with the bundled static server and the matching directory and listen grants.
+if [[ ${1-} == serve ]]; then
+  shift
+  serve_port=8000
+  serve_dir=
+  while (( $# )); do
+    case $1 in
+      -h|--help)
+        [[ $# == 1 ]] || { printf '%s\n' 'Usage: dx serve [--port PORT] [DIR]' "Run 'dx help serve' for arguments and examples." >&2; exit 2; }
+        command_help help serve
+        exit ;;
+      --port)
+        [[ $# -ge 2 && $2 =~ ^[1-9][0-9]{0,4}$ ]] && (( $2 <= 65535 )) || {
+          echo 'dx serve --port requires a decimal port from 1 through 65535' >&2
+          exit 2
+        }
+        serve_port=$2
+        shift 2 ;;
+      --)
+        shift
+        break ;;
+      -*)
+        printf '%s\n' "dx serve: unexpected option $1" 'Usage: dx serve [--port PORT] [DIR]' \
+          "Run 'dx help serve' for arguments and examples." >&2
+        exit 2 ;;
+      *)
+        [[ -z $serve_dir ]] || { echo 'dx serve accepts one directory' >&2; exit 2; }
+        serve_dir=$1
+        shift ;;
+    esac
+  done
+  while (( $# )); do
+    [[ -z $serve_dir ]] || { echo 'dx serve accepts one directory' >&2; exit 2; }
+    serve_dir=$1
+    shift
+  done
+  serve_dir=${serve_dir:-.}
+  [[ -d $serve_dir ]] || { echo "dx serve: expected a directory: $serve_dir" >&2; exit 1; }
+  serve_dir=$(cd -P -- "$serve_dir" && pwd) || exit 1
+  [[ -f $repo/tools/serve.dx && ! -L $repo/tools/serve.dx ]] || { echo 'Missing tools/serve.dx' >&2; exit 1; }
+  set -- run --read-dir "$serve_dir" --allow-listen "127.0.0.1:$serve_port" "$repo/tools/serve.dx" "$serve_port"
+fi
 wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 # macOS spends much of a short compiler run unregistering native unwind records.
 compiler_runner=("${wasm_runner[@]}")
@@ -351,7 +396,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
     *) command_help help "$@"; exit ;;
   esac
 fi
-[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size || ${1-} == serve ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
   echo 'DX_CACHE_DIR must be an absolute path' >&2
   exit 2

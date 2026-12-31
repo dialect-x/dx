@@ -8,7 +8,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { TCP_PAGE = 65536, TCP_LIMIT = 1048576 + 16384, TCP_TIMEOUT = -5, TCP_DISCONNECTED = -6 };
+enum { TCP_PAGE = 65536, TCP_LIMIT = 1048576 + 16384, TCP_BACKLOG = 16, TCP_TIMEOUT = -5, TCP_DISCONNECTED = -6 };
 
 // A negative listener opens a fresh socket and a live listener accepts one peer.
 static int tcp_socket(int listener) {
@@ -50,8 +50,12 @@ static int tcp_wait(int fd, short events, int64_t deadline) {
   for (;;) {
     int64_t now = tcp_millis();
     if (now < 0) return -256 - errno;
-    if (now >= deadline) return TCP_TIMEOUT;
-    int ready = poll(&socket, 1, (int)(deadline - now));
+    int wait = -1;
+    if (deadline) {
+      if (now >= deadline) return TCP_TIMEOUT;
+      wait = (int)(deadline - now);
+    }
+    int ready = poll(&socket, 1, wait);
     if (ready > 0) return 0;
     if (!ready) return TCP_TIMEOUT;
     if (errno != EINTR) return -256 - errno;
@@ -121,7 +125,7 @@ static uint8_t *tcp_buffer(wasmtime_caller_t *caller) {
 
 typedef struct {
   uint16_t connect_port, listen_port;
-  int listener, peer, remaining, timeout;
+  int listener, peer, remaining, timeout, accept_timeout;
   int received, sent, eof;
   int64_t deadline;
 } tcp_server_t;
@@ -161,22 +165,25 @@ static void tcp_close(tcp_server_t *server) {
 }
 
 static int tcp_listen(tcp_server_t *server, int port, int count, int timeout) {
-  if (port < 1 || port > 65535 || count < 1 || count > 1024 ||
-      timeout < 1 || timeout > 30000 || server->listener >= 0) return -2;
+  if (port < 1 || port > 65535 || count < 0 || count > 1024 ||
+      timeout < 0 || timeout > 30000 || server->listener >= 0) return -2;
   if (port != server->listen_port) return -1;
   struct sockaddr_in address = tcp_loopback(port);
   int fd = tcp_socket(-1);
   if (fd < 0) return -256 - errno;
   int reuse = 1;
   if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse) ||
-      bind(fd, (struct sockaddr *)&address, sizeof address) || listen(fd, 1)) {
+      bind(fd, (struct sockaddr *)&address, sizeof address) || listen(fd, TCP_BACKLOG)) {
     int error = -256 - errno;
     close(fd);
     return error;
   }
   server->listener = fd;
-  server->remaining = count;
-  server->timeout = timeout;
+  // Count zero keeps the listener open until the guest closes it.
+  server->remaining = count ? count : -1;
+  // Timeout zero waits indefinitely for a peer and keeps a 30 second exchange budget.
+  server->accept_timeout = timeout;
+  server->timeout = timeout ? timeout : 30000;
   return 0;
 }
 
@@ -185,13 +192,14 @@ static int tcp_accept(tcp_server_t *server) {
   int64_t start = tcp_millis();
   if (start < 0) return -256 - errno;
   for (;;) {
-    int error = tcp_wait(server->listener, POLLIN, start + server->timeout);
+    int64_t deadline = server->accept_timeout ? start + server->accept_timeout : 0;
+    int error = tcp_wait(server->listener, POLLIN, deadline);
     if (error) return error;
     int peer = tcp_socket(server->listener);
     if (peer < 0 && (errno == EINTR || errno == EAGAIN)) continue;
     if (peer < 0) return -256 - errno;
     server->peer = peer;
-    server->remaining--;
+    if (server->remaining > 0) server->remaining--;
     // Reading and replying share a deadline independent of the wait for a connection.
     int64_t now = tcp_millis();
     if (now < 0) return -256 - errno;
@@ -214,7 +222,7 @@ static int tcp_read_chunk(tcp_server_t *server, uint8_t *buffer) {
 
 static int tcp_reply(tcp_server_t *server, uint8_t *buffer, int size, int last) {
   if (!buffer || server->peer < 0 || size < 0 || (last != 0 && last != 1) || (!last && !size)) return -2;
-  if (size > TCP_PAGE || size > TCP_LIMIT - server->sent) return -4;
+  if (size > TCP_PAGE) return -4;
   // Even an empty response must respect the time spent in the handler.
   int64_t now = tcp_millis();
   if (now < 0) return -256 - errno;

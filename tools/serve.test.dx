@@ -1,0 +1,34 @@
+(import serve)
+(import std/result)
+
+(test "root and directory targets keep a trailing slash"
+  (and
+    (match (serve/map-target "/")
+      ((Ok {path "" directory true}) true)
+      (_ false))
+    (match (serve/map-target "/library/")
+      ((Ok {path "library" directory true}) true)
+      (_ false))
+    (match (serve/map-target "/library/array.html")
+      ((Ok {path "library/array.html" directory false}) true)
+      (_ false))))
+
+(test "encoded segments decode once and keep a literal plus"
+  (match (serve/map-target "/pkg/a%20b+c.html?q=1")
+    ((Ok {path "pkg/a b+c.html" directory false}) true)
+    (_ false)))
+
+(test "parent segments and encoded separators are rejected"
+  (and
+    (result/is-err (serve/map-target "/../secret"))
+    (result/is-err (serve/map-target "/library/%2e%2e/secret"))
+    (result/is-err (serve/map-target "/foo%2fbar"))
+    (result/is-err (serve/map-target "library/array.html"))))
+
+(test "known extensions select browser media types"
+  (and
+    (text/= (serve/media-type "index.html") "text/html; charset=utf-8")
+    (text/= (serve/media-type "compiler.wasm") "application/wasm")
+    (text/= (serve/media-type "site.css") "text/css; charset=utf-8")
+    (text/= (serve/media-type "FILE.JS") "text/javascript; charset=utf-8")
+    (text/= (serve/media-type "archive.vsix") "application/octet-stream")))

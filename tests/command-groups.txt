@@ -190,6 +190,7 @@ linux-amd64 test-host node tests/test-host.mjs @timings
 native component-host node tests/component-host.mjs
 native tcp node tests/tcp.mjs
 native listener node tests/listener.mjs
+native serve script tests/commands/serve.sh
 native process-host bash tests/process-host.sh
 linux-amd64 capabilities bash tests/capabilities.sh
 all packaging script tests/commands/packaging.sh --native

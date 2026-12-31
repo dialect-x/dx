@@ -97,6 +97,22 @@ The flags before the source name grant separate permissions to listen and connec
 The port after the source name tells the application which endpoint to use.
 See [TCP grants and limits](../../.claude/skills/dx/references/commands/processes.md).
 
+## Serve a static directory
+
+Use `dx serve` to preview a local website without installing another HTTP server.
+The command listens on `127.0.0.1` and reads files from the chosen directory.
+
+```sh
+dx serve
+dx serve --port 8080 _site
+```
+
+The default directory is the current folder and the default port is 8000.
+A directory URL serves `index.html` when that file exists.
+A directory URL without a trailing slash redirects to the same path with the slash.
+The server accepts `GET` and `HEAD` and streams files larger than 1 MiB.
+Press Ctrl-C to stop it.
+
 ## Serve an HTTP request
 
 The [HTTP server](../../examples/http-server.dx) handles JSON-RPC at `POST /rpc`, normalizes form fields at `/query` and echoes binary request bodies on other paths.

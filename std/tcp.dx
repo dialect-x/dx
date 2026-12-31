@@ -4,7 +4,8 @@
 ; Exchanges bytes through the command host using the dedicated buffer.
 (export/import/fn exchange "dx_tcp_v1" "exchange" [i32/T i32/T i32/T] i32/T)
 
-; Opens a bounded listener on the granted port.
+; Opens a listener on the granted port.
+; Count zero accepts peers until close and timeout zero waits indefinitely for each accept.
 (export/import/fn listen "dx_tcp_v1" "listen" [i32/T i32/T i32/T] i32/T)
 ; Accepts one peer and starts its exchange deadline.
 (export/import/fn accept "dx_tcp_v1" "accept" [] i32/T)
@@ -35,6 +36,18 @@
     (do
       (byte-array/set data i (memory/load-byte buffer i))
       (load data (+ i 1)))))
+
+; Copies a slice of bytes into the transfer page.
+(export/fn store-page [(data byte-array/T) (at i32/T) (size i32/T)] unit/T
+  (store data at size 0))
+
+; Copies the first `size` bytes of the transfer page into a new array.
+(export/fn load-page [(size i32/T)] byte-array/T
+  (load (byte-array/repeat 0 size) 0))
+
+; Converts a host status into a result.
+(export/fn host-status [(code i32/T)] (result/T i32/T Error)
+  (checked code))
 
 (fn checked [(code i32/T)] (result/T i32/T Error)
   (match code

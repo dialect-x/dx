@@ -55,6 +55,7 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate LOCK FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdio | --stdin-file FILE.dx] [DIR]'
+    'dx serve [--port PORT] [DIR]'
     'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
@@ -497,6 +498,12 @@ Use --type to check an expression and print its inferred type without running it
 Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
 Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
 Nullable integers, text and arrays display null when absent."
+describe serve 'Serve a local directory over HTTP on 127.0.0.1.' \
+'The default directory is the current folder and the default port is 8000.
+The command grants read access to DIR and listens only on 127.0.0.1:PORT.
+It serves index.html for a directory, redirects a directory URL that lacks a trailing slash and streams files larger than 1 MiB.
+Press Ctrl-C to stop the server.
+Use dx serve --port 8080 _site to preview a built website.'
 describe run 'Run a script, build target or Wasm command.' "$project_note" \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.

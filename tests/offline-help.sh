@@ -272,7 +272,7 @@ capture check check
 for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
-  for command in run fmt inspect locate fix upgrade skill; do
+  for command in run fmt inspect locate fix upgrade skill serve; do
     capture "$command$flag" "$command" "$flag"
   done
   for command in check build select test eval example compose fetch recover deps; do

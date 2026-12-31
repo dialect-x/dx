@@ -117,9 +117,9 @@ try {
   const raw = join(work, 'raw.dx')
   writeFileSync(raw, `(import/fn listen "dx_tcp_v1" "listen" [i32/T i32/T i32/T] i32/T)
 (fn main [] unit/T
-  (if (and (= (listen ${port} 0 1000) -2)
+  (if (and (= (listen ${port} -1 1000) -2)
     (= (listen ${port} 1025 1000) -2)
-    (= (listen ${port} 1 0) -2)
+    (= (listen ${port} 1 -1) -2)
     (= (listen ${port} 1 30001) -2)
     (= (listen ${other} 1 100) -1)) () (trap)))`, {flag: 'wx'})
   await check('./dx', ['run', '--source-map', ...grant, raw])
