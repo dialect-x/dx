@@ -115,9 +115,9 @@
           (_ (raise (text/format tag " has an invalid milestone")))))
       (_ (raise (text/format tag " needs one GitHub milestone"))))))
 
-; Checks the roadmap against every three-part version returned by GitHub.
+; Checks the roadmap against every three-part version on GitHub and returns the latest installer tag.
 ; The candidate may have a tag awaiting publication or a published release awaiting verification.
-(export/fn check [(plan text/T) (inventory text/T) (candidate text/T) (notes text/T)] (result/T unit/T text/T)
+(export/fn check [(plan text/T) (inventory text/T) (candidate text/T) (notes text/T)] (result/T text/T text/T)
   (let/* [
     (lines (text/lines plan))
     (rows (array/filter lines (lambda [line] (text/starts-with line "| v"))))
@@ -125,18 +125,30 @@
     (entries (text/lines inventory))
     (listed (lambda [(tag text/T)] (= (array/count-if rows (lambda [row] (text/= tag (row-tag row)))) 1)))
     (_ (try/result (require (> (array/length rows) 0) "Roadmap" "has no versions")))
-    (latest (match (array/filter entries (lambda [line] (text/ends-with line "\tlatest")))
-      ((:array line) (try/result (version-of (field line "\t"))))
+    (latest-tag (match (array/filter entries (lambda [line] (text/ends-with line "\tlatest")))
+      ((:array line) (field line "\t"))
       (_ (raise "GitHub needs exactly one latest release"))))
+    (latest (try/result (version-of latest-tag)))
     (_ (try/result (array/try-for-each entries (lambda [line]
       (let tag (field line "\t")
         (require (or (! (is-tag tag)) (listed tag)) tag "needs one roadmap row"))))))
-    (_ (try/result (array/try-for-each rows (lambda [row] (check-row row headings entries candidate latest)))))]
-    (if (text/= candidate "") (variant _ Ok ())
+    (_ (try/result (array/try-for-each rows (lambda [row] (check-row row headings entries candidate latest)))))
+    (_ (if (text/= candidate "") ()
       (do
         (try/result (require (and (is-tag candidate) (listed candidate)) candidate "needs one roadmap row"))
-        (require (text/starts-with (text/trim notes) (text/format "# dX " candidate "\n"))
-          candidate "needs matching release notes")))))
+        (try/result (require (text/starts-with (text/trim notes) (text/format "# dX " candidate "\n"))
+          candidate "needs matching release notes")))))]
+    (variant _ Ok latest-tag)))
+
+; Checks that the README labels the latest download with its exact tag and links to its notes.
+(export/fn check-overview [(overview text/T) (tag text/T)] (result/T unit/T text/T)
+  (let labelled (match (text/split overview "](https://github.com/dialect-x/dx/releases/latest)")
+    ((:array before _) (text/ends-with before (text/format "[" tag)))
+    (_ false))
+    (do
+      (try/result (require labelled tag "must label the single latest release link in README.md"))
+      (require (text/contains overview (text/format "](releases/" tag ".md)"))
+        tag "needs a release notes link in README.md"))))
 
 (fn is-sha256 [(value text/T)] bool/T
   (and (= (text/code-unit-length value) 64) (iter/all (iter/range 0 64) (lambda [i]
@@ -216,7 +228,11 @@
       ((Ok data) data)
       (_ (do (fail "Cannot read the GitHub release inventory") (trap)))))
     (_ (match (check plan inventory candidate notes)
-      ((Ok _) ())
+      ((Ok latest) (if (text/= candidate "")
+        (match (check-overview (read "README.md") latest)
+          ((Ok _) ())
+          ((Err message) (fail message)))
+        ()))
       ((Err message) (fail message))))
     (saved (read "releases/downloads.txt"))
     (_ (if (and record (! (text/= saved "")) (! (text/ends-with saved "\n")))

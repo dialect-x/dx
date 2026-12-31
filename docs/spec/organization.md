@@ -49,7 +49,9 @@ This manual run creates a temporary build artifact and leaves tags, releases and
    If the milestone changes the extension, follow the [Marketplace checks](self-checks.md#visual-studio-marketplace) with the same VSIX digest.
    Skip that upload when the files already match the published extension.
 6. Close the GitHub milestone after verifying publication.
-   Link the download from the roadmap as `Released`, `Historical release` or `Prerelease` and run `tools/check-milestones.sh` without a candidate.
+   Link the download from the roadmap as `Released`, `Historical release` or `Prerelease`.
+   If the release becomes the default download, label the latest release link in the [README](../../README.md) with its tag and add a link to its release notes.
+   Run `tools/check-milestones.sh` without a candidate to check both pages against GitHub.
    Verify a clean rebuild from the public compiler before changing the [seed version and digest](../../tools/seed.txt) together.
    Return `tools/version.txt` to `unreleased` for development and check that a newly packaged launcher prints only the compiler digest.
 

@@ -227,7 +227,7 @@ case $2 in
       printf '%s\tdigests\t%064d\t%064d\t%064d\t%064d\t%064d\t%064d\t%064d\t%064d\n' "$published" 7 8 3 4 9 "${editor:-10}" 5 6
     fi ;;
   */releases/latest) printf '%s\tlatest\n' "${published:-v0.38.0}" ;;
-  */milestones\?*) printf 'v0.38.0\tmilestone\tclosed\tone\nv0.39.0\tmilestone\topen\ttwo\n' ;;
+  */milestones\?*) printf 'v0.38.0\tmilestone\tclosed\tone\nv0.39.0\tmilestone\t%s\ttwo\n' "${milestone_state:-open}" ;;
   *) exit 90 ;;
 esac
 GH
@@ -272,3 +272,16 @@ grep -Fxq 'v0.39.0 has a changed commit or download' err
 "$check" --candidate v0.39.0 | grep -Fxq 'Release milestones agree with GitHub'
 reject 1 --record v0.39.0
 grep -Fxq 'v0.39.0 has no new public downloads to record' err
+
+# A verified release can leave the roadmap correct while the README still names the previous version.
+export milestone_state=closed
+sed 's|\[Next release\](#v0390-release-milestone)|[Released](https://github.com/dialect-x/dx/releases/tag/v0.39.0)|' docs/spec/milestones.md > closed.md
+mv closed.md docs/spec/milestones.md
+printf '%s\n' 'Install [v0.38.0](https://github.com/dialect-x/dx/releases/latest).' > README.md
+reject 1
+grep -Fxq 'v0.39.0 must label the single latest release link in README.md' err
+printf '%s\n' 'Install [v0.39.0](https://github.com/dialect-x/dx/releases/latest).' >| README.md
+reject 1
+grep -Fxq 'v0.39.0 needs a release notes link in README.md' err
+printf '%s\n' '[Try the editor](releases/v0.39.0.md).' >> README.md
+"$check" | grep -Fxq 'Release milestones agree with GitHub'

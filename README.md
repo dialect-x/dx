@@ -112,7 +112,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.38.0.
+The latest release is [v0.39.0](https://github.com/dialect-x/dx/releases/latest).
+[Follow a call into another file](releases/v0.39.0.md), run a test before saving and build a Wasm command in VS Code.
 [Start a command project](releases/v0.38.0.md), test an edit and share a single Wasm file.
 [Play Dusk Ferry offline](releases/v0.37.0.md) and replay the same voyage in Wasmtime.
 [Retry a failed check](releases/v0.36.0.md) on an editable service with independent test and lint workers.
