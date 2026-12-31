@@ -41,6 +41,8 @@ An incomplete log or a changed compiler needs wider checks.
 When adding an example, list its fixed files in the [release inventory](../../../../tests/release-files.txt).
 The [download check](../../../../tests/release-downloads.sh) derives the parent directories from the expected files.
 Run `bash tests/release-downloads.sh PACKAGE --checkout` against the staged archive before starting the full integration.
+After changing [example files](../../../../tools/examples.txt), run `node tests/bootstrap.mjs COMMAND.wasm --commands-only packaging` with the verified command.
+This rebuilds the package from the native test checkout, which can omit assets that were present when building the original archive.
 Before reusing an unpacked toolchain for a walkthrough, compare `cmp dx BUNDLE/dx` and check `BUNDLE/dx example --list` because different launchers and examples can share a compiler digest.
 When editing that comparison, remove one directory entry while keeping all its files, then try duplicating the entry.
 Check that both archives fail and name the directory.

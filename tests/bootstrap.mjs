@@ -3,7 +3,7 @@ import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {basename, join, resolve} from 'node:path'
+import {basename, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {bootstrapCache, bootstrapJobs, concurrentWasmJobs, runChecks, runPool} from './bootstrap-worker.mjs'
@@ -100,9 +100,10 @@ async function verify() {
     hostChecks.add(join(repo, 'tests/command-groups.txt'))
     const manifest = join(repo, 'tests/command-inputs.txt')
     hostChecks.add(manifest)
-    for (const line of readFileSync(manifest, 'utf8').split('\n')) {
+    // Command fixtures include host assets whose extensions the source filter does not recognize.
+    for (const line of readFileSync(manifest, 'utf8').trimEnd().split('\n')) {
       const [input] = line.split(' ')
-      if (input.startsWith('tests/fixtures/') || input.startsWith('examples/')) hostChecks.add(join(repo, input))
+      hostChecks.add(join(repo, input))
     }
     hostChecks.add(join(repo, 'tests/wasm-groups.txt'))
     // The Wasm runner and the V8 boundary checks share templates and case tables.
@@ -146,6 +147,13 @@ async function verify() {
     const target = join(cwd, path)
     if (path === 'compiler') copyForEdits(source, target, ['adapter.dx'], options.filter)
     else cpSync(source, target, options)
+  }
+  // Catch omitted inputs before building the compiler or starting any command groups.
+  if (includeNative) {
+    for (const file of hostChecks) {
+      const input = relative(repo, file)
+      assert.ok(existsSync(join(cwd, input)), 'Missing bootstrap input ' + input)
+    }
   }
   // A missing library manifest can silently turn a package test into a loose file test.
   for (const root of ['support', 'examples', 'tests/fixtures/component']) {
