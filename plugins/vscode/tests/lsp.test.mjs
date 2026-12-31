@@ -93,6 +93,31 @@ test('stdio lists named test ranges in the current buffer without compiling or r
   await assert.rejects(request('dx/testModule', {uri: uri(path), documentVersion: 2}), {code: -32601})
 })
 
+test('stdio selects closed tests by resolved input and returns directory order and UTF-16 ranges', async t => {
+  const source = {
+    'lib.dx': '(library "shop")',
+    'price.dx': '(export/fn value [] i32/T 1)',
+    'a.test.dx': '(import price) (test "top" (= (price/value) 2))',
+    'a/sub.test.dx': '(import price)\r\n(test "nested🙂" (= (price/value) 2))',
+    'é.test.dx': '(import price) (test "last" (= (price/value) 2))',
+    'other.test.dx': '(test "other" false)'
+  }
+  const {open, change, request, uri} = await server(t, source)
+  await open('price.dx', '(export/fn value [] i32/T 2)')
+  const preview = version => request('dx/affectedTests', {uri: uri('price.dx'), version})
+  const {selection, suites} = await preview(1)
+  assert.deepEqual(suites.map(s => s.uri), ['a/sub.test.dx', 'a.test.dx', 'é.test.dx'].map(uri))
+  const [nested] = suites[0].tests
+  assert.equal(nested.name, 'dx.test:nested🙂')
+  assert.deepEqual(nested.range.start, {line: 1, character: '(test "nested🙂" '.length})
+  assert.equal(source['a/sub.test.dx'].slice(nested.start, nested.end), '(= (price/value) 2)')
+  await assert.rejects(request('dx/testModule', {uri: suites[0].uri, selection}), {code: -32601})
+  await open('a.test.dx', '(test "different" true)')
+  await change('price.dx', 2, {text: source['price.dx']})
+  await assert.rejects(preview(1), {code: -32801})
+  assert.deepEqual((await preview(2)).suites.map(s => s.uri), ['a/sub.test.dx', 'é.test.dx'].map(uri))
+})
+
 test('stdio references and both call directions follow the declaration through aliases', {timeout: 15000}, async t => {
   const source = {
     'lib.dx': '(library "shop" (source "src"))',

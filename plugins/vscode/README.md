@@ -136,7 +136,7 @@ In a trusted folder, open `order.dx` from the navigation example and add a test.
 
 Open Test Explorer to run a single test or a group.
 You can also run **dX: Run Tests in Active File** from the Command Palette.
-Test Explorer lists named tests in open dX files and removes a file when you close it.
+By default, Test Explorer lists named tests in open dX files and removes a file when you close it.
 Discovery reads the declarations without executing them.
 
 Change `24` to `25` and run the test to see the failure at the expression.
@@ -148,6 +148,36 @@ The extension runs tests only on request in a separate WebAssembly worker.
 A test with a seed runs up to 100 trials starting at zero and reports the first failing seed.
 Each test has a ten-second limit including all its trials.
 If the suite needs host imports, run `dx test order.dx` in a terminal.
+
+### Run affected tests
+
+With an [extension preview](#install) after 0.2.1, save this example as `order.test.dx` next to `price.dx` and `order.dx`.
+Close the test file.
+
+```dx
+(import order)
+
+(test "price of two" (= (order/total) 24))
+```
+
+1. In `price.dx`, change `12` to `13` without saving.
+2. Run **dX: Select Affected Tests...** from the Command Palette.
+   The picker includes `price of two` because `order.test.dx` imports `order.dx`, which imports `price.dx`.
+   Search by name or path and tick the cases you want.
+   Press Escape to close the preview without installing the compiler or running tests.
+3. Run **dX: Run Affected Tests** to run the whole selection.
+   Test Explorer shows the failure in the closed file.
+4. Restore `12` in `price.dx` and run the command again to see the test pass.
+
+The commands find `*.test.dx` files under the active editor’s workspace folder, including unsaved tests.
+They follow dX imports and library metadata and skip hidden files and [generated directories](#navigate-code).
+Use **dX: Run Tests in Active File** for tests in an ordinary module.
+To compare [saved edits in a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#test-a-change), run `dx test --list --affected price.dx` from the project folder.
+
+Cancel discovery from the notification or stop execution in Test Explorer.
+A source edit or another selection invalidates the preview and removes the temporary entries for closed suites.
+An unresolved import stops discovery because it can hide a caller.
+If the folder exceeds the scan limit, open a smaller folder containing the suites and their dependencies.
 
 ## Build WebAssembly
 
@@ -194,7 +224,11 @@ It sends `textDocument/publishDiagnostics` for affected files and returns a summ
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.
 The server returns an empty list for malformed test declarations and rejects requests for stale versions.
-The standalone server does not compile or execute tests.
+In a preview after 0.2.1, send `dx/affectedTests` with the same parameters for an open input such as `price.dx`.
+The response contains a numeric `selection` and an ordered `suites` array.
+Each suite has a `uri` and a `tests` array of the same test records with an additional LSP `range` in UTF-16.
+A new request replaces the selection.
+The standalone server provides discovery only and leaves execution to the client.
 
 ### Connect Neovim
 

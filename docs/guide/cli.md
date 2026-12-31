@@ -48,6 +48,9 @@ The [selector](../spec/tests.md#selecting-tests-by-input) follows imports throug
 Repeat `--affected FILE` to try several changes together.
 The project can be outside a Git checkout.
 
+For unsaved changes, open `greeting.dx` in the [VS Code preview](../../plugins/vscode/README.md#run-affected-tests) and run **dX: Select Affected Tests...**.
+You can choose the case containing `loud` even when `greeting.test.dx` is closed.
+
 ### Check all callers before saving
 
 With dX v0.40.0 or later, use `dx check --all` to check every source and test in the folder.

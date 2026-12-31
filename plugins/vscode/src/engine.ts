@@ -19,6 +19,7 @@ interface Editor {
   context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
   'test-list'(content: Ref): Ref
+  'affected-tests'(revision: Ref, file: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
   details(input: Ref, offset: number): Ref
   references(input: Ref, offset: number): Ref
@@ -64,14 +65,19 @@ export function language(assets: Assets | Installed) {
     return JSON.parse(text(api.symbols(pack(source), published)))
   }
 
-  async function prepare(input: BufferInput, read: Read) {
+  function tests(listing: string): TestCase[] {
+    const rows: [string, number, number][] = JSON.parse(listing)
+    return rows.map(([name, start, end]) => ({name, start, end}))
+  }
+
+  async function resolve(input: BufferInput, read: Read, query: (revision: Ref) => Ref) {
     const revision = api.begin(session, pack(input.entry), pack(input.source))
     const files = new Map([[input.entry, input.source]])
     let remaining = 8 * 1024 * 1024 - input.source.length
     let prepared: Ref
     let inputs = 0
     for (;;) {
-      prepared = api.prepare(revision)
+      prepared = query(revision)
       const paths = new Set<string>()
       for (let i = 0; ; i++) {
         const path = text(api.pending(revision, i))
@@ -98,6 +104,12 @@ export function language(assets: Assets | Installed) {
         }
       }
     }
+
+    return {files, revision, prepared}
+  }
+
+  async function prepare(input: BufferInput, read: Read) {
+    const {files, revision, prepared} = await resolve(input, read, ref => api.prepare(ref))
 
     function locate(location: string | null) {
       const match = location?.match(/^(.+):(\d+):(\d+)$/)
@@ -153,9 +165,12 @@ export function language(assets: Assets | Installed) {
     /** Starts a fresh compiler cache for a single folder check. */
     beginCheck: () => api['check-begin'](),
     finishRename: (plan: Ref): Preview => JSON.parse(answer(api['rename-finish'](plan))),
-    tests(source: string): TestCase[] {
-      const rows: [string, number, number][] = JSON.parse(text(api['test-list'](pack(source))))
-      return rows.map(([name, start, end]) => ({name, start, end}))
+    tests: (source: string) => tests(text(api['test-list'](pack(source)))),
+    /** Resolves the input graph through the compiler without running the test bodies. */
+    async affected(input: BufferInput, file: string, read: Read) {
+      const target = pack(file)
+      const {files, prepared} = await resolve(input, read, ref => api['affected-tests'](ref, target))
+      return {files, tests: tests(answer(prepared))}
     },
     mentions: (source: string, name: string, qualified: boolean) =>
       Boolean(api['may-reference'](pack(source), pack(name), qualified)),

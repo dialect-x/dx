@@ -4,24 +4,37 @@ import {
 } from 'vscode-languageserver'
 import type {Buffer} from './document'
 import {InputLimitError, type Language, type Prepared} from './engine'
-import type {Edge, Files, Hit, Problem, Source} from './protocol'
+import type {AffectedTests, Edge, Files, Hit, Problem, Source} from './protocol'
 import {projectPath, type Ref} from './bridge'
 import {skipped} from './worker'
 
 const maxSource = 2 * 1024 * 1024
 const budget = 8 * 1024 * 1024
+// One scan may span many independent projects, each subject to its own graph limit.
+const testScanBudget = 16 * 1024 * 1024
 const batchSize = 12
 const yieldInterval = 150
 
 type RenameProgress = WorkDoneProgressReporter & {readonly token?: CancellationToken}
 
+interface SavedInput {
+  path: string
+  source: Source
+}
+
+interface TestSelection {
+  id: number
+  root: URI
+  pending?: {suites: string[], reads: SavedInput[]}
+  modules: Map<string, {entry: string, files: Map<string, string>, reads: SavedInput[]}>
+}
+
 // A project with many callers can read the same dependency thousands of times in one request.
 class Inputs {
   readonly stamp = Symbol()
-  readonly values = new Map<string, {path: string, source: Source}>()
-  private remaining = budget
+  readonly values = new Map<string, SavedInput>()
 
-  constructor(private readonly complete = false) {}
+  constructor(private readonly operation?: string, private remaining = budget) {}
 
   async read(uri: string, path: string, load: () => Promise<Source>) {
     const prior = this.values.get(uri)
@@ -31,7 +44,7 @@ class Inputs {
     if (units <= this.remaining) {
       this.remaining -= units
       this.values.set(uri, {path, source})
-    } else if (this.complete) throw new InputLimitError('Open a smaller folder to rename a dX function')
+    } else if (this.operation) throw new InputLimitError('Open a smaller folder to ' + this.operation)
     return source
   }
 }
@@ -77,6 +90,8 @@ export class Project {
   private outlineUnits = 0
   private readonly modules = new Map<string, string>()
   private revision = 0
+  private nextSelection = 0
+  private selection?: TestSelection
 
   constructor(readonly engine: Language, private readonly files: Files, public trusted: boolean,
       private readonly standardRoot = URI.from({scheme: 'dx-std', path: '/'})) {
@@ -92,6 +107,7 @@ export class Project {
   invalidate(changed?: string) {
     const affected: Buffer[] = []
     this.revision++
+    this.selection = undefined
     if (changed) {
       this.checkedInputs?.values.delete(changed)
       for (const [uri, entry] of this.index) {
@@ -335,6 +351,117 @@ export class Project {
     check()
   }
 
+  // A closed source or an absent manifest can change before the editor sends a notification.
+  private async verifyInputs(root: URI, reads: SavedInput[], check: () => void, changed: () => Error) {
+    for (let i = 0; i < reads.length; i += batchSize) {
+      const batch = reads.slice(i, i + batchSize)
+      const actual = await Promise.all(batch.map(({path}) => this.read(root, path)))
+      check()
+      for (const [j, {source}] of batch.entries()) {
+        const next = actual[j]
+        if ('content' in source ? !('content' in next) || source.content !== next.content :
+            !('error' in next) || source.error !== next.error) throw changed()
+      }
+    }
+  }
+
+  private async testFiles(root: URI, check: () => void) {
+    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri) === root))
+    await this.collect(uris, [root], check)
+    const suites = []
+    for (const uri of uris) {
+      if (!uri.endsWith('.test.dx')) continue
+      const parts = entry(URI.parse(uri), root).split('/')
+      if (parts.some(p => p.startsWith('.') || skipped.includes(p))) continue
+      // The CLI sorts siblings by name and descends into each directory before its next sibling.
+      suites.push({uri, key: parts.join('\0')})
+    }
+    suites.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    return suites.map(s => s.uri)
+  }
+
+  /** Resolves test callers of an open input without opening their documents or compiling bodies. */
+  async affectedTests(document: Buffer, token: CancellationToken): Promise<AffectedTests> {
+    const root = this.root(document.uri)
+    if (!root) throw new Error('Open a dX file in a trusted workspace folder to find affected tests')
+    const target = entry(URI.parse(document.uri), root)
+    const current = this.checkpoint(token)
+    const id = ++this.nextSelection
+    const check = () => {
+      current()
+      if (id !== this.nextSelection) throw new ResponseError(LSPErrorCodes.ContentModified, 'The test selection changed')
+    }
+    this.selection = undefined
+    const paths = await this.testFiles(root, check)
+    const inputs = new Inputs('select affected dX tests', testScanBudget)
+    const modules: TestSelection['modules'] = new Map()
+    const suites: AffectedTests['suites'] = []
+    let last = Date.now()
+    for (const uri of paths) {
+      check()
+      const file = await this.file(uri, undefined, inputs)
+      check()
+      const path = entry(URI.parse(uri), root)
+      if (!file) throw new Error('Could not read test suite ' + path)
+      const reads = new Set([uri])
+      const result = await this.engine.affected(
+        {uri, entry: path, stamp: this.version(uri), source: file.getText()}, target,
+        name => {
+          check()
+          return this.read(root, name, reads, inputs)
+        })
+      check()
+      if (result.tests.length) {
+        // Open buffers are covered by the revision guard and closed inputs require a fresh read.
+        const saved = [...reads].filter(key => !this.open.has(key)).map(key => inputs.values.get(key)!)
+        modules.set(uri, {entry: path, files: result.files, reads: saved})
+        suites.push({uri, tests: result.tests.map(test => ({...test,
+          range: {start: file.positionAt(test.start), end: file.positionAt(test.end)}
+        }))})
+      }
+      if (Date.now() - last >= yieldInterval) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        last = Date.now()
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 0))
+    check()
+    if (suites.length) {
+      this.selection = {id, root, modules, pending: {suites: paths, reads: [...inputs.values.values()]}}
+    }
+    return {selection: id, suites}
+  }
+
+  /** Supplies the exact files used to select this suite or rejects a stale selection. */
+  async selectedTests(id: number, uri: string, token: CancellationToken) {
+    const selected = this.selection
+    const module = selected?.modules.get(uri)
+    const stale = () => new ResponseError(LSPErrorCodes.ContentModified, 'The affected tests changed. Select them again.')
+    if (!selected || selected.id !== id || !module || this.root(uri) !== selected.root) throw stale()
+    const changed = () => {
+      if (this.selection === selected) this.selection = undefined
+      return stale()
+    }
+    const current = this.checkpoint(token)
+    const check = () => {
+      current()
+      if (this.selection !== selected) throw stale()
+    }
+    check()
+    // Before the first compile, a formerly unrelated suite may have become a caller.
+    const pending = selected.pending
+    if (pending) {
+      const paths = await this.testFiles(selected.root, check)
+      if (paths.length !== pending.suites.length || paths.some((path, i) => path !== pending.suites[i])) throw changed()
+    }
+    await this.verifyInputs(selected.root, pending?.reads ?? module.reads, check, changed)
+    check()
+    return {entry: module.entry, files: module.files, owner: selected, complete() {
+      check()
+      selected.pending = undefined
+    }}
+  }
+
   private async renameFiles(root: URI, check: () => void) {
     const files = new Set<string>()
     await this.collect(files, [root], check)
@@ -378,7 +505,7 @@ export class Project {
 
   private async renameEntries(document: Buffer, at: number, name: string, root: URI, uris: string[],
       check: () => void, progress: WorkDoneProgressReporter) {
-    const inputs = new Inputs(true)
+    const inputs = new Inputs('rename a dX function')
     // A previous navigation request may predate an unwatched change to a closed file.
     const before = await this.prepare(document, document.getText(), inputs)
     check()
@@ -409,17 +536,7 @@ export class Project {
     const changed = () => new ResponseError(LSPErrorCodes.ContentModified, 'The project changed during rename')
     const latest = await this.renameFiles(root, check)
     if (latest.length !== uris.length || latest.some((uri, i) => uri !== uris[i])) throw changed()
-    const reads = [...inputs.values.values()]
-    for (let i = 0; i < reads.length; i += batchSize) {
-      const batch = reads.slice(i, i + batchSize)
-      const actual = await Promise.all(batch.map(({path}) => this.read(root, path)))
-      check()
-      for (const [j, {source}] of batch.entries()) {
-        const next = actual[j]
-        if ('content' in source ? !('content' in next) || source.content !== next.content :
-            !('error' in next) || source.error !== next.error) throw changed()
-      }
-    }
+    await this.verifyInputs(root, [...inputs.values.values()], check, changed)
     const files = await Promise.all(preview.files.map(async ({path, spans}) => {
       const uri = Utils.joinPath(root, projectPath(path)).toString()
       const file = await this.file(uri, undefined, inputs)

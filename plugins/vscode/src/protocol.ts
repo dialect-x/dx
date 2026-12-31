@@ -49,6 +49,12 @@ export interface TestCase {
   end: number
 }
 
+/** Locates selected tests in a workspace snapshot, including files with no open editor. */
+export interface AffectedTests {
+  selection: number
+  suites: {uri: string, tests: (TestCase & {range: Range})[]}[]
+}
+
 /** Links a compiler error to the input that caused it. */
 export interface Problem {
   message: string
