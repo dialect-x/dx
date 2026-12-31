@@ -53,7 +53,7 @@ Use [a workspace grant](../spec/commands.md#checking-a-project) when the project
 ### Preview the rename across callers
 
 Start at the call in `main.dx`.
-If `dx references --help` lists `--all`, inspect the callers before choosing a new name.
+With dX v0.41.0 or later, inspect the callers before choosing a new name.
 
 ```sh
 dx references --all main.dx --select '(atom greeting/arguments)'
@@ -75,7 +75,7 @@ To apply the edits in [VS Code](../../plugins/vscode/README.md#rename-an-exporte
 
 ### Apply a reviewed rename
 
-To make the same change in the terminal, use a build where `dx rename --help` lists `--review` and `--apply`.
+Use dX v0.41.0 or later to review and apply the change from the terminal.
 Start with the original demo and save the preview under a new name.
 After upgrading from v0.40.0, regenerate any saved preview with `dx rename --all`.
 The older format lacks the [review digest](../spec/positions.md#applying-reviewed-renames).

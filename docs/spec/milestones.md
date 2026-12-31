@@ -57,7 +57,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.38.0) |
 | v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.39.0) |
 | v0.40.0 | [Check and rename a project API across its callers](https://github.com/dialect-x/dx/milestone/49) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.40.0) |
-| v0.41.0 | [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50) | [Next release](#v0410-release-milestone) |
+| v0.41.0 | [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.41.0) |
+| v0.42.0 | [Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51) | [Next release](#v0420-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -796,6 +797,29 @@ Let a user or coding agent inspect a proposed rename, apply the reviewed changes
   Exercise failures during staging and replacement, check recovery and keep a concurrent edit intact.
 - Use a packaged CLI outside the checkout to rename a function shared by a command and its tests.
   Compare the saved result with the editor and verify the same test results, command behavior and explicit Wasm names.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52993391489) passed on native Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52995846852) reproduced all eight files at `76228b7d9`.
+The published compiler rebuilt both compiler interfaces, 70 evaluation helpers and the extracted toolchain.
+Try the [installed rename walkthrough](../../releases/v0.41.0.md) and compare it with **F2** in [dialect-X 0.2.1](https://github.com/dialect-x/dx/actions/runs/52996439322).
+
+## v0.42.0 release milestone
+
+[Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51).
+Find and run the tests for a saved edit in the terminal or an unsaved edit in VS Code.
+Let a developer verify a change without guessing which test files depend on it.
+
+- Preview the selected tests, then run those same cases from an installed CLI outside any Git checkout.
+  Match direct and transitive dependencies across loose files, libraries and pinned packages.
+- Explain which input selected each suite.
+  Combine several inputs with a test name filter and preserve discovery order and exit status.
+- Use the same dependency information on a first run and a repeat.
+  Check edits, newly present manifests, missing inputs, lock changes, moved imports and a damaged cache.
+  Keep a full test run independent of every partial run.
+- Select affected suites in VS Code, including closed callers of open files.
+  Cover unsaved changes, cancellation and a stale selection in both desktop and web extension hosts.
+- Compare the names with unfiltered discovery on a real collection.
+  Measure first and repeated requests and publish the commands for reproducing the comparison.
 
 ## v0.5.1 release milestone
 

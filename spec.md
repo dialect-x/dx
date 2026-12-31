@@ -224,24 +224,14 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.41.0 milestone](docs/spec/milestones.md#v0410-release-milestone) supports [reviewing and applying a project rename](docs/guide/cli.md#apply-a-reviewed-rename) on the development branch.
-Use [`dx references --all`](.claude/skills/dx/references/commands/types.md#find-project-references) from a declaration or caller before choosing the replacement.
-Save `dx rename --all` output and run `dx rename --review PLAN.json` to inspect each changed line and any automatic Wasm export warning.
-Apply the same proposal with `dx rename --apply PLAN.json` in the original project.
-Both commands check the saved sources and [only the apply command writes files](docs/spec/positions.md#applying-reviewed-renames).
-[Workspace checks](bench/editor.md#comparing-workspace-checks) can share validated bodies across callers with the same imported trait implementations.
-The [installed walkthrough](tests/release-loop.sh) rejects a stale plan even when a caller saves a comment outside the proposed edits.
-A fresh preview preserves the save and changes only the four references in the greeting project.
-[Project searches](bench/editor.md#searches-with-one-caller) reserve the shared cache for potentially reusable imports.
-The [effect checker](docs/spec/stored.md#cursors-that-release-their-source) follows known callbacks through `iter/of-pull` while allowing a cursor to release its source on exhaustion.
-Use [`grapheme/cluster-end`](.claude/skills/dx/references/standard-library/unicode.md) for one step from a known UTF-16 boundary.
-The [vendor helper](support/README.md#keeping-relative-imports-in-a-vendor-tree) can preserve repository paths for locked packages that reach siblings by relative imports.
-[Project reference searches](bench/editor.md#sharing-imports-between-checks-and-lookups) share a source snapshot across validation and lookup while each checks its own bodies under one memory limit.
-[Regenerate a v0.40.0 preview](docs/guide/cli.md#apply-a-reviewed-rename) before reviewing or applying it with the new compiler.
-The [module example](docs/guide/cli.md#keep-a-stable-wasm-export) checks both the dX caller and the unchanged explicit host name through an upgrade.
+The [v0.41.0 release](releases/v0.41.0.md) lets you find references and [review and apply a project rename](docs/guide/cli.md#apply-a-reviewed-rename) from a terminal.
+Regenerate older previews with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
+Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
+Use `dx upgrade` for the installed toolchain and [dialect-X 0.2.1](plugins/vscode/README.md#install) for faster workspace checks in VS Code.
 
-Next, verify the [grouped v0.41.0 candidate](docs/spec/milestones.md#v0410-release-milestone) and the matching editor package on the native hosts.
-Compare all eight downloads and rerun the installed walkthrough from the previous public release.
+Next, [run the tests affected by a project change](docs/spec/milestones.md#v0420-release-milestone).
+Start with an installed CLI that selects the same test names from a cold or warm project after an import or manifest changes.
+Check the selection against a complete listing before sharing it with the editor.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

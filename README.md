@@ -112,7 +112,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The latest release is [v0.40.0](https://github.com/dialect-x/dx/releases/latest).
+The latest release is [v0.41.0](https://github.com/dialect-x/dx/releases/latest).
+[Review and apply a project rename](releases/v0.41.0.md) from the terminal and compare the original and updated builds.
 [Check an unsaved API change](releases/v0.40.0.md) and rename an exported function across its callers and tests.
 [Follow a call into another file](releases/v0.39.0.md), run a test before saving and build a Wasm command in VS Code.
 [Start a command project](releases/v0.38.0.md), test an edit and share a single Wasm file.
