@@ -48,6 +48,17 @@ The [selector](../spec/tests.md#selecting-tests-by-input) follows imports throug
 Repeat `--affected FILE` to try several changes together.
 The project can be outside a Git checkout.
 
+In a Git project, use the [working tree](../spec/tests.md#testing-a-git-working-tree) to find the inputs.
+The preview includes staged edits and untracked files.
+An edit to a library can select its callers in other directories.
+The last command compares with a named branch.
+
+```sh
+dx test --changed --list --explain
+dx test --changed
+dx test --changed --base main
+```
+
 If a build job already has a list of changed files, end each path with a NUL byte and pipe it to `--affected0-from -`.
 The following command lists the same four tests once, even though the parser appears twice.
 

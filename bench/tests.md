@@ -73,6 +73,28 @@ cmp after expected
 wc -l first all
 ```
 
+### Previewing a Git working tree
+
+An edit to `stable/ui/components/listbox.dx` in [the package collection](https://github.com/dialect-x/pkg/tree/4d60223c18b58646a2bb51643f9e5d91e611ad2e9f18b6b0b17c368d21675439) selected 89 tests in 15 suites.
+All 89 passed.
+The [Git selector](../docs/spec/tests.md#testing-a-git-working-tree) and an explicit input produced identical test locations and reasons.
+A separate listing of the 15 named suites with an empty cache also matched.
+
+Use a clean disposable checkout of that revision and add a comment to `stable/ui/components/listbox.dx`.
+Point `DX_CACHE_DIR` at an empty directory outside the checkout.
+With the installed tools and no optional native hosts, run the first command once and then alternate the two previews seven times.
+
+```sh
+dx test --workspace . --list --changed --explain stable incubator
+dx test --workspace . --list --affected stable/ui/components/listbox.dx --explain stable incubator
+```
+
+On the same Linux amd64 machine the first Git preview took 991 ms.
+The median repeat took 73 ms with Git and 58 ms with the explicit path.
+The [directory walker](../tools/test-files.dx) converts the two NUL-delimited Git lists into test inputs in one pass through the launcher.
+With 10,000 unrelated untracked files and one new test in a five-library workspace, the median preview fell from 316 ms with a shell loop to 52 ms with the dX reader.
+With just the new test it went from 35 to 39 ms.
+
 ### Portable test batches
 
 Use `./dx test tests/random.test.dx` for a small suite dominated by repeated seeds.

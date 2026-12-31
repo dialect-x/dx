@@ -465,6 +465,7 @@
       (contains "topic-check" (array/literal _ "check-entry" "two JSON strings" "complete source"))
       (contains "topic-check" (array/literal _ "same import root" "without a trailing query"))
       (require (ordered test (array/literal _ "Use - to read one test suite from stdin"
+        "--changed" "Git working tree" "--changed --base REV"
         "--affected FILE" "--affected0-from FILE" "--affected0-from -" "--explain"
         "--files0-from FILE" "--files0-from -" "--stdin-file FILE.dx" "--stdin-file FILE.md") 0) "test")
       (contains "topic-test" (array/literal _ "--stdin-import MODULE.dx DIR" "draft from stdin"))

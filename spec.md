@@ -240,7 +240,10 @@ Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explici
 The [v0.44.0 milestone](docs/spec/milestones.md#v0440-release-milestone) focuses on the time from a local edit to a useful result.
 Repeated CLI, MCP and JSON-RPC calls over standard input [reuse a verified command](docs/spec/launcher.md#library-commands).
 The [installed greeting](bench/launch.md#starting-a-service-again) took 35 ms on a repeat call after a 123 ms first call on Linux amd64.
-Next, select affected tests directly from working tree changes and explain which input selected each suite.
+In a Git project use [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree) to preview suites for staged edits, untracked files, moves and deletions.
+Use `--base REV` to compare against a commit and omit `--list` to run the tests.
+The [package example](bench/tests.md#previewing-a-git-working-tree) selected 89 passing tests across 15 suites.
+Next, keep a test selection running through edits and recover from a failed check after the next save.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

@@ -89,11 +89,18 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  test_roots=() test_grants=() test_selection=() test_affected=() test_explain=0 input_page=0 test_inputs0= test_draft=
+  test_roots=() test_grants=() test_selection=() test_affected=() test_explain=0 test_changed=0 test_base= input_page=0 test_inputs0= test_draft=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
       --explain) test_explain=1 ;;
+      --changed)
+        (( ! test_changed )) || test_usage
+        test_changed=1 ;;
+      --base)
+        [[ -z $test_base && -n ${2-} && $2 != -* ]] || test_usage
+        test_base=$2
+        shift ;;
       --affected)
         [[ -n ${2-} && $2 != -* && $2 != */ ]] || test_usage
         if [[ -n $changes0 ]]; then after+=("$2")
@@ -147,6 +154,12 @@ test_request() {
     esac
     shift
   done
+  if (( test_changed )); then
+    [[ -z $changes0 && ${#test_affected[@]} == 0 ]] || test_usage
+    # Route even a single suite through the same affected discovery and grant checks.
+    test_affected=(--changed)
+  elif [[ -n $test_base ]]; then test_usage
+  fi
   if [[ -n $test_draft ]]; then
     [[ -z $changes0 && -z $test_inputs0 && ${#test_affected[@]} == 0 && ${#test_roots[@]} == 1 ]] || test_usage
     test_affected=("$test_draft")
@@ -1003,6 +1016,7 @@ finish_listings() {
     if [[ $action == --selected && -s $work/list ]]; then run_plan; exit $?; fi
     if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
   fi
+  if (( test_changed && ! failed )) && [[ -z $filter ]]; then finish_unchanged; fi
   if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi
   exit 1
 }
@@ -1114,13 +1128,17 @@ walk_test_batches() {
     fi
   done
 }
+# Prepare the same verified walker for Git input lists and directory discovery.
+ensure_test_reader() {
+  if (( discover )) && [[ -z $portable_reader ]] && test_helpers_stale; then
+    prepare_test_reader "$session_image" || return 2
+  fi
+}
 # Only the walker gets directory grants, and each compiler gets its own source directory.
 discover_test_files() {
   local reader maximum=128 ceiling
   # A cached single-file listing skips the walk and Markdown has already checked its reader.
-  if (( discover )) && [[ -z $portable_reader ]] && test_helpers_stale; then
-    prepare_test_reader "$session_image" || return 2
-  fi
+  ensure_test_reader || return 2
   reader=${portable_reader:-$repo/lib/test-files.wasm}
   # Leave room for inherited descriptors and the runtime on hosts with a low soft limit.
   if (( ${#test_grants[@]} > 32 )); then
@@ -1851,8 +1869,44 @@ run_plan() {
   local -a report=(--batch "$first_seed" "$cases")
   report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
+# A Git path names an input for comparison only, even when its directory has been removed.
+# Run both Git queries from the same physical root and finish them before starting any suite.
+write_git_inputs() {
+  local up root commit
+  if ! type -P git >/dev/null; then echo 'dx test --changed requires Git.' >&2; return 1; fi
+  if ! up=$(git rev-parse --show-cdup 2>/dev/null) || ! physical_directory "${up:-.}"; then
+    echo 'Run dx test --changed inside a Git working tree.' >&2
+    return 1
+  fi
+  local -a tracked=()
+  if commit=$(git -C "$root" rev-parse --verify --quiet "${test_base:-HEAD}^{commit}"); then
+    tracked=(diff --no-ext-diff --no-renames --name-only -z "$commit" --)
+  elif [[ -z $test_base ]] && git -C "$root" symbolic-ref -q HEAD >/dev/null; then
+    # An initial checkout has no base commit and every staged file is new.
+    tracked=(ls-files --cached -z)
+  else
+    printf 'Cannot resolve test base commit: %s\n' "${test_base:-HEAD}" >&2
+    return 1
+  fi
+  if ! git -C "$root" "${tracked[@]}" >"$work/git-inputs" ||
+     ! git -C "$root" ls-files --others --exclude-standard -z >>"$work/git-inputs"; then
+    echo 'Cannot read Git working tree changes.' >&2
+    return 1
+  fi
+  if [[ -s $work/git-inputs ]]; then
+    ensure_test_reader || return 1
+    "${compiler_runner[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" --git-inputs "$root" "$test_explain" \
+      <"$work/git-inputs" || { echo 'Invalid Git test input list.' >&2; return 1; }
+  fi
+}
+# A clean tree or an edit with no callers is a successful check.
+finish_unchanged() {
+  if [[ $action == --selected || $test_explain == 1 ]]; then echo 'No affected tests' >&2; fi
+  exit 0
+}
 # Keep changed inputs off the process command line, including when several readers share the selection.
 write_test_inputs() {
+  if (( test_changed )); then write_git_inputs; return; fi
   local input resolved parent= root
   for input in "${test_affected[@]}"; do
     lexical_source "$input"
@@ -1889,9 +1943,19 @@ list_discovered() (
   local -a listing_grant=()
   local test_prefix=/dev/null
   stream_work || exit 2
+  if [[ -z $local_seed ]]; then
+    cp -- "$session_image" "$work/dx.wasm" || exit 2
+    session_image=$work/dx.wasm
+  fi
+  if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
   if (( ${#test_affected[@]} )); then
     test_prefix=$work/changed-inputs
     write_test_inputs >"$test_prefix" || exit 1
+    if (( test_changed )) && [[ ! -s $test_prefix ]]; then
+      if [[ -z $filter ]]; then finish_unchanged; fi
+      # Preserve the walker's quoted no-match diagnostic for explicit filters.
+      test_roots=() test_grants=() test_inputs0=$work/git-inputs
+    fi
     if [[ -n $test_draft ]]; then
       # Read once before starting workers and reuse the exact bytes for every selected suite.
       cat >"$work/draft" && cat "$work/draft" >>"$test_prefix" || exit 1
@@ -1900,11 +1964,6 @@ list_discovered() (
     else test_affected=(--inputs)
     fi
   fi
-  if [[ -z $local_seed ]]; then
-    cp -- "$session_image" "$work/dx.wasm" || exit 2
-    session_image=$work/dx.wasm
-  fi
-  if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
   if [[ -z $test_draft ]] && { [[ -n $checkout_identity ]] || { (( BASH_VERSINFO[0] >= 4 )) && can_cache_tool; }; } &&
       [[ $cache != *::* && $cache != */../* && ! -L $cache ]] &&
       { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&

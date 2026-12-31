@@ -35,6 +35,36 @@ Use [draft selection](#selecting-tests-before-saving) for an unsaved import.
 Use the ordinary test command for Markdown, proposed lock changes and resident sessions.
 See the [installed walkthrough](../guide/cli.md#test-a-change) for a small project and [checkout selection](#native-test-discovery) for comparing revisions with Git.
 
+### Testing a Git working tree
+
+Use `dx test --changed` inside a Git working tree to run saved dX suites that read a changed file.
+The command compares current files with `HEAD` and includes untracked files that Git does not ignore.
+Use `--base REV` to compare against another commit, branch or tag.
+Before the first commit the default selection includes both staged and untracked files.
+A staged edit reversed on disk leaves the file unchanged against the base.
+The command never checks out a revision or writes to the index.
+
+Git reports both paths of a move.
+The selector compares these paths with the same current inputs as [explicit selection](#selecting-tests-by-input).
+A removed directory can occur in the change list.
+Removing a required module still reports the import error.
+The command only runs tests that exist in the working tree.
+It does not enter nested Git repositories to ask about their changes.
+
+Test discovery starts in the current directory or uses the specified roots.
+Git supplies input names across the repository, including sibling libraries.
+The usual `--workspace` and directory grants still apply.
+Use `--explain` to see the selected input relative to the repository root even from a subdirectory.
+Use `--list` for a preview and `--files0-from` to supply test roots.
+The Git source is an alternative to `--affected`, `--affected0-from` and an unsaved buffer.
+
+An unfiltered check with no affected tests exits successfully.
+It prints `No affected tests` on standard error unless listing without explanations.
+A name filter with no matches still reports an error.
+If Git is unavailable or a comparison fails, no tests run.
+The [command checks](../../tests/commands/test-changed.sh) cover empty selections, moves, missing imports and comparison with a parent commit.
+See the [package benchmark](../../bench/tests.md#previewing-a-git-working-tree) for a comparison with an explicit input.
+
 ### Selecting tests before saving
 
 Run `dx test --stdin-import MODULE.dx DIR < draft.dx` to discover and run the saved `*.test.dx` files under one directory that read the proposed source.
