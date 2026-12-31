@@ -23,6 +23,7 @@ The [normalization check](unicode-normalization.dx) reconstructs decomposition a
 Both checks compare blocks of 2,048 scalars, check idempotence and exercise [boundary inputs](unicode-data.dx) including lone surrogates.
 
 The [vector check](unicode-vector.dx) verifies all four normalization forms and their predicates for every column of 20,034 rows.
-It also compares every extended grapheme boundary in 766 test vectors using UTF-16 offsets in the original input.
+It also compares the complete boundary iterator and successive calls to `grapheme/cluster-end` with the expected UTF-16 offsets in all 766 grapheme vectors.
+The final step must report `None`.
 The [client](unicode-client.dx) exchanges raw code units with the same separately compiled [conversion module](unicode-probe/conversion.dx) used for [size comparisons](unicode-size.dx).
 The size checks compare unused imports byte for byte and ensure that stripped builds drop unused tables.

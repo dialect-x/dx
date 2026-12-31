@@ -31,6 +31,11 @@ Empty text has one boundary and no clusters.
 `grapheme/clusters` yields each original spelling in `value` and its half-open UTF-16 range in `start` and `end`.
 It preserves decomposed spellings and gives each unpaired surrogate a cluster of its own.
 
+Use `grapheme/cluster-end` to read one cluster at zero or a previous end without slicing off the prefix.
+The result is the absolute UTF-16 offset after that cluster.
+It returns `None` at the end, outside the input or inside a surrogate pair.
+It assumes a break at the starting offset, so use `grapheme/boundaries` to find the actual boundaries of the whole text.
+
 ```dx
 (import std/array)
 (import std/grapheme)
@@ -39,6 +44,9 @@ It preserves decomposed spellings and gives each unpaired surrogate a cluster of
 (test "Grapheme boundaries count UTF-16 units in the original text"
   (let s "e\u0301🇨🇿👩\u200d💻"
     (and
+      (match (grapheme/cluster-end s 2)
+        ((Some 6) true)
+        (_ false))
       (match (array/of-iter (grapheme/boundaries s))
         ((:array 0 2 6 11) true)
         (_ false))

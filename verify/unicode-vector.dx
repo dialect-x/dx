@@ -2,6 +2,7 @@
 (import std/bool)
 (import std/cli)
 (import std/equal)
+(import std/grapheme)
 (import std/text)
 (import unicode-client :as unicode)
 (import std/vector)
@@ -9,6 +10,12 @@
 
 (fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
+
+(fn steps [(s text/T) (offsets (array/T i32/T)) (i i32/T)] bool/T
+  (match (grapheme/cluster-end s (array/get offsets i))
+    ((None) (= (+ i 1) (array/length offsets)))
+    ((Some end) (and (< (+ i 1) (array/length offsets))
+      (= end (array/get offsets (+ i 1))) (steps s offsets (+ i 1))))))
 
 (fn grapheme-row [(row text/T)] unit/T
   (let/* [
@@ -20,9 +27,13 @@
           ("÷" (vector/push expected (text/builder-length source)))
           ("×" ())
           (_ (text/append source (data/sequence item))))))
-      (let offsets (unicode/boundaries (text/of-builder source))
-        (if (equal/same offsets (array/of-vector expected)) ()
-          (fail (text/format "Unexpected grapheme boundaries for " row)))))))
+      (let/* [
+        (s (text/of-builder source))
+        (offsets (array/of-vector expected))]
+        (if (! (equal/same (unicode/boundaries s) offsets))
+          (fail (text/format "Unexpected grapheme boundaries for " row))
+          (if (steps s offsets 0) ()
+            (fail (text/format "Unexpected cluster end for " row))))))))
 
 (fn check [(form text/T) (row text/T) (i i32/T) (source text/T) (expected text/T)
   (actual text/T) (normalized bool/T)] unit/T

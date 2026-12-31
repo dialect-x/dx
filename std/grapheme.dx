@@ -67,9 +67,9 @@
   (iter/of-cursor (new Cursor source -1 0)))
 
 ; Returns the UTF-16 end of one cluster starting at a known boundary.
-; Start at zero or a previous result. The scan treats at as a break
-; without copying the suffix or checking the preceding clusters.
-; Returns None at end of input, outside the string or inside a surrogate pair.
+; Start at zero or a previous result.
+; The scan treats `at` as a break without copying the suffix or checking preceding clusters.
+; Returns `None` at end of input, outside the string or inside a surrogate pair.
 (export/fn cluster-end [(source text/T) (at i32/T)] (option/T i32/T)
   (if (or (i32/greater-equal-unsigned at (text/code-unit-length source))
     (and (> at 0)

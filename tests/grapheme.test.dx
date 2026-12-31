@@ -21,6 +21,11 @@
 (test "single steps start at a known boundary and return absolute UTF-16 offsets"
   (offsets "x🇨🇭🇯🇵👩🏽\u200d💻a\u0301\r\n" (array/literal _ 0 1 5 9 16 18 20)))
 
+(test "a caller can restart at a scalar boundary without scanning earlier regional indicators"
+  (let s "🇦🇧🇨"
+    (and (equal/same (grapheme/cluster-end s 0) (variant _ Some 4))
+      (equal/same (grapheme/cluster-end s 2) (variant _ Some 6)))))
+
 (test "a step refuses an empty suffix, invalid offset or split surrogate pair"
   (and (equal/same (grapheme/cluster-end "" 0) (variant _ None))
     (equal/same (grapheme/cluster-end "🙂" -1) (variant _ None))
