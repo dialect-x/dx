@@ -23,6 +23,10 @@ jobs:
       - uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
           version: '48.0.11'
+      # The checkout builds test discovery helpers for the CLI comparison.
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: '1.264.0'
       - name: Check the compiler and protocol adapters
         run: |
           tools/seed.sh
