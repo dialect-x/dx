@@ -12,6 +12,7 @@
 - [Evaluator previews and display limits](commands/previews.md)
 - [Formatting, checking and build sessions](commands/check.md)
 - [Running commands and components](commands/targets.md)
+- [Serving one catalog through the CLI, JSON-RPC, MCP and HTTP](../../../../docs/guide/service.md)
 - [Inspecting dependencies and fetching pinned libraries](commands/dependencies.md)
 - [Checking local host providers](../../../../docs/spec/providers.md)
 - [Restricting resources and querying host access](commands/grants.md)

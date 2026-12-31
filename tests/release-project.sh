@@ -184,6 +184,7 @@ if [[ ${2-} == --native ]]; then
     CC=false WASMTIME_C_API="$work/missing-sdk" expect 42 dx run --read-dir "$PWD" main.dx
   fi
   check_service_package
+  bash "$tests/commands/service.sh" --native "$bundle/dx"
   dx build main.dx --format native -o main
   PATH='' expect 42 ./main
 fi

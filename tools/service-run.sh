@@ -9,9 +9,11 @@ service_number() {
     service_error "$1 requires a number from 1 through $3"
 }
 service_request() {
+  # The stdin compiler and the standalone child need the same absolute directory.
+  export TMPDIR=$dx_temp_root
   service_mode=$1
   shift
-  local file dir job count= timeout= workspace= base index=0
+  local file dir work count= timeout= workspace= base index=0
   local -a flags=()
   service_port=
   service_run=()
@@ -58,13 +60,11 @@ service_request() {
   if [[ ! -e $dir/lib.dx && ! -L $dir/lib.dx ]]; then
     [[ -z $workspace ]] || service_error 'Expected lib.dx beside the service in the workspace'
     # A standalone service receives just the packaged protocol and its own source.
-    source "$repo/tools/scratch.sh"
     source "$repo/tools/example.sh"
-    job=$(scratch_directory service)
-    cleanup_on_exit "$job"
-    example_inventory copy catalog "$job/app"
-    cp -- "$file" "$job/app/snippet.dx"
-    DX_SERVICE_ORIGINAL=$file "$repo/dx" "$service_mode" ${flags[@]+"${flags[@]}"} "$job/app/snippet.dx" "$@"
+    create_work
+    example_inventory copy catalog "$work/app"
+    cp -- "$file" "$work/app/snippet.dx"
+    DX_SERVICE_ORIGINAL=$file "$repo/dx" "$service_mode" ${flags[@]+"${flags[@]}"} "$work/app/snippet.dx" "$@"
     exit
   fi
   base=${file##*/}

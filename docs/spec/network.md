@@ -20,6 +20,9 @@ A timeout on the last connection or a handler error ends the call.
 The [release project](../../tests/release-project.sh) tests a native HTTP server, a script client and listener timeouts on all three platforms.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 Use `tests/commands.sh --native service` for the [service commands](../guide/service.md), including an independent client that waits for the WebSocket upgrade and the pong between text fragments.
+The [same checks](../../tests/commands/service.sh) run against the extracted launcher with the native host.
+They cover a loose file, a copied project and a Git dependency after disconnecting its origin.
+The locked project keeps its manifest and lock unchanged and both Git and Node are blocked when the service starts.
 
 ## HTTP message framing
 

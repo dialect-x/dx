@@ -856,6 +856,9 @@ Keep the catalog reusable outside the dX launcher.
 
 The [greeting service](../guide/service.md) now runs from an offline copy with the [pinned service library](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service).
 The first command checks passed on [Linux ARM64](https://github.com/dialect-x/dx/actions/runs/53021180035) and [Apple Silicon](https://github.com/dialect-x/dx/actions/runs/53021184145).
+[Outline](https://github.com/dialect-x/app/blob/7e9c989cc44df70a9dcd16eeba7eb9bcb762f9cf07580e1e247b731ff86d4cfb/app/README.md#outline-as-a-service) passed the same requests with local workspace dependencies and [locked Git sources](../guide/service.md#use-a-git-dependency).
+The Python MCP client 1.30.0 received structured results and matching JSON text.
+An independent comparison over 200 modules checked 353 results and 447 expected errors.
 
 ## v0.5.1 release milestone
 

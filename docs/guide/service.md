@@ -108,3 +108,47 @@ For a Git dependency, [fetch the pinned sources](library.md) before running the 
 The launcher compiles a temporary entry point without writing a module into the project.
 For a standalone file with no adjacent `lib.dx`, it supplies the bundled protocol libraries in a temporary directory.
 Keep sibling imports in a project with a manifest.
+
+## Use a Git dependency
+
+The copied example works offline.
+For a project that tracks the [published library](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service) directly, create a second project from `demo`.
+The first fetch needs Git and access to the repository.
+
+```sh
+mkdir ../pinned
+cp greet.dx greet.test.dx ../pinned/
+cd ../pinned
+cat >lib.dx <<'DX'
+(library "pinned-greeting"
+  (depend protocol
+    (git "https://github.com/dialect-x/pkg.git" "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef" "incubator/protocol/service")))
+DX
+dx fetch
+dx fetch --locked
+dx test .
+dx cli greet.dx greet --name Ada
+# Hello, Ada!
+```
+
+Commit `lib.dx` and `dx.lock` with the source.
+On another machine run `dx fetch --locked` once before disconnecting.
+Both the service library and its MCP dependency come from the recorded commit.
+The four launchers use these local inputs without fetching packages.
+
+## Inspect source from a client
+
+For an example with several modules, open [Outline](https://github.com/dialect-x/app/blob/7e9c989cc44df70a9dcd16eeba7eb9bcb762f9cf07580e1e247b731ff86d4cfb/app/README.md#outline-as-a-service) in the applications repository.
+Run these commands from that repository’s root.
+
+```sh
+dx cli --workspace . app/outline/api.dx symbols --source '(export/fn size [] i32/T 7)'
+# {"symbols":[{"name":"size","line":1}]}
+dx cli --workspace . app/outline/api.dx describe --help
+```
+
+In an MCP client, use `dx` as the command and `mcp --workspace . app/outline/api.dx` as its arguments from the same directory.
+Call `describe` with `{"source":"(export/fn size [] i32/T 7)","name":"size"}`.
+The `signature` field in `structuredContent` is `(fn size [] i32/T)`.
+A client that reads only text receives the same object encoded as JSON.
+The service reads the text you send and leaves the source on disk alone.

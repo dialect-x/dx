@@ -19,6 +19,14 @@ cleanup_on_exit() {
   dx_cleanup_directories=("$@")
   trap cleanup_directories EXIT
 }
+# Keep relative temporary roots anchored to the caller when a command changes directories.
+dx_temp_root=${TMPDIR:-/tmp}
+if [[ $dx_temp_root != /* ]]; then dx_temp_root=$PWD/$dx_temp_root; fi
+# An explicit template also honors TMPDIR on macOS, where bare mktemp can ignore it.
+create_work() {
+  work=$(exec mktemp -d "${1:-${dx_temp_root%/}/.dx-tool-XXXXXXXX}") || return 1
+  cleanup_on_exit "$work"
+}
 # With several names, Bash 3.2 can report success when only the last command exists.
 commands_available() {
   local tool
@@ -683,14 +691,6 @@ cached_inputs() {
       verify_inputs "$proof" "${files[@]}" < "$run_module"
     fi
   fi
-}
-# Keep relative temporary roots anchored to the caller when a command changes directories.
-dx_temp_root=${TMPDIR:-/tmp}
-if [[ $dx_temp_root != /* ]]; then dx_temp_root=$PWD/$dx_temp_root; fi
-# An explicit template also honors TMPDIR on macOS, where bare mktemp can ignore it.
-create_work() {
-  work=$(exec mktemp -d "${1:-${dx_temp_root%/}/.dx-tool-XXXXXXXX}") || return 1
-  cleanup_on_exit "$work"
 }
 # Optional streams can fall back without exposing a failed allocation.
 stream_work() {

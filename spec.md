@@ -237,9 +237,10 @@ A development build adds [typed service files](docs/guide/service.md) after v0.4
 Run `dx example catalog demo` and use `dx cli demo/greet.dx greet --name Ada` without fetching any packages.
 Plain `dx test` keeps the project's own tests separate from the locked service libraries.
 
-Next, [exercise a second service](docs/spec/milestones.md#v0430-release-milestone) outside the compiler checkout.
-Compare command arguments, JSON-RPC results and MCP tool calls from an independent client.
-Check a workspace, a Git pin and the installed toolchain on all three native targets.
+The [Outline service](docs/guide/service.md#inspect-source-from-a-client) handles public symbol and documentation requests with the same workspace or [Git dependencies](docs/guide/service.md#use-a-git-dependency).
+The installed launcher runs a loose service file and a read-only project without Git or Node at launch.
+Next, verify the [complete service workflow](docs/spec/milestones.md#v0430-release-milestone) in the release package on Linux amd64, Linux ARM64 and Apple Silicon.
+Check project tooling on the copied example before tagging a candidate.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

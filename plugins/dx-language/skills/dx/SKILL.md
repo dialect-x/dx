@@ -75,6 +75,15 @@ After a successful edit, run `dx check --all` and the relevant tests.
 A true `implicitWasmExport` means the automatic Wasm name would change too.
 Keep quoted host labels stable and check callers outside this project separately.
 
+## Expose a service
+
+When `dx example --list` includes `catalog`, run `dx example catalog demo` and `dx test demo`.
+Use `dx cli demo/greet.dx --help` to list methods and `dx cli demo/greet.dx greet --name Ada` to call one.
+Keep the exported `catalog` and `handle` signatures in the example.
+Use `dx jsonrpc` or `dx mcp` with the same file for standard input and output.
+For a project that imports a sibling library, put `--workspace DIR` immediately after the command name.
+Start a loopback listener only on request with an explicit port, connection count and timeout.
+
 ## Conventions
 
 Indent by two spaces and start the first binding on the line after `(let/* [`.

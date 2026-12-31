@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Exercise the service commands without a network fetch or a writable project.
+# Tests the checkout or installed service commands with Git and Node blocked at launch.
 set -euCo pipefail
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
 source "$repo/tools/scratch.sh"
 work=$(scratch_directory service-test)
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
-dx=$repo/dx
+dx=${2:-$repo/dx}
+setup_path=$PATH
 cd "$work"
 mkdir bin
 cat >bin/git <<'BLOCK'
@@ -28,7 +29,10 @@ ln -s missing 'sample project/unrelated'
 "$dx" cli "$file" greet --name '' --loud=false | cmp - <(printf 'Hello, !\n')
 "$dx" cli "$file" greet --name --port | cmp - <(printf 'Hello, --port!\n')
 "$dx" cli "$file" greet --name=other.dx --loud | cmp - <(printf 'HELLO, other.dx!\n')
-"$dx" cli 'one file.dx' greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+mkdir 'relative scratch'
+TMPDIR='relative scratch/' "$dx" cli 'one file.dx' greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+TMPDIR='relative scratch/' "$dx" cli "$file" greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+rmdir 'relative scratch'
 test ! -e 'sample project/dx-service-1.dx'
 cmp "$file" 'one file.dx'
 test ! -e 'sample project/_build'
@@ -78,15 +82,46 @@ printf '(export/fn catalog [] i32/T 42)\n' >'bad result.dx'
 reject_service 'bad result.dx: dx cli: catalog must return catalog/Catalog, got i32/T' cli 'bad result.dx'
 
 # A silent notification between two requests must leave the reply order intact.
-"$dx" jsonrpc "$file" >rpc <<'JSON'
+cat >rpc-input <<'JSON'
 {"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}
 {"jsonrpc":"2.0","method":"greet","params":{"name":"Silent"}}
 {"jsonrpc":"2.0","method":"greet","params":{"name":"Bo","loud":true},"id":"two"}
 JSON
+"$dx" jsonrpc "$file" <rpc-input >rpc
 cmp rpc - <<'JSON'
 {"jsonrpc":"2.0","id":1,"result":"Hello, Ada!"}
 {"jsonrpc":"2.0","id":"two","result":"HELLO, Bo!"}
 JSON
+
+# Make a separate Git origin from the installed runtime sources and grant Git only during setup.
+prepare_service_pin() (
+  export PATH=$setup_path
+  source "$repo/tests/commands/git-fixture.sh"
+  cp -R 'sample project/.deps/vendor' registry
+  fixture_git -C registry init -q
+  fixture_git -C registry add .
+  fixture_git -C registry commit -qm 'Service packages'
+  commit=$(git -C registry rev-parse HEAD)
+  mkdir 'locked project'
+  cp "$file" 'sample project/greet.test.dx' 'locked project/'
+  printf '(library "locked-greeting" (depend protocol (git "../registry" "%s" "service")))\n' "$commit" >'locked project/lib.dx'
+  "$dx" fetch 'locked project'
+  "$dx" fetch --locked 'locked project'
+  cp 'locked project/dx.lock' original.lock
+  mv registry disconnected
+)
+prepare_service_pin
+check_locked_service() (
+  cd 'locked project'
+  chmod a-w . dx.lock
+  trap 'chmod u+w . dx.lock' EXIT
+  "$dx" test . | tail -1 | cmp - <(printf '1 passed, 0 failed, 0 file errors\n')
+  "$dx" cli greet.dx greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+  "$dx" jsonrpc greet.dx <../rpc-input | cmp - ../rpc
+  cmp ../original.lock dx.lock
+  cmp '../sample project/greet.dx' greet.dx
+)
+check_locked_service
 
 "$dx" mcp "$file" >early <<'JSON'
 {"jsonrpc":"2.0","method":"notifications/initialized"}

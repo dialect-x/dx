@@ -9,6 +9,8 @@ Check the public listing and install by ID with fresh `--user-data-dir` and `--e
 Verify the installed version and [follow a definition](sessions.md#installed-editor-clients) before reporting availability.
 Compare the install directory with the VSIX's `extension/` tree, ignoring only generated package metadata.
 If the installation includes `.vsixmanifest`, compare it separately with `extension.vsixmanifest` at the archive root.
+If an unversioned install selects the previous version, try the exact ID with `@VERSION` in a second fresh profile.
+Allow for the gallery's advertised cache lifetime and verify the unversioned command again before announcing it.
 
 ## Milestone and version
 
@@ -43,11 +45,16 @@ An incomplete log or a changed compiler needs wider checks.
 
 ## Packaging and public downloads
 
+For a historical archive, read the tools and compiler digests from columns three and five of [the download inventory](../../../../releases/downloads.txt).
+Check the archive before extracting it and the compiler before running it.
+
 When adding an example, list its fixed files in the [release inventory](../../../../tests/release-files.txt).
 The [download check](../../../../tests/release-downloads.sh) derives the parent directories from the expected files.
 Run `bash tests/release-downloads.sh PACKAGE --checkout` against the staged archive before starting the full integration.
 After changing [example files](../../../../tools/examples.txt), run `node tests/bootstrap.mjs COMMAND.wasm --commands-only packaging` with the verified command.
 This rebuilds the package from the native test checkout, which can omit assets that were present when building the original archive.
+If a [command](../../../../tests/commands/service.sh) accepts a loose file and a project, exercise both with the extracted launcher.
+A checkout helper used only for the loose file may be absent from the archive.
 Before reusing an unpacked toolchain for a walkthrough, compare `cmp dx BUNDLE/dx` and check `BUNDLE/dx example --list` because different launchers and examples can share a compiler digest.
 When editing that comparison, remove one directory entry while keeping all its files, then try duplicating the entry.
 Check that both archives fail and name the directory.
