@@ -771,7 +771,8 @@ Use the same project from the terminal and the editor.
 
 [Rename an exported function and its callers together](https://github.com/dialect-x/dx/milestone/50).
 Start at a function or one of its uses and review the proposed changes across a project before accepting them.
-Keep the program's behavior and its Wasm host names intact.
+Keep explicit Wasm labels stable.
+When building the file as a module would change an automatic export name, flag it in the preview.
 
 - Include declarations, separate exports, imported calls, function values and tests.
   Preserve import aliases, local shadows, comments, strings and quoted host names.

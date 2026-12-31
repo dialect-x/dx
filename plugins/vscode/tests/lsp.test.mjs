@@ -126,7 +126,7 @@ test('stdio references and both call directions follow the declaration through a
 test('a standalone export navigates to its declaration and keeps its own reference range', async t => {
   const price = 'price.dx'
   const {open, request, at, uri, change} = await server(t, {
-    [price]: '; Price in cents.\r\n(fn cost [] i32/T 1)\r\n(export cost)\r\n(export "cost" cost)',
+    [price]: '; Price in cents.\r\n(fn cost [] i32/T 1)\r\n(export cost)\r\n(export "cost" cost)\r\n(module/exports explicit)',
     'order.dx': '(import price :as p)\n(fn total [] i32/T (p/cost))'
   })
   await open(price)

@@ -495,7 +495,7 @@
     (code (text/format
       "; 🌍\r\n(export cost)\n(fn cost [] i32/T 1)\n"
       "(namespace inner (fn cost [] i32/T 2) (export cost))\n"
-      "(fn plus [] i32/T (+ (cost) (inner/cost)))\n(export \"cost\" cost)"))
+      "(fn plus [] i32/T (+ (cost) (inner/cost)))\n(export \"cost\" cost)\n(module/exports explicit)"))
     (sites (array/literal i32/T 87 116 14 146 17 18 152 62 129 13))
     (outer "sample.dx:3:5")
     (inner "sample.dx:4:22")
