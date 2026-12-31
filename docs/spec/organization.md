@@ -79,8 +79,10 @@ Run the [installed examples](../guide/installation.md#copy-an-example-to-edit) w
 
 ## Website
 
-Build a static site for `dialect-x.com` with the [dX documentation renderer](../../support/README.md#generating-an-api-page).
-Start with a language overview, installation, runnable examples and a searchable standard library index.
-Check links and examples in a preview and test the Pages deployment at its default URL before the DNS switch.
-[Verify the domain for the organization](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages) and [configure it on the Pages site](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) before pointing web traffic there.
-Check HTTPS, the canonical URL and redirects once DNS resolves.
+[dialect-x/dialect-x.github.io](https://github.com/dialect-x/dialect-x.github.io) maintains the static site for `dialect-x.com`.
+The browser examples run the compiler adapter from the same [pinned release](https://github.com/dialect-x/dialect-x.github.io/blob/main/tools/release.txt) as the searchable standard library.
+The [dX documentation renderer](../../support/README.md#generating-an-api-page) produces the module pages.
+
+When updating the pin, [preview the site](https://github.com/dialect-x/dialect-x.github.io#preview) and check the example results and declaration links.
+GitHub Pages publishes the checked output from the website repository's `main` branch.
+Follow the [DNS and HTTPS guide](https://github.com/dialect-x/dialect-x.github.io/blob/main/ops/README.md) to verify the organization domain, attach it to Pages and check redirects from `www`.
