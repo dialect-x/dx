@@ -34,13 +34,13 @@ Its [four tests](../../examples/greet/greeting.test.dx) supply arguments directl
 
 ### Check all callers before saving
 
-In a development checkout for v0.40.0, use `dx check --all` to check every source and test in the folder.
+With dX v0.40.0 or later, use `dx check --all` to check every source and test in the folder.
 The editor has the same [workspace check](../../plugins/vscode/README.md#check-a-project-before-saving).
 Stay in `demo` and try renaming the exported function without changing its callers.
 
 ```sh
 dx check --all
-dx select --source '(replace (atom arguments) parse :expect 1)' greeting.dx |
+dx select --source '(replace (atom arguments) parser :expect 1)' greeting.dx |
   dx check --all --stdin-file greeting.dx
 ```
 
@@ -49,6 +49,19 @@ The pipeline exits with status 1 and points to `greeting/arguments` in both `gre
 Neither command runs the program or the tests.
 Run `dx check --all` again to confirm that the saved project still passes.
 Use [a workspace grant](../spec/commands.md#checking-a-project) when the project depends on a sibling library.
+
+### Preview the rename across callers
+
+Start at the call in `main.dx` to see which files would change.
+
+```sh
+dx rename --all main.dx --select '(atom greeting/arguments)' parser
+```
+
+The [preview](inspection.md#trace-uses-and-preview-a-rename) lists the declaration, the call and two uses in the test file.
+The flag `implicitWasmExport` also tells you that building `greeting.dx` as a module would change the exported name from `arguments` to `parser`.
+The command leaves your files alone.
+To apply the edits in [VS Code](../../plugins/vscode/README.md#rename-an-exported-function), press **F2** on the same call and enter `parser`.
 
 ### Try a change before saving
 

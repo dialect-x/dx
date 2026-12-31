@@ -98,7 +98,7 @@ This prints the updated file and leaves the original untouched.
 ```
 
 To rename a public function, start at its declaration or a caller.
-The development compiler can preview all the affected files in one project.
+With dX v0.40.0 or later, preview all the affected files in one project.
 
 ```sh
 ./dx rename --workspace examples/greet --all examples/greet/main.dx --select '(atom greeting/arguments)' parser

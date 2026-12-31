@@ -56,7 +56,7 @@ Both modes return status 1 with a path, one-based line and Unicode scalar column
 Use `dx check` for full syntax and type checking.
 
 Use `./dx check FILE` to validate a library or script and its imports.
-In the v0.40.0 development checkout use [`./dx check --all DIR`](../../../../../docs/spec/commands.md#checking-a-project) for every source and test in a project.
+With dX v0.40.0 or later, use [`./dx check --all DIR`](../../../../../docs/spec/commands.md#checking-a-project) for every source and test in a project.
 Pipe a proposed edit to `./dx check --workspace . --all --stdin-file prices/rate.dx shop` to find affected commands and tests without saving or running them.
 For repeated edits use [`./dx check --all --stdio DIR`](../../../../../docs/spec/commands.md#rechecking-a-project) and send `check` or `check-entry PATH_JSON SOURCE_JSON` on separate lines.
 Read each reply's `ok` field and compare `reused` with `checked` to see how many source results were reused.

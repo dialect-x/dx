@@ -19,7 +19,9 @@ Keep its script URL alive through disposal because the host can load it after co
 
 For editor builds, run the [packaged host checks](../../../../plugins/vscode/tests/editor.sh) with `--testing` on desktop and web.
 Set `DX_VSCODE_ARCHIVE` to the trusted toolchain being checked.
-Verify the exact caller ranges in the [greeting project](../../../../examples/greet/main.dx) and compare the saved Wasm with the same CLI project build.
+Verify the exact caller ranges in the [greeting project](../../../../examples/greet/main.dx) and compare all four saved builds across both tools before and after the rename.
+For development runs, use the checkout compiler for the preview even when the editor build fixture still uses an older seed.
+Shift just one CLI range in an unopened test file and require the editor check to name that file before it applies the edit.
 A count alone misses shifted locations and the editor process can exit successfully without saving a build.
 
 For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), open the extracted server with [a second client](../../../../plugins/vscode/README.md#connect-neovim) outside VS Code.

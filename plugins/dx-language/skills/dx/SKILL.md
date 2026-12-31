@@ -63,6 +63,15 @@ Run `dx run main.dx` and expect `6`.
    For sibling libraries, pass `--workspace .` immediately after the command from the shared root, as in `dx test --workspace . --filter 'two rounds' score.test.dx`.
    Check the test names as well as the pass count.
 
+## Check callers before saving
+
+With dX v0.40.0 or later, run `dx check --all` at the project root to check all sources and tests without executing them.
+Pipe a proposed `score.dx` into `dx check --all --stdin-file score.dx` to include unopened callers.
+For an exported function, run `dx rename --all main.dx --select '(atom score/points)' total` to preview edits across the project.
+Review each path, original source digest and UTF-16 range before editing.
+A true `implicitWasmExport` means the automatic Wasm name would change too.
+Keep quoted host labels stable and check callers outside this project separately.
+
 ## Conventions
 
 Indent by two spaces and start the first binding on the line after `(let/* [`.

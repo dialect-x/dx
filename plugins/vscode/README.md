@@ -79,8 +79,8 @@ Changing an import, adding a missing manifest or closing an unsaved dependency r
 
 ## Rename an exported function
 
-Use a [development preview](#install) for project renames.
-The Marketplace version 0.1.4 supports local bindings only.
+Use [extension 0.2.0 or later](#install) for project renames.
+Earlier versions support local bindings only.
 
 In the [navigation example](#navigate-code), press **F2** on `p/cost` in `order.dx`, type `charge` and review the edits.
 The declaration in `price.dx` changes to `charge` and both calls become `p/charge`.
@@ -99,7 +99,7 @@ Check callers outside the folder separately.
 ## Check a project before saving
 
 **dX: Check Workspace** is available starting with extension 0.2.0.
-If you have 0.1.4, use a [preview](#install) to try it.
+If you have an older version, [update the extension](#install) first.
 
 1. Keep `order.dx` from the [navigation example](#navigate-code) closed.
    In `price.dx`, replace the declaration with `(export/fn cost [] bool/T true)` and leave it unsaved.
@@ -118,7 +118,7 @@ printf '%s\n' '(export/fn cost [] bool/T true)' | dx check --stdin-import price.
 The command checks open and unopened `.dx` files, including test suites, without running the code.
 It validates library manifests, reads `dx.lock` as a project input and follows the [workspace search limits](#navigate-code).
 An ordinary module named `lib.dx` counts as a source.
-To [check the whole folder from a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#check-all-callers-before-saving), use `dx check --all` in a v0.40.0 development checkout.
+To [check the whole folder from a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#check-all-callers-before-saving), use `dx check --all` with dX v0.40.0 or later.
 The first error per entry appears at its source, so callers that share a broken import produce one report for that error.
 The summary counts unreadable or oversized entries as skipped and includes an error for each in **Problems**.
 Cancel a long check from the notification.

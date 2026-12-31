@@ -67,7 +67,7 @@ The command exits after writing candidates and skips the handler.
 
 ## Checking a project
 
-Use `dx check --all [DIR]` in the v0.40.0 development checkout to check a folder recursively.
+With v0.40.0 or later, use `dx check --all [DIR]` to check a folder recursively.
 Omit `DIR` for the current folder.
 Use `dx check .` to check just the only command target in the current library.
 

@@ -534,16 +534,18 @@ If you installed the original `dialect-x.dx` preview, uninstall that preview fir
 code --install-extension dialect-x.dialect-x
 ```
 
-If the gallery cannot find the extension, install the [tested 0.1.4 package](https://dialect-x.com/downloads/dialect-x-0.1.4.vsix) directly.
-You can [verify its SHA-256 checksum](https://dialect-x.com/downloads/dialect-x-0.1.4.vsix.sha256) before installing.
+If the gallery cannot find the extension, download the [latest VSIX](https://github.com/dialect-x/dx/releases/latest/download/dx.vsix) and its [SHA-256 checksum](https://github.com/dialect-x/dx/releases/latest/download/dx.vsix.sha256) into an empty directory.
+Verify the file before installing.
 
 ```sh
-curl -fsSLO https://dialect-x.com/downloads/dialect-x-0.1.4.vsix
-code --install-extension ./dialect-x-0.1.4.vsix
+curl -fsSLO https://github.com/dialect-x/dx/releases/latest/download/dx.vsix
+curl -fsSLO https://github.com/dialect-x/dx/releases/latest/download/dx.vsix.sha256
+shasum -a 256 -c dx.vsix.sha256 && code --install-extension ./dx.vsix
 ```
 
 For Remote SSH, [install in the connected window](https://code.visualstudio.com/docs/remote/ssh#_managing-extensions) and check the Extensions list under the SSH host.
 Open a `.dx` file and press F12 on an imported function to jump to its declaration.
+With extension 0.2.0 or later, [check the workspace](../../plugins/vscode/README.md#check-a-project-before-saving) before saving or [rename a function and its callers](../../plugins/vscode/README.md#rename-an-exported-function) with F2.
 In a trusted folder, [run named tests](../../plugins/vscode/README.md#run-tests) from Test Explorer or build WebAssembly from the Command Palette.
 Use **dX: Install or Update Compiler** to change the optional compiler for both commands.
 Use `dx upgrade` for the separate terminal command.
