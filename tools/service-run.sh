@@ -68,7 +68,7 @@ host_rel=$(relpath "$work" "$host")
 
 import=service
 pin='(depend protocol
-    (git "https://github.com/dialect-x/pkg.git" "ebcf6590bedbf94057cd72c8a19cb6b827c3060aac28a40446a267930a15e555" "incubator/protocol/service"))'
+    (git "https://github.com/dialect-x/pkg.git" "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef" "incubator/protocol/service"))'
 if [[ -f $dir/lib.dx && ! -L $dir/lib.dx ]]; then
   if [[ $dir == "$repo" || $dir == "$repo"/* ]]; then
     dir_rel=$(relpath "$work" "$dir")

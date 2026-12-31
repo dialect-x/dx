@@ -1,5 +1,5 @@
 ; Hosts a conforming service file over CLI, JSON-RPC, MCP, HTTP and WebSocket.
 (library "dx-service-host"
   (depend protocol
-    (git "https://github.com/dialect-x/pkg.git" "ebcf6590bedbf94057cd72c8a19cb6b827c3060aac28a40446a267930a15e555" "incubator/protocol/service"))
-  (expose cli jsonrpc mcp rest sha1))
+    (git "https://github.com/dialect-x/pkg.git" "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef" "incubator/protocol/service"))
+  (expose cli jsonrpc mcp rest))

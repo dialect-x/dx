@@ -14,8 +14,12 @@ grep -Fxq 'Hello, Ada!' "$work/cli"
 printf '%s\n' '{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}' | "$repo/dx" jsonrpc "$file" > "$work/rpc"
 grep -Fq '"result":"Hello, Ada!"' "$work/rpc"
 
-printf '%s\n' '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}},"id":2}' | "$repo/dx" mcp "$file" > "$work/mcp"
-grep -Fq '"structuredContent":"Hello, Ada!"' "$work/mcp"
+printf '%s\n' \
+  '{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"tester","version":"1"},"capabilities":{}},"id":1}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}},"id":2}' \
+  | "$repo/dx" mcp "$file" > "$work/mcp"
+grep -Fq '"text":"Hello, Ada!"' "$work/mcp"
 
 port=
 for candidate in $(seq 19080 19180); do

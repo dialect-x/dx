@@ -363,8 +363,6 @@ tools/service/jsonrpc.dx service
 tools/service/lib.dx service
 tools/service/mcp.dx service
 tools/service/rest.dx service
-tools/service/sha1.dx service
-tools/service/sha1.test.dx service
 tools/sexp-query.dx tree-query
 tools/skill.sh offline-help
 tools/test-report.bash completion

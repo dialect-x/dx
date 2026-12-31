@@ -9,16 +9,17 @@
 (import std/result)
 (import std/text)
 
-(fn process-line [(service catalog/Catalog) (handler call/Handler) (_ unit/T) (line text/T)]
-  (result/T unit/T text/T)
-  (match (try/result (mcp/handle service handler "dx" "1" line)
+(fn process-line [(service catalog/Catalog) (handler call/Handler) (session mcp/Session) (line text/T)]
+  (result/T mcp/Session text/T)
+  (match (try/result (mcp/handle service handler "dx" "1" line :session session)
     :map-error (lambda [_] "cannot encode reply"))
-    ((None) (variant _ Ok ()))
-    ((Some message) (variant _ Ok (cli/println message)))))
+    ((None) (variant _ Ok session))
+    ((Some message) (variant _ Ok (do (cli/println message) session)))))
 
 ; Reads one MCP JSON-RPC document per standard-input line.
+; One session tracks initialization across the connection.
 (export/fn stdio [(service catalog/Catalog) (handler call/Handler)] unit/T
-  (match (cli/fold-stdin-lines () (lambda [acc line] (process-line service handler acc line)))
+  (match (cli/fold-stdin-lines (mcp/session) (lambda [session line] (process-line service handler session line)))
     ((Ok _) ())
     ((Err error)
       (do

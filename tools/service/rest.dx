@@ -5,11 +5,8 @@
 (import protocol/catalog)
 (import protocol/http :as route)
 (import protocol/ws)
-(import sha1)
 (import std/array)
-(import std/ascii)
 (import std/byte-array)
-(import std/base64)
 (import std/cli)
 (import std/http)
 (import std/option)
@@ -19,30 +16,6 @@
 (import std/url)
 (import std/utf8)
 (import std/websocket)
-
-(fn header [(request http/Request) (name text/T)] (option/T text/T)
-  (array/maybe-get (http/header-values request name) 0))
-
-(fn wants-websocket [(request http/Request)] bool/T
-  (match (header request "Upgrade")
-    ((Some value) (text/= (ascii/lowercase value) "websocket"))
-    ((None) false)))
-
-(fn accept-key [(key text/T)] (result/T text/T text/T)
-  (let data (try/result (utf8/encode (text/format key "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
-    :map-error (lambda [_] "invalid websocket key"))
-    (variant _ Ok (base64/encode (sha1/digest data)))))
-
-(fn upgrade [(request http/Request)] (result/T byte-array/T text/T)
-  (match (header request "Sec-WebSocket-Key")
-    ((None) (raise "missing Sec-WebSocket-Key"))
-    ((Some key)
-      (let accept (try/result (accept-key key))
-        (result/map-error
-          (utf8/encode (text/format
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
-            accept "\r\n\r\n"))
-          (lambda [_] "cannot encode upgrade"))))))
 
 (fn http-reply [(reply route/Reply)] (result/T byte-array/T text/T)
   (let body (try/result (utf8/encode (get reply body)) :map-error (lambda [_] "invalid reply text"))
@@ -120,13 +93,14 @@
         (match (http/feed (get state reader) chunk)
           ((Ok (More)) (variant _ Ok (variant _ None)))
           ((Ok (Complete request consumed))
-            (if (wants-websocket request)
-              (let upgrade-bytes (try/result (upgrade request))
+            (match (ws/upgrade request)
+              ((Ok (None)) (variant _ Ok (variant _ Some (try/result (handle-http service handler request)))))
+              ((Ok (Some upgrade-bytes))
                 (let rest (option/value-or (byte-array/slice chunk consumed (byte-array/length chunk))
                   (byte-array/repeat 0 0))
                   (do (set state phase (variant _ Socket upgrade-bytes rest))
                     (ws-reply service handler upgrade-bytes rest))))
-              (variant _ Ok (variant _ Some (try/result (handle-http service handler request))))))
+              ((Err _) (variant _ Ok (variant _ Some (try/result (reject 400)))))))
           ((Err (HeaderLimit)) (variant _ Ok (variant _ Some (try/result (reject 431)))))
           ((Err (BodyLimit)) (variant _ Ok (variant _ Some (try/result (reject 413)))))
           ((Err _) (variant _ Ok (variant _ Some (try/result (reject 400))))))))))

@@ -6,7 +6,7 @@
   "libraries": {
     "mcp": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "ebcf6590bedbf94057cd72c8a19cb6b827c3060aac28a40446a267930a15e555",
+      "commit": "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef",
       "digest": "3bae43dfd8ea6ea50122bfcf46f11d8c9986f924e0a5b61fd47e5d04d9f015f3",
       "files": [
         "handshake.dx",
@@ -24,9 +24,11 @@
     },
     "service": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "ebcf6590bedbf94057cd72c8a19cb6b827c3060aac28a40446a267930a15e555",
-      "digest": "a8e3c8555380b2ec6a753b625afcce05f217592a6893aa61341ce664c38f906b",
+      "commit": "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef",
+      "digest": "a7d089ef0b7a0eef572183a0cfab0e5031affdeed440f36b335c31d4837bec95",
       "files": [
+        "argument.dx",
+        "argument.test.dx",
         "call.dx",
         "call.test.dx",
         "catalog.dx",
@@ -40,8 +42,10 @@
         "mcp.test.dx",
         "rpc.dx",
         "rpc.test.dx",
-        "tools.dx",
-        "tools.test.dx",
+        "sha1.dx",
+        "sha1.test.dx",
+        "tool.dx",
+        "tool.test.dx",
         "ws.dx",
         "ws.test.dx"
       ],
