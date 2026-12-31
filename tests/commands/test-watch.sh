@@ -44,6 +44,12 @@ quiet() {
   if IFS= read -r -t 1 line <&9; then printf 'Unexpected cycle: %s\n' "$line" >&2; exit 1; fi
   kill -0 "$watcher"
 }
+# Expose one complete revision per save, even when Git or a copy takes several scans.
+save() {
+  cat > "$1.tmp"
+  if [[ $# == 2 ]]; then touch -r "$2" "$1.tmp"; fi
+  mv "$1.tmp" "$1"
+}
 fixture_git init -q
 mkdir app .deps
 printf '%s\n' '(library "provider" (expose value))' > .deps/lib.dx
@@ -57,27 +63,26 @@ start --workspace . --watch app
 expect '1 passed, 0 failed'
 cp -p .deps/value.dx "$work/old"
 # Restoring both size and time must not make new bytes look like the previous version.
-printf '%s\n' '(export/fn word [] i32/T 2)' >| .deps/value.dx
-touch -r "$work/old" .deps/value.dx
+printf '%s\n' '(export/fn word [] i32/T 2)' | save .deps/value.dx "$work/old"
 expect '0 passed, 1 failed'
-cp -p "$work/old" .deps/value.dx
+save .deps/value.dx "$work/old" < "$work/old"
 expect '1 passed, 0 failed'
-printf '(library "broken"\n' >| app/lib.dx
+printf '(library "broken"\n' | save app/lib.dx
 expect 'lib.dx'
-fixture_git show HEAD:app/lib.dx >| app/lib.dx
+fixture_git show HEAD:app/lib.dx | save app/lib.dx
 expect '1 passed, 0 failed'
-printf '(bad\n' > app/dx.lock
+printf '(bad\n' | save app/dx.lock
 expect 'dx.lock'
 rm app/dx.lock
 expect '1 passed, 0 failed'
-printf '%s\n' '(test "added" true)' > app/new.test.dx
+printf '%s\n' '(test "added" true)' | save app/new.test.dx
 expect '2 passed, 0 failed'
 rm app/new.test.dx
 expect '1 passed, 0 failed'
 mkdir _build .ignored node_modules
 for dir in _build .ignored node_modules; do printf '(\n' > "$dir/extra.test.dx"; done
 printf 'report\n' > app/note.txt
-cp "$work/old" .deps/value.dx
+save .deps/value.dx < "$work/old"
 quiet
 stop
 [[ -z $(ls -A "$TMPDIR") ]]
@@ -88,12 +93,12 @@ expect 'No affected tests'
 printf '\n' >> .deps/value.dx
 expect 'app/a.test.dx: input .deps/value.dx'
 grep -Fq 'number' "$work/report"
-printf '%s\n' '(test "in source" true)' > app/helper.dx
+printf '%s\n' '(test "in source" true)' | save app/helper.dx
 expect 'in source'
 rm app/helper.dx
 expect 'app/a.test.dx: input .deps/value.dx'
 if grep -Fq 'in source' "$work/report"; then exit 1; fi
-cp "$work/old" .deps/value.dx
+save .deps/value.dx < "$work/old"
 expect 'No affected tests'
 printf '\n' >> .deps/value.dx
 expect 'app/a.test.dx: input .deps/value.dx'
@@ -130,15 +135,15 @@ cat > orders/warehouse.dx <<'DX'
 DX
 start --workspace . --watch --inline orders
 expect '2 passed, 0 failed'
-printf '%s\n' '{"price":3}' >| orders/store/prices.json
+printf '%s\n' '{"price":3}' | save orders/store/prices.json
 expect 'FAIL price'
-printf '%s\n' '{"price":2}' >| orders/store/prices.json
+printf '%s\n' '{"price":2}' | save orders/store/prices.json
 expect '2 passed, 0 failed'
 rm orders/stock.csv
 expect 'stock.csv'
-printf '%s\n' name apple > orders/stock.csv
+printf '%s\n' name apple | save orders/stock.csv
 expect 'FAIL stock'
-printf '%s\n' name berry >| orders/stock.csv
+printf '%s\n' name berry | save orders/stock.csv
 expect '2 passed, 0 failed'
 cp orders/stock.csv archived/stock.csv
 printf '%s\n' '{}' > orders/other.json
@@ -155,7 +160,7 @@ printf '%s\n' '(test "replacement" true)' > replacement/two.test.dx
 mv solo previous
 mv replacement solo
 expect 'replacement'
-printf '%s\n' '(test "third" true)' >| solo/two.test.dx
+printf '%s\n' '(test "third" true)' | save solo/two.test.dx
 expect 'third'
 stop
 [[ -z $(ls -A "$TMPDIR") ]]

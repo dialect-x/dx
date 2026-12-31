@@ -118,7 +118,9 @@ It checks before the first run and immediately after each run.
 It checks again at short intervals during active editing and about every quarter second while idle.
 An edit during a run is visible to the next scan.
 Several saves between scans produce one new run for the resulting files.
-An identical rewrite produces none.
+Replacing a file atomically with identical bytes produces no run.
+Truncating it before copying the same bytes back can expose an empty file to a scan.
+To publish one complete edit, write a temporary file beside the destination and rename it into place.
 The launcher replaces the reader when a watched directory is replaced.
 The [command checks](../../tests/commands/test-watch.sh) exercise same-length edits with restored timestamps, data imports, failures and repairs, adding and deleting suites, Git selection and shutdown.
 See the [timings](../../bench/tests.md#running-tests-while-editing) for observation and test execution costs.

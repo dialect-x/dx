@@ -1,5 +1,11 @@
 # Checking sessions and test execution
 
+## File watchers
+
+When a [watch check](../../../../tests/commands/test-watch.sh) expects one edit, stage the complete file under an unwatched suffix beside its destination and rename it into place.
+An in-place copy can expose an empty file for one scan and trigger another run after the copy finishes.
+Keep the quiet check after an identical replacement and verify a same-length edit with its timestamp restored.
+
 ## Overlapping editor requests
 
 When an editor caches a document across asynchronous reads, give a reviewer the read, invalidation and response paths together.
