@@ -75,3 +75,42 @@ assert b'"result":"Hello, Ada!"' in reply, reply
 PY
 wait "$server"
 server=
+
+rpc_port=
+for candidate in $(seq 19181 19280); do
+  if ! (echo >/dev/tcp/127.0.0.1/"$candidate") 2>/dev/null; then
+    rpc_port=$candidate
+    break
+  fi
+done
+[[ -n $rpc_port ]]
+
+"$repo/dx" jsonrpc --port "$rpc_port" --count 1 --timeout 10000 "$file" > "$work/jsonrpc.out" 2> "$work/jsonrpc.err" &
+server=$!
+ready=0
+for _ in $(seq 80); do
+  if grep -Fq "listening on 127.0.0.1:$rpc_port" "$work/jsonrpc.out"; then
+    ready=1
+    break
+  fi
+  if ! kill -0 "$server" 2>/dev/null; then
+    cat "$work/jsonrpc.err" >&2
+    exit 1
+  fi
+  sleep 0.15
+done
+[[ $ready == 1 ]]
+
+python3 - "$rpc_port" <<'PY'
+import socket, sys
+port = int(sys.argv[1])
+message = b'{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}'
+sock = socket.create_connection(("127.0.0.1", port), 5)
+sock.sendall(message)
+sock.settimeout(5)
+data = sock.recv(4096)
+sock.close()
+assert b'"result":"Hello, Ada!"' in data, data
+PY
+wait "$server"
+server=

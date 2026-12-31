@@ -4,6 +4,8 @@
 (import protocol/call)
 (import protocol/catalog)
 (import protocol/rpc)
+(import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/json)
 (import std/option)
@@ -11,6 +13,20 @@
 (import std/tcp)
 (import std/text)
 (import std/utf8)
+
+(struct Buffer [(mut data byte-array/T)])
+
+(fn buffer [] Buffer (new Buffer (byte-array/repeat 0 0)))
+
+(fn concat [(left byte-array/T) (right byte-array/T)] (result/T byte-array/T text/T)
+  (match (byte-array/concat (array/literal _ left right))
+    ((Some bytes) (variant _ Ok bytes))
+    ((None) (raise "request is too large"))))
+
+(fn complete [(data byte-array/T)] bool/T
+  (match (utf8/decode data)
+    ((Err _) false)
+    ((Ok text) (match (json/read text) ((Ok _) true) ((Err _) false)))))
 
 (fn reply-line [(service catalog/Catalog) (handler call/Handler) (line text/T)]
   (result/T (option/T text/T) text/T)
@@ -28,6 +44,15 @@
     (match (try/result (reply-line service handler message))
       ((None) (variant _ Ok (byte-array/repeat 0 0)))
       ((Some wire) (result/map-error (utf8/encode wire) (lambda [_] "invalid reply text"))))))
+
+(fn receive-json [(service catalog/Catalog) (handler call/Handler) (state Buffer) (chunk byte-array/T)]
+  (result/T (option/T byte-array/T) text/T)
+  (let data (try/result (concat (get state data) chunk))
+    (do
+      (set state data data)
+      (if (and (> (byte-array/length chunk) 0) (! (complete data)))
+        (variant _ Ok (variant _ None))
+        (variant _ Ok (variant _ Some (try/result (tcp-reply service handler data))))))))
 
 (fn parse-int [(raw text/T) (fallback i32/T)] i32/T
   (match (text/parse-i32 raw) ((Some n) n) ((None) fallback)))
@@ -57,9 +82,12 @@
         (cli/exit 1)))))
 
 ; Serves one JSON-RPC document per loopback connection.
+; Replies when the document is complete and does not wait for the client to close.
 (export/fn listen [(service catalog/Catalog) (handler call/Handler)
   (port i32/T) (count i32/T) (timeout i32/T)] unit/T
-  (match (tcp/serve-loopback port (lambda [data] (tcp-reply service handler data)) count timeout
+  (match (tcp/serve-chunks-loopback port buffer
+    (lambda [state chunk] (receive-json service handler state chunk))
+    count timeout
     :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
     ((Ok _) ())
     ((Err error)

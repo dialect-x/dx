@@ -16,7 +16,7 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}
 printf '%s\n' '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}},"id":2}' | ./dx mcp examples/catalog/greet.dx
 ```
 
-`dx jsonrpc --port 9000 FILE.dx` accepts one JSON-RPC document per loopback connection.
+`dx jsonrpc --port 9000 FILE.dx` replies when one JSON-RPC document is complete on a loopback connection.
 `dx rest --port 9000 FILE.dx` maps `GET /` to the method list, `GET /METHOD` to query fields and `POST /METHOD` to a JSON body.
 An HTTP Upgrade request on that port accepts one WebSocket JSON-RPC text message.
 The launcher grants `--allow-listen` for the chosen port.

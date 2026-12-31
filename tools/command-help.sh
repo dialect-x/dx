@@ -507,7 +507,7 @@ Use dx cli FILE.dx --help to list methods.
 Use dx cli FILE.dx METHOD --name VALUE to invoke one method.'
 describe jsonrpc 'Serve a conforming service file as JSON-RPC.' \
 'Without --port, read one JSON-RPC document per standard-input line.
-With --port PORT, accept loopback connections and grant --allow-listen automatically.
+With --port PORT, reply when one JSON-RPC document is complete on a loopback connection and grant --allow-listen automatically.
 Each WebSocket text message uses the same JSON-RPC handler after an HTTP upgrade on dx rest.'
 describe mcp 'Serve a conforming service file as MCP tools on standard input.' \
 'Read one MCP JSON-RPC document per line.
