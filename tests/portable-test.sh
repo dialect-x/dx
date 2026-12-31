@@ -29,6 +29,14 @@ DX
 [[ ! -s err ]] || { cat err >&2; exit 1; }
 grep -Fx 'ok first.test.dx · quote " 🌍' out
 grep -Fx '1 passed, 0 failed, 0 file errors' out
+# A test run can use private storage when the shared cache is unavailable.
+mkdir scratch
+TMPDIR="$work/scratch" DX_CACHE_DIR="$work/scratch/../unused" "$dx" test --filter quote > discovered
+cmp out discovered
+[[ ! -e unused ]] || exit 1
+TMPDIR="$work/scratch" DX_CACHE_DIR="$work/out/cache" "$dx" test --filter quote first.test.dx > focused
+cmp out focused
+[[ -z $(ls -A scratch) ]] || exit 1
 "$dx" test --list --filter isolated > filtered-list
 [[ $(wc -l < filtered-list) -eq 1 ]] || exit 1
 reject() {

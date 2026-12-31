@@ -560,13 +560,19 @@ run_focused_test() (
   local standalone=$test_compiler compiler=$test_compiler run_module status=0 record target=${1-} fence=${2-}
   local page_block=$fence page_snapshot=${3-} page_digest=
   local -a source=() grant=()
-  [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
+  [[ ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "${5-$discovery_workspace}" --defer-heap && [[ ${#source[@]} == 2 || -n $target ]] &&
     commands_available mktemp cp cmp grep rm mv wasmtime &&
     { apple_tools || type -P sha256sum >/dev/null; } || exit 2
   umask 077
-  [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
-  stream_work "$cache/.suite-XXXXXXXX" || exit 2
+  # Keep the proof and its module together even when the shared cache cannot hold the suite.
+  if [[ $cache == */../* ]] || { [[ ! -d $cache ]] && ! mkdir -p -- "$cache" 2>/dev/null; } ||
+      ! stream_work "$cache/.suite-XXXXXXXX"; then
+    stream_work || exit 2
+    local DX_CACHE_DIR=$work/cache
+    cache=$DX_CACHE_DIR/$test_table_dir
+    mkdir -p -- "$cache" || exit 2
+  fi
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -n $checkout_identity && -z $test_stamp ]]; then
@@ -1766,7 +1772,8 @@ list_discovered() (
   fi
   if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
   if { [[ -n $checkout_identity ]] || { (( BASH_VERSINFO[0] >= 4 )) && can_cache_tool; }; } &&
-      [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
+      [[ $cache != *::* && $cache != */../* && ! -L $cache ]] &&
+      { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
       digest=$(sha256sum <"$session_image"); then
     listing_grant=(--dir "$cache::cache")
     digest=${digest%% *}
