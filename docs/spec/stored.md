@@ -27,6 +27,32 @@ Inherited read-only callbacks may narrow their allowed host imports.
 Writable callbacks require the same effect bound in both views, including when a declaration uses a type alias.
 The [checker tests](../../tests/check-session.mjs) revalidate the child after edits to its imported parent.
 
+## Cursors that release their source
+
+A [pull iterator](../../.claude/skills/dx/references/standard-library/iterators.md) keeps its source until the first empty result.
+The checker can follow a known callback through this cursor even though the cursor releases the source by assigning `None`.
+
+```dx
+(import std/grapheme)
+(import std/iter)
+
+(fn cluster-count [(input text/T)] i32/T :effects []
+  (let items (grapheme/clusters input)
+    (iter/fold (iter/of-pull items (lambda [it] (iter/next it))) 0 (lambda [count _] (+ count 1)))))
+
+(test "a pull adapter preserves the empty host effect bound"
+  (= (cluster-count "a\u0301b") 2))
+```
+
+The [proof](../../compiler/effect.dx) starts at a function’s outer `let` with one fresh record whose only field is a mutable standard option initialized to `Some` of a local value.
+Every use of that record in the original function must read the field directly or set it to `None`.
+This includes uses in nested closures.
+The checker follows both the original payload and the empty branch on every read.
+An alias, a replacement payload or an escape to another function prevents this proof.
+
+The [compiler tests](../../compiler/program.test.dx) check effects in both branches and writes through an alias.
+The [callback tests](../../tests/callback-results.test.dx) check that sibling closures share the cursor while separate calls keep independent state.
+
 ## Indexed and nullable inputs
 
 The [effect checker](../../compiler/signature.dx) treats the four built-in recursive array types as data in callback rows.

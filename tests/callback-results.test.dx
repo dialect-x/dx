@@ -107,6 +107,36 @@
       (match left ((Err s) (text/= s "first")) (_ false))
       (match right ((Err s) (text/= s "second")) (_ false)))))
 
+(struct Action [(run (-> i32/T))])
+(struct Slot [(mut pending (o/T Action))])
+(struct Handle [(read (-> i32/T)) (clear (-> unit/T))])
+
+(fn make-handle [(action Action)] Handle
+  (let slot (new Slot (variant _ Some action))
+    (new Handle
+      (lambda []
+        (match (get slot pending)
+          ((Some item) (apply (get item run)))
+          ((None) 0)))
+      (lambda [] (set slot pending (variant _ None))))))
+
+(fn tagged [(n i32/T)] Handle
+  (make-handle (new Action (lambda [] n))))
+
+(fn two-handles [] bool/T :effects []
+  (let/* [
+    (a (tagged 1))
+    (b (tagged 2))
+    (first (apply (get b read)))
+    (second (apply (get a read)))
+    (_ (apply (get a clear)))]
+    (and (= first 2) (= second 1)
+      (= (apply (get a read)) 0)
+      (= (apply (get b read)) 2))))
+
+(test "sibling callbacks share a clearable source only within one invocation"
+  (two-handles))
+
 (export/struct (Cases A E) [(ok (-> i32/T (r/T A E))) (bad (-> text/T (r/T A E)))])
 (export/type (ReverseCases E A) (Cases A E))
 

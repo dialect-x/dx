@@ -43,7 +43,24 @@ printf '%s' '(import std/iter)
   (let items (iter/scan (iter/range 1 5) 0 (lambda [total n] (+ total n)))
     (iter/fold items 0 (lambda [total n] (+ total n)))))' >scan.dx
 (cd "$repo" && ./dx build --compiler "$compiler" tests/fixtures/function-imports.dx -o "$work/imports.wasm")
-for name in range scan; do
+cat > pull.dx <<'DX'
+(import std/iter)
+(import std/option)
+(export/fn sum [] i32/T :effects []
+  (let items (iter/range 1 4)
+    (option/value-or (iter/next (iter/of-pull items (lambda [it] (iter/next it)))) 0)))
+DX
+cat > noisy-pull.dx <<'DX'
+(import std/iter)
+(import std/option)
+(import/fn read "host" "read" [] i32/T)
+(export/fn first [] i32/T :effects []
+  (let items (iter/map (iter/range 1 4) (lambda [n] (+ n (read))))
+    (option/value-or (iter/next (iter/of-pull items (lambda [it] (iter/next it)))) 0)))
+(fn main [] unit/T (do (first) ()))
+DX
+reject_effect noisy-pull 4:27 'first -> iter/next -> iter/next -> option/map -> read -> host.read' check build
+for name in range scan pull; do
   compare_builds "$name" --module
   wasmtime run imports.wasm <"$name.wasm" | cmp - /dev/null
   check_output $'(effects)\n' effects "plain-$name.dx" sum
@@ -53,6 +70,8 @@ done
   echo '(assert_return (invoke "sum") (i32.const 45))'
   binary_module scan
   echo '(assert_return (invoke "sum") (i32.const 20))'
+  binary_module pull
+  echo '(assert_return (invoke "sum") (i32.const 1))'
 } >iterators.wast
 wasmtime wast -W gc=y,function-references=y,tail-call=y iterators.wast
 

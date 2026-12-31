@@ -233,9 +233,10 @@ Both commands check the saved sources and [only the apply command writes files](
 The [installed walkthrough](tests/release-loop.sh) rejects a stale plan even when a caller saves a comment outside the proposed edits.
 A fresh preview preserves the save and changes only the four references in the greeting project.
 [Project searches](bench/editor.md#searches-with-one-caller) reserve the shared cache for potentially reusable imports.
+The [effect checker](docs/spec/stored.md#cursors-that-release-their-source) follows known callbacks through `iter/of-pull` while allowing a cursor to release its source on exhaustion.
 
-Next, check [a known iterator passed through `iter/of-pull`](https://github.com/dialect-x/dx/issues/297) under an empty effect bound.
-Keep the source release on exhaustion and reject a pull with host effects or an unknown replacement through a mutable alias.
+Next, preserve [relative imports between locked packages](https://github.com/dialect-x/dx/issues/299) in an opt-in vendor layout.
+Check destination conflicts before writing and exercise the staged tree as an ordinary offline workspace.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

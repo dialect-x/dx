@@ -4,6 +4,12 @@
 
 Compare returned records by field identity, including when two lambdas pass the same callback through different fields.
 Test both call orders and a write through an alias alongside an unchanged immutable sibling.
+
+For a [cursor that can release its payload](../../../../../docs/spec/stored.md#cursors-that-release-their-source), check the empty arm with a host call even when the original callback is pure.
+Try assigning a new payload directly, through an alias and inside a nested closure.
+Invoke two pairs of sibling closures from the same factory site and clear only one pair before reading both again.
+Count host calls separately from the return value because a discarded read can still run.
+
 When a transformation runs twice, introduce test mutations at the original constructor so applying a swap twice cannot cancel the fault.
 For a lambda returning an enum, compare case identities and payload positions before sharing a summary.
 Use a user-defined enum with two different callbacks in one case to catch accidental reordering.

@@ -160,6 +160,7 @@ Each pull calls `read` on the same source.
 Construction makes no calls.
 After the first `None`, the iterator drops its source and never calls `read` again.
 Other consumers can continue to use their references to that source.
+When wrapping a known iterator, the checker can [follow its callback](../../../../../docs/spec/stored.md#cursors-that-release-their-source) through the adapter under an empty host effect bound.
 
 ```dx
 (import std/iter)

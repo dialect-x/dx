@@ -59,6 +59,10 @@ For a typed import that fails to link, repeat the test with an unchanged type to
 When a test expects a raw boolean result of `1`, [try returning `2`](test-migrations.md#callbacks-and-fixtures) as well as `0`.
 When a provider returns fixed values, [count calls](../../../../tests/wasm/wide-recovery/run.sh) around each invocation and check that skipped and repeated calls both fail.
 
+When reviewing a [stored callback proof](../../dx-compiler/references/migration/aggregates.md), disable one guard at a time in a disposable compiler.
+Check that each new test catches the corresponding change and run the accepted counterexample with a counting host.
+A discarded result can hide the call in the return value.
+
 ## Instruction recovery and source maps
 
 When several instructions share an opcode, redirect a metadata entry to another matching opcode and verify that the site check fails.

@@ -352,7 +352,7 @@
           (_ (project-unknown scope child))))))))
 
 ; Follow the checked field identity and payload position, independent of written field order.
-; Only immutable fields appear in the record summary.
+; An ordinary record contributes only its immutable fields.
 (fn project [(scope Scope) (part declaration/Pattern) (source Known)] unit/T
   (match (get part op)
     ((Bind) (bind-pattern scope (get part form) source))
@@ -1232,6 +1232,7 @@
             (next (ref/nullable (variant Parent Restore bindings scope bucket inputs results stack)))
             (local (environment (get sig body-context) active (get sig parameters) args
               :project (fallback-view view) :indices indices :key (get bucket second) :stored (get view stored)))
+            (_ (bind-cursor inner local key expr))
             (continuation (match (reachable-exits inner local call)
               ((Empty) next)
               ((:as _ failures) (ref/nullable (variant Parent Exits (specialize inner (get sig result)) failures next)))))]
@@ -1841,7 +1842,61 @@
       (stored-value scope bindings (array/get steps (- (array/length steps) 1)) fallback))
     (_ fallback)))
 
-; Mutable fields cannot supply stable targets but the ordinary walk still checks their initializers.
+(struct CellUses [(mut reads i32/T) (mut permitted i32/T)])
+
+; Inspect the original factory, including nested lambdas and discarded expressions.
+; Each occurrence of the fresh record must be the base of one field read or a write of None.
+(fn confined [(expr body/Expr) (token reader/Form) (field declaration/Field) (empty declaration/Case)] bool/T
+  (let uses (new CellUses 0 0)
+    (do
+      (demand/inspect expr (lambda [node]
+        (match (get node op)
+          ((Local item) :when (ref/same item token)
+            (set uses reads (+ (get uses reads) 1)))
+          ((Get {op (Local item)} _ key) :when (and (ref/same item token) (same-field key field))
+            (set uses permitted (+ (get uses permitted) 1)))
+          ((Set {op (Local item)} _ key {op (Variant _ tag (:array))})
+            :when (and (ref/same item token) (same-field key field) (same-case tag empty))
+            (set uses permitted (+ (get uses permitted) 1)))
+          (_ ()))))
+      (= (get uses reads) (get uses permitted)))))
+
+; A fresh optional cell can retain its original payload or release it before a later call.
+; Preserve both cases so a call through the empty arm still needs an effect proof.
+(fn cursor-value [(bindings inference/T) (scope Scope) (key Key) (cursor reader/Form)
+  (record body/Expr) (item body/Initializer)] (option/T Known)
+  (let/* [
+    (initial (get item value))
+    (_ (match (get initial op)
+      ((Variant _ {name "Some"} (:array {op (Local _)})) ())
+      (_ (return (variant _ None)))))
+    (type (specialize bindings (get initial type)))
+    (_ (if (ref/is-null (default/payload type)) (return (variant _ None)) ()))
+    (empty (try/option (case-named scope type "None")))
+    (field (get item field))
+    (body (try/option (map/get (get (get scope factory) bodies) key)))
+    (root (try/option (get (get body original) body)))
+    (_ (match (get root op)
+      ((Let (:array {token name value start}) _)
+        :when (and (ref/same cursor name) (ref/same record start) (confined root cursor field empty)) ())
+      (_ (return (variant _ None)))))
+    (source (try/option (known-value bindings scope initial)))
+    (stored (try/option (merge-exit type source empty (list/empty))))
+    (owner (specialize bindings (get record type)))]
+    (if (repeats stored owner) (variant _ None)
+      (aggregate owner (variant _ Record (list/prepend (new Field field stored) (list/empty)))))))
+
+; Seed the same local evidence for invocation checks and for the result of a named factory.
+(fn bind-cursor [(bindings inference/T) (scope Scope) (key Key) (expr body/Expr)] unit/T
+  (match (get expr op)
+    ((Let (:array {token cursor value (:as {op (New (:array item))} record)}) _)
+      :when (and (get (get item field) mutable) (! (get (get item field) checked)))
+      (match (cursor-value bindings scope key cursor record item)
+        ((Some value) (bind scope cursor value))
+        (_ ())))
+    (_ ())))
+
+; Skip mutable fields outside the cursor proof and still check their initializers in the ordinary walk.
 (fn fields [(bindings inference/T) (scope Scope) (type signature/Type)
   (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stored bool/T) (stack (Nullable Parent))] (option/T Known)
   (if (= i (array/length items))
@@ -3846,7 +3901,8 @@
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)})
       (invocation-factory factory work false)))
-    (scope (environment ctx (if eager (with active {eager true}) active) parameters (get work callbacks) :project fallback :indices (get work indices)))]
+    (scope (environment ctx (if eager (with active {eager true}) active) parameters (get work callbacks) :project fallback :indices (get work indices)))
+    (_ (bind-cursor bindings scope (symbol/result-key (get (get work origin) target)) expr))]
     (inspect-local index search work bindings scope expr (match helpers ((Some _) true) (_ false)) (! producer)
       :view helpers :returned returned :fallback fallback)))
 

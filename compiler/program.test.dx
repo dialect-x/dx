@@ -11027,6 +11027,44 @@
           (text/contains message "run -> read -> env.read")))
         (_ false)))))
 
+(fn saved-cursor [] text/T
+  (text/format
+    "(import std/option) (struct Source [(run (-> i32/T))]) "
+    "(struct Cursor [(mut remaining (option/T Source))]) "
+    "(import/fn host \"io\" \"read\" [] i32/T) (fn safe [] i32/T 1) "
+    "(fn make [(source Source)] (-> i32/T) "
+    "(let cursor (new Cursor (variant _ Some source)) "
+    "(lambda [] (match (get cursor remaining) ((None) 0) "
+    "((Some current) (do (set cursor remaining (variant _ None)) (apply (get current run)))))))) "
+    "(export/fn first [] i32/T :effects [] (let f (make (new Source safe)) (+ (f) (f))))"))
+
+(test "a fresh optional source preserves the callback and checks the empty branch after clearing"
+  (let/* [
+    (original (saved-cursor))
+    (host (lambda [(code text/T)]
+      (match (check code "")
+        ((Err {:message}) (text/= message "cannot verify :effects []: first -> make -> host -> io.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check original ""))
+      (host (text/replace original "(new Source safe)" "(new Source host)"))
+      (host (text/replace original "((None) 0)" "((None) (host))"))
+      (host (text/replace original "(+ (f) (f))" "(+ (f) (apply (make (new Source host))))")))))
+
+(test "direct replacement, a captured write and an escaping alias invalidate a cursor proof"
+  (let/* [
+    (original (saved-cursor))
+    (replace "(set cursor remaining (variant _ Some (new Source host)))")
+    (unknown (lambda [(store text/T)]
+      (match (check (text/replace original "(set cursor remaining (variant _ None))" store) "")
+        ((Err {:message}) (text/= message "cannot verify :effects []: first -> make -> indirect call"))
+        (_ false))))]
+    (and
+      (unknown replace)
+      (unknown (text/format "(let change (lambda [] " replace ") (change))"))
+      (unknown "(let copy cursor (set copy remaining (variant _ Some (new Source host))))")
+      (unknown "(let copy cursor (set copy remaining (variant _ None)))"))))
+
 (test "a mutable record can cross a helper row without freezing the value seen by a saved callback"
   (let/* [
     (prefix (text/format
