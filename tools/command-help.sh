@@ -55,6 +55,10 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate LOCK FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdio | --stdin-file FILE.dx] [DIR]'
+    'dx cli [--workspace DIR] FILE.dx [ARG ...]'
+    'dx jsonrpc [--workspace DIR] [--port PORT [--count N] [--timeout MS]] FILE.dx'
+    'dx mcp [--workspace DIR] FILE.dx'
+    'dx rest [--workspace DIR] --port PORT [--count N] [--timeout MS] FILE.dx'
     'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
@@ -497,6 +501,22 @@ Use --type to check an expression and print its inferred type without running it
 Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
 Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
 Nullable integers, text and arrays display null when absent."
+describe cli 'Run a conforming service file as a command-line program.' \
+'The file exports catalog and handle.
+Use dx cli FILE.dx --help to list methods.
+Use dx cli FILE.dx METHOD --name VALUE to invoke one method.'
+describe jsonrpc 'Serve a conforming service file as JSON-RPC.' \
+'Without --port, read one JSON-RPC document per standard-input line.
+With --port PORT, reply when one JSON-RPC document is complete on a loopback connection and grant --allow-listen automatically.
+Each WebSocket text message uses the same JSON-RPC handler after an HTTP upgrade on dx rest.'
+describe mcp 'Serve a conforming service file as MCP tools on standard input.' \
+'Read one MCP JSON-RPC document per line.
+Send initialize and notifications/initialized before tools/list or tools/call.'
+describe rest 'Serve a conforming service file as HTTP JSON on loopback.' \
+'Use --port PORT to listen on 127.0.0.1 for one connection by default.
+Use --count for up to 1024 connections and --timeout for 1 to 30000 ms per accept and per exchange.
+GET / lists methods, GET /METHOD reads the query and POST /METHOD reads a JSON body.
+An HTTP Upgrade request switches the same port to one WebSocket JSON-RPC message.'
 describe run 'Run a script, build target or Wasm command.' "$project_note" \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.
@@ -591,6 +611,8 @@ describe example 'Copy an installed example into a new directory.' \
 Try dx example extension edit to copy the guest, its tests and the C host into edit.
 Use dx example greet demo for a first command with typed arguments and tests.
 In demo, run dx test and dx run . -l Ada.
+Use dx example catalog demo to copy the greeting service.
+In demo, run dx test . and dx cli greet.dx greet --name Ada offline.
 Use dx example service relay to copy a local change feed, its clients and tests.
 Use dx example dusk harbor to copy a game, both pilots and the offline browser host.
 In harbor, run dx test or follow examples/dusk/play.md to play.

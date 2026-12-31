@@ -7,6 +7,10 @@ Run `tests/commands.sh --list` for the [ordered command inventory](../../tests/c
 The native list adds the component, process, TCP and listener checks on all supported platforms.
 Only Linux amd64 includes the resident checker, terminal, checkout host, test host and restricted linker groups.
 Both listings and full change previews run without Node or a compiler seed.
+
+Use [Native command checks](../../.github/workflows/command-checks.yml) for a focused run on a Linux ARM64 or Apple Silicon host.
+Select `native` to install the pinned Wasmtime C API for the job and build the command host.
+For example, `service` checks the offline catalog by default and adds real TCP, HTTP and WebSocket clients with `native` selected.
 Use `tests/commands.sh --scripts --list` to see all groups registered as `script`.
 On Linux amd64 with the build and test hosts installed, run `tests/commands.sh --scripts --native --timings` to check them together.
 The runner puts a failing `node` command first on `PATH` before preparing the compiler and reports even an ignored invocation.

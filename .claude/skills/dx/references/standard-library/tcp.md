@@ -59,6 +59,11 @@ Chunk boundaries have no protocol meaning.
 - Return `(Ok (Some bytes))` to send one reply and close the peer immediately.
 - Return `(Err error)` to stop serving and report a handler error.
 
+When a client waits for an acknowledgement before sending the rest of its request, call `(tcp/send-interim bytes)` inside the step.
+Send a nonempty response and check the result before returning `(Ok (None))` for another read.
+Interim writes and the final response share the byte limit and exchange deadline.
+The [WebSocket listener](../../../../../tools/service/rest.dx) sends the upgrade and any pongs this way.
+
 An empty input chunk signals EOF.
 Asking for another chunk at EOF returns `(Transport (InvalidArgument))`.
 To keep serving after a malformed request, return a protocol error reply such as HTTP 400.

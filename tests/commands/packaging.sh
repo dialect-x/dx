@@ -66,7 +66,7 @@ cmp portable.wasm roundtrip.wasm
 # Resolve each packaged name at the toolchain root while keeping output in this project.
 "$repo/dx" run --list-examples > examples
 printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - examples
-"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping)
+"$repo/dx" example --list | cmp - <(printf '%s\n' catalog csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping)
 while IFS= read -r name; do
   "$repo/dx" build --example "$name" -o "example $name.wasm"
   "$repo/dx" example "$name" "source $name"
@@ -74,6 +74,16 @@ while IFS= read -r name; do
   "$repo/dx" build "source $name/$name.dx" -o "source $name.wasm"
   cmp "example $name.wasm" "source $name.wasm"
 done < examples
+"$repo/dx" example catalog 'catalog project'
+for file in greet.dx greet.test.dx lib.dx vendor/service/catalog.dx vendor/mcp/tool.dx; do
+  cmp "$repo/examples/catalog/$file" "catalog project/$file"
+done
+(
+  cd 'catalog project'
+  test ! -e _build && test ! -e dx.lock
+  "$repo/dx" test .
+  "$repo/dx" cli greet.dx greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+)
 "$repo/dx" example greet 'first project'
 for file in greeting.dx greeting.test.dx lib.dx main.dx; do
   cmp "$repo/examples/greet/$file" "first project/$file"

@@ -1,0 +1,64 @@
+(import call)
+(import catalog)
+(import std/array)
+(import std/byte-array)
+(import std/http)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import ws)
+
+(fn request [(method text/T) (connection text/T) (version text/T) (key text/T)] http/Request
+  (new http/Request method "/"
+    (array/literal _
+      (new http/Header "Host" "example.org")
+      (new http/Header "Upgrade" "WebSocket")
+      (new http/Header "connection" connection)
+      (new http/Header "Sec-WebSocket-Key" key)
+      (new http/Header "Sec-WebSocket-Version" version))
+    (byte-array/repeat 0 0)))
+
+(test "the RFC 6455 handshake accepts a list of connection tokens"
+  (match (ws/upgrade (request "GET" "keep-alive, Upgrade" "13" "dGhlIHNhbXBsZSBub25jZQ=="))
+    ((Ok (Some bytes))
+      (match (utf8/decode bytes)
+        ((Ok body)
+          (text/= body "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"))
+        (_ false)))
+    (_ false)))
+
+(test "ordinary requests stay with the HTTP router"
+  (match (ws/upgrade (new http/Request "GET" "/greet" (array/literal _) (byte-array/repeat 0 0)))
+    ((Ok (None)) true)
+    (_ false)))
+
+(test "a WebSocket upgrade requires GET, an exact token, version 13 and a 16-byte nonce"
+  (let key "dGhlIHNhbXBsZSBub25jZQ=="
+    (and
+      (match (ws/upgrade (request "POST" "upgrade" "13" key)) ((Err (Method)) true) (_ false))
+      (match (ws/upgrade (request "GET" "upgrader" "13" key)) ((Err (Connection)) true) (_ false))
+      (match (ws/upgrade (request "GET" "Upgrade" "12" key)) ((Err (Version)) true) (_ false))
+      (match (ws/upgrade (request "GET" "upgrade" "13" "AA==")) ((Err (Key)) true) (_ false))
+      (match (ws/upgrade (request "GET" "upgrade" "13" "not base64")) ((Err (Key)) true) (_ false)))))
+
+(fn greet-catalog [] catalog/Catalog
+  (match (catalog/create (array/literal _
+    (new catalog/Method "greet" "Greet someone."
+      (array/literal _ (new catalog/Param "name" (variant _ Text) true "Who to greet.")))))
+    ((Ok built) built)
+    (_ (new catalog/Catalog (array/literal _)))))
+
+(fn greet [(_ text/T) (params json/T)] (result/T json/T call/Error)
+  (match (json/field params "name")
+    ((Some (String who))
+      (variant _ Ok (variant json/T String (text/format "Hello, " who "!"))))
+    (_ (raise (variant _ Failed "name")))))
+
+(test "a WebSocket text message returns the JSON-RPC result"
+  (match (ws/handle (greet-catalog) greet
+    "{\"jsonrpc\":\"2.0\",\"method\":\"greet\",\"params\":{\"name\":\"Ada\"},\"id\":1}")
+    ((Ok (Some reply))
+      (text/= reply "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"Hello, Ada!\"}"))
+    (_ false)))

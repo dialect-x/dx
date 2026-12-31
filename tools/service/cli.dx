@@ -1,0 +1,22 @@
+; @module
+; Runs a service catalog as a command-line program.
+
+(import protocol/call)
+(import protocol/catalog)
+(import protocol/cli :as flags)
+(import std/cli)
+(import std/json)
+(import std/result)
+
+(fn print-json [(value json/T)] unit/T
+  (match (json/write value)
+    ((Ok text) (cli/println text))
+    ((Err _) (do (cli/eprintln "cannot encode result") (cli/exit 1)))))
+
+; Parses process arguments and invokes the selected method.
+; Help prints the catalog or one method and exits successfully.
+(export/fn launch [(service catalog/Catalog) (handler call/Handler)] unit/T
+  (match (flags/run service handler (cli/args))
+    ((Ok (String body)) (cli/println body))
+    ((Ok value) (print-json value))
+    ((Err message) (do (cli/eprintln message) (cli/exit 1)))))

@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Exercise the service commands without a network fetch or a writable project.
+set -euCo pipefail
+repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory service-test)
+trap 'rm -rf -- "$work"' EXIT
+export DX_CACHE_DIR="$work/cache"
+dx=$repo/dx
+cd "$work"
+mkdir bin
+cat >bin/git <<'BLOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$0" >> "${0%/*}/used"
+exit 77
+BLOCK
+chmod +x bin/git
+ln -s git bin/node
+export PATH="$work/bin:$PATH"
+"$dx" example catalog 'sample project'
+file='sample project/greet.dx'
+cp "$file" 'one file.dx'
+printf '%s\n' '(fn unrelated [] unit/T ())' >'sample project/dx-service.dx'
+ln -s missing 'sample project/unrelated'
+"$dx" cli "$file" --help | grep -Fx 'greet  Greet someone.'
+"$dx" cli "$file" greet --help | grep -F -- '--name TEXT'
+"$dx" cli --workspace . "$file" greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+"$dx" cli "$file" greet --name '' --loud=false | cmp - <(printf 'Hello, !\n')
+"$dx" cli "$file" greet --name --port | cmp - <(printf 'Hello, --port!\n')
+"$dx" cli "$file" greet --name=other.dx --loud | cmp - <(printf 'HELLO, other.dx!\n')
+"$dx" cli 'one file.dx' greet --name Ada | cmp - <(printf 'Hello, Ada!\n')
+test ! -e 'sample project/dx-service-1.dx'
+cmp "$file" 'one file.dx'
+test ! -e 'sample project/_build'
+test ! -e 'sample project/dx.lock'
+
+reject() {
+  local status=0 message=$1
+  shift
+  "$dx" "$@" </dev/null >|out 2>|err || status=$?
+  if [[ $status != 2 || -s out ]] || ! grep -Fq -- "$message" err; then
+    cat out err >&2
+    exit 1
+  fi
+}
+reject 'Only cli' mcp "$file" --port 9000
+reject 'only once' rest --port 9000 --port 9001 "$file"
+reject 'Expected --port' rest "$file"
+reject 'Expected --port' jsonrpc --timeout 100 "$file"
+reject '1 through 65535' jsonrpc --port 65536 "$file"
+reject '1 through 1024' rest --port 9000 --count 0 "$file"
+reject '1 through 30000' rest --port 9000 --timeout 30001 "$file"
+reject 'Unknown option' jsonrpc --invalid "$file"
+reject 'regular file' cli missing.dx
+status=0
+"$dx" cli "$file" greet --name Ada --name Jo >|out 2>|err || status=$?
+[[ $status == 1 && ! -s out ]]
+grep -Fx 'duplicate field name' err
+
+# Errors in generated calls belong to the service while actual source errors retain their spans.
+reject_service() {
+  local status=0 message=$1
+  shift
+  "$dx" "$@" </dev/null >|out 2>|err || status=$?
+  if [[ $status != 1 || -s out ]] || ! grep -Fq -- "$message" err || grep -Eq 'dx-service[.-]|snippet\.dx' err; then
+    cat out err >&2
+    exit 1
+  fi
+}
+sed 's|^(export/fn handle |(fn handle |' "$file" >'sample project/private.dx'
+reject_service 'sample project/private.dx: dx rest: export handle' rest --port 9000 'sample project/private.dx'
+sed 's|^(export/fn handle |(fn original |' "$file" >'invalid handler.dx'
+printf '\n(export/fn handle [] i32/T 7)\n' >>'invalid handler.dx'
+reject_service 'invalid handler.dx: dx mcp: handle must match call/Handler' mcp 'invalid handler.dx'
+printf '(export/fn catalog [] i32/T ())\n' >'bad body.dx'
+reject_service 'bad body.dx:1:29: function result expects i32/T' cli 'bad body.dx'
+printf '(export/fn catalog [] i32/T 42)\n' >'bad result.dx'
+reject_service 'bad result.dx: dx cli: catalog must return catalog/Catalog, got i32/T' cli 'bad result.dx'
+
+# A silent notification between two requests must leave the reply order intact.
+"$dx" jsonrpc "$file" >rpc <<'JSON'
+{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}
+{"jsonrpc":"2.0","method":"greet","params":{"name":"Silent"}}
+{"jsonrpc":"2.0","method":"greet","params":{"name":"Bo","loud":true},"id":"two"}
+JSON
+cmp rpc - <<'JSON'
+{"jsonrpc":"2.0","id":1,"result":"Hello, Ada!"}
+{"jsonrpc":"2.0","id":"two","result":"HELLO, Bo!"}
+JSON
+
+"$dx" mcp "$file" >early <<'JSON'
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":"too soon","method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}}}
+JSON
+cmp early - <<'JSON'
+{"jsonrpc":"2.0","id":"too soon","error":{"code":-32002,"message":"Server not initialized"}}
+JSON
+"$dx" mcp "$file" >mcp <<'JSON'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"fixture","version":"1"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"greet","arguments":{"name":"Ada"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"other"}}
+JSON
+test "$(wc -l <mcp)" -eq 4
+sed -n '1p' mcp | grep -F '"protocolVersion":"2025-11-25"'
+sed -n '2p' mcp | grep -F '"required":["name"]'
+sed -n '3p' mcp | grep -Fx '{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Hello, Ada!"}],"isError":false}}'
+sed -n '4p' mcp | grep -F '"code":-32602'
+test ! -e bin/used
+
+if [[ ${1-} == --native ]]; then
+  "$dx" run --allow-listen 127.0.0.1:9000 "$repo/tests/fixtures/tcp-interim.dx"
+  python3 -IS "$repo/tests/fixtures/service-client.py" "$dx" "$file"
+fi
+test ! -e bin/used
+test ! -e 'sample project/_build'
+test ! -e 'sample project/dx.lock'
+echo 'Service commands used the offline catalog and left the project unchanged'

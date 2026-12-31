@@ -1,0 +1,73 @@
+(import call)
+(import catalog)
+(import peer/tool :as exchange)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import tool)
+
+(fn greet-catalog [] catalog/Catalog
+  (match (catalog/create (array/literal _
+    (new catalog/Method "greet" "Greet someone."
+      (array/literal _ (new catalog/Param "name" (variant _ Text) true "Who to greet.")))))
+    ((Ok built) built)
+    (_ (new catalog/Catalog (array/literal _)))))
+
+(fn greet [(_ text/T) (params json/T)] (result/T json/T call/Error)
+  (match (json/field params "name")
+    ((Some (String who)) (variant _ Ok (variant json/T String who)))
+    (_ (raise (variant _ Failed "name")))))
+
+(test "the tool list carries the method name and required schema field"
+  (let page (tool/list (greet-catalog))
+    (match (array/maybe-get (get page tools) 0)
+      ((Some item)
+        (and
+          (match (json/field item "name") ((Some (String "greet")) true) (_ false))
+          (match (json/field item "inputSchema")
+            ((Some schema)
+              (match (json/field schema "required")
+                ((Some (Array (:array (String "name")))) true)
+                (_ false)))
+            (_ false))))
+      (_ false))))
+
+(test "the integer schema matches the signed decoder"
+  (let method (new catalog/Method "move" "Move."
+    (array/literal _ (new catalog/Param "delta" (variant _ Integer) true "Change.")))
+    (match (json/write (tool/input-schema method))
+      ((Ok body)
+        (and (text/contains body "\"minimum\":-2147483648") (text/contains body "\"maximum\":2147483647")))
+      (_ false))))
+
+(test "tool results pair object fields with JSON text"
+  (let value (variant json/T Object (array/literal _
+    (new json/Member "name" (variant json/T String "Ada"))))
+    (match (tool/result (variant _ Ok value))
+      ((Ok payload)
+        (and
+          (match (json/field payload "structuredContent")
+            ((Some object) (match (json/field object "name") ((Some (String "Ada")) true) (_ false)))
+            (_ false))
+          (match (exchange/text-content payload)
+            ((Ok (:array "{\"name\":\"Ada\"}")) true)
+            (_ false))))
+      (_ false))))
+
+(test "arrays are JSON text and retain a single text block"
+  (match (tool/result (variant _ Ok (variant json/T Array (array/literal _ (json/of 7)))))
+    ((Ok payload)
+      (and
+        (option/is-none (json/field payload "structuredContent"))
+        (match (exchange/text-content payload) ((Ok (:array "[7]")) true) (_ false))))
+    (_ false)))
+
+(test "a missing name becomes an error result"
+  (match (tool/result (tool/invoke (greet-catalog) greet (new exchange/Call "greet" (variant _ None))))
+    ((Ok payload)
+      (match (json/field payload "isError")
+        ((Some (Bool true)) true)
+        (_ false)))
+    (_ false)))

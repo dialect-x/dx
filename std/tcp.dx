@@ -10,7 +10,7 @@
 (export/import/fn accept "dx_tcp_v1" "accept" [] i32/T)
 ; Reads one chunk into the page and returns zero at EOF.
 (export/import/fn read-chunk "dx_tcp_v1" "read" [] i32/T)
-; Writes a page of the reply and releases the peer on the final chunk.
+; Writes one page and permits more reads until the final reply chunk releases the peer.
 (export/import/fn reply "dx_tcp_v1" "reply" [i32/T i32/T] i32/T)
 ; Releases the listener and any pending peer.
 (export/import/fn close "dx_tcp_v1" "close" [] i32/T)
@@ -68,14 +68,24 @@
 ; Distinguishes an exchange failure from an error returned by the request handler.
 (export/enum (ServeError E) (Transport Error) (Handler E))
 
-(fn send [(data byte-array/T) (at i32/T)] (result/T unit/T Error)
+(fn send [(data byte-array/T) (at i32/T) (finish bool/T)] (result/T unit/T Error)
   (let/* [
     (remaining (- (byte-array/length data) at))
     (size (if (> remaining 65536) 65536 remaining))]
     (do
       (store data at size 0)
-      (try/result (checked (reply size (if (= remaining size) 1 0))))
-      (if (= remaining size) (variant _ Ok ()) (send data (+ at size))))))
+      (try/result (checked (reply size (if (and finish (= remaining size)) 1 0))))
+      (if (= remaining size) (variant _ Ok ()) (send data (+ at size) finish)))))
+
+; Sends a nonempty response without ending the current loopback exchange.
+; Call this inside a chunk handler when a peer waits for an acknowledgement before sending more data.
+; All writes share the original reply limit and exchange deadline.
+; @returns An error for an empty response or when no peer is active.
+(export/fn send-interim [(data byte-array/T)] (result/T unit/T Error)
+  (let size (byte-array/length data)
+    (if (= size 0) (raise (variant Error InvalidArgument))
+      (if (> size 1064960) (raise (variant Error ReplyLimit))
+        (send data 0 false)))))
 
 ; Processes one received chunk and optionally supplies the complete reply.
 (export/type (Step S E) (-> S byte-array/T (result/T (option/T byte-array/T) E)))
@@ -98,7 +108,7 @@
   (let output (try/result (receive state step limit))
     (do
       (if (> (byte-array/length output) limit) (raise (variant _ Transport (variant Error ReplyLimit))) ())
-      (result/map-error (send output 0) (variant/fn ServeError Transport)))))
+      (result/map-error (send output 0 true) (variant/fn ServeError Transport)))))
 
 (fn (serve S E) [(remaining i32/T) (init (-> S)) (step (Step S E)) (limit i32/T)
   (on-peer-error (option/T (-> Error i32/T unit/T)))]

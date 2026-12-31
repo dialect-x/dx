@@ -1,0 +1,75 @@
+; @module
+; Computes SHA-1 digests for the WebSocket handshake.
+
+(import std/byte-array)
+(import std/array)
+
+(fn rotl [(value i32/T) (bits i32/T)] i32/T
+  (i32/rotate-left value bits))
+
+(fn schedule [(words (array/T i32/T)) (i i32/T)] unit/T
+  (if (= i 80) ()
+    (do
+      (array/set words i (rotl (i32/^ (array/get words (- i 3))
+        (i32/^ (array/get words (- i 8))
+          (i32/^ (array/get words (- i 14)) (array/get words (- i 16))))) 1))
+      (schedule words (+ i 1)))))
+
+(fn round [(words (array/T i32/T)) (i i32/T)
+  (a i32/T) (b i32/T) (c i32/T) (d i32/T) (e i32/T)] (array/T i32/T)
+  (if (= i 80) (array/literal i32/T a b c d e)
+    (let/* [
+      (f (if (< i 20) (i32/| (i32/& b c) (i32/& (i32/^ b -1) d))
+        (if (< i 40) (i32/^ b (i32/^ c d))
+          (if (< i 60) (i32/| (i32/& b c) (i32/| (i32/& b d) (i32/& c d)))
+            (i32/^ b (i32/^ c d))))))
+      (k (if (< i 20) 1518500249
+        (if (< i 40) 1859775393
+          (if (< i 60) -1894007588 -899497514))))
+      (temp (+ (+ (rotl a 5) f) (+ (+ e k) (array/get words i))))]
+      (round words (+ i 1) temp a (rotl b 30) c d))))
+
+(fn load-words [(data byte-array/T) (at i32/T) (words (array/T i32/T)) (i i32/T)] unit/T
+  (if (= i 16) ()
+    (do
+      (array/set words i (byte-array/get-i32-be data (+ at (* i 4))))
+      (load-words data at words (+ i 1)))))
+
+(fn add-state [(state (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
+  (if (= i 5) ()
+    (do
+      (array/set state i (+ (array/get state i) (array/get next i)))
+      (add-state state next (+ i 1)))))
+
+(fn hash-block [(data byte-array/T) (at i32/T) (state (array/T i32/T))] unit/T
+  (let words (array/repeat 0 80)
+    (do
+      (load-words data at words 0)
+      (schedule words 16)
+      (add-state state (round words 0
+        (array/get state 0) (array/get state 1) (array/get state 2)
+        (array/get state 3) (array/get state 4)) 0))))
+
+(fn hash-blocks [(data byte-array/T) (at i32/T) (state (array/T i32/T))] unit/T
+  (if (< (- (byte-array/length data) at) 64) ()
+    (do (hash-block data at state) (hash-blocks data (+ at 64) state))))
+
+; Computes the SHA-1 digest without modifying the input.
+; @returns 20 bytes in big-endian word order.
+(export/fn digest [(data byte-array/T)] byte-array/T
+  (let/* [
+    (state (array/literal i32/T 1732584193 -271733879 -1732584194 271733878 -1009589776))
+    (size (byte-array/length data))
+    (left (i32/& size 63))
+    (end (if (< left 56) 64 128))
+    (tail (byte-array/create end))
+    (out (byte-array/create 20))]
+    (do
+      (hash-blocks data 0 state)
+      (byte-array/copy tail 0 data (- size left) left)
+      (byte-array/set tail left 128)
+      (byte-array/write-i64-be tail (- end 8) (i64/<< (i64/from-i32 size) (i64/from-i32 3)))
+      (hash-blocks tail 0 state)
+      (array/fold state 0 (lambda [offset value]
+        (do (byte-array/write-i32-be out offset value) (+ offset 4))))
+      out)))

@@ -1,0 +1,81 @@
+; @module
+; Projects a service catalog onto MCP tool listings, calls and results.
+
+(import call)
+(import catalog)
+(import peer/tool :as exchange)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn param-schema [(param catalog/Param)] json/Member
+  (let description (new json/Member "description" (variant json/T String (get param summary)))
+    (new json/Member (get param name)
+      (variant json/T Object
+        (match (get param kind)
+          ((Json) (array/literal _ description))
+          ((Boolean) (array/literal _ (new json/Member "type" (variant json/T String "boolean")) description))
+          ((Text) (array/literal _ (new json/Member "type" (variant json/T String "string")) description))
+          ((Integer)
+            (array/literal _
+              (new json/Member "type" (variant json/T String "integer"))
+              (new json/Member "minimum" (json/of -2147483648))
+              (new json/Member "maximum" (json/of 2147483647))
+              description)))))))
+
+(fn required-names [(method catalog/Method)] json/T
+  (variant json/T Array
+    (array/filter-map (get method params)
+      (lambda [param]
+        (if (get param required)
+          (variant _ Some (variant json/T String (get param name)))
+          (variant _ None))))))
+
+; Builds a JSON Schema object for one method.
+(export/fn input-schema [(method catalog/Method)] json/T
+  (variant json/T Object (array/literal _
+    (new json/Member "type" (variant json/T String "object"))
+    (new json/Member "properties"
+      (variant json/T Object (array/map (get method params) param-schema)))
+    (new json/Member "required" (required-names method))
+    (new json/Member "additionalProperties" (variant json/T Bool false)))))
+
+(fn descriptor [(method catalog/Method)] json/T
+  (variant json/T Object (array/literal _
+    (new json/Member "name" (variant json/T String (get method name)))
+    (new json/Member "description" (variant json/T String (get method summary)))
+    (new json/Member "inputSchema" (input-schema method)))))
+
+; Lists every catalog method as an MCP tool page.
+(export/fn list [(service catalog/Catalog)] exchange/Page
+  (new exchange/Page (array/map (get service methods) descriptor) (variant _ None)))
+
+(fn arguments [(call exchange/Call)] json/T
+  (option/value-or (get call arguments) (variant json/T Object (array/literal _))))
+
+; Invokes one MCP tool call through the catalog.
+; Missing arguments become an empty object.
+(export/fn invoke [(service catalog/Catalog) (handler call/Handler) (request exchange/Call)]
+  (result/T json/T call/Error)
+  (call/invoke service handler (get request name) (arguments request)))
+
+; Builds an MCP tool result from a handler outcome.
+; Object results include structured content and its JSON representation.
+; Strings become plain text and all other results use JSON text.
+; Failures become an error result with the service message as text.
+(export/fn result [(outcome (result/T json/T call/Error))] (result/T json/T json/WriteError)
+  (match outcome
+    ((Ok value)
+      (match value
+        ((Object _) (exchange/structured-result value))
+        ((String body) (variant _ Ok (exchange/text-result body)))
+        (_ (variant _ Ok (exchange/text-result (try/result (json/write value)))))))
+    ((Err error)
+      (variant _ Ok (exchange/text-result
+        (match error
+          ((Unknown name) (text/format "unknown method " name))
+          ((Invalid message) message)
+          ((Failed message) message))
+        true)))))

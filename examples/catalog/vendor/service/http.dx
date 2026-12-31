@@ -1,0 +1,86 @@
+; @module
+; Maps HTTP method, path, query and body onto a service catalog.
+
+(import argument)
+(import call)
+(import catalog)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/url)
+
+; Carries one HTTP response produced without opening a socket.
+(export/struct Reply
+  [(status i32/T) (content-type text/T) (body text/T)])
+
+(fn json-reply [(status i32/T) (value json/T)] (result/T Reply text/T)
+  (let body (try/result (json/write value) :map-error (lambda [_] "cannot encode reply"))
+    (variant _ Ok (new Reply status "application/json" body))))
+
+(fn text-reply [(status i32/T) (body text/T)] Reply
+  (new Reply status "text/plain" body))
+
+(fn method-name [(path text/T)] text/T
+  (if (text/starts-with path "/")
+    (text/slice-code-units path 1 (text/code-unit-length path))
+    path))
+
+(fn list-methods [(service catalog/Catalog)] json/T
+  (variant json/T Array
+    (array/map (get service methods)
+      (lambda [method]
+        (variant json/T Object (array/literal _
+          (new json/Member "name" (variant json/T String (get method name)))
+          (new json/Member "summary" (variant json/T String (get method summary)))))))))
+
+(fn query-value [(param catalog/Param) (raw text/T)] (result/T json/T text/T)
+  (match (get param kind)
+    ((Boolean) (argument/parse param (if (text/= raw "") "true" raw)))
+    (_ (argument/parse param raw))))
+
+(fn query-params [(method catalog/Method) (query text/T)] (result/T json/T text/T)
+  (let fields (try/result (url/read-query query) :map-error (lambda [_] "invalid query"))
+    (variant _ Ok (variant json/T Object
+      (try/result (array/try-map fields (lambda [field]
+        (match (catalog/find-param method (get field name))
+          ((None) (raise (text/format "unknown field " (get field name))))
+          ((Some param)
+            (variant _ Ok (new json/Member (get field name)
+              (try/result (query-value param (get field value))))))))))))))
+
+(fn body-params [(body text/T)] (result/T json/T text/T)
+  (if (= (text/code-unit-length body) 0)
+    (variant _ Ok (variant json/T Object (array/literal _)))
+    (result/map-error (json/read body) (lambda [_] "invalid JSON body"))))
+
+(fn fail-reply [(error call/Error)] Reply
+  (match error
+    ((Unknown name) (text-reply 404 (text/format "unknown method " name)))
+    ((Invalid message) (text-reply 400 message))
+    ((Failed message) (text-reply 500 message))))
+
+; Handles one request without a network grant.
+; `GET /` lists methods.
+; `GET /METHOD` reads named query fields.
+; `POST /METHOD` reads a JSON object body.
+; Bad arguments return a 400 reply and encoding failures return an error.
+; Each WebSocket JSON-RPC text message should use `rpc/handle` instead.
+(export/fn route [(service catalog/Catalog) (handler call/Handler)
+  (verb text/T) (path text/T) (query (option/T text/T)) (body text/T)]
+  (result/T Reply text/T)
+  (let name (method-name path)
+    (if (and (text/= verb "GET") (= (text/code-unit-length name) 0))
+      (json-reply 200 (list-methods service))
+      (match (catalog/find service name)
+        ((None) (variant _ Ok (text-reply 404 (text/format "unknown method " name))))
+        ((Some method)
+          (if (! (or (text/= verb "GET") (text/= verb "POST")))
+            (variant _ Ok (text-reply 405 "method not allowed"))
+            (match (if (text/= verb "GET") (query-params method (option/value-or query "")) (body-params body))
+              ((Err message) (variant _ Ok (text-reply 400 message)))
+              ((Ok params)
+                (match (call/invoke service handler name params)
+                  ((Ok value) (json-reply 200 value))
+                  ((Err error) (variant _ Ok (fail-reply error))))))))))))

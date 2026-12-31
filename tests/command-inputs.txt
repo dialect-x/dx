@@ -11,6 +11,41 @@ examples/basket/lib.dx component-sharing packaging
 examples/basket/logic.dx component-sharing packaging
 examples/basket/wit-type.dx component-sharing packaging
 examples/basket/wit/lib.wit component-sharing packaging
+examples/catalog/greet.dx packaging service
+examples/catalog/greet.test.dx packaging service
+examples/catalog/lib.dx packaging service
+examples/catalog/pins/dx.lock vendor
+examples/catalog/pins/lib.dx vendor
+examples/catalog/vendor/mcp/handshake.dx packaging service vendor
+examples/catalog/vendor/mcp/handshake.test.dx vendor
+examples/catalog/vendor/mcp/lib.dx packaging service vendor
+examples/catalog/vendor/mcp/resource.dx packaging service vendor
+examples/catalog/vendor/mcp/resource.test.dx vendor
+examples/catalog/vendor/mcp/revision.dx packaging service vendor
+examples/catalog/vendor/mcp/revision.test.dx vendor
+examples/catalog/vendor/mcp/tool.dx packaging service vendor
+examples/catalog/vendor/mcp/tool.test.dx vendor
+examples/catalog/vendor/service/argument.dx packaging service vendor
+examples/catalog/vendor/service/argument.test.dx vendor
+examples/catalog/vendor/service/call.dx packaging service vendor
+examples/catalog/vendor/service/call.test.dx vendor
+examples/catalog/vendor/service/catalog.dx packaging service vendor
+examples/catalog/vendor/service/catalog.test.dx vendor
+examples/catalog/vendor/service/cli.dx packaging service vendor
+examples/catalog/vendor/service/cli.test.dx vendor
+examples/catalog/vendor/service/http.dx packaging service vendor
+examples/catalog/vendor/service/http.test.dx vendor
+examples/catalog/vendor/service/lib.dx packaging service vendor
+examples/catalog/vendor/service/mcp.dx packaging service vendor
+examples/catalog/vendor/service/mcp.test.dx vendor
+examples/catalog/vendor/service/rpc.dx packaging service vendor
+examples/catalog/vendor/service/rpc.test.dx vendor
+examples/catalog/vendor/service/sha1.dx packaging service vendor
+examples/catalog/vendor/service/sha1.test.dx vendor
+examples/catalog/vendor/service/tool.dx packaging service vendor
+examples/catalog/vendor/service/tool.test.dx vendor
+examples/catalog/vendor/service/ws.dx packaging service vendor
+examples/catalog/vendor/service/ws.test.dx vendor
 examples/change-client.test.dx packaging
 examples/change-feed.dx packaging
 examples/change-feed.test.dx packaging
@@ -300,6 +335,7 @@ tests/fixtures/select-tree.dx select-tree
 tests/fixtures/select-view.dx select-session
 tests/fixtures/selector-child.dx select-session
 tests/fixtures/selector-reply.dx select-data select-resident
+tests/fixtures/service-client.py service
 tests/fixtures/snapshot/bindings.dx snapshots
 tests/fixtures/snapshot/calls.dx snapshots
 tests/fixtures/snapshot/lib.dx snapshots
@@ -330,6 +366,7 @@ tests/fixtures/span/session.dx span-pages
 tests/fixtures/started-call/bridge.dx component
 tests/fixtures/started-call/catalog.dx component
 tests/fixtures/started-call/provider.dx component
+tests/fixtures/tcp-interim.dx service
 tests/fixtures/test-session.dx test-session
 tests/fixtures/type-query.dx type-query
 tests/fixtures/type-reports.dx type-reports
@@ -343,14 +380,20 @@ tests/step-inference.test.dx local-inference
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
-tools/example.sh offline-help packaging extension component-contract component-records component-choices
-tools/examples.txt offline-help packaging extension component-contract component-records component-choices
+tools/example.sh offline-help packaging extension component-contract component-records component-choices service
+tools/examples.txt offline-help packaging extension component-contract component-records component-choices service
 tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
 tools/release-example.dx checkout-portable component-contract lint packed-view
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
+tools/service-run.sh packaging service
+tools/service/cli.dx packaging service
+tools/service/jsonrpc.dx packaging service
+tools/service/lib.dx packaging service
+tools/service/mcp.dx packaging service
+tools/service/rest.dx packaging service
 tools/sexp-query.dx tree-query
 tools/skill.sh offline-help
 tools/test-report.bash completion

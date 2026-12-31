@@ -1,0 +1,35 @@
+; @module
+; Greets one named person through the shared service catalog.
+
+(import protocol/call)
+(import protocol/catalog)
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn built [] catalog/Catalog
+  (match (catalog/create (array/literal _
+    (new catalog/Method "greet" "Greet someone."
+      (array/literal _
+        (new catalog/Param "name" (variant _ Text) true "Who to greet.")
+        (new catalog/Param "loud" (variant _ Boolean) false "Use capitals.")))))
+    ((Ok catalog) catalog)
+    (_ (new catalog/Catalog (array/literal _)))))
+
+; Returns the greeting catalog.
+(export/fn catalog [] catalog/Catalog
+  (built))
+
+(fn shout [(who text/T) (loud bool/T)] text/T
+  (if loud (text/format "HELLO, " who "!") (text/format "Hello, " who "!")))
+
+; Greets the named person.
+; `loud` switches the greeting to capitals.
+(export/fn handle [(name text/T) (params json/T)] (result/T json/T call/Error)
+  (if (! (text/= name "greet")) (raise (variant _ Unknown name))
+    (match (json/field params "name")
+      ((Some (String who))
+        (variant _ Ok (variant json/T String
+          (shout who (match (json/field params "loud") ((Some (Bool true)) true) (_ false))))))
+      (_ (raise (variant _ Failed "name"))))))

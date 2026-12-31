@@ -11,9 +11,13 @@ on:
           - Linux
         required: true
       groups:
-        description: Space-separated portable command groups
+        description: Space-separated command groups
         type: string
         required: true
+      native:
+        description: Build the Wasmtime host and exercise native command paths
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,10 +39,14 @@ jobs:
       - uses: bytecodealliance/actions/wasm-tools/setup@v1
         with:
           version: '1.264.0'
+      - name: Prepare the pinned Wasmtime C API
+        if: inputs.native
+        run: /bin/bash .github/wasmtime-c-api.sh
       - name: Run the selected groups with the system Bash
         shell: /bin/bash -eo pipefail {0}
         env:
           COMMAND_GROUPS: ${{ inputs.groups }}
+          NATIVE: ${{ inputs.native }}
         run: |
           set -u
           test "$RUNNER_ARCH" = ARM64
@@ -48,4 +56,9 @@ jobs:
           [[ $COMMAND_GROUPS =~ $names ]] || { echo 'Expected command group names.' >&2; exit 2; }
           read -r -a selected <<< "$COMMAND_GROUPS"
           tools/seed.sh
-          tests/commands.sh --timings "${selected[@]}"
+          if [[ $NATIVE == true ]]; then
+            /bin/bash tools/build-host.sh
+            tests/commands.sh --native --jobs 2 --timings "${selected[@]}"
+          else
+            tests/commands.sh --timings "${selected[@]}"
+          fi

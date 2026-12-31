@@ -69,7 +69,7 @@ jobs:
       - name: Check client and listener grants, framing, deadlines and disconnects
         run: |
           bash tools/build-host.sh
-          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener
+          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener service
       - name: Compare installed test workers on Linux ARM64
         if: github.event_name == 'workflow_dispatch'
         run: bench/portable-tests.sh release
@@ -158,7 +158,7 @@ jobs:
         run: |
           export PATH="/bin:$PATH"
           /bin/bash tools/build-host.sh
-          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener clock process-host
+          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener service clock process-host
       - name: Compare installed test workers on Apple Silicon
         if: github.event_name == 'workflow_dispatch'
         run: PATH="/bin:$PATH" /bin/bash bench/portable-tests.sh release

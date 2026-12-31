@@ -1,0 +1,210 @@
+(import tool)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(struct Schema [(type text/T)] :derive [json/Encode])
+(struct Description [(name text/T) (inputSchema Schema) (extra text/T)] :derive [json/Encode])
+(struct Listing [(tools (array/T Description)) (nextCursor text/T) (_meta json/T)] :derive [json/Encode])
+
+(test "the first request and the last page omit their cursors"
+  (let/* [
+    (first (json/of (new tool/List (variant _ None))))
+    (last (json/of (new tool/Page (array/literal _) (variant _ None))))]
+    (and
+      (option/is-none (json/field first "cursor"))
+      (option/is-none (json/field last "nextCursor"))
+      (match ((json/decode tool/List) first)
+        ((Ok {cursor (None)}) true)
+        (_ false))
+      (match ((json/decode tool/Page) last)
+        ((Ok {tools (:array) nextCursor (None)}) true)
+        (_ false)))))
+
+(test "a page keeps unselected description fields and supplies an opaque cursor"
+  (let/* [
+    (item (new Description "ask" (new Schema "object") "kept"))
+    (raw (json/of (new Listing (array/literal _ item) "opaque:λ/2?" (variant _ Object (array/literal _)))))]
+    (match ((json/decode tool/Page) raw)
+      ((Ok (:as {tools (:array description) nextCursor (Some cursor)} page))
+        (and
+          (match (json/field description "inputSchema")
+            ((Some schema) (match (json/field schema "type")
+              ((Some (String "object")) true)
+              (_ false)))
+            (_ false))
+          (match (json/field description "extra")
+            ((Some (String "kept")) true)
+            (_ false))
+          (match (json/field (json/of page) "nextCursor")
+            ((Some (String "opaque:λ/2?")) true)
+            (_ false))
+          (match (json/field (json/of (new tool/List (variant _ Some cursor))) "cursor")
+            ((Some (String "opaque:λ/2?")) true)
+            (_ false))))
+      (_ false))))
+
+(test "call preserves omitted and empty arguments"
+  (let/* [
+    (without (json/of (new tool/Call "inspect" (variant _ None))))
+    (with (json/of (new tool/Call "inspect" (variant _ Some (variant json/T Object (array/literal json/Member))))))]
+    (and
+      (option/is-none (json/field without "arguments"))
+      (match (json/field with "arguments") ((Some (Object (:array))) true) (_ false))
+      (match ((json/decode tool/Call) with)
+        ((Ok {name "inspect" arguments (Some (Object (:array)))}) true)
+        (_ false)))))
+
+(test "a call without arguments keeps only its name"
+  (let encoded (json/of (new tool/Call "inspect" (variant _ None)))
+    (and
+      (match (json/field encoded "name") ((Some (String "inspect")) true) (_ false))
+      (match ((json/decode tool/Call) encoded)
+        ((Ok {name "inspect" arguments (None)}) true)
+        (_ false)))))
+
+(fn numeric [(key text/T)] json/T
+  (variant _ Object (array/literal _ (new json/Member key (json/of 3)))))
+
+(test "wrong field types and missing tool arrays fail decoding"
+  (and
+    (result/is-err ((json/decode tool/List) (numeric "cursor")))
+    (result/is-err ((json/decode tool/Page) (numeric "tools")))
+    (result/is-err ((json/decode tool/Page) (numeric "other")))
+    (result/is-err ((json/decode tool/Call) (numeric "name")))))
+
+(test "a supplied null is visible to the caller for rejection"
+  (let value (variant json/T Object (array/literal _
+    (new json/Member "name" (json/of "inspect"))
+    (new json/Member "arguments" (variant _ Null))))
+    (match ((json/decode tool/Call) value)
+      ((Ok (:as {arguments (Some (Null))} call))
+        (match (json/field (json/of call) "arguments") ((Some (Null)) true) (_ false)))
+      (_ false))))
+
+(test "tools cannot hide an invalid next cursor"
+  (let value (variant json/T Object (array/literal _
+    (new json/Member "tools" (variant _ Array (array/literal _)))
+    (new json/Member "nextCursor" (json/of 2))))
+    (result/is-err ((json/decode tool/Page) value))))
+
+(struct Other [(content text/T)] :derive [json/Encode])
+(struct Block [(type text/T) (text text/T)] :derive [json/Encode])
+(struct UntypedBlock [(text text/T)] :derive [json/Encode])
+(struct MissingTextBlock [(type text/T)] :derive [json/Encode])
+(struct NonStringTextBlock [(type text/T) (text i32/T)] :derive [json/Encode])
+(struct Body [(content (array/T json/T))] :derive [json/Encode])
+(struct TextOut [(content (array/T TextBlock)) (isError bool/T)] :derive [json/Decode])
+(struct TextBlock [(type text/T) (text text/T)] :derive [json/Decode])
+(struct StructuredOut [(content (array/T TextBlock)) (structuredContent json/T) (isError bool/T)] :derive [json/Decode])
+
+(test "text result preserves empty text and false error flag"
+  (match ((json/decode TextOut) (tool/text-result ""))
+    ((Ok {content (:array {type "text" text ""}) isError false}) true)
+    (_ false)))
+
+(test "text result preserves newlines and escaping"
+  (match ((json/decode TextOut) (tool/text-result "line one\n\"two\"\\λ" true))
+    ((Ok {content (:array {type "text" text "line one\n\"two\"\\λ"}) isError true}) true)
+    (_ false)))
+
+(test "the text fallback and structured field retain the exact object"
+  (let value (json/of (new Body (array/literal _ (json/of (new Block "text" "one\n\"two\" λ")))))
+    (match (tool/structured-result value true)
+      ((Ok encoded)
+        (match ((json/decode StructuredOut) encoded)
+          ((Ok {content (:array {type "text" text body}) structuredContent result isError true})
+            (match (json/write value)
+              ((Ok expected) (and (text/= body expected)
+                (match (json/write result)
+                  ((Ok actual) (text/= actual expected))
+                  (_ false))))
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
+(test "null structured content is present with a text fallback"
+  (match (tool/structured-result (variant json/T Null))
+    ((Ok encoded)
+      (match ((json/decode StructuredOut) encoded)
+        ((Ok {content (:array {type "text" text "null"}) isError false structuredContent (Null)}) true)
+        (_ false)))
+    (_ false)))
+
+(test "an invalid JSON number cannot supply a fallback"
+  (match (tool/structured-result (variant json/T Number "01"))
+    ((Err (InvalidNumber _)) true)
+    (_ false)))
+
+(test "a cyclic array returns a JSON write error"
+  (let/* [
+    (items (array/literal json/T (variant _ Null)))
+    (value (variant json/T Array items))]
+    (do
+      (array/set items 0 value)
+      (match (tool/structured-result value)
+        ((Err (Cycle)) true)
+        (_ false)))))
+
+(fn pack [(items (array/T json/T))] json/T (json/of (new Body items)))
+
+(test "all text blocks preserve order and empty strings"
+  (match (tool/text-content (pack (array/literal _ (json/of (new Block "text" "a\nb"))
+    (json/of (new Block "text" "")))))
+    ((Ok (:array "a\nb" "")) true)
+    (_ false)))
+
+(test "one image rejects the entire list even after a valid prefix"
+  (match (tool/text-content (pack (array/literal _ (json/of (new Block "text" "a"))
+    (json/of (new Block "image" "b")) (json/of (new Block "text" "c")))))
+    ((Err (NotText)) true)
+    (_ false)))
+
+(test "the first malformed block determines the error"
+  (let/* [
+    (bad-text (json/of (new MissingTextBlock "text")))
+    (image (json/of (new Block "image" "")))]
+    (and
+      (match (tool/text-content (pack (array/literal _ bad-text image)))
+        ((Err (InvalidText)) true)
+        (_ false))
+      (match (tool/text-content (pack (array/literal _ image bad-text)))
+        ((Err (NotText)) true)
+        (_ false)))))
+
+(test "text content accepts empty content"
+  (match (tool/text-content (json/of (new Body (array/literal json/T))))
+    ((Ok (:array)) true)
+    (_ false)))
+
+(test "missing content is MissingContent"
+  (match (tool/text-content (json/of (new Block "text" "x")))
+    ((Err (MissingContent)) true)
+    (_ false)))
+
+(test "non-array content is MissingContent"
+  (match (tool/text-content (json/of (new Other "x")))
+    ((Err (MissingContent)) true)
+    (_ false)))
+
+(test "absent block type is NotText"
+  (match (tool/text-content (json/of (new Body (array/literal json/T (json/of (new UntypedBlock "x"))))))
+    ((Err (NotText)) true)
+    (_ false)))
+
+(test "non-text block type is NotText"
+  (match (tool/text-content (json/of (new Body (array/literal json/T (json/of (new Block "image" "x"))))))
+    ((Err (NotText)) true)
+    (_ false)))
+
+(test "text block with absent text is InvalidText"
+  (match (tool/text-content (json/of (new Body (array/literal json/T (json/of (new MissingTextBlock "text"))))))
+    ((Err (InvalidText)) true)
+    (_ false)))
+
+(test "text block with non-string text is InvalidText"
+  (match (tool/text-content (json/of (new Body (array/literal json/T (json/of (new NonStringTextBlock "text" 7))))))
+    ((Err (InvalidText)) true)
+    (_ false)))

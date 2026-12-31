@@ -1,0 +1,44 @@
+(import catalog)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn name-param [] catalog/Param
+  (new catalog/Param "name" (variant _ Text) true "Who to greet."))
+
+(fn greet [] catalog/Method
+  (new catalog/Method "greet" "Greet someone." (array/literal _ (name-param))))
+
+(test "a catalog keeps declaration order and finds a method by name"
+  (match (catalog/create (array/literal _ (greet)))
+    ((Ok built)
+      (and
+        (= (array/length (get built methods)) 1)
+        (match (catalog/find built "greet")
+          ((Some method) (text/= (get method summary) "Greet someone."))
+          (_ false))
+        (option/is-none (catalog/find built "missing"))))
+    (_ false)))
+
+(test "empty and duplicate method names are rejected"
+  (and
+    (match (catalog/create (array/literal _ (new catalog/Method "" "No name." (array/literal _))))
+      ((Err (EmptyMethod)) true)
+      (_ false))
+    (match (catalog/create (array/literal _ (greet) (greet)))
+      ((Err (DuplicateMethod "greet")) true)
+      (_ false))))
+
+(test "empty and duplicate parameter names are rejected"
+  (and
+    (match (catalog/create (array/literal _
+      (new catalog/Method "greet" "Greet someone."
+        (array/literal _ (new catalog/Param "" (variant _ Text) true "Missing.")))))
+      ((Err (EmptyParam "greet")) true)
+      (_ false))
+    (match (catalog/create (array/literal _
+      (new catalog/Method "greet" "Greet someone."
+        (array/literal _ (name-param) (name-param)))))
+      ((Err (DuplicateParam "greet" "name")) true)
+      (_ false))))

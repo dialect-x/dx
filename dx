@@ -272,6 +272,17 @@ if (( $# == 0 )); then
   fi
 fi
 launcher_action=$1
+service_mode=
+if [[ $1 == cli || $1 == jsonrpc || $1 == mcp || $1 == rest ]]; then
+  if [[ ${2-} == -h || ${2-} == --help ]]; then
+    command_help help "$1"
+    exit
+  fi
+  service_call=("$@")
+  source "$repo/tools/service-run.sh"
+  service_request "$@"
+  set -- run "${service_run[@]}"
+fi
 # Listing packaged sources needs no compiler or guest runtime.
 if [[ ${1-} == run && ${2-} == --list-examples ]]; then
   [[ $# == 2 ]] || { usage; exit 2; }
@@ -1278,6 +1289,10 @@ private_query_compiler() {
 run_checkout_command() {
   stream_work || exit 1
   private_query_compiler "$work/dx.wasm" 1
+  if [[ -n $service_mode ]]; then
+    DX_COMPILER=$work/dx.wasm "$repo/dx" "${service_call[@]}"
+    exit
+  fi
   DX_CHECKOUT_COMMAND=$work/dx.wasm "$repo/dx" "$mode" --compiler "$work/dx.wasm" "$@"
   exit
 }
@@ -3184,6 +3199,7 @@ check_command_target() (
 )
 # A named buffer follows the stdin path through compilation and publication.
 buffer_label=
+if [[ -n $service_mode ]]; then buffer_label=$service_label; fi
 buffer_import=
 build_candidate=
 buffer_source=()
@@ -3370,7 +3386,7 @@ native_once=
 if native_build_host && [[ ! -f $portable || -f $repo/tools/bootstrap.sh ]]; then
   native_once=1
 fi
-if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
+if [[ $entry == - && ( $mode == check || $mode == build || -n $service_mode ) ]]; then
   if (( stdio )); then
     echo 'Source on stdin cannot share stdin with a resident session.' >&2
     exit 2
@@ -3615,6 +3631,7 @@ prepare_stdin() {
     else
       lexical_source "$buffer_label"
       label=$resolved
+      if [[ -n $service_mode ]]; then service_virtual=$label; fi
       stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
         echo "Cannot resolve input buffer: $label" >&2
         exit 1
@@ -3659,7 +3676,8 @@ prepare_stdin() {
 # Older compilers reject the import argument before reading a draft.
 source_diagnostic() {
   local message
-  if [[ -n $buffer_import ]] && ! IFS= read -r -d '' message <"$work/error" &&
+  if [[ -n $service_mode ]]; then service_diagnostic <"$work/error" >&2
+  elif [[ -n $buffer_import ]] && ! IFS= read -r -d '' message <"$work/error" &&
       [[ $message == "$1 takes no names or --from"$'\n' ]]; then
     echo 'The selected compiler does not support --stdin-import.' >&2
   else cat "$work/error" >&2
@@ -4444,10 +4462,17 @@ if [[ $format == native ]]; then
 elif (( stream )); then
   query=build
   if (( ${#module_flags[@]} )); then query=module; fi
-  query_stdin "$query" "$run_module"
+  imports='false false false'
+  if [[ -n $service_mode ]]; then
+    # Keep the caller's standard input available for the running service.
+    service_source > "$work/service.dx"
+    query_stdin "$query" "$run_module" < "$work/service.dx"
+    if [[ -n $service_port ]]; then imports='false false true'; fi
+  else
+    query_stdin "$query" "$run_module"
+  fi
   validate_private_core "$run_module"
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
-  imports='false false false'
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
   script_features "$trace_mode"
   imports=$command_imports

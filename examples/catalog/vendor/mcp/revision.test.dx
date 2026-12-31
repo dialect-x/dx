@@ -1,0 +1,272 @@
+(import revision :as modern)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+
+(struct Empty [] :derive [json/Encode])
+(struct Params [(_meta json/T)] :derive [json/Encode])
+(struct Value [(content text/T)] :derive [json/Encode])
+
+(fn params [(version (option/T json/T)) (capabilities (option/T json/T))] json/T
+  (let parts (array/literal _
+    (new json/Member "example.invalid/inert" (json/of "ignored data"))
+    (new json/Member "io.modelcontextprotocol/protocolVersion" (option/value-or version (variant _ Null)))
+    (new json/Member "io.modelcontextprotocol/clientCapabilities" (option/value-or capabilities (variant _ Null))))
+    (json/of (new Params (variant _ Object (array/filter parts (lambda [part]
+      (match (get part value) ((Null) false) (_ true)))))))))
+
+(test "modern recognition preserves the unversioned pre-initialization path"
+  (and (! (modern/indicated "tools/list" (json/of (new Empty))))
+    (modern/indicated "server/discover" (json/of (new Empty)))
+    (modern/indicated "tools/list" (params (variant _ Some (json/of "wrong")) (variant _ None)))
+    (modern/indicated "tools/list" (params (variant _ None) (variant _ Some (json/of (new Empty)))))
+    (! (modern/indicated "tools/list" (params (variant _ None) (variant _ None))))))
+
+(test "a missing or non-string protocol version is an invalid parameter"
+  (let caps (variant (option/T json/T) Some (json/of (new Empty)))
+    (array/all (array/literal _ (params (variant _ None) caps)
+      (params (variant _ Some (json/of true)) caps) (json/of (new Empty)))
+      (lambda [request]
+        (match (modern/validate request)
+          ((Err {code -32602}) true)
+          (_ false))))))
+
+(test "unsupported versions return both the requested and supported identifiers"
+  (let request (params (variant _ Some (json/of "2027-01-01")) (variant _ Some (json/of (new Empty))))
+    (match (modern/validate request)
+      ((Err {code -32022 data (Some data)})
+        (and (match (json/field data "supported")
+          ((Some (Array (:array (String "2026-07-28")))) true) (_ false))
+          (match (json/field data "requested") ((Some (String "2027-01-01")) true) (_ false))))
+      (_ false))))
+
+(test "modern client capabilities are an object on each request"
+  (let version (variant (option/T json/T) Some (json/of "2026-07-28"))
+    (and (result/is-ok (modern/validate (params version (variant _ Some (json/of (new Empty))))))
+      (match (modern/validate (params version (variant _ None))) ((Err {code -32602}) true) (_ false))
+      (match (modern/validate (params version (variant _ Some (json/of (array/literal text/T)))))
+        ((Err {code -32602}) true) (_ false)))))
+
+(fn complete [(value json/T)] bool/T
+  (and
+    (match (json/field value "content") ((Some (String "snow 雪")) true) (_ false))
+    (match (json/field value "resultType") ((Some (String "complete")) true) (_ false))
+    (match (json/field value "_meta")
+      ((Some fields)
+        (match (json/field fields "io.modelcontextprotocol/serverInfo")
+          ((Some info) (and (match (json/field info "name") ((Some (String "provider")) true) (_ false))
+            (match (json/field info "version") ((Some (String "test")) true) (_ false))))
+          (_ false)))
+      (_ false))))
+
+(test "ordinary results preserve their payload and add only modern completion and server metadata"
+  (match (modern/decorate (json/of (new Value "snow 雪")) "provider" "test" false)
+    ((Ok value) (and (complete value)
+      (option/is-none (json/field value "ttlMs")) (option/is-none (json/field value "cacheScope"))))
+    (_ false)))
+
+(test "cacheable results carry a private zero TTL"
+  (match (modern/decorate (json/of (new Value "snow 雪")) "provider" "test" true)
+    ((Ok value) (and (complete value)
+      (modern/complete value true :explicit true)
+      (match (json/field value "ttlMs") ((Some (Number "0")) true) (_ false))
+      (match (json/field value "cacheScope") ((Some (String "private")) true) (_ false))))
+    (_ false)))
+
+(test "arbitrary client identity attaches valid metadata"
+  (match (modern/metadata "custom-client" "9.4" (json/of (new Empty)))
+    ((Ok meta)
+      (match (modern/attach meta (json/of (new Empty)))
+        ((Ok params)
+          (match (modern/validate params)
+            ((Ok _) true)
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
+(test "duplicate reserved result keys are rejected"
+  (match
+    (modern/decorate
+      (variant json/T Object
+        (array/literal _
+          (new json/Member "ttlMs" (json/of "first"))
+          (new json/Member "ttlMs" (json/of "second"))))
+      "server" "1" true)
+    ((Err _) true)
+    (_ false)))
+
+(test "non-object capabilities are rejected"
+  (match (modern/metadata "client" "1" (json/of "not an object"))
+    ((Err _) true)
+    (_ false)))
+
+(test "discovery exposes supplied capabilities"
+  (match (modern/discovery (json/of (new Empty)))
+    ((Ok value)
+      (match (modern/capabilities value)
+        ((Some _) true)
+        (_ false)))
+    (_ false)))
+
+(test "discovery reports the per-request version"
+  (match (modern/discovery (object "tools" (json/of (new Empty))))
+    ((Ok value)
+      (and (match (json/field value "supportedVersions")
+        ((Some (Array (:array (String "2026-07-28")))) true) (_ false))
+        (match (modern/capabilities value)
+          ((Some caps) (option/is-some (json/field caps "tools"))) (_ false))))
+    (_ false)))
+
+(fn object [(name text/T) (value json/T)] json/T
+  (variant _ Object (array/literal _ (new json/Member name value))))
+
+(test "attach rejects the wrong metadata key or a non-object metadata value"
+  (and (result/is-err (modern/attach (new json/Member "rpc" (json/of (new Empty))) (json/of (new Empty))))
+    (result/is-err (modern/attach (new json/Member "_meta" (variant _ Null)) (json/of (new Empty))))))
+
+(test "attach refuses a non-object and a second metadata field"
+  (match (modern/metadata "example" "2" (json/of (new Empty)))
+    ((Ok meta)
+      (and (result/is-err (modern/attach meta (variant _ Null)))
+        (result/is-err (modern/attach meta (json/of (new Params (variant _ Null)))))))
+    (_ false)))
+
+(test "the supplied client and capabilities are retained beside the payload"
+  (match (modern/metadata "collector" "9.4" (object "tools" (json/of (new Empty))))
+    ((Ok meta)
+      (match (modern/attach meta (json/of (new Value "keep")))
+        ((Ok request)
+          (let info (get meta value)
+            (and
+              (match (json/field request "content") ((Some (String "keep")) true) (_ false))
+              (match (json/field info "io.modelcontextprotocol/clientInfo")
+                ((Some client)
+                  (and (match (json/field client "name") ((Some (String "collector")) true) (_ false))
+                    (match (json/field client "version") ((Some (String "9.4")) true) (_ false))))
+                (_ false))
+              (match (json/field info "io.modelcontextprotocol/clientCapabilities")
+                ((Some caps) (option/is-some (json/field caps "tools")))
+                (_ false))
+              (result/is-ok (modern/validate request)))))
+        (_ false)))
+    (_ false)))
+
+(test "a non-object cannot describe server capabilities or a complete result"
+  (and
+    (result/is-err (modern/discovery (variant _ Null)))
+    (option/is-none (modern/capabilities (variant _ Null)))
+    (! (modern/complete (variant _ Null) false))
+    (result/is-err (modern/decorate (variant _ Null) "app" "1" false))))
+
+(test "no reserved result field can be overwritten"
+  (array/all (array/literal _ "ttlMs" "cacheScope" "resultType" "_meta")
+    (lambda [name]
+      (result/is-err (modern/decorate (object name (variant _ Null)) "demo" "1" false)))))
+
+(test "an explicit but unknown or incomplete result type cannot be treated as complete"
+  (array/all (array/literal _ (json/of "input_required") (json/of "future") (variant _ Null))
+    (lambda [value] (! (modern/complete (object "resultType" value) false)))))
+
+(struct Page [(resultType text/T) (ttlMs json/T) (cacheScope text/T)] :derive [json/Encode])
+
+(fn accepted [(ttl json/T) (scope text/T)] bool/T
+  (modern/complete (json/of (new Page "complete" ttl scope)) true))
+
+(test "cacheable results require a finite nonnegative TTL and a known scope"
+  (and (accepted (json/of 2) "private") (accepted (json/of 0) "public")
+    (! (accepted (json/of 1) "unknown")) (! (accepted (json/of -1) "private"))
+    (! (accepted (variant _ Number "1e9999") "private")) (! (accepted (json/of "2") "public"))
+    (! (modern/complete (object "resultType" (json/of "complete")) true))))
+
+(test "cache lifetimes count whole milliseconds before floating-point rounding"
+  (and
+    (accepted (variant _ Number "15e2") "private")
+    (accepted (variant _ Number "10.00") "public")
+    (! (accepted (variant _ Number "0.5") "public"))
+    (! (accepted (variant _ Number "0.999999999999999999") "public"))
+    (! (accepted (variant _ Number "1e-900") "private"))))
+
+(test "discovery rejects an unlisted revision and malformed capabilities"
+  (and
+    (option/is-none (modern/capabilities
+      (variant _ Object (array/literal _
+        (new json/Member "supportedVersions" (json/of (array/literal _ (modern/legacy))))
+        (new json/Member "capabilities" (json/of (new Empty)))))))
+    (option/is-none (modern/capabilities
+      (variant _ Object (array/literal _
+        (new json/Member "supportedVersions" (json/of (array/literal _ (modern/modern))))
+        (new json/Member "capabilities" (json/of false))))))))
+
+(fn duplicate [(field text/T) (item json/T)] json/T
+  (let value (new json/Member field item)
+    (variant _ Object (array/literal _ value value))))
+
+(test "duplicate request and discovery fields are ambiguous"
+  (let caps (duplicate "resources" (json/of (new Empty)))
+    (and
+      (result/is-err (modern/metadata "example" "2" caps))
+      (result/is-err (modern/discovery caps))
+      (result/is-err (modern/validate (json/of (new Params
+        (duplicate "io.modelcontextprotocol/protocolVersion" (json/of (modern/modern)))))))
+      (! (modern/complete (duplicate "resultType" (json/of "complete")) false))
+      (result/is-err (modern/decorate (duplicate "message" (json/of "hello")) "peer" "1" false)))))
+
+(test "a missing flag and an invalid result type have different meanings"
+  (let value (json/of (new Value "keep"))
+    (and (modern/complete value false)
+      (! (modern/complete value false :explicit true))
+      (! (modern/complete (object "resultType" (variant _ Null)) false)))))
+
+(fn marked [(contents json/T)] json/Member (new json/Member "_meta" contents))
+
+(test "a duplicate _meta cannot hide an indicated modern request in either order"
+  (let/* [
+    (item (marked (object "io.modelcontextprotocol/protocolVersion" (json/of (modern/modern)))))
+    (absent (marked (json/of (new Empty))))]
+    (array/all (array/literal _
+      (variant json/T Object (array/literal _ item absent))
+      (variant json/T Object (array/literal _ absent item)))
+      (lambda [params]
+        (and (modern/indicated "tools/list" params) (result/is-err (modern/validate params)))))))
+
+(fn given [] json/T
+  (object "demo.test/trace" (object "values" (json/of (array/literal _ "α" "β")))))
+
+(fn retained [(params json/T) (field text/T)] bool/T
+  (match (json/field params "_meta")
+    ((Some data)
+      (and (option/is-some (json/field data field))
+        (match (json/field data "demo.test/trace")
+          ((Some nested)
+            (match (json/field nested "values")
+              ((Some (Array (:array (String "α") (String "β")))) true)
+              (_ false)))
+          (_ false))))
+    (_ false)))
+
+(test "client extensions survive attach without modifying the input"
+  (let input (json/of (new Params (given)))
+    (match (modern/metadata "example" "2" (json/of (new Empty)))
+      ((Ok meta)
+        (match (modern/attach meta input)
+          ((Ok value)
+            (and (retained value "io.modelcontextprotocol/clientInfo")
+              (! (modern/indicated "tools/list" input))
+              (result/is-err (modern/attach meta value))))
+          (_ false)))
+      (_ false))))
+
+(test "server extensions survive decoration without overwriting serverInfo"
+  (let/* [
+    (name "io.modelcontextprotocol/serverInfo")
+    (input (json/of (new Params (given))))
+    (occupied (json/of (new Params (object name (json/of (new Empty))))))
+    (ambiguous (json/of (new Params (duplicate "x" (json/of 2)))))]
+    (match (modern/decorate input "service" "1" false)
+      ((Ok value)
+        (and (retained value name)
+          (! (retained input name))
+          (result/is-err (modern/decorate occupied "service" "1" false))
+          (result/is-err (modern/decorate ambiguous "service" "1" true))))
+      (_ false))))

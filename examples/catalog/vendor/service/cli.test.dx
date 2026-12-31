@@ -1,0 +1,66 @@
+(import call)
+(import catalog)
+(import cli)
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn greet-catalog [] catalog/Catalog
+  (match (catalog/create (array/literal _
+    (new catalog/Method "greet" "Greet someone."
+      (array/literal _
+        (new catalog/Param "name" (variant _ Text) true "Who to greet.")
+        (new catalog/Param "loud" (variant _ Boolean) false "Use capitals.")))))
+    ((Ok built) built)
+    (_ (new catalog/Catalog (array/literal _)))))
+
+(fn greet [(_ text/T) (params json/T)] (result/T json/T call/Error)
+  (match (json/field params "name")
+    ((Some (String who)) (variant _ Ok (variant json/T String who)))
+    (_ (raise (variant _ Failed "name")))))
+
+(test "help lists methods and a method help lists its options"
+  (and
+    (match (cli/parse (greet-catalog) (array/literal _))
+      ((Ok (Help body)) (text/contains body "greet  Greet someone."))
+      (_ false))
+    (match (cli/parse (greet-catalog) (array/literal _ "greet" "--help"))
+      ((Ok (Help body)) (text/contains body "--name TEXT"))
+      (_ false))))
+
+(test "named options become a JSON object and invoke the handler"
+  (match (cli/run (greet-catalog) greet (array/literal _ "greet" "--name" "Ada" "--loud"))
+    ((Ok (String "Ada")) true)
+    (_ false)))
+
+(test "missing required options and unknown methods fail before the handler"
+  (and
+    (match (cli/run (greet-catalog) greet (array/literal _ "greet"))
+      ((Err "missing name") true)
+      (_ false))
+    (match (cli/parse (greet-catalog) (array/literal _ "missing"))
+      ((Err "unknown method missing") true)
+      (_ false))))
+
+(test "an empty inline value cannot consume a following flag"
+  (match (cli/run (greet-catalog) greet (array/literal _ "greet" "--name=" "--loud"))
+    ((Ok (String "")) true)
+    (_ false)))
+
+(test "boolean flags accept explicit false and reject empty values"
+  (and
+    (match (cli/parse (greet-catalog) (array/literal _ "greet" "--name=a=b" "--loud=false"))
+      ((Ok (Invoke _ args))
+        (and
+          (match (json/field args "loud") ((Some (Bool false)) true) (_ false))
+          (match (json/field args "name") ((Some (String "a=b")) true) (_ false))))
+      (_ false))
+    (match (cli/parse (greet-catalog) (array/literal _ "greet" "--loud="))
+      ((Err "loud must be true or false") true)
+      (_ false))))
+
+(test "a repeated option is not a second value for a scalar"
+  (match (cli/run (greet-catalog) greet (array/literal _ "greet" "--name=Ada" "--name=Jo"))
+    ((Err "duplicate field name") true)
+    (_ false)))

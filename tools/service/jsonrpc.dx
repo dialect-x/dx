@@ -1,0 +1,104 @@
+; @module
+; Serves a service catalog as JSON-RPC on standard input or loopback TCP.
+
+(import protocol/call)
+(import protocol/catalog)
+(import protocol/rpc)
+(import std/byte-array)
+(import std/cli)
+(import std/option)
+(import std/result)
+(import std/tcp)
+(import std/text)
+(import std/utf8)
+
+(enum Mode (Outside) (String) (Escape))
+
+(struct Buffer [(decoder utf8/Decoder) (data text/Builder) (mut depth i32/T) (mut mode Mode)])
+
+(fn buffer [] Buffer (new Buffer (utf8/decoder) (text/builder) 0 (variant _ Outside)))
+
+; Locates the end of an RPC object or batch without reparsing all previous chunks.
+; The protocol adapter still parses and validates the complete document.
+(fn boundary [(state Buffer) (part text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length part)) false
+    (let c (text/code-unit-at part at)
+      (do
+        (match (get state mode)
+          ((Escape) (set state mode (variant _ String)))
+          ((String)
+            (match c
+              (34 (set state mode (variant _ Outside)))
+              (92 (set state mode (variant _ Escape)))
+              (_ ())))
+          ((Outside)
+            (match c
+              ((:or 91 123) (set state depth (+ (get state depth) 1)))
+              ((:or 93 125)
+                (if (<= (get state depth) 1) (return true)
+                  (set state depth (- (get state depth) 1))))
+              (34 (set state mode (variant _ String)))
+              (_ ()))))
+        (boundary state part (+ at 1))))))
+
+(fn reply-line [(service catalog/Catalog) (handler call/Handler) (line text/T)]
+  (result/T (option/T text/T) text/T)
+  (result/map-error (rpc/handle service handler line) (lambda [_] "cannot encode reply")))
+
+(fn process-line [(service catalog/Catalog) (handler call/Handler) (_ unit/T) (line text/T)]
+  (result/T unit/T text/T)
+  (match (try/result (reply-line service handler line))
+    ((None) (variant _ Ok ()))
+    ((Some message) (variant _ Ok (cli/println message)))))
+
+(fn tcp-reply [(service catalog/Catalog) (handler call/Handler) (message text/T)]
+  (result/T (option/T byte-array/T) text/T)
+  (let data (match (try/result (reply-line service handler message))
+    ((None) (byte-array/create 0))
+    ((Some wire) (try/result (utf8/encode wire) :map-error (lambda [_] "invalid reply text"))))
+    (variant _ Ok (variant _ Some data))))
+
+(fn receive-json [(service catalog/Catalog) (handler call/Handler) (state Buffer) (chunk byte-array/T)]
+  (result/T (option/T byte-array/T) text/T)
+  (match (utf8/decode-chunk (get state decoder) chunk)
+    ; An empty document takes the protocol adapter's parse error path.
+    ((Err _) (tcp-reply service handler ""))
+    ((Ok part)
+      (do
+        (text/append (get state data) part)
+        (if (and (> (byte-array/length chunk) 0) (! (boundary state part 0)))
+          (variant _ Ok (variant _ None))
+          (match (utf8/finish (get state decoder))
+            ((Err _) (tcp-reply service handler ""))
+            ((Ok _) (tcp-reply service handler (text/of-builder (get state data))))))))))
+
+; Reads one JSON-RPC document per standard-input line.
+(export/fn stdio [(service catalog/Catalog) (handler call/Handler)] unit/T
+  (match (cli/fold-stdin-lines () (lambda [acc line] (process-line service handler acc line)))
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (match error
+          ((Io _) (cli/eprintln "could not read stdin"))
+          ((InvalidUtf8 at) (cli/eprintln (text/format "invalid UTF-8 at byte " at)))
+          ((Consumer message) (cli/eprintln message)))
+        (cli/exit 1)))))
+
+; Serves one JSON-RPC document per loopback connection.
+; Replies when the document is complete and does not wait for the client to close.
+(export/fn listen [(service catalog/Catalog) (handler call/Handler)
+  (port i32/T) (count i32/T) (timeout i32/T)] unit/T
+  (match (tcp/serve-chunks-loopback port buffer
+    (lambda [state chunk] (receive-json service handler state chunk))
+    count timeout
+    :on-peer-error (lambda [error _]
+      (cli/eprintln (match error ((Timeout) "peer timed out") (_ "peer disconnected"))))
+    :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (cli/eprintln (match error
+          ((Handler message) message)
+          ((Transport (Denied)) (text/format "requires --allow-listen 127.0.0.1:" port))
+          ((Transport _) "JSON-RPC listener failed")))
+        (cli/exit 1)))))

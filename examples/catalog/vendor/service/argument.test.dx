@@ -1,0 +1,20 @@
+(import argument)
+(import catalog)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn parse [(kind catalog/Kind) (input text/T)] (result/T json/T text/T)
+  (argument/parse (new catalog/Param "size" kind true "") input))
+
+(test "integer arguments cover exactly the signed 32-bit range"
+  (and
+    (match (parse (variant _ Integer) "-2147483648") ((Ok (Number "-2147483648")) true) (_ false))
+    (match (parse (variant _ Integer) "2147483647") ((Ok (Number "2147483647")) true) (_ false))
+    (result/is-err (parse (variant _ Integer) "2147483648"))
+    (result/is-err (parse (variant _ Integer) "2.5"))))
+
+(test "a JSON option accepts a complete document"
+  (and
+    (match (parse (variant _ Json) "[false]") ((Ok (Array (:array (Bool false)))) true) (_ false))
+    (result/is-err (parse (variant _ Json) "true false"))))

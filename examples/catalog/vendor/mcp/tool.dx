@@ -1,0 +1,68 @@
+; @module
+; Exchanges tool listings, calls and results.
+
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Carries an optional tools/list cursor without interpreting it.
+(export/struct List
+  [(cursor (option/T text/T) :json/optional)]
+  :derive [json/Encode json/Decode])
+
+; Preserves raw tool descriptions for selective decoding and an optional next cursor.
+(export/struct Page
+  [(tools (array/T json/T)) (nextCursor (option/T text/T) :json/optional)]
+  :derive [json/Encode json/Decode])
+
+; Carries a tool name and optional opaque arguments.
+; Callers check that supplied arguments are an object before binding or dispatch.
+(export/struct Call
+  [(name text/T) (arguments (option/T json/T) :json/optional)]
+  :derive [json/Encode json/Decode])
+
+; Distinguishes the content array, block type and text field.
+(export/enum TextError (MissingContent) (NotText) (InvalidText))
+
+(struct TextBlock
+  [(type text/T) (text text/T)]
+  :derive [json/Encode])
+
+(struct TextEnvelope
+  [(content (array/T TextBlock)) (isError bool/T)]
+  :derive [json/Encode])
+
+(struct StructuredEnvelope
+  [(content (array/T TextBlock)) (isError bool/T) (structuredContent json/T)]
+  :derive [json/Encode])
+
+(fn blocks [(body text/T)] (array/T TextBlock)
+  (array/literal _ (new TextBlock "text" body)))
+
+; Builds a result with a single text block and an explicit error flag.
+(export/fn text-result [(body text/T) (failed bool/T :default false)] json/T
+  (json/of (new TextEnvelope (blocks body) failed)))
+
+; Pairs the original structured value with its JSON text at the time of the call.
+; Leave the value unchanged until the reply has been sent.
+; Check the output schema and negotiated revision before passing a non-object value.
+(export/fn structured-result [(value json/T) (failed bool/T :default false)] (result/T json/T json/WriteError)
+  (let body (try/result (json/write value))
+    (variant _ Ok (json/of (new StructuredEnvelope (blocks body) failed value)))))
+
+(fn content-text [(item json/T)] (result/T text/T TextError)
+  (match (json/field item "type")
+    ((Some (String "text"))
+      (match (json/field item "text")
+        ((Some (String body)) (variant _ Ok body))
+        (_ (raise (variant _ InvalidText)))))
+    (_ (raise (variant _ NotText)))))
+
+; Reads only content and rejects the whole list on the first non-text block.
+; Inspect isError and structuredContent separately before using these strings.
+(export/fn text-content [(payload json/T)] (result/T (array/T text/T) TextError)
+  (match (json/field payload "content")
+    ((Some (Array items)) (array/try-map items content-text))
+    (_ (raise (variant _ MissingContent)))))

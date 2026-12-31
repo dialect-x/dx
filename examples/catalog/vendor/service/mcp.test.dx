@@ -1,0 +1,122 @@
+(import call)
+(import catalog)
+(import mcp)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn greet-catalog [] catalog/Catalog
+  (match (catalog/create (array/literal _
+    (new catalog/Method "greet" "Greet someone."
+      (array/literal _ (new catalog/Param "name" (variant _ Text) true "Who to greet.")))))
+    ((Ok built) built)
+    (_ (new catalog/Catalog (array/literal _)))))
+
+(fn greet [(_ text/T) (params json/T)] (result/T json/T call/Error)
+  (match (json/field params "name")
+    ((Some (String who)) (variant _ Ok (variant json/T String who)))
+    (_ (raise (variant _ Failed "name")))))
+
+(fn response [(message text/T)] text/T
+  (match (mcp/handle (greet-catalog) greet "greeter" "1" message)
+    ((Ok (Some reply)) reply)
+    (_ "")))
+
+(test "initialize advertises tools for a typed handshake"
+  (let body (response "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"clientInfo\":{\"name\":\"tester\",\"version\":\"1\"},\"capabilities\":{}},\"id\":1}")
+    (and
+      (text/contains body "\"protocolVersion\":\"2025-11-25\"")
+      (text/contains body "\"tools\":{}")
+      (text/contains body "\"serverInfo\":{\"name\":\"greeter\",\"version\":\"1\"}"))))
+
+(test "a text result has no structuredContent"
+  (let body (response "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{\"name\":\"Ada\"}},\"id\":2}")
+    (and (text/contains body "\"text\":\"Ada\"") (! (text/contains body "structuredContent")))))
+
+(test "malformed calls and unknown tools are protocol errors"
+  (and
+    (text/contains (response "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{},\"id\":3}") "\"code\":-32602")
+    (text/contains (response "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"missing\"},\"id\":4}") "\"code\":-32602")
+    (text/contains (response "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":[]},\"id\":5}") "\"code\":-32602")))
+
+(test "a valid tool call with a missing argument gets an error result"
+  (let body (response "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"greet\"},\"id\":6}")
+    (and (text/contains body "\"isError\":true") (text/contains body "missing name"))))
+
+(test "MCP notifications skip tool execution and batch documents are rejected"
+  (let called (array/literal _ false)
+    (let message "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{\"name\":\"Ada\"}}}"
+      (and
+        (match (mcp/handle (greet-catalog)
+          (lambda [method params] (do (array/set called 0 true) (greet method params))) "greeter" "1" message)
+          ((Ok (None)) (! (array/get called 0)))
+          (_ false))
+        (text/contains (response (text/format "[" message "]")) "\"code\":-32600")))))
+
+(test "tools/list names the catalog method and an unknown MCP method is rejected"
+  (and
+    (match (mcp/handle (greet-catalog) greet "greeter" "1"
+      "{\"jsonrpc\":\"2.0\",\"method\":\"tools/list\",\"params\":{},\"id\":3}")
+      ((Ok (Some reply)) (text/contains reply "\"name\":\"greet\""))
+      (_ false))
+    (match (mcp/handle (greet-catalog) greet "greeter" "1"
+      "{\"jsonrpc\":\"2.0\",\"method\":\"resources/list\",\"params\":{},\"id\":4}")
+      ((Ok (Some reply)) (text/contains reply "\"code\":-32601"))
+      (_ false))))
+
+(fn init [] text/T
+  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"clientInfo\":{\"name\":\"tester\",\"version\":\"1\"},\"capabilities\":{}}}")
+
+(fn ready [] text/T
+  "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")
+
+(fn invoke [] text/T
+  "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"tools/call\",\"params\":{\"name\":\"greet\",\"arguments\":{\"name\":\"Bo\"}}}")
+
+(fn exchange [(state mcp/Session) (calls (array/T i32/T)) (message text/T)] text/T
+  (match (mcp/handle (greet-catalog)
+    (lambda [method params]
+      (do
+        (array/set calls 0 (+ 1 (array/get calls 0)))
+        (greet method params)))
+    "greeter" "1" message :session state)
+    ((Ok (Some reply)) reply)
+    ((Ok (None)) "")
+    ((Err _) "encoding failed")))
+
+(test "each MCP session enables tools only after its own complete handshake"
+  (let/* [
+    (state (mcp/session))
+    (calls (array/literal _ 0))]
+    (and
+      (text/= (exchange state calls (ready)) "")
+      (text/contains (exchange state calls (invoke)) "\"id\":\"a\",\"error\":{\"code\":-32002")
+      (text/contains (exchange state calls (init)) "\"serverInfo\"")
+      (text/contains (exchange state calls (invoke)) "\"code\":-32002")
+      (text/contains (exchange state calls (init)) "\"code\":-32600")
+      (= (array/get calls 0) 0)
+      (text/= (exchange state calls (ready)) "")
+      (text/contains (exchange state calls (invoke)) "\"text\":\"Bo\"")
+      (text/contains (exchange state calls (init)) "\"code\":-32600")
+      (text/contains (exchange (mcp/session) calls (invoke)) "\"code\":-32002")
+      (= (array/get calls 0) 1))))
+
+(test "failed MCP initialization allows a retry and only a valid notification completes it"
+  (let/* [
+    (state (mcp/session))
+    (calls (array/literal _ 0))]
+    (and
+      (text/contains (exchange state calls "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}") "\"result\":{}")
+      (text/contains (exchange state calls "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\"}") "\"code\":-32602")
+      (text/= (exchange state calls (ready)) "")
+      (text/contains (exchange state calls (invoke)) "\"code\":-32002")
+      (text/contains (exchange state calls (init)) "\"serverInfo\"")
+      (text/= (exchange state calls "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"params\":[]}") "")
+      (text/contains (exchange state calls "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"notifications/initialized\"}") "\"error\"")
+      (text/contains (exchange state calls (invoke)) "\"code\":-32002")
+      (= (array/get calls 0) 0)
+      (text/= (exchange state calls (ready)) "")
+      (text/contains (exchange state calls (invoke)) "\"text\":\"Bo\"")
+      (= (array/get calls 0) 1))))

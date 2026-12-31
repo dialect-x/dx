@@ -29,7 +29,7 @@ for file in "$repo"/std/*.dx; do
 done
 cp -- "${standard[@]}" "$out/std/"
 tools=(
-  fetch.sh version.txt example.sh examples.txt skill.sh
+  fetch.sh version.txt example.sh examples.txt service-run.sh skill.sh
   host-import.dx locate.dx size.dx provider.dx provider-report.dx wit.dx wit-binding.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt
@@ -40,6 +40,10 @@ tools=(
 sources=()
 for file in "${tools[@]}"; do sources+=("$repo/tools/$file"); done
 cp -- "${sources[@]}" "$out/tools/"
+mkdir -p "$out/tools/service"
+cp -- "$repo/tools/service/cli.dx" "$repo/tools/service/jsonrpc.dx" \
+  "$repo/tools/service/lib.dx" "$repo/tools/service/mcp.dx" "$repo/tools/service/rest.dx" \
+  "$out/tools/service/"
 
 # Stage the same files an installed launcher can copy.
 source "$out/tools/example.sh"
