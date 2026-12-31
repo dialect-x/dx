@@ -2,6 +2,19 @@
 
 [Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
 
+## Focused ARM64 checks
+
+To reproduce a failing portable command group on its native host, use the [manual command workflow](../.github/workflows/command-checks.yml).
+Choose `macOS` for Apple Silicon with the system Bash or `Linux` for the native Ubuntu ARM64 runner.
+Supply group names from `tests/commands.sh --list` separated by spaces.
+
+```sh
+gh workflow run command-checks.yml --ref main -f platform=macOS -f groups=project-rename
+```
+
+The workflow builds the checkout command using the pinned seed.
+Use the [release workflow](../docs/spec/self-checks.md#release-checks) for a complete archive and the native host fixtures.
+
 ## Installed test workers
 
 Run [`bench/portable-tests.sh release`](portable-tests.sh) with the four [release files](../docs/spec/organization.md#publishing-a-milestone) in `release/`.

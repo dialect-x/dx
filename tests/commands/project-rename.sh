@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
 # Compares project references with saved rename previews and interrupts publication at controlled boundaries.
-set -euCo pipefail
+set -EeuCo pipefail
 unset CDPATH
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx rename.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd -P -- "$work"
 work=$PWD
+failure() {
+  trap - ERR
+  printf 'Project rename check failed at line %s (%s)\n' "$1" "$2" >&2
+  if [[ -n ${reason-} ]]; then printf 'Fault case %s\n' "$reason" >&2; fi
+  if [[ -n ${a_info-} && -n ${b_info-} ]]; then
+    printf 'Original metadata %s and %s\n' "$a_info" "$b_info" >&2
+    info "$a" >&2 || :
+    info "$b" >&2 || :
+  fi
+  if [[ -s events ]]; then printf 'Injected operations\n' >&2; cat events >&2; fi
+  if [[ -s err ]]; then printf 'Last captured diagnostic\n' >&2; cat err >&2; fi
+  exit 1
+}
+trap 'failure "$LINENO" "$BASH_COMMAND"' ERR
 export DX_CACHE_DIR="$work/cache"
 project="$work/my project"
 sources="$project/café shop"
@@ -35,8 +49,8 @@ b_info=$(info "$b")
 unchanged() {
   cmp original-a "$a"
   cmp original-b "$b"
-  [[ $(info "$a") == "$a_info" && $(info "$b") == "$b_info" ]] || exit 1
-  [[ -z $(find "$project" -name '.dx-rename-*') ]] || exit 1
+  [[ $(info "$a") == "$a_info" && $(info "$b") == "$b_info" ]] || failure "$LINENO" "original file identities"
+  [[ -z $(find "$project" -name '.dx-rename-*') ]] || failure "$LINENO" "original staging directories"
 }
 reject() {
   local wanted=$1 status=0
@@ -124,7 +138,7 @@ rm other-name
 mv "$b" outside
 ln -s "$work/outside" "$b"
 reject 1 --apply review.json
-[[ -L $b ]] || exit 1
+[[ -L $b ]] || failure "$LINENO" "linked file"
 rm "$b"
 mv outside "$b"
 chmod 444 "$b"
@@ -133,7 +147,7 @@ chmod 640 "$b"
 mv "$sources" elsewhere
 ln -s "$work/elsewhere" "$sources"
 reject 1 --apply review.json
-[[ -L $sources ]] || exit 1
+[[ -L $sources ]] || failure "$LINENO" "linked directory"
 rm "$sources"
 mv elsewhere "$sources"
 unchanged
@@ -179,9 +193,10 @@ chmod +x inject
 for op in mv ln perl chmod; do ln -s ../inject "bin/$op"; done
 export FIXTURE=$work
 interrupted() {
+  reason=$1
   : >|events
   FAULT=$1 PATH="$work/bin:$PATH" reject 1 --apply review.json
-  grep -Fxq "$1" events || { cat err >&2; exit 1; }
+  grep -Fxq "$1" events || failure "$LINENO" "missing operation"
 }
 for reason in stage withdraw publish interrupt caller input; do
   interrupted "$reason"
@@ -196,7 +211,7 @@ done
 
 recover() {
   local dirs=("$sources"/.dx-rename-*)
-  [[ ${#dirs[@]} == 1 ]] || exit 1
+  [[ ${#dirs[@]} == 1 ]] || failure "$LINENO" "recovery path"
   grep -Fq "Recovery directory: ${dirs[0]}" err
   cmp "$1" "${dirs[0]}/old"
   mv -f "${dirs[0]}/old" "$2"
@@ -208,7 +223,7 @@ recover() {
 echo '; competing file' > competing
 competing_info=$(info competing)
 interrupted competing
-[[ $(info "$b") == "$competing_info" && $(info "$a") == "$a_info" ]] || exit 1
+[[ $(info "$b") == "$competing_info" && $(info "$a") == "$a_info" ]] || failure "$LINENO" "competing file"
 grep -Fxq '; competing file' "$b"
 recover original-b "$b"
 
@@ -216,13 +231,14 @@ recover original-b "$b"
 echo '; saved by editor' > editor
 editor_info=$(info editor)
 interrupted save
-[[ $(info "$a") == "$editor_info" && $(info "$b") == "$b_info" ]] || exit 1
+[[ $(info "$a") == "$editor_info" && $(info "$b") == "$b_info" ]] || failure "$LINENO" "editor save"
 grep -Fxq '; saved by editor' "$a"
 cmp original-b "$b"
 recover original-a "$a"
 interrupted delete
-[[ ! -e $a && $(info "$b") == "$b_info" ]] || exit 1
+[[ ! -e $a && $(info "$b") == "$b_info" ]] || failure "$LINENO" "editor deletion"
 recover original-a "$a"
+unset reason
 
 # Compare the real Wasm export and its result on either side of a dX rename.
 build_module() {
@@ -235,7 +251,7 @@ cmp expected-a "$a"
 cmp expected-b "$b"
 build_module updated.wasm
 cmp original.wasm updated.wasm
-[[ $(info "$a") == *:750:1 && $(info "$b") == *:640:1 ]] || exit 1
+[[ $(info "$a") == *:750:1 && $(info "$b") == *:640:1 ]] || failure "$LINENO" "installed metadata"
 reject 1 --apply review.json
 cmp expected-a "$a"
 cmp expected-b "$b"
@@ -243,4 +259,4 @@ cmp expected-b "$b"
 "${dx[@]}" --apply undo.json | grep -Fx 'Updated 2 files.'
 cmp original-a "$a"
 cmp original-b "$b"
-[[ -z $(find "$project" -name '.dx-rename-*') ]] || exit 1
+[[ -z $(find "$project" -name '.dx-rename-*') ]] || failure "$LINENO" "leftover staging directories"
