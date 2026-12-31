@@ -70,7 +70,8 @@ Open a smaller folder if a search exceeds 8,192 files.
 A file with unresolved imports or type errors can be missing from results.
 Each project graph accepts up to 512 requested inputs and 8,388,608 UTF-16 code units of project source.
 Each file read from disk is limited to 2 MiB.
-The server reuses checked references and call sites until an edit or file notification invalidates them.
+The server reuses checked references and call sites across edits to unrelated files.
+Changing an import, adding a missing manifest or closing an unsaved dependency refreshes the affected callers.
 
 ## Run tests
 

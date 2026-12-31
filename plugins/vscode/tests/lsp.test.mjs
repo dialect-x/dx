@@ -235,6 +235,41 @@ test('overlays, closes and watched file changes recheck dependent buffers', {tim
   await diagnostics(main, broken)
 })
 
+test('navigation keeps the imports read by an earlier diagnostic check', {timeout: 15000}, async t => {
+  const main = 'main.dx'
+  const source = {
+    'price.dx': '(export/fn cost [] i32/T 1)',
+    'rate.dx': '(export/fn tax [] i32/T 2)',
+    'main.dx': '(import price)\n(import rate)\n(fn total [] i32/T (+ (price/cost) (rate/tax)))'
+  }
+  const {open, request, at, uri, notify, diagnostics} = await server(t, source)
+  await open('price.dx')
+  await open(main)
+  const clean = event => !event.diagnostics.length
+  await diagnostics(main, clean)
+  const cursor = at('price.dx', 0, 12)
+  const [item] = await request('textDocument/prepareCallHierarchy', cursor)
+  const expected = [{uri: uri(main), range: {start: {line: 2, character: 23}, end: {line: 2, character: 33}}}]
+  const check = async expected => {
+    const calls = await request('callHierarchy/incomingCalls', {item})
+    assert.deepEqual(calls.flatMap(call => call.fromRanges.map(range => ({uri: call.from.uri, range}))), expected)
+    const refs = await request('textDocument/references', {...cursor, context: {includeDeclaration: false}})
+    assert.deepEqual(refs, expected)
+  }
+  const update = async text => {
+    const path = uri('rate.dx')
+    await writeFile(new URL(path), text)
+    await notify('workspace/didChangeWatchedFiles', {changes: [{uri: path, type: 2}]})
+  }
+  await check(expected)
+  await update('(export/fn tax [] bool/T false)')
+  await diagnostics(main, event => event.diagnostics.length)
+  await check([])
+  await update(source['rate.dx'])
+  await diagnostics(main, clean)
+  await check(expected)
+})
+
 test('incremental changes, checked rename, declaration filtering and delimiter repair', {timeout: 15000}, async t => {
   const file = 'local.dx'
   const {open, at, change, request, diagnostics, id} = await server(t, {

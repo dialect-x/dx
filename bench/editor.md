@@ -27,7 +27,29 @@ The first request in the table starts after initialization, opening the buffer a
 | References | 2,179 | 39 | 37 |
 
 All 18 responses matched the independent locations.
-Measure first and repeated requests separately because checked edges and reference results persist until a workspace change.
+Measure first and repeated requests separately because the server retains checked edges and reference results.
+
+### Editing an unrelated file
+
+Repeat the first two pairs of queries above.
+Open a new `unrelated-buffer.dx` with `(fn independent [] i32/T 1)`, replace the final value with `2` and close the buffer without saving.
+Request the same pair immediately after each of the three notifications.
+The compiler project never imports this file.
+
+The table shows median response times in milliseconds for three fresh server processes per build on the same machine.
+The [original server](https://github.com/dialect-x/dx/commit/1664189a855886aba4dca60a08f1b1930d547a9a61707ebed001988254160f38) discarded every checked caller after a workspace edit.
+The revised server records the inputs of each checked caller, including transitive imports and missing manifests.
+
+| Query | First | Repeat | Open | Edit | Close |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original incoming calls | 2,849 | 55 | 2,550 | 2,556 | 2,539 |
+| Revised incoming calls | 2,819 | 54 | 50 | 49 | 49 |
+| Original references | 2,149 | 38 | 2,098 | 2,081 | 2,074 |
+| Revised references | 2,133 | 38 | 38 | 37 | 38 |
+
+All 60 replies contained the same 38 paths and UTF-16 ranges as the independent selector.
+The [worker tests](../plugins/vscode/tests/runtime.test.mjs) also count dependency reads and change a module two imports away.
+The [stdio tests](../plugins/vscode/tests/lsp.test.mjs) check that a caller disappears when a change breaks type checking and returns at the correct range after repair.
 
 ## Editor check latency
 

@@ -17,6 +17,12 @@ interface Checked {
   occurrences?: {name: string, definition: string, hits: Hit[]}
 }
 
+interface Indexed extends Checked {
+  source: string
+  dependencies: Set<string>
+  units: number
+}
+
 function within(uri: URI, root: URI) {
   return uri.scheme === root.scheme && uri.authority === root.authority &&
     uri.path.startsWith(root.path.replace(/\/$/, '') + '/')
@@ -32,9 +38,9 @@ export class Project {
   readonly open = new Map<string, Buffer>()
   readonly roots = new Map<string, URI>()
   private readonly dependencies = new Map<string, Set<string>>()
-  private readonly prepared = new Map<string, Promise<Prepared>>()
+  private readonly prepared = new Map<string, Promise<Prepared & {dependencies: ReadonlySet<string>}>>()
   private readonly versions = new Map<string, number>()
-  private readonly index = new Map<string, Checked & {source: string, units: number}>()
+  private readonly index = new Map<string, Indexed>()
   private indexUnits = 0
   private readonly outlines = new Map<string, Outline>()
   private outlineUnits = 0
@@ -51,17 +57,22 @@ export class Project {
     return this.modules.get(uri)
   }
 
-  /** Invalidates open inputs that used a changed or previously missing dependency. */
+  /** Invalidates open buffers and indexed callers that used a changed or previously missing input. */
   invalidate(changed?: string) {
     const affected: Buffer[] = []
     this.revision++
-    this.index.clear()
-    this.indexUnits = 0
-    // Top-level declarations only depend on the file containing them.
     if (changed) {
+      for (const [uri, entry] of this.index) {
+        if (uri !== changed && !entry.dependencies.has(changed)) continue
+        this.indexUnits -= entry.units
+        this.index.delete(uri)
+      }
+      // Top-level declarations only depend on the file containing them.
       this.outlineUnits -= this.outlines.get(changed)?.units ?? 0
       this.outlines.delete(changed)
     } else {
+      this.index.clear()
+      this.indexUnits = 0
       this.outlineUnits = 0
       this.outlines.clear()
     }
@@ -152,7 +163,9 @@ export class Project {
     const input = {
       uri, entry: entry(URI.parse(uri), root), stamp: this.version(uri), source: source ?? document.getText()
     }
+    // A navigation request may reuse a graph first loaded for diagnostics.
     const pending = this.engine.prepare(input, path => this.read(root, path, dependencies))
+      .then(compiler => ({...compiler, dependencies}))
     if (reuse) {
       this.prepared.set(uri, pending)
       if (this.prepared.size > 4) this.prepared.delete(this.prepared.keys().next().value!)
@@ -175,16 +188,20 @@ export class Project {
     return entry?.source === file.getText() ? entry : undefined
   }
 
-  private remember(file: Buffer, update: Checked) {
+  private remember(file: Buffer, inputs: ReadonlySet<string>, update: Checked) {
     // Keep one reference query and one edge list per source, without retaining compiler graphs.
     const source = file.getText()
-    const {calls, occurrences} = {...this.saved(file), ...update}
-    const units = source.length + file.uri.length + 128 +
+    const prior = this.saved(file)
+    const {calls, occurrences} = {...prior, ...update}
+    const dependencies = new Set(prior?.dependencies)
+    for (const uri of inputs) dependencies.add(uri)
+    let units = source.length + file.uri.length + 128 +
       (calls?.reduce((n, e) => n + e.path.length + 64, 0) ?? 0) +
       (occurrences ? occurrences.name.length + occurrences.definition.length + 32 * occurrences.hits.length : 0)
+    for (const uri of dependencies) units += uri.length + 32
     const next = this.indexUnits - (this.index.get(file.uri)?.units ?? 0) + units
     if (next <= 4 * 1024 * 1024) {
-      this.index.set(file.uri, {source, units, calls, occurrences})
+      this.index.set(file.uri, {source, units, calls, occurrences, dependencies})
       this.indexUnits = next
     }
   }
@@ -197,11 +214,11 @@ export class Project {
     const compiler = await this.prepare(file)
     check()
     const hits = compiler.occurrences(name, definition)
-    this.remember(file, {occurrences: {name, definition, hits}})
+    this.remember(file, compiler.dependencies, {occurrences: {name, definition, hits}})
     return hits
   }
 
-  /** Retains checked edges for repeated hierarchy queries until the next workspace edit. */
+  /** Retains checked edges until the entry or one of its inputs changes. */
   async calls(file: Buffer, check: () => void) {
     check()
     const prior = this.saved(file)?.calls
@@ -209,7 +226,7 @@ export class Project {
     const compiler = await this.prepare(file)
     check()
     const calls = compiler.calls().sort((a, b) => a.start - b.start)
-    this.remember(file, {calls})
+    this.remember(file, compiler.dependencies, {calls})
     return calls
   }
 

@@ -257,16 +257,19 @@ test('a completion on repaired input cannot return an obsolete imported export',
 })
 
 test('repeated calls and references reuse checked results until an indirect input changes', {timeout: 8000}, async t => {
-  let helper = '(export/fn count [] i32/T 2)'
+  let helper = '(export/fn value [] i32/T 2)'
+  let manifest = false
   let reads = 0
   const unrelated = []
   const rpc = await client(t, {read: ({path}) => {
     if (path === 'cart.dx') return {content: '(import price :as p)\n(import extra)\n' +
       '(fn total [] i32/T (let f p/cost (+ (f) (extra/count))))'}
     if (path === 'fake.dx') return {content: '(import absent)\n(fn cost [] i32/T 1) ; p/cost'}
+    if (path === 'lib.dx' && manifest) return {content: '(library "shop")'}
+    if (path === 'rate.dx') return {content: helper}
     if (path === 'extra.dx') {
       reads++
-      return {content: helper}
+      return {content: '(import rate)\n(export/fn count [] i32/T (rate/value))'}
     }
     if (path === 'absent.dx') unrelated.push(path)
     return {error: 'not found'}
@@ -291,18 +294,42 @@ test('repeated calls and references reuse checked results until an indirect inpu
   assert.deepEqual(await refs(), cart)
   assert.deepEqual(await incoming(), ['total'])
   assert.equal(reads, 2)
+  const other = {uri: 'file:///project/other.dx'}
+  const unchanged = async () => {
+    assert.deepEqual(await incoming(), ['total'])
+    assert.deepEqual(await refs(), cart)
+    assert.equal(reads, 2)
+  }
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {...other, version: 1,
+    languageId: 'dx', text: '(fn other [] i32/T 7)'}})
+  await unchanged()
+  await rpc.sendNotification('textDocument/didChange', {textDocument: {...other, version: 2},
+    contentChanges: [{text: '(fn other [] i32/T 8)'}]})
+  await unchanged()
+  await rpc.sendNotification('textDocument/didClose', {textDocument: other})
+  await unchanged()
+  await rpc.sendNotification('workspace/didChangeWatchedFiles', {changes: [{uri: other.uri, type: 2}]})
+  await unchanged()
   const changed = async content => {
     helper = content
     await rpc.sendNotification('workspace/didChangeWatchedFiles', {
-      changes: [{uri: 'file:///project/extra.dx', type: 2}]
+      changes: [{uri: 'file:///project/rate.dx', type: 2}]
     })
     return incoming()
   }
-  assert.deepEqual(await changed('(export/fn count [] bool/T false)'), [])
+  assert.deepEqual(await changed('(export/fn value [] bool/T false)'), [])
   assert.deepEqual(await refs(), [])
-  assert.deepEqual(await changed('(export/fn count [] i32/T 42)'), ['total'])
+  assert.deepEqual(await changed('(export/fn value [] i32/T 42)'), ['total'])
   assert.deepEqual(await refs(), cart)
   assert.equal(reads, 6)
+  // A previously missing manifest also affects the compiler's choice of import root.
+  manifest = true
+  await rpc.sendNotification('workspace/didChangeWatchedFiles', {
+    changes: [{uri: 'file:///project/lib.dx', type: 1}]
+  })
+  assert.deepEqual(await incoming(), ['total'])
+  assert.deepEqual(await refs(), cart)
+  assert.equal(reads, 8)
 })
 
 test('a workspace symbol index refreshes just the changed declaration source', {timeout: 8000}, async t => {

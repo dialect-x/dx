@@ -27,6 +27,11 @@ Jump from a project call into the bundled standard library and find the original
 Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.
 Wait for the client to send an unsaved change before checking the refreshed workspace symbols.
 
+For [navigation caches](../../../../plugins/vscode/tests/runtime.test.mjs), measure an unrelated edit and a change two imports away.
+Prime an open caller through diagnostics before asking for its calls and references.
+Break an import in a previously valid graph and restore it, checking exact ranges on both sides.
+An unresolved import alone can fail before the server saves any result.
+
 ## Unsaved tests and checked writes
 
 When testing an [unsaved dependency](../../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.

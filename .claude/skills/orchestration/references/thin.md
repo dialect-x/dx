@@ -300,6 +300,9 @@ Review the model, fallback, request and tool limits, file list and actual bytes 
 For checked work, run `THIN_CHECK=1 thin doctor --json` under the same read grant and require a `checker` entry with `ok` set to `true` in the `checks` array.
 The default report can pass without testing the checker.
 If a known good profile [fails to load](https://github.com/mirek/thin/issues/44), run `env -i "$(node -p process.execPath)" --version` to check that the Node executable can start in an empty environment.
+After a compiler update, check an existing profile offline with `thin config profiles FILE.dx`.
+A [type error without a location](https://github.com/mirek/thin/issues/56) can mean that the configuration still declares `(fn profiles ...)` privately.
+Export the entry point with `export/fn` and verify the selected model and tools with `thin doctor --profile NAME --json`.
 Run `thin assign check DIR` to type-check the selected sources.
 
 Run `THIN_READ="$PWD" thin assign diff DIR --json` from the original selection root before reusing a plan.
