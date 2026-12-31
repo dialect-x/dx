@@ -17,6 +17,11 @@ A successful wrapper exit can precede test execution.
 When changing workers, check cancellation during startup and exercise a real nested worker in the web host.
 Keep its script URL alive through disposal because the host can load it after construction.
 
+For editor builds, run the [packaged host checks](../../../../plugins/vscode/tests/editor.sh) with `--testing` on desktop and web.
+Set `DX_VSCODE_ARCHIVE` to the trusted toolchain being checked.
+Verify the exact caller ranges in the [greeting project](../../../../examples/greet/main.dx) and compare the saved Wasm with the same CLI project build.
+A count alone misses shifted locations and the editor process can exit successfully without saving a build.
+
 For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), open the extracted server with [a second client](../../../../plugins/vscode/README.md#connect-neovim) outside VS Code.
 Jump from a project call into the bundled standard library and find the original caller from there.
 Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.

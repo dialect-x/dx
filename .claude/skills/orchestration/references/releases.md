@@ -1,5 +1,13 @@
 # Checking a release
 
+## Marketplace verification
+
+Use the [editor workflow](../../../../.github/workflows/vscode.yml) for VSIX changes and follow the [publication checks](../../../../docs/spec/self-checks.md#visual-studio-marketplace) at a milestone.
+An absent listing under one publisher does not establish that the extension name is available.
+After a successful upload, allow time for Marketplace validation before diagnosing an installation failure.
+Check the public listing and install by ID with fresh `--user-data-dir` and `--extensions-dir` directories.
+Verify the installed version and [follow a definition](sessions.md#installed-editor-clients) before reporting availability.
+
 ## Milestone and version
 
 Review a [planned release](../../../../docs/spec/organization.md#publishing-a-milestone) against a complete user workflow.

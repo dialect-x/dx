@@ -8,6 +8,47 @@ interface Counts {
   skipped: number
 }
 
+// Check the exact UTF-16 ranges while the two other files are still closed.
+async function checkGreeting(main: vscode.TextDocument) {
+  await vscode.window.showTextDocument(main)
+  const run = vscode.commands.executeCommand
+  const offset = main.getText().indexOf('greeting/arguments')
+  if (offset < 0) throw new Error('Missing greeting call')
+  const at = main.positionAt(offset)
+  const location = (uri: vscode.Uri, range: vscode.Range) => {
+    const {start, end} = range
+    return vscode.workspace.asRelativePath(uri) + ':' +
+      [start.line, start.character, end.line, end.character].join(':')
+  }
+  const declaration = 'greet/greeting.dx:7:11:7:20'
+  const uses = [
+    'greet/main.dx:5:55:5:73',
+    'greet/greeting.test.dx:5:36:5:54',
+    'greet/greeting.test.dx:19:36:19:54'
+  ]
+  const compare = (actual: string[], expected: string[]) => {
+    if (actual.sort().join('\n') !== expected.toSorted().join('\n')) {
+      throw new Error('Unexpected greeting locations ' + JSON.stringify({actual, expected}))
+    }
+  }
+  const items = await run<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy', main.uri, at)
+  if (items.length !== 1 || location(items[0].uri, items[0].selectionRange) !== declaration) {
+    throw new Error('Wrong greeting definition')
+  }
+  for (let i = 0; i < 3; i++) {
+    const start = performance.now()
+    const calls = await run<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', items[0])
+    const middle = performance.now()
+    const refs = await run<vscode.Location[]>('vscode.executeReferenceProvider', main.uri, at)
+    const end = performance.now()
+    compare(calls.flatMap(call => call.fromRanges.map(range => location(call.from.uri, range))), uses)
+    compare(refs.map(ref => location(ref.uri, ref.range)), [declaration, ...uses])
+    console.log('dX greet search %d, callers %s ms, references %s ms', i + 1,
+      (middle - start).toFixed(1), (end - middle).toFixed(1))
+  }
+  await run('dx.build')
+}
+
 async function interrupt(when: 'before' | 'during' | 'timeout') {
   const cancel = new vscode.CancellationTokenSource()
   if (when === 'before') cancel.cancel()
@@ -75,7 +116,12 @@ export async function run() {
   await change(dependency, '10', '11')
   await expect(1, 1)
   if (!suite.isDirty || !dependency.isDirty) throw new Error('Tests saved a source buffer')
-  await vscode.window.showTextDocument(await open('greet/greeting.test.dx'))
+  await checkGreeting(await open('greet/main.dx'))
+  const greetings = await open('greet/greeting.test.dx')
+  await vscode.window.showTextDocument(greetings)
+  await change(greetings, 'Hello, world!', 'HELLO, world!')
+  await expect(3, 1)
+  await change(greetings, 'HELLO, world!', 'Hello, world!')
   await expect(4, 0)
   await change(suite, 'valid', 'price')
   const refresh = new vscode.CancellationTokenSource()

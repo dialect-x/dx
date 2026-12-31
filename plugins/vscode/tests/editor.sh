@@ -31,24 +31,34 @@ if [[ ${1-} == desktop ]]; then shift; fi
 if [[ ${1-} == --testing ]]; then
   shift
   entry=tests/test-explorer.ts
-  mkdir "$job/workspace/greet"
-  cp ../../examples/greet/*.dx "$job/workspace/greet/"
   marker='dX Test Explorer reported a failure, an unsaved fix and a changed dependency'
   printf '%s\n' '(import price)' '(test "price" (= (price/cost) 99))' '(test "valid" [seed] (>= seed 0))' >"$job/workspace/price.test.dx"
   if [[ -n ${DX_VSCODE_ARCHIVE-} ]]; then
     cp "$DX_VSCODE_ARCHIVE" "$job/extension/test.tar.gz"
-    tar -xOzf "$DX_VSCODE_ARCHIVE" dx-tools/tools/version.txt > "$job/extension/test.version"
+    tar -xzf "$job/extension/test.tar.gz" -C "$job" dx-tools
+    cli="$job/dx-tools/dx"
   else
+    cli=$(cd ../.. && pwd)/dx
     mkdir -p "$job"/dx-tools/{lib,std,tools}
     cp ../../lib/dx.wasm "$job/dx-tools/lib/"
     tar -xf "$job/extension/dist/std.tar" -C "$job/dx-tools"
     echo 'v1.2.3' > "$job/dx-tools/tools/version.txt"
-    cp "$job/dx-tools/tools/version.txt" "$job/extension/test.version"
     COPYFILE_DISABLE=1 tar --format=ustar -czf "$job/extension/test.tar.gz" -C "$job" dx-tools
   fi
+  cp "$job/dx-tools/tools/version.txt" "$job/extension/test.version"
+  (
+    export DX_CACHE_DIR="$job/cli-cache" DX_COMPILER="$job/dx-tools/lib/dx.wasm"
+    "$cli" example greet "$job/workspace/greet"
+    cd "$job/workspace/greet"
+    "$cli" build . -o "$job/cli.wasm"
+    test ! -e main.wasm
+  )
   client=desktop
   if [[ $host == web ]]; then client=web; fi
-  cat tests/installed.cjs >> "$job/extension/dist/$client.js"
+  # Only the test copy selects a file without a native save dialog.
+  bundle="$job/extension/dist/$client.js"
+  sed "/Insert the client bundle here/r $bundle" tests/installed.cjs > "$job/client.js"
+  mv "$job/client.js" "$bundle"
 fi
 node_modules/.bin/esbuild "$entry" --bundle --format=cjs --platform=browser --external:vscode --outfile="$job/extension/test.js"
 "${CODE_BIN:-code}" --user-data-dir="$job/user" --extensions-dir="$job/extensions" \
@@ -57,3 +67,8 @@ node_modules/.bin/esbuild "$entry" --bundle --format=cjs --platform=browser --ex
   ${args[@]+"${args[@]}"} "$@" "$job/workspace" 2>&1 | tee "$job/output"
 grep -Fq "dX editor test host $host" "$job/output"
 grep -Fq "$marker" "$job/output"
+if [[ $entry == tests/test-explorer.ts ]]; then
+  cmp "$job/cli.wasm" "$job/workspace/greet/main.wasm"
+  wasmtime run "$job/workspace/greet/main.wasm" -l Ada | cmp - <(printf 'HELLO, Ada!\n')
+  echo "dX $host build matched the CLI on the same project"
+fi

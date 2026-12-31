@@ -31,7 +31,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 
 | Task | Workloads |
 | --- | --- |
-| [Edit a compiler source file](editor.md) | [First request after an edit](editor.md#first-request-after-an-edit), several sites and multiple files |
+| [Edit a compiler source file](editor.md) | [First request after an edit](editor.md#first-request-after-an-edit), several sites, multiple files and [caller searches](editor.md#finding-callers) |
 | [Edit a project](edits.md) | Valid and invalid edits, [in-memory documents](edits.md#in-memory-document-edits) and regression tests |
 | [Locate a binding](locations.md) | Renames, type queries and [batched definitions](locations.md#batched-definition-locations) |
 | [Repeat a query](queries.md) | Unsaved buffers, [analysis snapshots](queries.md#analysis-snapshots) and [flow rules](queries.md#flow-rules) |

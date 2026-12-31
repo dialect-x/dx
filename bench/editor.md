@@ -2,6 +2,33 @@
 
 [Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
 
+## Finding callers
+
+The [VS Code host checks](../plugins/vscode/tests/editor.sh) run three searches for `greeting/arguments` before opening the file containing two of its calls.
+After [building the extension](../plugins/vscode/README.md#build-from-source), run `bash tests/editor.sh desktop --testing` and `bash tests/editor.sh web --testing` from `plugins/vscode` with a display.
+Set `DX_VSIX` to the absolute package path and `DX_VSCODE_ARCHIVE` to a trusted `dx-tools.tar.gz` to compare installed releases.
+Each pass checks both ends of three call sites and four references, including the definition.
+The same run saves the command from VS Code, compares its bytes with `dx build .` and runs it under Wasmtime.
+
+For a larger project, run the [standalone server](../plugins/vscode/README.md#use-another-lsp-client) with `compiler/` as the workspace root.
+Open only `pipeline.dx` and prepare the call hierarchy at the declaration of `prepare`.
+Request incoming calls and then references with `includeDeclaration` set to `false`.
+Repeat the pair twice without edits.
+At [this revision](https://github.com/dialect-x/dx/commit/bcd1e1362326d89cabe2db6a09363c6e5b945b49753380a770f08102afeb8377) all 38 uses are direct calls in a workspace of 146 files.
+Check the paths and half-open UTF-16 ranges against `./dx select '(atom pipeline/prepare)' compiler` from the checkout root.
+Subtract one from the selector's line and column for the protocol and add the length of the matched name for the end column.
+
+With the 0.1.4 server on Linux amd64, Node.js 26.15.0 and a Ryzen 9 7950X3D, three fresh processes gave the following median round-trip times in milliseconds.
+The first request in the table starts after initialization, opening the buffer and preparing the call hierarchy.
+
+| Request | First | Second | Third |
+| --- | ---: | ---: | ---: |
+| Incoming calls | 2,823 | 56 | 50 |
+| References | 2,179 | 39 | 37 |
+
+All 18 responses matched the independent locations.
+Measure first and repeated requests separately because checked edges and reference results persist until a workspace change.
+
 ## Editor check latency
 
 Run `bench/check-session.sh --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.

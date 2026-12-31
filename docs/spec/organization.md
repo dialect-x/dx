@@ -46,6 +46,8 @@ This manual run creates a temporary build artifact and leaves tags, releases and
    Omit `--latest` to verify a historical version or a prerelease.
    After the comparison succeeds, run `tools/check-milestones.sh --record vX.Y.Z >> releases/downloads.txt` once.
    Check the new row against the tag and the SHA-256 sums of all local release files.
+   If the milestone changes the extension, follow the [Marketplace checks](self-checks.md#visual-studio-marketplace) with the same VSIX digest.
+   Skip that upload when the files already match the published extension.
 6. Close the GitHub milestone after verifying publication.
    Link the download from the roadmap as `Released`, `Historical release` or `Prerelease` and run `tools/check-milestones.sh` without a candidate.
    Verify a clean rebuild from the public compiler before changing the [seed version and digest](../../tools/seed.txt) together.
@@ -82,6 +84,7 @@ Run the [installed examples](../guide/installation.md#copy-an-example-to-edit) w
 [dialect-x/dialect-x.github.io](https://github.com/dialect-x/dialect-x.github.io) maintains the static site for `dialect-x.com`.
 The browser examples run the compiler adapter from the same [pinned release](https://github.com/dialect-x/dialect-x.github.io/blob/main/tools/release.txt) as the searchable standard library.
 The [dX documentation renderer](../../support/README.md#generating-an-api-page) produces the module pages.
+The [organization overview](https://github.com/dialect-x/.github/blob/main/profile/README.md) and repository guides use the [shared artwork](https://github.com/dialect-x/dialect-x.github.io#brand-assets).
 
 When updating the pin, [preview the site](https://github.com/dialect-x/dialect-x.github.io#preview) and check the example results and declaration links.
 GitHub Pages publishes the checked output from the website repository's `main` branch.

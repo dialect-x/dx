@@ -1,6 +1,20 @@
-// Preload the private compiler only in the disposable Test Explorer host.
+// Supplies the release compiler and accepts only the greeting project's default save path.
 ;{
   const api = require('vscode')
+  async function showSaveDialog(options) {
+    const root = api.workspace.workspaceFolders[0].uri
+    const output = api.Uri.joinPath(root, 'greet', 'main.wasm')
+    if (options.defaultUri?.toString() !== output.toString()) throw new Error('Unexpected dX build destination')
+    return output
+  }
+  // The language client enumerates the API's own properties when loading VS Code.
+  const replace = (source, name, value) => Object.defineProperties({}, {
+    ...Object.getOwnPropertyDescriptors(source), [name]: {value, enumerable: true}
+  })
+  const editor = replace(api, 'window', replace(api.window, 'showSaveDialog', showSaveDialog))
+  ;((require) => {
+    // Insert the client bundle here.
+  })(name => name === 'vscode' ? editor : require(name))
   const activate = module.exports.activate
   module.exports = {async activate(context) {
     if (context.extensionMode !== api.ExtensionMode.Test) throw new Error('Expected an extension test profile')
