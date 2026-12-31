@@ -48,6 +48,8 @@ The [selector](../spec/tests.md#selecting-tests-by-input) follows imports throug
 Repeat `--affected FILE` to try several changes together.
 The project can be outside a Git checkout.
 
+#### Test the Git working tree
+
 In a Git project, use the [working tree](../spec/tests.md#testing-a-git-working-tree) to find the inputs.
 The preview includes staged edits and untracked files.
 An edit to a library can select its callers in other directories.
@@ -58,6 +60,8 @@ dx test --changed --list --explain
 dx test --changed
 dx test --changed --base main
 ```
+
+#### Read a list of changed paths
 
 If a build job already has a list of changed files, end each path with a NUL byte and pipe it to `--affected0-from -`.
 The following command lists the same four tests once, even though the parser appears twice.
@@ -70,6 +74,8 @@ In a Git project, use `git diff --name-only --diff-filter=ACMR -z HEAD` from the
 This compares tracked files with the last commit.
 Include untracked inputs explicitly with `--affected FILE` or supply a [saved list](../spec/tests.md#reading-test-paths).
 An empty change list reports no tests and exits with status 1.
+
+#### Test an unsaved import
 
 To try a draft in the terminal, pipe a [source preview](inspection.md#test-a-module-before-saving-it) into `--stdin-import`.
 The dot asks dX to find the callers in this directory.

@@ -147,6 +147,7 @@ The [documentation package](https://github.com/dialect-x/pkg/tree/main/stable/to
 Use `tests/commands.sh comment-examples` to compare those positions with the test runner across CRLF, LF and CR input.
 
 Run `tests/commands.sh guide-examples` to [follow the plugin catalog and test the published example alongside nested guides](../../tests/commands/guide-examples.sh).
+It also replays the [first command project](../guide/cli.md#start-a-command-project) with the checkout before an installation check repeats it after an upgrade.
 Run `tests/commands.sh manual` for [HTML rendering, Markdown section searches and extraction](../../tests/commands/manual.sh).
 Run `./dx run support/manual.dx std/comment < std/comment.dx > comment.html` for a [single-module HTML reference](../../support/README.md#generating-an-api-page).
 The command consumes the documentation and HTML libraries through a [local manifest](../../support/lib.dx).

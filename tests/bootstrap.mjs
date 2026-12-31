@@ -123,7 +123,7 @@ async function verify() {
   const files = [
     'dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'README.md',
     '.claude-plugin/marketplace.json', 'plugins/dx-language/plugin.json', 'plugins/dx-language/skills/dx/SKILL.md',
-    'docs/guide/component.md', 'docs/guide/installation.md', 'docs/guide/library.md', 'docs/guide/method-effects.md',
+    'docs/guide/cli.md', 'docs/guide/component.md', 'docs/guide/installation.md', 'docs/guide/library.md', 'docs/guide/method-effects.md',
     'docs/guide/package-updates.md', 'docs/spec/components.md',
     'releases/v0.15.0.md',
   ]

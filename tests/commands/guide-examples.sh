@@ -29,3 +29,12 @@ for path in (comments, readme, guides / 'standard-library/arrays.md'):
     assert any(line.startswith(f'ok {path} · ') for line in lines), path
 assert f'ok {skill} · two rounds score six' in lines, skill
 PY
+
+# Catch changes to the command walkthrough before the installer replays it after an upgrade.
+repo=$PWD
+source "$repo/tools/scratch.sh"
+source "$repo/tests/release-loop.sh"
+work=$(scratch_directory command-guide)
+trap 'rm -rf -- "$work"' EXIT
+export PATH="$repo:$PATH" DX_CACHE_DIR="$work/cache"
+check_greet_example

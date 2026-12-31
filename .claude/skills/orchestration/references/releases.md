@@ -24,6 +24,8 @@ For a [walkthrough](../../dx/references/commands/markdown.md#read-complete-shell
 A here-document can quote a complete `@example` fence before the end of the shell script.
 Before adding or moving a fenced example, check the [installer walkthroughs](../../../../tests/release-loop.sh) for consumers of the page.
 Pass a unique heading as the fourth argument to `release_example` to count within one section.
+Give independent examples their own headings so a new Git example cannot displace a check outside a repository.
+For the [first command project](../../../../docs/guide/cli.md#start-a-command-project), run `tests/commands.sh guide-examples` before the installer rehearsal.
 Replay the affected walkthrough with the extracted CLI on `PATH` before running the full upgrade check.
 
 Check the [package marker](../../../../tools/version.txt) separately from the [seed](../../../../tools/seed.txt).

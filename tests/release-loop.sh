@@ -1580,15 +1580,16 @@ check_rename_upgrade() (
   cmp original-test order.test.dx
 )
 
-# Follow the first command guide with the upgraded launcher and check both edit outcomes.
+# Follow the first command guide with the checkout or upgraded launcher and check both edit outcomes.
 check_greet_example() (
   local guide=$repo/docs/guide/cli.md
   mkdir "$work/first command"
   cd "$work/first command"
   release_example "$guide" sh 1 'Start a command project' > start.sh
   release_example "$guide" sh 1 'Test a change' > affected.sh
-  release_example "$guide" sh 2 'Test a change' > changed-paths.sh
-  release_example "$guide" sh 3 'Test a change' > draft-import.sh
+  release_example "$guide" sh 1 'Test the Git working tree' > git-changes.sh
+  release_example "$guide" sh 1 'Read a list of changed paths' > changed-paths.sh
+  release_example "$guide" sh 1 'Test an unsaved import' > draft-import.sh
   release_example "$guide" sh 1 'Check all callers before saving' > check.sh
   release_example "$guide" sh 1 'Preview the rename across callers' > references.sh
   release_example "$guide" sh 2 'Preview the rename across callers' > preview.sh
@@ -1607,6 +1608,19 @@ check_greet_example() (
   dx test --list > expected
   bash -euCo pipefail ../changed-paths.sh > piped.out
   cmp expected piped.out
+  # Keep the explicit examples outside Git and give the branch comparison a real base.
+  (
+    git -c init.defaultBranch=main init --quiet --template= ../tracked
+    cp greeting.dx greeting.test.dx lib.dx main.dx ../tracked/
+    cd ../tracked
+    git add .
+    git -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm start
+    printf '\n' >> greeting.dx
+    bash -euCo pipefail ../git-changes.sh > git.out 2> git.err
+    cmp ../demo/affected.err git.err
+    dx test --affected greeting.dx > run.out
+    cat ../demo/expected run.out run.out | cmp - git.out
+  )
   dx test --filter loud >> expected
   cmp expected affected.out
   grep -Fxq '1 passed, 0 failed, 0 file errors' affected.out

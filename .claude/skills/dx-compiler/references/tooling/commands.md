@@ -200,7 +200,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Search or shared compiler startup | `tests/commands.sh search cold-tools search-reuse search-cache dx-test check-edits` |
 | Declaration summaries and Markdown links | `tests/commands.sh documentation` |
 | Manual rendering and section extraction | `tests/commands.sh manual` |
-| Plugin catalog and nested Markdown examples | `tests/commands.sh guide-examples` |
+| Plugin catalog, nested Markdown examples and the first command project | `tests/commands.sh guide-examples` |
 | Attached examples and source locations | `tests/commands.sh comment-examples` |
 | Per-fence cache reuse and imported helper edits | `tests/commands.sh markdown-cache` |
 | Saved Markdown discovery, replay and formatting | `tests/commands.sh markdown-fences` |
