@@ -1,5 +1,4 @@
 (import std/array)
-(import std/cli)
 (import std/json)
 (import std/map)
 (import std/option)
@@ -43,10 +42,6 @@
         (read (text/split prefix "\u0000") request (text/= flag "--explain-inputs") 0)))
     ((:array) (variant _ None))
     (_ (variant _ Some (with (all) {args args})))))
-
-; Reads stdin only for discovery requests with a changed input list.
-(export/fn request [(args (array/T text/T))] (option/T Filter)
-  (filter args (lambda [] (option/of-result (cli/read-stdin-text)))))
 
 ; Records the first matching input of a resolved suite for its subsequent explanation.
 (export/fn included [(request Filter) (input (option/T text/T))] bool/T

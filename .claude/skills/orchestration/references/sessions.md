@@ -21,6 +21,11 @@ Exercise the [Test Explorer listener](../../../../plugins/vscode/tests/test-expl
 
 ## Installed editor clients
 
+When a CLI change adds an import to a shared compiler module, check the editor before pushing.
+A module build can retain an unused host import through a transitive dependency such as `project-rename` and `cache-record`.
+From `plugins/vscode`, run `npm run build && node --test tests/grammar.test.mjs` to check that all three Wasm modules still load without host imports.
+Keep stdin and filesystem access in the command entry points and pass readers to shared code.
+
 For a packaged extension, place the test entry point inside the extracted extension and assert the actual host kind and the final test message.
 A successful wrapper exit can precede test execution.
 When changing workers, check cancellation during startup and exercise a real nested worker in the web host.
