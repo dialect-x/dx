@@ -28,6 +28,51 @@ Compare the SHA-256 of `1-cold` across the logs before comparing elapsed times.
 Each time describes a single invocation and excludes runner assignment, setup and package extraction.
 Use repeated runs on an idle machine to estimate a speedup.
 
+### Previewing tests after a change
+
+The [input selector](../docs/spec/tests.md#selecting-tests-by-input) found 82 of 968 tests across 15 of 95 suites for a change to `listbox.dx`.
+This included consumers in the GUI and terminal packages.
+The first preview saved 15 complete test tables and 80 input graphs.
+A second preview could rule out the same 80 suites without checking their bodies.
+The next complete listing checked them all.
+
+Each time is a median over seven runs per build on Linux amd64 with a Ryzen 9 7950X3D, 32 logical CPUs and Wasmtime 48.0.11.
+The builds alternated order and used separate empty dX caches for each four-command sequence.
+The system Wasmtime cache was shared.
+
+| Request | [First selector](https://github.com/dialect-x/dx/commit/21503c6f610436ccbf699b446b74b368e18605ef0bf95040eeea489d2aeea0b2) | With saved input graphs |
+|---|---:|---:|
+| First preview | 744 ms | 743 ms |
+| Repeat preview | 392 ms | 60 ms |
+| List every test | 446 ms | 430 ms |
+| Preview after full discovery | 61 ms | 61 ms |
+
+To repeat one sequence, set `PKG` to a local [package collection](https://github.com/dialect-x/pkg) checkout with the revision below.
+Put the installed build first on `PATH` and run this block in Bash.
+The extracted tree has no Git metadata.
+The comparisons select the known caller suites from ordinary discovery and include every name and position in order.
+
+```bash
+set -euCo pipefail
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-test-preview.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+git -C "$PKG" archive 376cbc62d3eed2f60decc7684f82dc9a4b10edda4082ae2bda26f694da353e0a | tar -xf - -C "$work"
+cd -P "$work"
+export DX_CACHE_DIR="$PWD/.cache"
+preview() {
+  dx test --workspace . --list --affected stable/ui/components/listbox.dx stable incubator
+}
+time preview > first
+time preview > again
+time dx test --workspace . --list stable incubator > all
+time preview > after
+grep -E '^(stable/ui/components/(grid|listbox|window)|stable/ui/gui/(canvas-control|command-control|grid-control|host|layout|listbox-control|navigation|scene-control|slider-control|view)|incubator/ui/tui/(disclosure|inspector))\.test\.dx:' all > expected
+cmp first expected
+cmp again expected
+cmp after expected
+wc -l first all
+```
+
 ### Portable test batches
 
 Use `./dx test tests/random.test.dx` for a small suite dominated by repeated seeds.

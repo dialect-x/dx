@@ -24,7 +24,8 @@ export function testCachePath(entry, index) {
 async function cached(artifact, entry, standalone, list, source, layout, matchesFilter, imports, decode) {
   try {
     const {metadata: suite, bytes} = artifact
-    if (suite.compiler !== standalone.digest || !Object.hasOwn(suite.inputs, entry) ||
+    // A dependency graph without a test table can only exclude unrelated suites.
+    if (!Array.isArray(suite.tests) || suite.compiler !== standalone.digest || !Object.hasOwn(suite.inputs, entry) ||
         (!list && !bytes.length)) return
     if (suite.workspace !== (layout.library ? layout.root : undefined)) return
     for (const [file, expected] of Object.entries(suite.inputs)) {

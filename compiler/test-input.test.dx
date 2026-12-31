@@ -2,6 +2,7 @@
 (import std/equal)
 (import std/map)
 (import std/option)
+(import std/text)
 
 (test "requested inputs keep their spelling and stop at the command"
   (match (test-input/filter (array/literal _ "--input" "/a b/λ.dx" "--input" "/a b/λ.dx"
@@ -20,8 +21,23 @@
         (and (= (map/size (get request paths)) 0) (equal/same (get request args) args)))
       (_ false))))
 
+(test "explanations keep the first input spelling and clear the reason on a miss"
+  (let request (option/value-or (test-input/filter (array/literal _
+    "--explain-input" "/work/a" "./link/a" "--explain-input" "/work/a" "a"
+    "--explain-input" "/work/b" "two\nlines" "--discover")) (test-input/all))
+    (and
+      (test-input/explaining request)
+      (test-input/included request (variant _ Some "/work/a"))
+      (text/= (test-input/reason request "suite") "suite: input ./link/a")
+      (test-input/included request (variant _ Some "/work/b"))
+      (text/= (test-input/reason request "a\nb") "\"a\\nb\": input \"two\\nlines\"")
+      (! (test-input/included request (variant _ None)))
+      (text/= (get request cause) ""))))
+
 (test "malformed input prefixes cannot widen selection to every suite"
-  (and (option/is-none (test-input/filter (array/literal _ "--input")))
+  (and (option/is-none (test-input/filter (array/literal _ "--explain-input" "/file" "" "--discover")))
+    (option/is-none (test-input/filter (array/literal _ "--explain-input" "/file" "f" "--input" "/b" "--selected")))
+    (option/is-none (test-input/filter (array/literal _ "--input")))
     (option/is-none (test-input/filter (array/literal _ "--input" "/file.dx")))
     (option/is-none (test-input/filter (array/literal _ "--input" "relative.dx" "--selected")))
     (option/is-none (test-input/filter (array/literal _ "--input" "" "--selected")))))

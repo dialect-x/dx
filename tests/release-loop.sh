@@ -1600,7 +1600,8 @@ check_greet_example() (
   grep -Fxq '4 passed, 0 failed, 0 file errors' first.out
   grep -Fxq 'Hello, Mira!' first.out
   cd demo
-  bash -euCo pipefail ../affected.sh > affected.out
+  bash -euCo pipefail ../affected.sh > affected.out 2> affected.err
+  printf '%s\n' 'greeting.test.dx: input greeting.dx' | cmp - affected.err
   dx test --list > expected
   dx test --filter loud >> expected
   cmp expected affected.out

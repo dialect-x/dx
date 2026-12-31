@@ -39,10 +39,11 @@ The first command lists the four tests and their source locations.
 The second runs just the case that passes a flag.
 
 ```sh
-dx test --list --affected greeting.dx
+dx test --list --affected greeting.dx --explain
 dx test --affected greeting.dx --filter loud
 ```
 
+The first command explains the selection with `greeting.test.dx: input greeting.dx` on standard error.
 The [selector](../spec/tests.md#selecting-tests-by-input) follows imports through other modules.
 Repeat `--affected FILE` to try several changes together.
 The project can be outside a Git checkout.

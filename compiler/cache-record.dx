@@ -1,3 +1,4 @@
+(import test-input)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -32,7 +33,7 @@
 ; The optional module payload participates in the digest even when only names are requested.
 ; An unrelated listing is empty only after the caller validates every recorded input.
 (export/fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)
-  (affected (option/T (map/T text/T unit/T)) :optional)]
+  (affected (option/T test-input/Filter) :optional)]
   (option/T (array/T text/T))
   (let/* [
     (digest (try/option (byte-array/slice record 0 32)))
@@ -53,7 +54,8 @@
     (inputs (try/option (json/field value "inputs")))
     (_ (if (validate inputs) () (return (variant _ None))))
     (_ (match affected
-      ((Some paths) :when (and (> (map/size paths) 0) (option/is-none (first-change paths inputs)))
+      ((Some request) :when (and (> (map/size (get request paths)) 0)
+        (! (test-input/included request (first-change (get request paths) inputs))))
         (return (variant _ Some (array/literal text/T))))
       (_ ())))
     (rows (match (json/field value "tests")

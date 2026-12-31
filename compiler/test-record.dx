@@ -85,7 +85,7 @@
 (struct Request [(select bool/T) (cwd text/T) (std text/T) (compiler text/T) (filter text/T)
   (standard Root) (roots (map/T text/T Root)) (workspace text/T)])
 
-(struct Selection [(changes (map/T text/T unit/T)) (mut cause text/T) (affected (map/T text/T unit/T))])
+(struct Selection [(changes (map/T text/T unit/T)) (mut cause text/T) (affected test-input/Filter)])
 
 (fn listing [(local Root) (standard Root) (entry text/T) (workspace text/T) (std text/T)
   (compiler text/T) (label text/T) (filter text/T) (selection Selection)] (option/T (array/T text/T))
@@ -117,6 +117,13 @@
 (fn flush [(out text/Builder)] unit/T
   (if (= (text/builder-length out) 0) () (do (field "") (field (text/of-builder out)))))
 
+; Keep the explanation next to the corresponding label or listing for parallel readers.
+(fn hit [(request test-input/Filter) (label text/T) (value text/T)] unit/T
+  (do
+    (field "")
+    (field value)
+    (if (test-input/explaining request) (field (test-input/reason request label)) ())))
+
 ; Delay the diagnostic until the first miss so a complete listing can be copied verbatim.
 (fn plan [(request Request) (selection Selection) (files (array/T text/T)) (i i32/T) (out text/Builder) (complete bool/T)] unit/T
   (let label (if (= i (array/length files)) "" (array/get files i))
@@ -128,11 +135,14 @@
       (match (lookup request label selection)
         ((Some lines) :when (get request select)
           (do
-            (if (= (array/length lines) 0) () (do (field "") (field label)))
+            (if (= (array/length lines) 0) () (hit (get selection affected) label label))
             (plan request selection files (+ i 1) out false)))
         ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line "\u0000"))))
           (do
-            (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n"))))
+            (if (test-input/explaining (get selection affected))
+              (if (= (array/length lines) 0) ()
+                (hit (get selection affected) label (text/format (text/join lines "\n") "\n")))
+              (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n")))))
             (plan request selection files (+ i 1) out complete)))
         (_
           (do
@@ -477,7 +487,7 @@
         (roots ((map/create text/T Root)))
         (request (new Request true cwd std compiler "" (root std 4) roots ""))
         (changes ((map/create text/T unit/T)))
-        (selection (new Selection changes "" (map/create)))
+        (selection (new Selection changes "" (test-input/all)))
         (explain (text/= mode "--explain-affected"))
         (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
         (items (text/split source "\u0000"))
@@ -506,7 +516,7 @@
           (restore-suites (new Request false cwd std compiler filter (root std 4) roots "")
             (+ 5 (array/length names)) (text/split plan "\u0000") start step))))
     ((:array "--workspace" workspace std entry compiler label filter)
-      (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter (new Selection (map/create) "" (map/create)))
+      (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter (new Selection (map/create) "" (test-input/all)))
         ((Some lines) :when (> (array/length lines) 0) (array/for-each lines cli/println))
         (_ (cli/exit 2))))
     ((:array (:as (:or "--load-library" "--load-test") option) workspace entry standard compiler filter)
@@ -558,9 +568,9 @@
         (let select (or (text/= mode "--selected") (text/= mode "--selected-workspace"))
           (do
             (grants roots names 0)
-            (if select (field (array/get files 0)) ())
+            (if (or select (test-input/explaining inputs)) (field (array/get files 0)) ())
             (plan (new Request select cwd std compiler filter (root std 4) roots workspace)
-              (new Selection (map/create) "" (get inputs paths)) files 1 (text/builder) (! select))))))
+              (new Selection (map/create) "" inputs) files 1 (text/builder) (! (or select (test-input/explaining inputs))))))))
     (_ (cli/exit 2))))
 
 ; Rejects partial input selectors before reading a discovery request.

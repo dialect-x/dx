@@ -34,7 +34,7 @@ command_forms() {
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]'
+    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--explain] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
@@ -587,6 +587,7 @@ Use --find-library to discover the closest library for each named suite within t
 Use --as-module to run or list tests in named .dx files under their library import names.
 Repeat --affected FILE to select saved dX suites that read any named input.
 Combine it with --list to see the matching tests without running them.
+Add --explain to show one matching input per selected suite on standard error.
 Use --markdown to discover Markdown pages in directories instead of *.test.dx suites.
 Use --files0-from FILE for NUL-terminated paths or --files0-from - to read them from stdin.
 An empty path list selects no tests.

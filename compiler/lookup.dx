@@ -391,7 +391,7 @@
 
 ; A saved test listing carries a checked entry and its complete dependency table.
 (struct Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T)
-  (locate (-> text/T text/T)) (physical (option/T text/T)) (affected (map/T text/T unit/T))])
+  (locate (-> text/T text/T)) (physical (option/T text/T)) (affected test-input/Filter)])
 
 ; A listing verifies the saved file even when its tests come from an expanded document.
 ; Add the physical entry first so source-files keeps it alongside imports from the expansion.
@@ -570,10 +570,6 @@
         (let/* [
           (read (listing-files record original files))
           (affected (get record affected))
-          ; Read the resolved graph before excluding a suite, even on a cache miss.
-          (_ (if (or (= (map/size affected) 0) (array/any read (lambda [file]
-            (map/contains affected (apply (get record locate) (get file path))))))
-            () (return (variant _ Ok (variant _ Lines (array/literal text/T))))))
           (report (if (text/= (get record compiler) "") ""
             (try/result (input-report read :locate (get record locate)))))]
           (do
@@ -582,11 +578,21 @@
                 ((Ok bytes)
                   (match (cache-record/display bytes (get record compiler) (get record workspace)
                     (lambda [inputs] (match (json/write inputs) ((Ok saved) (text/= saved report)) (_ false)))
-                    (option/value-or (get request test-label) "") test-filter)
+                    (option/value-or (get request test-label) "") test-filter :affected affected)
                     ((Some lines) (return (variant _ Ok (variant _ Lines lines))))
                     (_ ())))
                 (_ ())))
-            report)))
+            ; A miss can save the graph without checking or executing unrelated tests.
+            (if (or (= (map/size (get affected paths)) 0)
+              (let locate (lambda [(file InputFile)] (apply (get record locate) (get file path)))
+                (test-input/included affected (option/map (array/find read (lambda [file]
+                  (map/contains (get affected paths) (locate file)))) locate))))
+              report
+              (do
+                (if (text/= (get record slot) "") ()
+                  (do (cli/replace-file-at 5 (get record slot)
+                    (suite/record (get record compiler) (get record heap) report :workspace (get record workspace))) ()))
+                (return (variant _ Ok (variant _ Lines (array/literal text/T)))))))))
       (_ "")))
     (base (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0))
       :previous (option/and-then group suite/prior))))
@@ -671,7 +677,7 @@
                   ((None) (variant _ Lines lines))
                   ((Some record) :when (text/= (get record compiler) "") (variant _ Lines lines))
                   ((Some record)
-                    (let bytes (suite/record tests (get record compiler) (get record heap) inputs :workspace (get record workspace))
+                    (let bytes (suite/record (get record compiler) (get record heap) inputs :workspace (get record workspace) :tests tests)
                       (if (text/= (get record slot) "")
                         (variant _ WithProof
                           (encoded (if (= 0 (array/length lines)) "" (text/format (text/join lines "\n") "\n")))
@@ -1636,7 +1642,7 @@
         (! (get entry library)) (match query ((TestList) true) (_ false)))
       (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
         :test-filter filter :saved (variant _ Some (new Listing "" (path/join standard "std") "" compiler heap
-          (locations root standard false) (variant _ None) (map/create))))
+          (locations root standard false) (variant _ None) (test-input/all))))
         (match reply
           ((Err message)
             (match (session-request/test-error label message)
@@ -2065,7 +2071,7 @@
     (request (with entry {entry (variant _ Some name) test-label (variant _ Some label)}))
     (marked (or (text/contains code "@example\n") (text/contains code "@example\r")))
     (saved (if (text/= (get record compiler) "")
-      (if (= (map/size (get record affected)) 0) (variant (option/T Listing) None) (variant _ Some record))
+      (if (= (map/size (get (get record affected) paths)) 0) (variant (option/T Listing) None) (variant _ Some record))
       (variant _ Some (with record {
         slot (cache-record/slot (get record standard) (apply (get record locate) name))
         physical (if marked (variant _ Some code) (variant _ None))}))))]
@@ -2095,6 +2101,8 @@
         ((Ok (Lines (:array))) :when single (do (cli/eprintln (no-tests filter)) 3))
         ((Ok (Lines lines))
           (do
+            (if (and (> (array/length lines) 0) (test-input/explaining (get record affected)))
+              (cli/eprintln (test-input/reason (get record affected) label)) ())
             (if select
               (if (> (array/length lines) 0) (plan-item "T" label) ())
               (array/for-each lines cli/println))
@@ -2524,7 +2532,7 @@
         (list-blocks input (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks"))))
     ((TestList) :when (match names
       ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
-      ((:array (:or "--discover" "--discover-workspace" "--selected" "--input") :rest) true) (_ false))
+      ((:array (:or "--discover" "--discover-workspace" "--selected" "--input" "--explain-input") :rest) true) (_ false))
       (match (test-input/filter names)
         ((Some request)
           (match (get request args)
@@ -2535,7 +2543,7 @@
                 (_ false)))
               (discover mode
                 (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap
-                  (locations root repo false) (variant _ None) (get request paths)) entry
+                  (locations root repo false) (variant _ None) request) entry
                 (option/value-or (get entry entry) "") filter labels (source/cache) (suite/group) 0 0))
             (_ (cli/exit 2))))
         (_ (cli/exit 2))))

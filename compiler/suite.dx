@@ -94,13 +94,18 @@
 ; Lists export names and source locations in test declaration order.
 (export/fn listing [(tests (array/T test-case/T))] text/T (location-table tests false))
 
-; Encodes the complete location table of a saved listing for the test runner's v4 cache.
-(export/fn record [(tests (array/T test-case/T)) (compiler text/T) (heap text/T) (inputs text/T)
-  (workspace text/T :default "")] byte-array/T
+; Encodes a verified input graph and the complete location table when the suite was checked.
+; An absent table can only rule out a dependency and differs from a checked suite with no tests.
+(export/fn record [(compiler text/T) (heap text/T) (inputs text/T)
+  (workspace text/T :default "") (tests (option/T (array/T test-case/T)) :optional)] byte-array/T
   (let/* [
     (header (text/format "{\"compiler\":" (json/quote compiler) ",\"heap\":" (json/quote heap)
       (if (text/= workspace "") "" (text/format ",\"workspace\":" (json/quote workspace)))
-      ",\"inputs\":" inputs ",\"tests\":" (location-table tests true) "}\n"))
+      ",\"inputs\":" inputs
+      (match tests
+        ((Some items) (text/format ",\"tests\":" (location-table items true)))
+        (_ ""))
+      "}\n"))
     (data (match (utf8/encode header) ((Ok bytes) bytes) (_ (trap))))]
     (match (byte-array/concat (array/literal byte-array/T (sha256/digest data) data))
       ((Some bytes) bytes)

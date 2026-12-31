@@ -73,13 +73,14 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  test_roots=() test_grants=() test_selection=() test_affected=() input_page=0 test_inputs0=
+  test_roots=() test_grants=() test_selection=() test_affected=() test_explain=0 input_page=0 test_inputs0=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
+      --explain) test_explain=1 ;;
       --affected)
         [[ -n ${2-} && $2 != -* && $2 != */ ]] || test_usage
-        test_affected+=(--input "$2")
+        test_affected+=("$2")
         shift ;;
       --files0-from)
         [[ -z $test_inputs0 && -n ${2-} ]] || test_usage
@@ -123,6 +124,7 @@ test_request() {
   if (( ${#test_affected[@]} )); then
     [[ -z $unsaved && $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
     stream_arguments "${test_affected[@]}" || return 1
+  elif (( test_explain )); then test_usage
   fi
   if [[ -n $test_inputs0 ]]; then
     [[ -z $unsaved && $resident == 0 && ${#test_roots[@]} == 0 ]] || test_usage
@@ -955,8 +957,10 @@ test_limit() {
 finish_listings() {
   if (( ${#out[@]} )); then
     cat "${out[@]}" >"$work/list" || exit 2
+    if (( ${#err[@]} )) && [[ $action != --selected || $test_explain == 1 || ! -s $work/list ]]; then
+      cat "${err[@]}" >&2 || exit 1
+    fi
     if [[ $action == --selected && -s $work/list ]]; then run_plan; exit $?; fi
-    if (( ${#err[@]} )); then cat "${err[@]}" >&2 || exit 1; fi
     if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
   fi
   if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi
@@ -1779,13 +1783,17 @@ list_discovered() (
   local test_tables=${DX_CACHE_DIR:-$repo/_build}/$test_table_dir
   local -a listing_grant=()
   local resolved input
-  for (( input=1; input<${#test_affected[@]}; input+=2 )); do
-    if ! physical_source "${test_affected[input]}" || [[ -d $resolved || -L $resolved ]]; then
-      printf 'Expected a test input path with an existing parent: %s\n' "${test_affected[input]}" >&2
+  local -a requested=()
+  for input in ${test_affected[@]+"${test_affected[@]}"}; do
+    if ! physical_source "$input" || [[ -L $resolved || ( -e $resolved && ! -f $resolved ) ]]; then
+      printf 'Expected a test input path with an existing parent: %s\n' "$input" >&2
       exit 1
     fi
-    test_affected[input]=$resolved
+    if (( test_explain )); then requested+=(--explain-input "$resolved" "$input")
+    else requested+=(--input "$resolved")
+    fi
   done
+  test_affected=(${requested[@]+"${requested[@]}"})
   stream_work || exit 2
   if [[ -z $local_seed ]]; then
     cp -- "$session_image" "$work/dx.wasm" || exit 2
@@ -1840,15 +1848,24 @@ list_discovered() (
   fi
   local index group_heap=134217728 shared_heap=0 position=0
   local -a pending=() lengths=()
+  # A hit carries an empty marker, a label or listing and an optional explanation.
+  local hit=$((2+test_explain))
   for (( index=1; index<${#files[@]}; index++ )); do
-    if [[ -z ${files[index]} ]]; then (( ++index )); else pending+=("${files[index]}"); fi
+    if [[ -z ${files[index]} ]]; then index=$((index+hit-1))
+    else pending+=("${files[index]}")
+    fi
   done
-  if [[ $action == --selected ]] && (( ! ${#pending[@]} && ${#files[@]} > 1 )); then
+  if [[ $action == --selected || $test_explain == 1 ]] && (( ! ${#pending[@]} && ${#files[@]} > 1 )); then
     # Every selected label is already verified, so write the plan without per-suite files.
-    for (( index=2; index<${#files[@]}; index+=2 )); do
-      printf 'T%s\0' "${files[index]}" || exit 2
+    for (( index=2; index<${#files[@]}; index+=hit )); do
+      if (( test_explain )); then printf '%s\n' "${files[index+1]}" >&2 || exit 1; fi
+      if [[ $action == --selected ]]; then printf 'T%s\0' "${files[index]}" || exit 2
+      else printf '%s' "${files[index]}" || exit 2
+      fi
     done >"$work/list" || exit 2
-    run_plan
+    if [[ $action == --selected ]]; then run_plan
+    else cat "$work/list"
+    fi
     exit $?
   fi
   # Give shared imports room to survive collection within the worker memory budget.
@@ -1874,8 +1891,12 @@ list_discovered() (
         if [[ $action == --selected ]]; then printf 'T%s\0' "${files[i+1]}" >"$work/$j.out" || exit 2
         else printf '%s' "${files[i+1]}" >"$work/$j.out" || exit 2
         fi
+        if (( test_explain )); then
+          err+=("$work/$j.err")
+          printf '%s\n' "${files[i+2]}" >"$work/$j.err" || exit 2
+        fi
       fi
-      i=$((i+2))
+      i=$((i+hit))
       j=$((j+1))
       continue
     fi
