@@ -2,6 +2,7 @@
 ; Checks a single exported function rename across independently checked entries.
 
 (import cache-record)
+(import caller)
 (import module)
 (import pipeline)
 (import position)
@@ -33,7 +34,7 @@
 
 ; Collects the edits agreed on by all caller graphs for one function.
 (export/struct/opaque Plan [(target Target) (name text/T) (files (map/T text/T Changes))
-  (mut failure (option/T text/T))])
+  (mut failure (option/T text/T)) (original caller/Cache) (revised caller/Cache)])
 
 (fn member [(name text/T)] text/T
   (match (text/last-index-of name "/")
@@ -82,7 +83,7 @@
 (fn create [(target Target) (name text/T)] (result/T Plan text/T)
   (if (or (! (rename/valid-name name)) (text/= name "main")) (raise "expected an unqualified function name other than main")
     (if (text/= name (get target name)) (raise "replacement is the current name")
-      (variant _ Ok (new Plan target name (map/create) (variant _ None))))))
+      (variant _ Ok (new Plan target name (map/create) (variant _ None) (caller/cache) (caller/cache))))))
 
 ; Selects a real source function, excluding generated functions and command entry points.
 (export/fn begin [(before pipeline/Prepared) (anchor pipeline/Anchor) (name text/T)] (result/T Plan text/T)
@@ -191,7 +192,7 @@
     (revised (try/result (source/reload-entry input entry load true reuse) :map-error source/format-error))
     (after (try/result (pipeline/prepare revised "function" "")))
     (points (try/result (array/try-map all (lambda [item] (revised-points item after delta)))))
-    (answers (try/result (pipeline/definitions-in after points)))]
+    (answers (try/result (pipeline/definitions-in after points (variant _ Some (get plan revised)))))]
     (iter/try-for-each (iter/range 0 (array/length all)) (lambda [i]
       (compare (array/get all i) (array/get answers i) moved)))))
 
@@ -220,7 +221,7 @@
     (tokens (try/result (array/try-map sources (lambda [unit] (candidates plan unit)))))
     (points (array/map-indexed sources (lambda [i unit]
       (new position/Points (get unit source) (array/map (array/get tokens i) (lambda [form] (get form start)))))))
-    (answers (try/result (pipeline/definitions-in before points)))
+    (answers (try/result (pipeline/definitions-in before points (variant _ Some (get plan original)))))
     (all (try/result (array/try-map-indexed sources (lambda [i unit]
       (uses plan (get unit source) (array/get tokens i) (array/get answers i))))))
     (_ (try/result (array/try-for-each all (lambda [sites] (agree plan (get sites file) (get sites edits))))))]

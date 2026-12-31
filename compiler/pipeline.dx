@@ -1,6 +1,7 @@
 (import binding)
 (import body)
 (import call-site)
+(import caller)
 (import effect)
 (import function)
 (import global :as cell)
@@ -301,22 +302,33 @@
 (fn check-exports [(input source/Program) (index symbol/T)] (result/T unit/T text/T)
   (do (try/result (explicit-exports input (symbol/without-cursors index) false)) (variant _ Ok ())))
 
-(fn check-program [(input source/Program) (index symbol/T)] (result/T position/Checked text/T)
+(fn check-program [(input source/Program) (index symbol/T)
+  (scan (option/T caller/Pass) :default (variant _ None))] (result/T position/Checked text/T)
   (let/* [
-    (checked (try/result (graph/check input index) :map-error signature/format-error))
+    (checked (try/result (match scan
+      ((Some state) (graph/check-caller input index state))
+      (_ (graph/check input index))) :map-error signature/format-error))
     (_ (try/result (check-exports input index)))
     (tests (try/result (test-case/check input index checked) :map-error signature/format-error))]
     (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
-; Checks every body and export once for all requested files under a single caller's imports.
-(export/fn definitions-in [(prepared Prepared) (groups (array/T position/Points))]
+; Checks every requested file and export under a single caller's imports.
+; An optional scan can omit independent bodies that have already passed and answer no cursors.
+(export/fn definitions-in [(prepared Prepared) (groups (array/T position/Points))
+  (history (option/T caller/Cache) :default (variant _ None))]
   (result/T (array/T (array/T text/T)) text/T)
   (let/* [
     (input (get prepared graph))
     (requests (try/result (position/definition-cursors input groups)))
     (index (symbol/for-files (get prepared index) requests))
-    (pass (try/result (check-program input index)))]
-    (array/try-map requests (lambda [items] (position/definitions-in input pass items)))))
+    (scan (option/and-then history (lambda [state] (caller/start state input index requests))))
+    (pass (try/result (check-program input index scan)))
+    (answers (try/result (array/try-map requests (lambda [items] (position/definitions-in input pass items)))))]
+    (do
+      (match scan
+        ((Some current) (caller/commit current (get pass functions)))
+        (_ ()))
+      (variant _ Ok answers))))
 
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)

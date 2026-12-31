@@ -1,3 +1,4 @@
+(import caller)
 (import declaration)
 (import demand)
 (import body)
@@ -486,6 +487,16 @@
   (previous (array/T body/Function) :default (array/literal _))
   (dependencies (option/T Dependencies) :default (variant _ None))
   (saved (option/T effect/Closed) :default (variant _ None))] (result/T Checked signature/Error)
+  (check-graph input index command-main previous dependencies saved (variant _ None)))
+
+; Checks a caller for validation and definition queries within the current scan.
+; The returned functions omit proven bodies outside the request and cannot feed a build.
+(export/fn check-caller [(input source/Program) (index symbol/T) (scan caller/Pass)] (result/T Checked signature/Error)
+  (check-graph input index (variant _ None) (array/literal _) (variant _ None) (variant _ None) (variant _ Some scan)))
+
+(fn check-graph [(input source/Program) (index symbol/T) (command-main (option/T symbol/Definition))
+  (previous (array/T body/Function)) (dependencies (option/T Dependencies)) (saved (option/T effect/Closed))
+  (scan (option/T caller/Pass))] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create body/Function)))
     (staged ((vector/create body/Function)))
@@ -536,8 +547,17 @@
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "import/fn" "import/values"))} :rest))
-                  (let item (try/result (check-one index unit form previous (+ delta (vector/length out))))
-                    (do (add-function out staged item)
+                  (let/* [
+                    (reports (match scan
+                      ((Some pass) :when (caller/skip pass owner form) (return (variant _ Ok ())))
+                      ((Some _) (symbol/report-count index))
+                      (_ 0)))
+                    (item (try/result (check-one index unit form previous (+ delta (vector/length out)))))]
+                    (do
+                      (match scan
+                        ((Some pass) (caller/checked pass index item reports))
+                        (_ ()))
+                      (add-function out staged item)
                       (variant _ Ok (match (get item body)
                         ((None) (vector/push imports (variant _ Host (get item signature))))
                         ((Some _) ()))))))

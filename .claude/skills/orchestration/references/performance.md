@@ -99,6 +99,9 @@ Measure the self-build and an application that uses the affected feature because
 For [compiler heap changes](../../../../bench/heap.md#compiler-heap-sizing), measure a fresh test cache, a verified repeat and an empty Wasmtime cache separately.
 Check the `-O` setting on the [Wasmtime command](../../../../tests/checkout-portable.sh) because the test listing also passes the heap size as data to the compiler.
 
+For a long project scan, follow [the test host profiling procedure](../../dx-compiler/references/tooling/sessions.md) before sampling a whole workspace in Wasmtime.
+Check the complete reply against Wasmtime and repeat the timing there with profiling off.
+
 When a [short compiler run](../../../../bench/heap.md#compiler-startup-on-macos) takes much longer than its guest profile, sample the native process through shutdown.
 Check compiler flags separately from the options used to run scripts and tests.
 

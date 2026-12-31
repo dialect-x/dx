@@ -1,0 +1,192 @@
+(import caller)
+(import pipeline)
+(import position)
+(import source)
+(import std/array)
+(import std/equal)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Read fresh snapshots for each entry so identical paths do not imply identical namespaces.
+(fn prepare [(entry text/T) (code text/T) (load source/Loader)] pipeline/Prepared
+  (let/* [
+    (input (match (source/load-entry entry load true (variant _ None) (variant _ None)
+      :reuse (variant _ Some (source/cache)) :overlay (variant _ Some code))
+      ((Ok graph) graph)
+      (_ (trap))))
+    (prepared (match (pipeline/prepare input "check" "")
+      ((Ok current) current)
+      (_ (trap))))]
+    prepared))
+
+(fn check [(history caller/Cache) (entry text/T) (code text/T) (load source/Loader)]
+  (result/T (array/T (array/T text/T)) text/T)
+  (pipeline/definitions-in (prepare entry code load) (array/literal _) (variant _ Some history)))
+
+(fn fixture [(path text/T)] (result/T text/T text/T)
+  (match path
+    ("prices.dx" (variant _ Ok "(export/fn cost [] i32/T 4)\n(fn twice [] i32/T (+ (cost) (cost)))\n(fn other [] i32/T 1)"))
+    ("tax.dx" (variant _ Ok "(export/fn tax [] i32/T 2)"))
+    ("broken.dx" (variant _ Ok "(export/fn wrong [(x bool/T)] i32/T x)"))
+    (_ (raise path))))
+
+(test "shared import checks skip ordinary bodies but keep both the queried call and the entry fresh"
+  (let/* [
+    (history (caller/cache))
+    (inspect (lambda [(name text/T) (at i32/T)]
+      (let/* [
+        (prepared (prepare name "(import prices) (fn sum [] i32/T (prices/cost))" fixture))
+        (units (get (get prepared graph) units))
+        (file (get (array/get units 1) source))
+        (entry (get (array/get units 0) source))]
+        (pipeline/definitions-in prepared (array/literal _
+          (new position/Points file (array/literal _ at))
+          (new position/Points entry (array/literal _ 42)))
+          (variant _ Some history)))))
+    (first (inspect "a.dx" 52))
+    (second (inspect "b.dx" 52))
+    (hits (caller/reused history))
+    (other (inspect "c.dx" 71))]
+    (and
+      (match first ((Ok (:array (:array "prices.dx:1:12") (:array "prices.dx:1:12"))) true) (_ false))
+      (equal/same first second)
+      (= hits 2)
+      (match other ((Ok (:array (:array "prices.dx:3:5") (:array "prices.dx:1:12"))) true) (_ false))
+      (= hits (caller/reused history)))))
+
+(test "failed callers never publish new imports as validated"
+  (let/* [
+    (history (caller/cache))
+    (warm (check history "a.dx" "(import prices)" fixture))
+    (mixed (check history "b.dx" "(import prices) (import tax) (import broken)" fixture))
+    (again (check history "c.dx" "(import tax) (import broken)" fixture))
+    (fresh (check (caller/cache) "c.dx" "(import tax) (import broken)" fixture))]
+    (and
+      (result/is-ok warm)
+      (match mixed
+        ((Err message) (and (text/starts-with message "broken.dx:") (text/contains message "expects i32/T, got bool/T")))
+        (_ false))
+      (equal/same mixed again)
+      (equal/same fresh again)
+      (= (caller/reused history) 3))))
+
+(test "an unchanged importer is checked again when its transitive dependency changes"
+  (let/* [
+    (history (caller/cache))
+    (run (lambda [(entry text/T) (leaf text/T)]
+      (check history entry "(import client)" (lambda [path]
+        (match path
+          ("client.dx" (variant _ Ok "(import prices) (export/fn sum [] i32/T (prices/cost))"))
+          ("prices.dx" (variant _ Ok leaf))
+          (_ (raise path)))))))
+    (warm (run "a.dx" "(export/fn cost [] i32/T 4)"))
+    (bad (run "b.dx" "(export/fn cost [] bool/T true)"))
+    (repaired (run "c.dx" "(export/fn cost [] i32/T 4)"))]
+    (and
+      (result/is-ok warm)
+      (match bad ((Err message) (text/starts-with message "client.dx:")) (_ false))
+      (result/is-ok repaired)
+      (= (caller/reused history) 2))))
+
+(test "an entry and all its importers lose eligibility even when a cycle was previously imported"
+  (let/* [
+    (history (caller/cache))
+    (left "(import right) (export/fn one [] i32/T (right/two))")
+    (right "(import left) (export/fn two [] i32/T 2)")
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("left.dx" (variant _ Ok left))
+        ("right.dx" (variant _ Ok right))
+        (_ (raise path)))))
+    (warm (check history "a.dx" "(import left)" load))
+    (entry (check history "left.dx" left load))
+    (hits (caller/reused history))
+    (again (check history "b.dx" "(import right)" load))]
+    (and (result/is-ok warm) (result/is-ok entry) (result/is-ok again)
+      (= hits 0) (= (caller/reused history) 2))))
+
+(test "staged, effect annotated and generic bodies stay in every caller's proof"
+  (let/* [
+    (history (caller/cache))
+    (code (text/format "(export/fn fixed [] i32/T 4) (fn staged [] i32/T (compile (fixed))) "
+      "(fn limited [] i32/T :effects [] (fixed)) (fn (id A) [(x A)] A x) "
+      "(fn use [] i32/T (id 7))"))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "helpers.dx") (variant _ Ok code) (raise path))))]
+    (and
+      (result/is-ok (check history "a.dx" "(import helpers)" load))
+      (result/is-ok (check history "b.dx" "(import helpers)" load))
+      (= (caller/reused history) 1))))
+
+(test "effect checks still follow a shared ordinary body all the way to its host import"
+  (let/* [
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "io.dx")
+        (variant _ Ok "(import/fn read \"host\" \"read\" [] i32/T) (export/fn work [] i32/T (read))")
+        (raise path))))
+    (history (caller/cache))
+    (warm (check history "a.dx" "(import io)" load))
+    (code "(import io) (fn run [] i32/T :effects [] (io/work))")
+    (again (check history "b.dx" code load))
+    (fresh (check (caller/cache) "b.dx" code load))]
+    (and
+      (result/is-ok warm)
+      (match again
+        ((Err message) (and (text/contains message "cannot verify :effects []") (text/contains message "host.read")))
+        (_ false))
+      (equal/same fresh again)
+      (= (caller/reused history) 1))))
+
+(test "a global implementation in another caller prevents sharing and leaves later callers alone"
+  (let/* [
+    (history (caller/cache))
+    (custom (text/format "(import prices) (trait Read (read [Self] i32/T)) (struct Box []) "
+      "(fn read [(box Box)] i32/T 1) (impl Read Box (read read))"))]
+    (and
+      (result/is-ok (check history "a.dx" "(import prices)" fixture))
+      (result/is-ok (check history "b.dx" custom fixture))
+      (= (caller/reused history) 0)
+      (result/is-ok (check history "c.dx" "(import prices)" fixture))
+      (= (caller/reused history) 3))))
+
+(test "the standard library inventory and dependency locations must both agree"
+  (let/* [
+    (history (caller/cache))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("std/add.dx" (variant _ Ok "(export/fn plus [(x i32/T)] i32/T (+ x 1))"))
+        ("sub/prices.dx" (fixture "prices.dx"))
+        (_ (fixture path)))))]
+    (and
+      (result/is-ok (check history "a.dx" "(import prices)" load))
+      (result/is-ok (check history "b.dx" "(import prices) (import std/add)" load))
+      (result/is-ok (check history "sub/c.dx" "(import prices)" load))
+      (= (caller/reused history) 0)
+      (result/is-ok (check history "d.dx" "(import prices)" load))
+      (= (caller/reused history) 3))))
+
+(test "a full or disabled scan cache continues to report fresh errors"
+  (let/* [
+    (run (lambda [(limit i32/T)]
+      (let history (caller/cache limit)
+        (and
+          (result/is-ok (check history "a.dx" "(import prices)" fixture))
+          (result/is-ok (check history "b.dx" "(import prices)" fixture))
+          (result/is-err (check history "c.dx" "(import prices) (import broken)" fixture))
+          (= (caller/reused history) 0)))))]
+    (and (run 0) (run 128))))
+
+(test "a new standard module requires a full check while reordering the same imports preserves eligibility"
+  (let/* [
+    (history (caller/cache))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ((:or "std/plus.dx" "std/minus.dx") (variant _ Ok "(export/fn sample [] i32/T 3)"))
+        (_ (fixture path)))))]
+    (and
+      (result/is-ok (check history "a.dx" "(import prices) (import std/plus)" load))
+      (result/is-ok (check history "b.dx" "(import prices) (import std/plus) (import std/minus)" load))
+      (= (caller/reused history) 0)
+      (result/is-ok (check history "c.dx" "(import std/minus) (import std/plus) (import prices)" load))
+      (= (caller/reused history) 3))))

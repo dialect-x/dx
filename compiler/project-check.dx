@@ -1,6 +1,7 @@
 ; @module
 ; Checks the sources of one project without building commands or running tests.
 
+(import caller)
 (import module)
 (import pipeline)
 (import project)
@@ -48,7 +49,7 @@
 
 (struct Scan [(mut checked i32/T) (mut reused i32/T) (mut skipped i32/T)
   (modules (set/T text/T)) (errors (vector/T Issue)) (edit (option/T Edit)) (mut used bool/T)
-  (mut remaining i32/T) (current Snapshot) (same (set/T text/T)) (mut space i32/T) (visit (option/T Visitor))])
+  (mut remaining i32/T) (current Snapshot) (same (set/T text/T)) (mut space i32/T) (visit Visitor)])
 
 (fn issue [(scan Scan) (message text/T) (relative text/T :default "")] unit/T
   (vector/push (get scan errors) (new Issue message relative)))
@@ -126,7 +127,7 @@
             data)))))))
 
 (fn verify [(answer Answer) (file text/T) (name text/T) (load source/Loader) (cache source/Cache) (history pipeline/History)
-  (visit (option/T Visitor))]
+  (visit Visitor)]
   (result/T unit/T text/T)
   (let/* [
     (standard (text/starts-with name "std/"))
@@ -141,9 +142,7 @@
       ((Err why) (raise (source/format-error why)))))
     (_ (set answer modules (project/modules program)))
     (prepared (try/result (pipeline/prepare-edit history program "function" "")))]
-    (match visit
-      ((Some inspect) (apply inspect prepared))
-      (_ (pipeline/verify prepared)))))
+    (apply visit prepared)))
 
 ; Probing an obsolete import must not count as using an edit after its caller drops it.
 (fn consume [(scan Scan) (path text/T)] unit/T
@@ -210,7 +209,13 @@
         (raise "invalid project edit"))
       (_ ())))
     (change (option/map edit (lambda [item] (with item {file (identity (get item file) standard)}))))
-    (scan (new Scan 0 0 0 (set/create) (vector/create) change false (get state limit) (empty) (set/create) budget visit))
+    ; Whole-entry results survive a repeat and each scan starts its own body checks.
+    (validate (match visit
+      ((Some custom) custom)
+      (_ (let history (caller/cache (get state limit))
+        (lambda [(prepared pipeline/Prepared)]
+          (result/map (pipeline/definitions-in prepared (array/literal _) (variant _ Some history)) (lambda [_] ())))))))
+    (scan (new Scan 0 0 0 (set/create) (vector/create) change false (get state limit) (empty) (set/create) budget validate))
     (load (loader scan state))
     (names (entries root (get state list) edit (lambda [message] (issue scan message))))
     (cache (source/cache))

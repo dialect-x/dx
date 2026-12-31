@@ -112,6 +112,16 @@ Every request includes reading the current inputs.
 The rename rechecked `session-request.dx`, its test, `lookup.dx` and the indirect caller `resident-command.dx`.
 Both the fresh check of `lookup.dx` with `--stdin-import` and the project session located the unbound name at line 412, column 4.
 
+This comparison repeats the same eight requests in three fresh sessions per command with a warm Wasmtime engine.
+The baseline is [0067d8c30](https://github.com/dialect-x/dx/tree/0067d8c308b3ed3057d874a0a4ed9a8aa2cee585f7f53b3b4d83a9cf78e70008).
+Both variants ran on the same Linux amd64 core and returned identical bytes for every request.
+The table gives medians in milliseconds.
+
+| Checks within each scan | First check | Repeat | Rename exported function | Restore saved project |
+| --- | ---: | ---: | ---: | ---: |
+| Check every body again | 14,355 | 20 | 1,126 | 1,363 |
+| [Share independent checks](../docs/spec/sessions.md#project-checks) | 9,150 | 20 | 1,051 | 1,224 |
+
 ## Renaming an exported function
 
 Use the [151 compiler files at 9f51b1678](https://github.com/dialect-x/dx/tree/9f51b1678043b34de014e13672885e82aae69872531f309fc17084f5a2780998/compiler) as a fixed project for both commands.
@@ -145,6 +155,19 @@ Each request included discovery, checks before and after the proposed edit and a
 
 Both versions resolve each caller under its own imports.
 The second version can reuse a signature or member list from another declaration in the same file if checking it produced no cursor reports.
+
+The next comparison uses the [reviewed rename command at 0067d8c30](https://github.com/dialect-x/dx/tree/0067d8c308b3ed3057d874a0a4ed9a8aa2cee585f7f53b3b4d83a9cf78e70008) as its baseline.
+Run the version with [shared caller checks](../docs/spec/sessions.md#project-checks) first and last, with two baseline requests in between.
+Both commands use the same precompiled Wasmtime settings as above and produce exactly the same JSON.
+
+| Body checks across entries | First run | Second run | Peak resident memory |
+| --- | ---: | ---: | ---: |
+| Check every body again | 35.00 s | 36.81 s | 300 MiB |
+| Share independent checks | 25.71 s | 27.59 s | 300 MiB |
+
+A separate invocation of the packaged launcher applied the 140 edits in 28.95 seconds.
+All 151 files matched the independently edited sources and original permissions.
+The command built from `lookup.dx` matched byte for byte before and after the rename.
 
 ## Editor check latency
 

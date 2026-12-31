@@ -15,6 +15,22 @@ An entry with a missing snapshot is checked again.
 The [session tests](../../compiler/project-check.test.dx) use a small limit to force this case while an unrelated file stays reusable.
 The [command tests](../../tests/commands/project-check.sh) change files between replies without restarting the process.
 
+Within one scan, the [caller cache](../../compiler/caller.dx) shares successful checks of ordinary imported functions across loose entries.
+Each entry still loads and resolves its entire graph, including the standard library.
+The cache compares the source path and digest, resolved imports and definition requests for every namespace against the first snapshot seen by that name.
+The set of standard modules and the presence of checked storage must agree.
+A changed input, a package resolver, a missing reader snapshot or a nonstandard implementation or recursive group triggers a full check.
+The entry and all modules that import it, including cycles, always get fresh checks.
+
+The checker omits a body only if it is monomorphic, has no local specialization edges and needs no effect or staging proof.
+Checked standard generics must have no outgoing specialization edges.
+Direct cursor requests and indirect reports both require a fresh body.
+The current caller can still demand a body for a proof, including a call through a helper to an effectful import.
+Only a successful check of the entire caller and its requested answers publishes reusable function names.
+The cache expires after one scan and charges its limit for input lengths, points, keys and saved names.
+Reaching the limit resumes ordinary checking without changing the count of whole entries reused from the previous request.
+The [caller tests](../../compiler/caller.test.dx) compare failures with fresh checks and exercise cycles, changed dependencies, different standard libraries and small limits.
+
 ## File checks
 
 The [REPL loader](../../compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.

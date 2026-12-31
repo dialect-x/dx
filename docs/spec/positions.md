@@ -63,6 +63,8 @@ The [regressions](../../compiler/rename.test.dx) include type-correct capture in
 The [project rename](../../compiler/project-rename.dx) previews an exported function across the sources discovered by `dx check --all`.
 It resolves both spellings before and after the proposed change in each affected entry's import graph.
 Every entry sharing a file must agree on the set of changes to it, including an empty set.
+The original and proposed graphs use separate [scan caches](sessions.md#project-checks).
+Both passes recheck declarations containing requested positions and compute fresh definition answers under their own imports.
 The [project tests](../../compiler/project-rename.test.dx) cover same-type capture and a shared call that resolves to different functions under two import roots.
 An incomplete graph, an edit outside the project or a changed input invalidates the whole preview.
 The [terminal preview](../../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) records the digest of each edited source and flags automatic Wasm export name changes.

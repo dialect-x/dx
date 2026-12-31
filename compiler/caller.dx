@@ -1,0 +1,129 @@
+; @module
+; Shares successful checks of independent function bodies during one project scan.
+
+(import body)
+(import effect)
+(import instance)
+(import revision)
+(import source)
+(import symbol)
+(import std/array)
+(import std/equal)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/reader)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(struct Snapshot [(path text/T) (digest text/T) (imports (array/T (pair/T text/T text/T))) (points (array/T i32/T))]
+  :derive [equal/Eq])
+(type/alias Functions (map/T text/T (array/T text/T)))
+
+; Retains source comparisons and successful function names without holding old symbol tables.
+(export/struct/opaque Cache [(sources (map/T text/T Snapshot)) (groups (map/T text/T Functions))
+  (mut remaining i32/T) (mut reused i32/T)])
+
+; Starts a separate validation history for one fixed set of project inputs.
+; @param limit Bounds the scan by source, key and function name lengths in UTF-16 units.
+(export/fn cache [(limit i32/T :default 8388608)] Cache (new Cache (map/create) (map/create) limit 0))
+
+; Charge the full input length even though only its digest and import and cursor lists survive.
+(fn reserve [(history Cache) (size i32/T)] bool/T
+  (if (or (< (get history remaining) 64) (> size (- (get history remaining) 64)))
+    (do (set history remaining 0) false)
+    (do (set history remaining (- (- (get history remaining) 64) size)) true)))
+
+; Counts bodies skipped during this scan.
+(export/fn reused [(history Cache)] i32/T (get history reused))
+
+; Isolates tentative results until the entire caller succeeds.
+(export/struct/opaque Pass [(history Cache) (known Functions) (excluded (set/T text/T)) (pending (map/T text/T (vector/T text/T)))])
+
+; An entry can change the resolution of any importer, including every member of a cycle.
+; A different import root can also replace a dependency without changing its importer.
+(fn matches [(history Cache) (unit source/Unit) (requests (map/T text/T (array/T i32/T)))] bool/T
+  (let/* [
+    (body (get unit body))
+    (owner (get body owner))
+    (file (get unit source))
+    (path (get file path))
+    (prior (map/get (get history sources) owner))
+    (points (map/get-or requests path (array/literal i32/T)))
+    (_ (if (or (option/is-some prior)
+      (and (reserve history (text/code-unit-length (get file text)))
+        (reserve history (text/code-unit-length path)) (reserve history (array/length points)))) ()
+      (return false)))
+    (hash (match (source/digest file)
+      ((Ok value) value)
+      (_ (return false))))
+    (value (new Snapshot path hash
+      (array/map (get body imports) (lambda [binding] (pair/make (get binding alias) (get binding target))))
+      points))]
+    (match prior
+      ((Some old) (equal/same old value))
+      (_ (do (map/put (get history sources) owner value) true)))))
+
+; Selects a group with the same standard modules, storage rules and source positions.
+; A conflicting snapshot disables reuse for this caller without replacing any prior facts.
+(export/fn start [(history Cache) (input source/Program) (index symbol/T) (groups (array/T (array/T symbol/Cursor)))]
+  (option/T Pass)
+  (let/* [
+    (_ (if (<= (get history remaining) 0) (return (variant _ None)) ()))
+    (excluded (try/option (revision/entry-importers input)))
+    (requests ((map/create text/T (array/T i32/T))))
+    (_ (array/for-each groups (lambda [items]
+      (match items
+        ((:array first :rest)
+          (map/put requests (get (get first source) path) (array/map items (lambda [item] (get item at)))))
+        (_ ())))))
+    (units (get input units))
+    (_ (if (array/all units (lambda [unit] (matches history unit requests))) () (return (variant _ None))))
+    (standard (array/filter-map units (lambda [unit]
+      (let owner (get (get unit body) owner)
+        (if (text/starts-with owner "std/") (variant _ Some owner) (variant _ None))))))
+    ; Successful trait resolution requires a unique candidate regardless of import order.
+    (name (text/format (if (symbol/has-checked-storage index) "+" "-") (text/join (array/sorted standard) "\n")))
+    (known (match (map/get (get history groups) name)
+      ((Some saved) saved)
+      (_ :when (reserve history (text/code-unit-length name))
+        (let fresh ((map/create text/T (array/T text/T)))
+          (do (map/put (get history groups) name fresh) fresh)))
+      (_ (return (variant _ None)))))]
+    (variant _ Some (new Pass history known excluded (map/create)))))
+
+; Reuses only a declaration checked as an import on both sides.
+; Functions have unique names even when generated declarations share an offset.
+(export/fn skip [(pass Pass) (owner text/T) (form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest))
+      (match (map/get (get pass known) owner)
+        ((Some saved) :when (! (set/contains (get pass excluded) owner))
+          (match (array/maybe-get saved (array/lower-bound saved name))
+            ((Some found) :when (text/= found name)
+              (let history (get pass history)
+                (do (set history reused (+ 1 (get history reused))) true)))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
+; Excludes direct cursor requests, indirect reports and functions with later proof obligations.
+(export/fn checked [(pass Pass) (index symbol/T) (item body/Function) (before i32/T)] unit/T
+  (let/* [
+    (target (get (get item signature) definition))
+    ([owner name] (symbol/result-key target))]
+    (if (or (set/contains (get pass excluded) owner) (map/contains (get pass known) owner)
+      (!= before (symbol/report-count index)) (symbol/direct-declaration index target)
+      (effect/requires-proof item) (! (instance/independent item))) ()
+      (map/push (get pass pending) owner name))))
+
+; Publishes ordinary monomorphic bodies only when checked standard generics terminate specialization.
+(export/fn commit [(pass Pass) (items (array/T body/Function))] unit/T
+  (if (array/all items (lambda [item]
+    (or (! (text/starts-with (get (get (get item signature) definition) owner) "std/"))
+      (instance/accepts-callers item))))
+    (array/for-each (map/entries-unsorted (get pass pending)) (lambda [[owner names]]
+      (if (vector/all names (lambda [name] (reserve (get pass history) (text/code-unit-length name))))
+        (map/put (get pass known) owner (array/sorted (array/of-vector names))) ())))
+    ()))

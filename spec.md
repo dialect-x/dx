@@ -224,13 +224,13 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.41.0 milestone](docs/spec/milestones.md#v0410-release-milestone) now supports [applying a reviewed rename](docs/guide/cli.md#apply-a-reviewed-rename) on the development branch.
-Save the output of `dx rename --all` and review the files, spans and Wasm export warning.
-Run `dx rename --apply PLAN.json` in the same project to recheck the saved sources and apply the changes.
-The [file checks](docs/spec/positions.md#applying-reviewed-renames) preserve concurrent saves and report any original that needs manual recovery.
+The [v0.41.0 milestone](docs/spec/milestones.md#v0410-release-milestone) supports [applying a reviewed rename](docs/guide/cli.md#apply-a-reviewed-rename) on the development branch.
+Review `dx rename --all` output before running `dx rename --apply PLAN.json` in the same project.
+The original and proposed sources use separate [caller checks](docs/spec/sessions.md#project-checks) and the [file checks](docs/spec/positions.md#applying-reviewed-renames) preserve concurrent saves.
+On the [151-file comparison](bench/editor.md#renaming-an-exported-function), sharing successful body checks kept the exact preview, file contents and rebuilt compiler bytes.
 
-Next, reduce the repeated checks across [overlapping caller graphs](bench/editor.md#renaming-an-exported-function).
-Compare the exact preview, resulting files and compiler bytes on the same 151 sources.
+Next, share those checks during the editor's [workspace scan](bench/editor.md#checking-a-workspace).
+Compare fresh diagnostics, drafts and cancellation in the editor and keep individual document queries independent.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

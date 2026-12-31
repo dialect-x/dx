@@ -198,10 +198,10 @@
     ((Some log) (vector/length (get log events)))
     (_ (match (get index direct) ((Some watch) (get watch reports)) (_ 0)))))
 
-; A query across files excludes only declarations containing a requested position.
+; Checks whether a query covers this declaration or needs the whole source.
 ; Generated declarations can lack a written span or map their tokens to data rows.
 ; Nested resolutions that report elsewhere still change the report count.
-(fn direct-declaration [(index T) (item Definition)] bool/T
+(export/fn direct-declaration [(index T) (item Definition)] bool/T
   (let file (get item source)
     (match (get index direct)
       ((Some {others (Some _)})
