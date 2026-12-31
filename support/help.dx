@@ -1,7 +1,8 @@
 ; @module
-; Shows documentation for local and installed modules.
+; Shows documentation for commands, local modules and installed modules.
 
 (import catalog)
+(import command-topic)
 (import std/array)
 (import std/ascii)
 (import std/cli)
@@ -100,9 +101,19 @@
         (if local (text/format "--file " (json/quote path)) name) ".")))
       (_ (cli/println output)))))
 
+; Lists command topics without opening the caller's standard input or workspace.
+(export/fn commands [(format text/T) (term text/T)] unit/T
+  (let/* [
+    (topics (command-topic/read (required (cli/read-stdin-text))))
+    (answers (command-topic/search topics term (text/= format "sexp")))]
+    (if (= (array/length answers) 0)
+      (fail (text/format "No dX command matches " (json/quote term) "."))
+      (array/for-each answers cli/println))))
+
 ; Searches the installed library or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "commands" format term) (commands format term))
     ((:array "exposed" format term) (exposed format term))
     ((:array "library" format term)
       (let examples (required (cli/read-directory-at 4 "."))

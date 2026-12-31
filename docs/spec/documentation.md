@@ -35,6 +35,23 @@ The launcher loads [command help](../../tools/command-help.sh) on demand for `dx
 The overview and command pages share summaries and use the same syntax as the launcher diagnostics.
 These paths and the plain `dx help std` module index require only Bash.
 
+Use `dx help --commands` to list the command names and summaries in the same order.
+Add a literal search term to match a name, summary or usage line, ignoring case.
+For example, `dx help --commands --watch` finds `dx test` and `dx help --commands --example` finds both `dx run` and `dx build`.
+An empty term or a search with no matches returns status 2 and a diagnostic on standard error.
+The search reads only the packaged [command topics](../../support/command-topic.dx) through Wasmtime.
+It leaves standard input and the current project alone.
+
+Add `--sexp` before `--commands` to get one `command` form per matching command.
+Each includes its name, its group, a summary and one `usage` per unwrapped syntax line.
+These are quoted strings, so embedded punctuation in a usage line stays inside that string.
+A match on one line still returns every usage for the command.
+To list the ways to use a command that accepts `--example`, pipe the results into the [selector](selector.md).
+
+```sh
+dx help --sexp --commands --example | dx select --forms '(child (form command "run") (form usage))' -
+```
+
 The packaged [help command](../../support/help.dx) uses [the dX catalog](../../support/catalog.dx) to select declarations and render plain text and S-expressions.
 Wasmtime runs the command with the prepared examples in declaration order.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.

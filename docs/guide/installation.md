@@ -29,6 +29,9 @@ dx help --search truncate
 dx upgrade
 ```
 
+In a development checkout, use [`./dx help --commands --watch`](../spec/documentation.md) to find the command that accepts a flag.
+Use `dx help test` for its full syntax and examples.
+
 Help reads signatures and Markdown from the installed library without starting the compiler.
 In a source checkout, try `./dx help std/array/get` or `./dx help 'std/i64/*'` to see built-in operations that need no import.
 

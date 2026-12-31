@@ -3,6 +3,8 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Use `./dx help` to browse commands and `./dx help run` for command syntax.
+Search the [command catalog](../../../../../docs/spec/documentation.md) with `./dx help --commands --watch` to find a command from a flag.
+Pipe `./dx help --sexp --commands --watch` to `./dx select --forms '(form usage)' -` to see every matching command's syntax without line wrapping.
 List modules with `./dx help std`, browse signatures with `./dx help std/array` and read a declaration with `./dx help std/array/maybe-get`.
 Use `./dx help std/argument/parse` to see a declared `:effects []` bound.
 Help shows written bounds while `dx effects` follows calls in a checked program.

@@ -18,6 +18,7 @@ With dX v0.20.0 or later, [check several named buffers](docs/spec/commands.md#ch
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
 With dX v0.38.0 or later, `dx check .`, `dx run .` and `dx build .` select the [only command](docs/spec/components.md#named-commands) declared by the current project's `lib.dx`.
 Use `--target NAME` to choose among several commands.
+Find a command from a flag with [`./dx help --commands --watch`](docs/spec/documentation.md) and add `--sexp` before `--commands` to query its usage lines.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
 Send [`results`](.claude/skills/dx/references/commands/tests.md#test-sessions) to `dx test --stdio FILE.dx` to distinguish a failed assertion from a trap, a compilation error or an empty selection.
@@ -243,7 +244,8 @@ Try `dx example catalog demo` and `dx cli demo/greet.dx greet --name Ada` offlin
 Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service) that needs its library.
 
 The [next milestone](docs/spec/milestones.md#v0450-release-milestone) brings command search, project targets and shell completion to the installed launcher.
-First, let users find a command by name, purpose or option and return the same usage forms to tools.
+The checkout now finds commands by name, purpose or option and returns the same usage forms to tools.
+Next, list a project's command and component targets and offer matching names on Tab.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

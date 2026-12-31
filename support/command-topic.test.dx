@@ -1,0 +1,34 @@
+(import command-topic)
+(import std/array)
+(import std/text)
+
+(fn catalog [] (array/T command-topic/T)
+  (command-topic/read (text/format
+    "run\tDevelop\tRun a command.\tdx run FILE.dx\tdx run --example NAME\n"
+    "build\tDevelop\tCompile \"dX\".\tdx build --example NAME -o OUT\n"
+    "example\tDevelop\tCopy an example.\tdx example NAME DIR\n")))
+
+(fn find [(term text/T)] text/T
+  (text/join (command-topic/search (catalog) term false) "\n"))
+
+(test "command searches preserve order and match names, descriptions and usage"
+  (and
+    (text/= (find "--EXAMPLE") "dx run  Run a command.\ndx build  Compile \"dX\".")
+    (text/= (find "build") "dx build  Compile \"dX\".")
+    (text/= (find "copy") "dx example  Copy an example.")
+    (text/= (find "unlisted") "")
+    (= (array/length (command-topic/search (catalog) "" false)) 3)))
+
+(test "matching one usage keeps the other forms and quotes the description"
+  (text/=
+    (text/join (command-topic/search (catalog) "--example" true) "\n")
+    (text/format "(command \"run\"\n  (group \"Develop\")\n  (summary \"Run a command.\")\n"
+      "  (usage \"dx run FILE.dx\")\n  (usage \"dx run --example NAME\"))\n"
+      "(command \"build\"\n  (group \"Develop\")\n  (summary \"Compile \\\"dX\\\".\")\n"
+      "  (usage \"dx build --example NAME -o OUT\"))")))
+
+(test "completion can request the forms for just one command"
+  (let topics (command-topic/read "check\tDevelop\tCheck.\tdx check .\nrun\tDevelop\tRun.\n")
+    (and (= (array/length topics) 2)
+      (= (array/length (get (array/get topics 0) forms)) 1)
+      (= (array/length (get (array/get topics 1) forms)) 0))))

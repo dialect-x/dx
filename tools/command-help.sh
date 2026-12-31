@@ -87,10 +87,14 @@ command_forms() {
     'dx build [--compiler FILE.wasm] [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
+  syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
+    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}]"
+    'dx help [--sexp] --commands [TERM]')
 }
 # Share every command spelling between its topic and direct help flags.
 print_command_forms() {
-  local topic=$1 prefix=$2 form names found=1
+  local topic=$1 prefix=$2 form names found=1 ending=$'\n'
+  if [[ ${3-} == catalog ]]; then ending=; fi
   for form in "${syntax[@]}"; do
     # Share forms such as inspect|run with usage errors.
     form=${form#dx }
@@ -98,7 +102,7 @@ print_command_forms() {
     names=${names#\{}
     names=${names%\}}
     if [[ "|$names|" == *"|$topic|"* ]]; then
-      printf '%sdx %s %s\n' "$prefix" "$topic" "${form#* }"
+      printf '%sdx %s %s%s' "$prefix" "$topic" "${form#* }" "$ending"
       found=0
       if [[ ${3-} == synopsis ]]; then break; fi
     fi
@@ -260,6 +264,12 @@ module_help() {
   shopt -u nocasematch
   if [[ $1 == --sexp ]]; then format=sexp; shift; fi
   case ${1-} in
+    --commands)
+      if [[ $# != 1 && ( $# != 2 || -z $2 ) ]]; then
+        echo 'Usage: dx help [--sexp] --commands [TERM]' >&2
+        exit 2
+      fi
+      kind=commands ;;
     --search)
       [[ $# == 2 && -n $2 ]] || unknown_topic
       kind=library ;;
@@ -334,7 +344,7 @@ module_help() {
         [[ $name =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
       fi ;;
     *)
-      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}' >&2
+      echo 'Usage: dx help --sexp {--commands [TERM] | std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}' >&2
       exit 2 ;;
   esac
   type -P wasmtime >/dev/null || return 0
@@ -364,6 +374,11 @@ module_help() {
     [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
     [[ -d $operations && ! -L $operations && -r $operations && -x $operations ]] || return 0
     reader=(--dir "$operations::operation" "$help_command")
+  fi
+  if [[ $kind == commands ]]; then
+    set -o pipefail
+    source "$repo/tools/command-help.sh" catalog | "${plain_compiler[@]}" "$help_command" commands "$format" "${2-}"
+    exit
   fi
   if [[ $kind == exposed ]]; then
     dx_help_reader=$help_command dx_help_format=$format dx_help_dependency=$name dx_help_term=$symbol
@@ -450,13 +465,16 @@ if [[ $1 == inspection ]]; then
   return
 fi
 
+help_action=$1
 shift
 
 # Use one summary per command for both the overview and the command page.
 if [[ $# == 1 ]] && { [ "$1" = -h ] || [ "$1" = --help ]; }; then shift; fi
 topic=${1-}
 if [[ $topic == update ]]; then topic=upgrade; fi
-if [[ $# == 0 ]]; then
+if [[ $help_action == catalog ]]; then
+  command_forms
+elif [[ $# == 0 ]]; then
   printf '%s\n' 'Usage: dx [COMMAND] [OPTIONS]' \
     'Run dx in a terminal to start the interactive evaluator. Press Ctrl-D to exit.'
 elif [[ $# != 1 || -z $topic ]]; then
@@ -464,6 +482,13 @@ elif [[ $# != 1 || -z $topic ]]; then
 fi
 describe() {
   local form
+  if [[ $help_action == catalog ]]; then
+    # Send one unwrapped row per command to the dX reader.
+    printf '%s\t%s\t%s' "$1" "$category" "$2"
+    if [[ -z $topic || $topic == "$1" ]]; then print_command_forms "$1" $'\t' catalog; fi
+    printf '\n'
+    return
+  fi
   if [[ -z $topic ]]; then
     printf '  %-13s%s\n' "$1" "$2"
     return
@@ -472,22 +497,23 @@ describe() {
   printf '%s\n\n' "$2"
   shift 2
   command_forms
-  syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
-    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}]
-Use --file - to read source from stdin.\
+  printf 'Usage\n'
+  print_command_forms "$topic" ''
+  if [[ $topic == help ]]; then
+    printf '%s\n' "Use --file - to read source from stdin.\
  Use --library DIR to list modules exposed by lib.dx.\
  Add --dependency NAME for a direct dependency under its import prefix.\
  Add --candidate FILE after the dependency name to read a proposed lock or use - for stdin.\
  Use --candidate DIR to read the proposed lib.dx and any dx.lock together.\
- Local help reads declarations without resolving imports.")
-  printf 'Usage\n'
-  print_command_forms "$topic" ''
+ Local help reads declarations without resolving imports."
+  fi
   for form in "$@"; do printf '\n%s\n' "$form"; done
   exit 0
 }
 
 heading() {
-  if [[ -z $topic ]]; then printf '\n%s\n' "$1"; fi
+  if [[ $help_action == catalog ]]; then category=$1
+  elif [[ -z $topic ]]; then printf '\n%s\n' "$1"; fi
 }
 heading 'Run and build'
 describe eval 'Evaluate expressions interactively or from the command line.' \
@@ -761,13 +787,17 @@ Use --check first to compare archive digests without installing (0 for a match, 
 Use --sha256 with --release to verify a saved archive digest.
 Add --archive FILE to install the local archive without a download.
 The next plain dx upgrade follows the latest release again.'
-describe help 'Browse commands, standard library docs and local modules.'
+describe help 'Browse commands, standard library docs and local modules.' \
+  'Use --commands to find a command by name, summary or option.
+Add --sexp before --commands to read the matching forms as data.'
+if [[ $help_action == catalog ]]; then return; fi
 
 [[ -z $topic ]] || unknown_topic
 printf '\nTry these commands\n'
 printf '%s\n' \
   "    dx eval '(+ 20 22)'" \
   '    dx help COMMAND' \
+  '    dx help --commands --watch' \
   '    dx help std/array/map' \
   '    dx help --search TERM' \
   '    dx --version [--compiler FILE.wasm]'

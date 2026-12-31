@@ -259,6 +259,32 @@
       (require (text/= (read "division") "(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n") "built-in division"))))
 
 ; Verifies offline command pages captured from a checkout or installed launcher.
+; Compares the searchable index with the overview and every unwrapped command page.
+(fn check-commands [(overview text/T)] unit/T
+  (let/* [
+    (names (array/filter-map (forms overview "  ") (lambda [row]
+      (match (text/split-once row " ")
+        ((Some [name _]) :when (! (text/= name "")) (variant _ Some name))
+        (_ (variant _ None))))))
+    (topics (array/map names (lambda [name] (command-page (text/format "topic-" name)))))
+    (lines (array/map topics (lambda [topic]
+      (let/* [
+        (all (forms topic "dx "))
+        (name (array/get (text/split (array/get all 0) " ") 0))
+        (summary (array/get (text/split topic "\n") 0))]
+        (text/format "dx " name "  " summary "\n")))))
+    (usage (array/map topics (lambda [topic]
+      (text/join (array/map (forms topic "dx ") (lambda [form]
+        (text/format "(usage " (json/quote (text/format "dx " form)) ")\n"))) ""))))]
+    (do
+      (require (text/= (text/join lines "") (page "commands")) "command summaries")
+      (require (text/starts-with (page "command-catalog") "(command ") "command catalog")
+      (require (text/= (text/join usage "") (read "command-usage")) "command usage forms")
+      (require (text/= (page "command-find") "dx test  Discover and run tests and documentation examples.\n") "command search")
+      (require (text/= (page "command-none" :error true) "No dX command matches \"--unknown-option\".\n") "no commands")
+      (array/for-each (array/literal text/T "command-empty" "command-extra") (lambda [name]
+        (require (text/= (page name :error true) "Usage: dx help [--sexp] --commands [TERM]\n") name))))))
+
 (fn main [] unit/T
   (let/* [
     (overview (page "overview"))
@@ -269,6 +295,7 @@
       (match (cli/args)
         ((:array "modules" :rest extra)
           (do
+            (check-commands overview)
             (modules)
             (catalog)
             (file-pages)
@@ -397,7 +424,7 @@
         "bad-search" "bad-module")
         (lambda [name] (require (text/= (page name :error true) "Unknown help topic. Try dx help.\n") name)))
       (require (text/= (page "bad-format" :error true)
-        "Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}\n") "bad format")
+        "Usage: dx help --sexp {--commands [TERM] | std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}\n") "bad format")
       (require (text/= (page "bad-file" :error true)
         "Usage: dx help [--sexp] --file FILE [SYMBOL | --search TERM]\n") "bad file")
       (require (text/= (page "missing-module" :error true)

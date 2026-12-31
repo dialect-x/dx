@@ -1,0 +1,46 @@
+; @module
+; Searches the launcher's commands and keeps usage forms available to other tools.
+
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/unicode)
+
+; Holds a command's overview entry and the unwrapped usage lines from its help page.
+(export/struct T [(name text/T) (group text/T) (summary text/T) (forms (array/T text/T))])
+
+(fn row [(line text/T)] (option/T T)
+  (match (text/split line "\t")
+    ((:array name group summary :rest forms)
+      (variant _ Some (new T name group summary forms)))
+    (_ (variant _ None))))
+
+; Reads the launcher's tab-separated rows in overview order.
+; Completion can omit the usage forms for unrelated commands.
+(export/fn read [(source text/T)] (array/T T)
+  (array/filter-map (text/split source "\n") row))
+
+(fn matches [(topic T) (term text/T)] bool/T
+  (or (text/contains (get topic name) term)
+    (text/contains (unicode/lowercase (get topic summary)) term)
+    (array/any (get topic forms) (lambda [form] (text/contains (unicode/lowercase form) term)))))
+
+(fn usage [(form text/T)] text/T
+  (text/format "  (usage " (json/quote form) ")"))
+
+(fn render [(topic T) (structured bool/T)] text/T
+  (if structured
+    (text/format "(command " (json/quote (get topic name))
+      "\n  (group " (json/quote (get topic group)) ")"
+      "\n  (summary " (json/quote (get topic summary)) ")\n"
+      (text/join (array/map (get topic forms) usage) "\n") ")")
+    (text/format "dx " (get topic name) "  " (get topic summary))))
+
+; Lists each matching command once and includes every usage form in structured output.
+(export/fn search [(topics (array/T T)) (query text/T) (structured bool/T)] (array/T text/T)
+  (let term (unicode/lowercase query)
+    (array/filter-map topics (lambda [topic]
+      (if (or (text/= term "") (matches topic term))
+        (variant _ Some (render topic structured))
+        (variant _ None))))))

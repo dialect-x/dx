@@ -355,7 +355,7 @@ dx_review_directory=
 if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
   case ${1-} in
-    std|std/*|--file|--library|--search|--sexp)
+    std|std/*|--file|--library|--commands|--search|--sexp)
       if stream_arguments "$@"; then
         source "$repo/tools/command-help.sh" module "$@"
       fi

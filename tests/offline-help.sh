@@ -354,6 +354,12 @@ if [[ -f $root/lib/help.wasm || -f $root/tools/offline/help.wasm ]]; then
   (
     capture index help std
     capture serial help std/serial
+    capture commands help --commands
+    capture command-catalog help --sexp --commands
+    capture command-find help --commands --WATCH
+    capture command-none help --commands --unknown-option
+    capture command-empty help --commands ''
+    capture command-extra help --sexp --commands run test
     capture catalog help --sexp std
     capture member help --sexp std/array/maybe-get
     capture member-parts help --sexp std array maybe-get
@@ -409,6 +415,8 @@ if [[ -f $root/lib/help.wasm || -f $root/tools/offline/help.wasm ]]; then
   wait "$symbols"
   wait "$structured"
   wait "$local_pages"
+  "$root/dx" select --forms '(child (form command) (form usage))' - \
+    < "$work/pages/command-catalog.out" > "$work/pages/command-usage"
 fi
 if $package; then
   pages+=(package)
@@ -470,6 +478,8 @@ ENGINE
     ./dx help --sexp std > "$work/unseeded"
     cmp "$work/unseeded" "$work/pages/catalog.out"
     printf '%s\n' reader | cmp - "$work/bin/readers"
+    ./dx help --sexp --commands | cmp - "$work/pages/command-catalog.out"
+    printf '%s\n' reader reader | cmp - "$work/bin/readers"
     rm "$work/bin/wasmtime"
     ./dx help std array maybe-get > "$work/detail"
     ./dx help std/array/maybe-get | cmp - "$work/detail"
