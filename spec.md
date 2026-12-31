@@ -233,7 +233,7 @@ In VS Code use **dX: Select Affected Tests...** to choose cases or **dX: Run Aff
 Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
-A development build adds [typed service files](docs/guide/service.md) after v0.42.0.
+The [v0.43.0 candidate](releases/v0.43.0.md) adds [typed service files](docs/guide/service.md).
 Run `dx example catalog demo` and use `dx cli demo/greet.dx greet --name Ada` without fetching any packages.
 Plain `dx test` keeps the project's own tests separate from the locked service libraries.
 
@@ -244,7 +244,8 @@ The same query in the dX checkout with `--affected examples/catalog` includes `t
 For [a nested module](docs/guide/service.md#write-a-service), use `dx cli --workspace . src/inbox/query.dx --help` to resolve its library within that directory.
 Without a workspace or adjacent manifest a standalone service receives only its own source and the packaged protocol libraries.
 
-Next, check the [complete service workflow](docs/spec/milestones.md#v0430-release-milestone) through an upgrade from v0.42.0 and verify the candidate on three native targets.
+[dialect-X 0.3.1](plugins/vscode/README.md#explore-a-service) includes service instructions for Copilot and the `tcp/send-interim` declaration used by local WebSocket listeners.
+Next, check the [complete service workflow](docs/spec/milestones.md#v0430-release-milestone) on three native targets and compare the four downloads and their checksums with the local build.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

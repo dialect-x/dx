@@ -86,6 +86,15 @@ export async function run() {
   const cleaners = await execute<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', rootCall)
   check(cleaners.some(call => call.from.name === 'clean' && call.from.uri.toString() === label.uri.toString()),
     'Missing workspace caller of bundled declaration')
+  const reply = await vscode.workspace.openTextDocument(uri('reply.dx'))
+  const send = reply.getText().indexOf('tcp/send-interim')
+  check(send >= 0, 'Missing interim reply in the service fixture')
+  const [interim] = await execute<vscode.Location[]>('vscode.executeDefinitionProvider',
+    reply.uri, reply.positionAt(send + 'tcp/'.length))
+  check(interim?.uri.scheme === 'dx-std' && interim.uri.path.endsWith('/tcp.dx'),
+    'The service and the bundled TCP library disagree')
+  const tcp = await vscode.workspace.openTextDocument(interim.uri)
+  check(tcp.getText(interim.range) === 'send-interim', 'Wrong interim reply definition')
   const price = await vscode.workspace.openTextDocument(uri('price.dx'))
   const overlay = new vscode.WorkspaceEdit()
   overlay.replace(price.uri, price.lineAt(1).range, '(export/fn cost [] bool/T true)')
@@ -96,7 +105,7 @@ export async function run() {
   const unopened = () => vscode.languages.getDiagnostics(order).filter(d => d.source === 'dX')
   const scan = () => execute<{checked: number, errors: number, skipped: number}>('dx.checkWorkspace')
   const broken = await scan()
-  const fileCount = 14
+  const fileCount = 15
   check(broken?.checked === fileCount && broken.errors === 2 && broken.skipped === 0,
     'Incorrect check summary ' + JSON.stringify(broken))
   await until(() => unopened().some(d => d.message.includes('bool/T')), 'Missing unopened caller diagnostic')

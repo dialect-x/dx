@@ -77,6 +77,17 @@ Each file read from disk is limited to 2 MiB.
 The server reuses checked references and call sites across edits to unrelated files.
 Changing an import, adding a missing manifest or closing an unsaved dependency refreshes the affected callers.
 
+## Explore a service
+
+Use [dX v0.43.0 or later](https://github.com/dialect-x/dx/blob/main/docs/guide/installation.md) to create a project with `dx example catalog demo`.
+Open the `demo` folder in a trusted workspace.
+Open `greet.dx` and press **F12** on `catalog/create` to see how the bundled service library checks the method list.
+Run **dX: Select Affected Tests...** from the declaration to find the greeting test through the dependency.
+In a terminal in `demo`, run `dx cli greet.dx greet --name Ada` to call the method.
+
+Version 0.3.1 includes the [service commands](https://github.com/dialect-x/dx/blob/main/docs/guide/service.md) in the Copilot skill.
+Its bundled standard library also resolves `tcp/send-interim` in listeners that reply before the next client message arrives.
+
 ## Rename an exported function
 
 Use [extension 0.2.0 or later](#install) for project renames.

@@ -9,7 +9,7 @@ You can use the same code from a shell, a JSON-RPC client, an MCP client or a lo
 
 ## Start offline
 
-Use a development build after v0.42.0.
+Use dX v0.43.0 or later.
 Copy the [greeting example](../../examples/catalog/greet.dx) into an empty directory.
 The example includes the service libraries under `.deps/vendor`, so no fetch is needed.
 Plain `dx test` runs the project's own tests.
