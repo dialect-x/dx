@@ -490,6 +490,35 @@
       (array/literal i32/T 262)
       (array/literal i32/T 276 291 316)))))
 
+(test "a named export follows its own namespace and keeps its written span in reference queries"
+  (let/* [
+    (code (text/format
+      "; 🌍\r\n(export cost)\n(fn cost [] i32/T 1)\n"
+      "(namespace inner (fn cost [] i32/T 2) (export cost))\n"
+      "(fn plus [] i32/T (+ (cost) (inner/cost)))\n(export \"cost\" cost)"))
+    (sites (array/literal i32/T 87 116 14 146 17 18 152 62 129 13))
+    (outer "sample.dx:3:5")
+    (inner "sample.dx:4:22")
+    (type "(-> i32/T)")]
+    (and
+      (compare-positions code sites true (array/literal text/T inner outer outer "" outer "" outer inner inner ""))
+      (compare-positions code sites false (array/literal text/T type type type "" type "" type type type ""))
+      (reference-groups code (array/literal _
+        (array/literal i32/T 14 24 116 152)
+        (array/literal i32/T 62 87))))))
+
+(test "a source export selects the declared name inside a generic head or mutable global"
+  (let code (text/format
+    "(export cell)\n(export unit)\n(export Pair)\n"
+    "(struct (Pair T) [(left T) (right T)])\n"
+    "(fn (unit T) [(x T)] T x)\n(global (mut cell) i32/T 2)")
+    (and
+      (at code 1 10 "sample.dx:6:14")
+      (at code 2 10 "sample.dx:5:6")
+      (at code 3 10 "sample.dx:4:10")
+      (at code 1 9 "(global (mut i32/T))" false)
+      (at code 2 9 "(-> T T)" false))))
+
 (test "start and host export targets share the private function binding and ignore string labels"
   (let/* [
     (code (text/format "(fn boot [] unit/T ())\n(start boot)\n"

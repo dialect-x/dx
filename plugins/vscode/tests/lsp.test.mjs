@@ -123,6 +123,29 @@ test('stdio references and both call directions follow the declaration through a
   assert.deepEqual(outgoing.map(call => [call.to.name, call.fromRanges.length]), [['cost', 2]])
 })
 
+test('a standalone export navigates to its declaration and keeps its own reference range', async t => {
+  const price = 'price.dx'
+  const {open, request, at, uri, change} = await server(t, {
+    [price]: '; Price in cents.\r\n(fn cost [] i32/T 1)\r\n(export cost)\r\n(export "cost" cost)',
+    'order.dx': '(import price :as p)\n(fn total [] i32/T (p/cost))'
+  })
+  await open(price)
+  const cursor = at(price, 2, 10)
+  const target = await request('textDocument/definition', cursor)
+  assert.ok(target, 'the name in (export cost) must resolve')
+  assert.equal(target.uri, uri(price))
+  assert.deepEqual(target.range, {start: {line: 1, character: 4}, end: {line: 1, character: 8}})
+  assert.match((await request('textDocument/hover', cursor)).contents.value, /Price in cents/)
+  const refs = await request('textDocument/references', {...cursor, context: {includeDeclaration: false}})
+  const spans = refs.map(({uri, range: {start, end}}) => [uri, start.line, start.character, end.character])
+  assert.deepEqual(spans.sort(), [
+    [uri(price), 2, 8, 12], [uri(price), 3, 15, 19], [uri('order.dx'), 1, 20, 26]
+  ].sort())
+  assert.equal(await request('textDocument/definition', at(price, 3, 10)), null)
+  await change(price, 2, {text: '(export cost)\n(fn cost [] i32/T 2)'})
+  assert.deepEqual((await request('textDocument/definition', at(price, 0, 9))).range.start, {line: 1, character: 4})
+})
+
 test('workspace symbols use declaration ranges and follow unsaved edits and closes', {timeout: 15000}, async t => {
   const a = 'a.dx'
   const b = 'nested/b.dx'

@@ -27,7 +27,7 @@
       (array/set copy 0 (with op {value (variant _ Symbol tag)}))
       (with form {value (variant _ Group 40 copy)}))))
 
-(fn binding [(tag text/T) (head reader/Form) (count i32/T)] (option/T text/T)
+(fn binding [(tag text/T) (head reader/Form) (count i32/T)] (option/T reader/Form)
   (match tag
     ; An anonymous active segment begins with the memory it initializes.
     ("data" :when (!= count 5) (variant _ None))
@@ -35,24 +35,25 @@
       "global" "array/type" "fn/type" "cont/type" "passive-elements" "import/fn" "import/values" "import/global"
       "import/tag" "import/memory" "import/table" "tag" "table" "memory" "passive-data" "data")
       (match (get head value)
-        ((Symbol name) (variant _ Some name))
-        ((Group 40 (:array {value (Symbol "mut")} {value (Symbol name)}))
-          :when (or (text/= tag "global") (text/= tag "import/global")) (variant _ Some name))
-        ((Group 40 (:array {value (Symbol name)} :rest)) (variant _ Some name))
+        ((Symbol _) (variant _ Some head))
+        ((Group 40 (:array {value (Symbol "mut")} (:as {value (Symbol _)} token)))
+          :when (or (text/= tag "global") (text/= tag "import/global")) (variant _ Some token))
+        ((Group 40 (:array (:as {value (Symbol _)} token) :rest)) (variant _ Some token))
         (_ (variant _ None))))
     (_ (variant _ None))))
 
-; A name-only export stores its offset until the first matching declaration claims it.
+; A name-only export keeps the token of the first matching declaration.
 ; A second match must fail even across distinct type and value namespaces.
-(struct Plan [(named (map/T text/T i32/T)) (published (set/T i32/T)) (out (vector/T reader/Form))])
+(struct Named [(mut target (option/T reader/Form))])
+(struct Plan [(named (map/T text/T Named)) (published (set/T i32/T)) (out (vector/T reader/Form))])
 
-(fn publish [(plan Plan) (at i32/T) (name text/T) (direct bool/T)] (result/T unit/T Error)
+(fn publish [(plan Plan) (at i32/T) (name text/T) (token reader/Form) (direct bool/T)] (result/T unit/T Error)
   (match (map/get (get plan named) name)
     ((Some _) :when direct (raise (new Error at (text/format "duplicate export " name))))
-    ((Some -1) (raise (new Error at (text/format "ambiguous export " name))))
-    ((Some _)
+    ((Some {target (Some _)}) (raise (new Error at (text/format "ambiguous export " name))))
+    ((Some item)
       (do
-        (map/put (get plan named) name -1)
+        (set item target (variant _ Some token))
         (set/insert (get plan published) at)
         (variant _ Ok ())))
     (_
@@ -81,19 +82,21 @@
           (inline (! (text/= tag raw)))
           (direct (or wrapped inline))]
           (match (binding tag head (array/length fields))
-            ((Some name)
+            ((Some (:as {value (Symbol name)} token))
               (do
                 (if (and inline wrapped) (return (raise (new Error at (text/format "duplicate export " name)))) ())
-                (try/result (publish plan at name direct))
+                (try/result (publish plan at name token direct))
                 (variant _ Ok (vector/push out (if inline (retag form fields tag) form)))))
             (_ (if direct (raise invalid) (variant _ Ok (vector/push out form)))))))
       (_ (if wrapped (raise invalid) (variant _ Ok (vector/push out form)))))))
 
 ; Resolves source exports in one namespace and records the offsets of public declarations.
 ; Preserves declaration order and the original token positions for diagnostics.
-(export/fn normalize [(forms (array/T reader/Form)) (published (set/T i32/T))] (result/T (array/T reader/Form) Error)
+; @param link Receives the name in each standalone export and the corresponding declaration token.
+(export/fn normalize [(forms (array/T reader/Form)) (published (set/T i32/T))
+  (link (option/T (-> reader/Form reader/Form unit/T)) :optional)] (result/T (array/T reader/Form) Error)
   (let/* [
-    (named ((map/create text/T i32/T)))
+    (named ((map/create text/T Named)))
     (plan (new Plan named published (vector/create)))]
     (do
       (try/result (array/try-for-each forms (lambda [item]
@@ -101,15 +104,17 @@
           ((Group 40 (:array {value (Symbol "export")} {value (Symbol name)}))
             (if (map/contains named name)
               (raise (new Error (get item start) (text/format "duplicate export " name)))
-              (variant _ Ok (map/put named name (get item start)))))
+              (variant _ Ok (map/put named name (new Named (variant _ None))))))
           (_ (variant _ Ok ()))))))
       (try/result (array/try-for-each forms (lambda [item] (expose plan item false))))
       (if (= (map/size named) 0) ()
         (try/result (array/try-for-each forms (lambda [item]
           (match (get item value)
-            ((Group 40 (:array {value (Symbol "export")} {value (Symbol name)}))
-              :when (>= (map/get-or named name -1) 0)
-              (raise (new Error (get item start) (text/format "unknown export " name))))
+            ((Group 40 (:array {value (Symbol "export")} (:as {value (Symbol name)} token)))
+              (match (map/get named name)
+                ((Some {target (Some target)})
+                  (variant _ Ok (match link ((Some record) (apply record token target)) (_ ()))))
+                (_ (raise (new Error (get item start) (text/format "unknown export " name))))))
             (_ (variant _ Ok ())))))))
       (variant _ Ok (array/of-vector (get plan out))))))
 

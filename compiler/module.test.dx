@@ -3,6 +3,7 @@
 (import std/array)
 (import std/option)
 (import std/result)
+(import std/text)
 
 (test "declaration selections follow replacements and keep invalid exports and trait modifiers"
   (match (reader/read "(export) (export/fn f [] unit/T :effects [] ()) (trait/bad&view) (import/values) (export/values) (export/fn g [] unit/T ())")
@@ -68,6 +69,19 @@
       (match (module/collect "app" (get doc roots))
         ((Err (Duplicate 0 "app")) true)
         (_ false)))))
+
+(test "a named source export still needs one unambiguous declaration"
+  (let bad (lambda [(code text/T) (expected text/T)]
+    (match (reader/read code)
+      ((Ok doc) (match (module/collect "entry" (get doc roots))
+        ((Err (Resolution _ why)) (text/= why expected))
+        (_ false)))
+      (_ false)))
+    (and
+      (bad "(export f)" "unknown export f")
+      (bad "(export f) (export f) (fn f)" "duplicate export f")
+      (bad "(export f) (export/fn f)" "duplicate export f")
+      (bad "(export f) (struct f []) (fn f)" "ambiguous export f"))))
 
 (test "invalid export modes identify the offending declaration"
   (let bad (lambda [(code text/T) (at i32/T)]

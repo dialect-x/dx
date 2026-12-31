@@ -19,10 +19,14 @@
 ; The eager subset covers host imports and functions with explicit effects in files without compile forms.
 ; Keeps malformed declarations for the checks that report their diagnostics.
 (export/struct Selection [(forms (array/T reader/Form)) (exports (array/T reader/Form)) (traits (array/T reader/Form)) (eager (array/T reader/Form))])
+; Links a standalone export's written name to the declaration that made it public.
+(export/struct ExportSite [(start i32/T) (end i32/T) (target i32/T)])
+
 ; Inspects a single namespace.
 ; Keeps its identity, imports and declarations together.
 (export/struct T [(owner text/T) (name (option/T text/T)) (explicit bool/T)
-  (imports (array/T Binding)) (published (set/T i32/T)) (declarations (array/T reader/Form)) (mut selected (Nullable Selection))])
+  (imports (array/T Binding)) (published (set/T i32/T)) (sites (array/T ExportSite))
+  (declarations (array/T reader/Form)) (mut selected (Nullable Selection))])
 ; Collects namespaces from a single file.
 ; Groups the entry namespace with its inline children.
 (export/struct File [(entry T) (namespaces (array/T T))])
@@ -32,7 +36,8 @@
   (InvalidModuleName i32/T) (DuplicateModuleName i32/T) (InvalidModuleExports i32/T))
 
 (struct Scope [(mut name (option/T text/T)) (mut explicit bool/T)
-  (aliases (map/T text/T text/T)) (published (set/T i32/T)) (imports (vector/T Binding)) (declarations (vector/T reader/Form))])
+  (aliases (map/T text/T text/T)) (published (set/T i32/T)) (sites (vector/T ExportSite))
+  (imports (vector/T Binding)) (declarations (vector/T reader/Form))])
 ; Resolves an import in its declaring file before checking aliases.
 ; Resolvers must preserve the suffix of a mapped identity when qualifying it.
 (export/type Resolver (-> text/T text/T bool/T (result/T text/T text/T)))
@@ -40,11 +45,12 @@
 (struct State [(owner text/T) (resolve (option/T Resolver)) (names (set/T text/T)) (namespaces (vector/T T))])
 
 (fn begin-scope [] Scope
-  (new Scope (variant _ None) false (map/create) (set/create) (vector/create) (vector/create)))
+  (new Scope (variant _ None) false (map/create) (set/create) (vector/create) (vector/create) (vector/create)))
 
 (fn finish [(owner text/T) (body Scope)] T
   (new T owner (get body name) (get body explicit)
-    (array/of-vector (get body imports)) (get body published) (array/of-vector (get body declarations)) (ref/null Selection)))
+    (array/of-vector (get body imports)) (get body published) (array/of-vector (get body sites))
+    (array/of-vector (get body declarations)) (ref/null Selection)))
 
 ; Checks source visibility within a namespace.
 ; Empty spans on synthesized helpers can alias real offsets in another file.
@@ -210,7 +216,9 @@
         (visit state scope forms (+ at 1) root)))))
 
 (fn normalize [(scope Scope) (forms (array/T reader/Form))] (result/T (array/T reader/Form) Error)
-  (variant _ Ok (try/result (declaration/normalize forms (get scope published))
+  (variant _ Ok (try/result (declaration/normalize forms (get scope published)
+    :link (lambda [token target]
+      (vector/push (get scope sites) (new ExportSite (get token start) (get token end) (get target start)))))
     :map-error (lambda [error] (variant Error Resolution (get error at) (get error why))))))
 
 ; Organizes the top-level forms of a parsed document.

@@ -12,6 +12,7 @@
 (import global :as cell)
 (import default)
 (import memory)
+(import module)
 (import program)
 (import propagation)
 (import std/reader)
@@ -956,10 +957,25 @@
         (check-bodies input targeted (get prior functions) (dependencies previous)))
       (_ (check-bodies input targeted (array/literal _) (variant _ None))))))
 
+; Named export sites follow the written order, even when the declarations appear in reverse.
+(fn export-offset [(sites (array/T module/ExportSite)) (at i32/T)] i32/T
+  (let i (- (array/upper-bound-by sites at (lambda [site] (get site start))) 1)
+    (if (and (>= i 0) (< at (get (array/get sites i) end))) (get (array/get sites i) target) at)))
+
+; The loader groups all inline namespaces with the entry before visiting imports.
+; Redirect only the query so references and edits keep their original spans.
+(fn export-offsets [(units (array/T source/Unit)) (file source/Source) (offsets (array/T i32/T)) (i i32/T)]
+  (array/T i32/T)
+  (if (or (= i (array/length units)) (! (ref/same file (get (array/get units i) source)))) offsets
+    (let/* [
+      (sites (get (get (array/get units i) body) sites))
+      (next (if (= (array/length sites) 0) offsets (array/map offsets (lambda [at] (export-offset sites at)))))]
+      (export-offsets units file next (+ i 1)))))
+
 (fn lookup [(input source/Program) (index symbol/T) (file source/Source)
   (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
   (let/* [
-    (requests (cursors file offsets definition))
+    (requests (cursors file (export-offsets (get input units) file offsets 0) definition))
     (selected (option/and-then cache (lambda [state] (inspection input index state requests))))
     (active (match selected ((Some _) selected) (_ cache)))
     (graph (match selected ((Some state) (get state input)) (_ input)))

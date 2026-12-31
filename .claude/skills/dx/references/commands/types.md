@@ -31,6 +31,8 @@ The position must fall on a resolved symbol and a selector must match exactly on
 The result lists `start`, `end` and `definition` for each same-spelling symbol in the entry file that resolves to the same declaration.
 It includes the declaration when written there and excludes shadowed bindings.
 It does not follow alternate spellings or search other files.
+In `(export cost)`, the name refers to the declaration of `cost` in the same namespace.
+In `(export "cost" cost)`, only the final name refers to the declaration.
 
 For a [generic method](../../../../../docs/guide/method-effects.md#inspect-a-call-and-its-permissions), start on the name in the trait to find its implementations, effect grants and calls in that file.
 An inherited use refers to the method on its declaring trait.

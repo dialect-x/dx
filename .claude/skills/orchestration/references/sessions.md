@@ -39,6 +39,10 @@ Compare a whole checkout with its source subtree under the same grant.
 Include a manifest without consumers and a nested loose module whose import resolves to different files from two roots.
 Change only the second file and require a type error at the original use.
 
+For a rename across files, make the second module export both the original and proposed names with the same type and different results.
+Check which declaration the shared call reaches from each root before and after the proposed edits.
+Both programs can still type-check after a shared call silently switches to a different function.
+
 ## Unsaved tests and checked writes
 
 When testing an [unsaved dependency](../../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.
