@@ -1,6 +1,6 @@
 # dX
 
-[Documentation](docs/index.md) · [Glossary](docs/glossary.md) · [Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases) · [Roadmap](docs/spec/milestones.md#release-roadmap)
+[Try dX in your browser](https://dialect-x.com/) · [Documentation](docs/index.md) · [Glossary](docs/glossary.md) · [Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases) · [Roadmap](docs/spec/milestones.md#release-roadmap)
 
 dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
 We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
@@ -87,7 +87,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
   The [replay example](https://github.com/dialect-x/app/blob/main/app/README.md#replay) advances four points at once and prints a state checksum.
 - **[Scripting](docs/guide/scripts.md)** with `#!/usr/bin/env dx`, argument parsing, generated help and explicit grants for host access.
 - **[Standard library](std)** with over 100 modules covering collections, parsing, compression, time zones and network protocols.
-  Run `dx help std` to browse offline or `dx help std/array/map` to inspect a function.
+  [Search the library](https://dialect-x.com/library/), run `dx help std` to browse offline or use `dx help std/array/map` to inspect a function.
 - **[Structural tools](docs/guide/inspection.md#finding-and-editing-code)** for tracing references, looking up types and definitions, renaming symbols and repairing missing delimiters.
   Preview a patch and type-check it before writing.
 - **Editor support** with [VS Code and LSP](plugins/vscode/README.md), a [Tree-sitter grammar and highlighting queries](tree-sitter-dx) and a [resident checker](docs/guide/scripts.md#keep-a-checker-running).
