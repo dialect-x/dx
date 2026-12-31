@@ -17,32 +17,54 @@
 (import std/text)
 (import std/utf8)
 
-; Maps the resolver's content-addressed files to one readable directory per library.
-; Rejects ambiguous or unsafe names before inspecting or creating any copies.
-(export/fn paths [(entries (map/T text/T lock/Entry))] (result/T (map/T text/T text/T) text/T)
+; Only a single repository revision can describe overlapping copies of the same Git file.
+(fn claim [(owners (map/T text/T lock/Entry)) (dest text/T) (entry lock/Entry)] (result/T unit/T text/T)
+  (match (map/get owners dest)
+    ((None) (variant _ Ok (map/put owners dest entry)))
+    ((Some prior) :when (and (text/= (get prior repository) (get entry repository))
+      (text/= (get prior commit) (get entry commit))) (variant _ Ok ()))
+    (_ (raise (text/format "ambiguous vendor destination: " dest)))))
+
+; Inspect parents after collecting every file so either encounter order detects a file in a directory slot.
+(fn check-parent [(owners (map/T text/T lock/Entry)) (dir text/T)] (result/T unit/T text/T)
+  (if (text/= dir "vendor") (variant _ Ok ())
+    (if (map/contains owners dir) (raise (text/format "ambiguous vendor destination: " dir))
+      (check-parent owners (path/parent dir)))))
+
+; Maps the resolver's content-addressed files to library names or locked repository paths.
+; Rejects ambiguous destinations before inspecting or creating any copies.
+(export/fn paths [(entries (map/T text/T lock/Entry)) (repository-paths bool/T :default false)]
+  (result/T (map/T text/T text/T) text/T)
   (let/* [
     (files ((map/create text/T text/T)))
+    (owners ((map/create text/T lock/Entry)))
     (_ (try/result (array/try-for-each (map/entries entries) (lambda [[name entry]] (result/T unit/T text/T)
       (let/* [
         (_ (if (and (module/valid-path name) (! (text/contains name "/"))) ()
           (raise (text/format "invalid vendor directory: " name))))
+        (directory (if repository-paths (lock/package-directory entry) name))
+        (_ (if (manifest/git-directory directory) ()
+          (raise (text/format "invalid vendor directory: " directory))))
         (cache (path/join "pins/_build/dx-deps" (get entry digest)))
-        (dest (path/join "vendor" name))]
+        (dest (path/resolve "vendor" directory))]
         (array/try-for-each (get entry files) (lambda [(file text/T)] (result/T unit/T text/T)
-          (let source (path/join cache file)
-            (if (or (! (module/valid-path file)) (map/contains files source))
-              (raise (text/format "invalid or duplicate vendor file: " source))
-              (variant _ Ok (map/put files source (path/join dest file))))))))))))]
+          (let/* [
+            (source (path/join cache file))
+            (_ (if (or (! (module/valid-path file)) (map/contains files source))
+              (raise (text/format "invalid or duplicate vendor file: " source)) ()))
+            (target (path/join dest file))
+            (_ (try/result (claim owners target entry)))]
+            (variant _ Ok (map/put files source target))))))))))
+    (_ (try/result (array/try-for-each (map/keys owners) (lambda [file]
+      (check-parent owners (path/parent file))))))]
     (variant _ Ok files)))
 
 (fn read [(file text/T)] (result/T text/T text/T)
   (result/map-error (cli/read-file-text file :follow false)
     (lambda [error] (text/format file ": " (library-input/read-error error)))))
 
-(fn inventory [(files (map/T text/T text/T))] (result/T unit/T text/T)
+(fn inventory [(expected (set/T text/T))] (result/T unit/T text/T)
   (let/* [
-    (expected ((set/create text/T)))
-    (_ (array/for-each (map/entries-unsorted files) (lambda [[_ dest]] (do (set/insert expected dest) ()))))
     (_ (match (cli/inspect "vendor")
       ((Ok {kind (Directory)}) ())
       (_ (raise "expected a vendor directory"))))
@@ -63,13 +85,15 @@
       (lambda [_] (text/format file ": cannot create file")))))
 
 (fn write-vendor [(snapshots (map/T text/T lock/Snapshot)) (files (map/T text/T text/T))] (result/T unit/T text/T)
-  (do
-    (try/result (cli/create-directory "vendor") :map-error (lambda [_] "cannot create a new vendor directory"))
-    (array/try-for-each (map/entries snapshots) (lambda [[_ snapshot]] (result/T unit/T text/T)
-      (array/try-for-each (map/entries (get snapshot sources)) (lambda [[key source]] (result/T unit/T text/T)
+  (let/* [
+    (copies ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each (map/values-unsorted snapshots) (lambda [snapshot]
+      (array/try-for-each (map/entries-unsorted (get snapshot sources)) (lambda [[key source]] (result/T unit/T text/T)
         (match (map/get files key)
-          ((Some dest) (save dest source))
+          ((Some dest) (do (try/result (restore/keep-file copies dest source)) (variant _ Ok ())))
           (_ (raise (text/format key ": missing vendor destination"))))))))))
+    (_ (try/result (cli/create-directory "vendor") :map-error (lambda [_] "cannot create a new vendor directory")))]
+    (array/try-for-each (map/entries copies) (lambda [[dest source]] (save dest source)))))
 
 (fn write-export [(snapshots (map/T text/T lock/Snapshot))] (result/T unit/T text/T)
   (do
@@ -83,7 +107,7 @@
 
 (enum Mode (Check) (Stage) (Export))
 
-(fn run [(mode Mode)] (result/T text/T text/T)
+(fn run [(mode Mode) (repository-paths bool/T)] (result/T text/T text/T)
   (let/* [
     (stage (match mode ((Stage) true) (_ false)))
     (raw (try/result (read "pins/dx.lock")))
@@ -91,8 +115,10 @@
     (root (try/result (manifest/read (try/result (read "pins/lib.dx")) :directory "pins")
       :map-error (lambda [why] (manifest/diagnostic "pins/lib.dx" why))))
     (_ (if (= (array/length (get root dependencies)) 0) () (raise "pins/lib.dx: expected Git dependencies only")))
-    (files (try/result (paths (get doc libraries))))
-    (_ (if stage () (try/result (inventory files))))
+    (files (try/result (paths (get doc libraries) :repository-paths repository-paths)))
+    (expected (set/of-iter (iter/of-array (map/values-unsorted files))))
+    (_ (if stage () (try/result (inventory expected))))
+    (count (match mode ((Export) (map/size files)) (_ (set/size expected))))
     (load (lambda [(source text/T)] (result/T text/T text/T)
       (match (map/get files source)
         ((Some file) (read (if stage source file)))
@@ -106,15 +132,24 @@
       ((Export) (do (try/result (write-export snapshots)) "Exported "))))]
     (variant _ Ok (text/format action (map/size snapshots)
       (if (= (map/size snapshots) 1) " library and " " libraries and ")
-      (map/size files) (if (= (map/size files) 1) " file" " files")))))
+      count (if (= count 1) " file" " files")))))
+
+(fn usage [] unit/T
+  (do (cli/eprintln "expected check, stage or export followed by optional --repository-paths") (cli/exit 2)))
 
 ; Checks or exports vendored packages or stages a vendor tree from installed snapshots.
 (fn main [] unit/T
-  (let mode (match (cli/args)
-    ((:array "check") (variant Mode Check))
-    ((:array "stage") (variant _ Stage))
-    ((:array "export") (variant _ Export))
-    (_ (do (cli/eprintln "expected check, stage or export") (return (cli/exit 2)))))
-    (match (run mode)
+  (let/* [
+    (args (cli/args))
+    (preserve (match args
+      ((:array _) false)
+      ((:array _ "--repository-paths") true)
+      (_ (return (usage)))))
+    (mode (match (array/get args 0)
+      ("check" (variant Mode Check))
+      ("stage" (variant _ Stage))
+      ("export" (variant _ Export))
+      (_ (return (usage)))))]
+    (match (run mode preserve)
       ((Ok message) (cli/println message))
       ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

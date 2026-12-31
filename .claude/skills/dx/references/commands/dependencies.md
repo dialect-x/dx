@@ -293,6 +293,7 @@ Use `./dx fetch --compiler dx.wasm [--workspace DIR]` before the remaining optio
 With dX v0.31.0 or later, [unpack one pin](../../../../../docs/spec/dependencies.md#unpacking-one-dependency) with `./dx fetch --locked --unpack NICKNAME DEST [DIR]`.
 Select its direct Git nickname to copy all its locked files, including `share/`, without its dependencies or a digest directory.
 Use [`--locked --unpack-tree NICKNAME DEST`](../../../../../docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) to keep the original repository paths and include reachable siblings at the selected revision.
+For all pinned packages in a checkout, use [`--repository-paths`](../../../../../support/README.md#keeping-relative-imports-in-a-vendor-tree) consistently when staging, checking and exporting the vendor tree.
 Add [`--candidate FILE`](../../../../../docs/spec/dependencies.md#unpacking-a-proposed-lock) after either destination to check the proposed sources without replacing `dx.lock`.
 [Preview](../../../../../docs/spec/dependencies.md#planning-a-snapshot-transfer) with `./dx fetch --locked --plan [DIR ...]` and [export](../../../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) with `./dx fetch --locked --export SNAPSHOTS [DIR ...]`.
 A current checkout verifies every selected project separately and copies shared snapshots once.

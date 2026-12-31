@@ -52,6 +52,40 @@ It refuses to reuse an existing directory.
 A failed write can leave a partial directory, so share the export only after the command succeeds.
 Each recipient verifies the files against their own manifest and lock.
 
+## Keeping relative imports in a vendor tree
+
+By default the helper writes one directory per library name, as in this checkout.
+Use `--repository-paths` on all three operations when a manifest reaches another package through a relative path.
+This preserves each package's directory below `vendor/` and puts a repository root package directly in `vendor/`.
+The same rules apply to any registry layout.
+
+For example, the terminal library uses `../../../stable/ui/components` from `incubator/ui/tui`.
+Run this example from a dX checkout.
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/pins"
+cat > "$work/pins/lib.dx" <<'DX'
+(library "inspection"
+  (depend tui (git "https://github.com/dialect-x/pkg.git" "749e1480607cfd87a5f8969e40e8046583891e1199325a346902ea91cfc5700b" "incubator/ui/tui")))
+DX
+./dx fetch "$work/pins"
+./dx run --write-dir "$work" compiler/vendor.dx stage --repository-paths
+./dx run --read-dir "$work" compiler/vendor.dx check --repository-paths
+./dx test --workspace "$work" "$work/vendor/incubator/ui/tui"
+./dx run --write-dir "$work" compiler/vendor.dx export --repository-paths
+```
+
+Only the fetch needs Git.
+After staging, the checks and export use the two files under `pins/` and the vendor tree.
+The helper leaves the manifests and lock unchanged.
+`stage` and `check` count each destination once.
+`export` reconstructs every locked snapshot, including any files shared between packages.
+
+A root and nested package can share a file at the same repository revision if the contents match.
+The helper rejects competing revisions, different repositories at the same file or a file used as a parent directory before creating output.
+For a single pin and its reachable siblings, the installed CLI can [unpack a tree](../docs/spec/dependencies.md#unpacking-a-package-with-its-siblings) directly.
+
 ## Updating offline packages
 
 Make and test the library change in its own repository first.

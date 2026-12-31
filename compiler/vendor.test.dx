@@ -1,4 +1,5 @@
 (import lock)
+(import restore)
 (import std/array)
 (import std/map)
 (import std/result)
@@ -23,3 +24,42 @@
     (result/is-err (vendor/paths (inputs ".." "body.dx")))
     (result/is-err (vendor/paths (inputs "one" "lib.dx")))
     (result/is-err (vendor/paths (inputs "one" "../body.dx")))))
+
+(fn overlapping [(directory text/T) (repo text/T) (commit text/T)] (map/T text/T lock/Entry)
+  (let/* [
+    (entries (inputs "collection" "src/nested/lib.dx"))
+    (nested (new lock/Entry repo commit "def" (array/literal _ "lib.dx" "palette.dx")
+      (map/create) (variant _ Some directory)))]
+    (do (map/put entries "colors" nested) entries)))
+
+(test "repository paths preserve the root and both views of a nested manifest"
+  (match (vendor/paths (overlapping "src/nested" "repo" "commit") :repository-paths true)
+    ((Ok paths)
+      (and (= (map/size paths) 4)
+        (map/contains-entry paths "pins/_build/dx-deps/abc/lib.dx" "vendor/lib.dx")
+        (map/contains-entry paths "pins/_build/dx-deps/abc/src/nested/lib.dx" "vendor/src/nested/lib.dx")
+        (map/contains-entry paths "pins/_build/dx-deps/def/lib.dx" "vendor/src/nested/lib.dx")
+        (map/contains-entry paths "pins/_build/dx-deps/def/palette.dx" "vendor/src/nested/palette.dx")))
+    (_ false)))
+
+(test "shared vendor paths require the same repository and revision"
+  (let paths (lambda [(repo text/T) (commit text/T)]
+    (vendor/paths (overlapping "src/nested" repo commit) :repository-paths true))
+    (and (result/is-err (paths "other" "commit"))
+      (result/is-err (paths "repo" "other"))
+      (result/is-ok (vendor/paths (overlapping "src/nested" "other" "commit"))))))
+
+(test "a vendor file cannot also be a directory even when its descendants were seen first"
+  (and
+    (result/is-err (vendor/paths (inputs "art" "lib.dx/nested.dx")))
+    (result/is-err (vendor/paths (overlapping "lib.dx/extra" "elsewhere" "other") :repository-paths true))
+    (result/is-err (vendor/paths (overlapping "../escape" "repo" "commit") :repository-paths true))
+    (result/is-err (vendor/paths (overlapping "src/.GiT" "repo" "commit") :repository-paths true))))
+
+(test "shared output keeps identical bytes once and rejects a different second copy"
+  (let copies ((map/create text/T text/T))
+    (and
+      (match (restore/keep-file copies "same.dx" "one") ((Ok true) true) (_ false))
+      (match (restore/keep-file copies "same.dx" "one") ((Ok false) true) (_ false))
+      (result/is-err (restore/keep-file copies "same.dx" "two"))
+      (map/contains-entry copies "same.dx" "one"))))

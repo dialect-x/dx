@@ -162,6 +162,11 @@ Compare the full pin report, the one exported digest and the receiver's build ag
 Remove a reused snapshot on the receiving side and corrupt it separately on the sending side.
 Both [checks](../../../../tests/commands/git-graph.sh) must stop before copying new packages.
 
+After changing the [vendor layout](../../../../support/README.md#keeping-relative-imports-in-a-vendor-tree), compare a tree with relative imports against `fetch --locked --unpack-tree`.
+Remove the cache and the origin, run a consumer in the staged tree and compare its export with `fetch --locked --export`.
+Include a root and nested package with an overlapping file and a second repository claiming the same destination.
+Check that a rejected collision leaves both output directories absent.
+
 ## Reviewing provider transfers
 
 For [build selection](../../../../docs/spec/providers.md#choosing-a-provider-build), reverse the order of the offers and request several builds.

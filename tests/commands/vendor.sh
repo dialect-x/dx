@@ -7,7 +7,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx vendor XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 "$repo/dx" build ${compiler[@]+"${compiler[@]}"} "$repo/compiler/vendor.dx" -o "$work/vendor.wasm"
 verify() {
-  wasmtime run -W gc=y,function-references=y,tail-call=y --dir "$1::." "$work/vendor.wasm" "$2"
+  local root=$1
+  shift
+  wasmtime run -W gc=y,function-references=y,tail-call=y --dir "$root::." "$work/vendor.wasm" "$@"
 }
 verify "$repo/support" check
 
@@ -61,8 +63,10 @@ mv pins/_build ../cache
 verify . check
 
 reject_vendor() {
-  if verify . "$1" >../out 2>../err || [[ -s ../out ]]; then exit 1; fi
-  grep -Fq "$2" ../err || { cat ../err >&2; exit 1; }
+  local mode=$1 error=$2
+  shift 2
+  if verify . "$mode" "$@" >../out 2>../err || [[ -s ../out ]]; then exit 1; fi
+  grep -Fq "$error" ../err || { cat ../err >&2; exit 1; }
 }
 printf '; extra\n' >vendor/drawing/extra.dx
 reject_vendor check 'vendor/drawing/extra.dx: unexpected vendor entry'
@@ -91,3 +95,75 @@ mv pins/_build ../restored
 mv ../cache pins/_build
 reject_vendor stage 'cannot create a new vendor directory'
 verify . check
+
+# Preserve a relative edge between siblings and share files covered by the root package.
+mkdir -p "$work/tree/pins" "$work/registry/apps/demo" "$work/registry/ui/paint"
+(
+  cd "$work/registry"
+  fixture_git init -q
+  printf '%s\n' '(library "collection" (depend ui (path "apps/demo")))' >lib.dx
+  printf '%s\n' '(library "screen" (depend ink (path "../../ui/paint")) (expose view))' >apps/demo/lib.dx
+  printf '%s\n' '(import ink/color)' '; Returns the selected color.' \
+    '(export/fn read [] i32/T (color/value))' >apps/demo/view.dx
+  printf '%s\n' '(import view)' '(test "relative paint" (= (view/read) 42))' >apps/demo/view.test.dx
+  printf '%s\n' '(library "paint" (expose color))' >ui/paint/lib.dx
+  printf '%s\n' '; Returns the paint color.' '(export/fn value [] i32/T 42)' >ui/paint/color.dx
+  fixture_git add .
+  fixture_git commit -qm Collection
+)
+cd "$work/tree"
+revision=$(git -C ../registry rev-parse HEAD)
+printf '(library "root" (depend kit (git "../../registry" "%s")))\n' "$revision" >pins/lib.dx
+check 0 fetch pins
+check 0 fetch --locked --unpack-tree kit ../unpacked pins
+check 0 fetch --locked --export ../full pins
+cp pins/dx.lock ../tree.lock
+reject_vendor stage 'expected check, stage or export' --repository-paths --repository-paths
+[[ ! -e vendor ]]
+verify . stage --repository-paths | cmp - <(printf 'Staged 3 libraries and 6 files\n')
+diff -r ../unpacked vendor
+mv ../registry ../offline
+mv pins/_build ../installed
+verify . check --repository-paths | cmp - <(printf 'Verified 3 libraries and 6 files\n')
+reject_vendor check 'unexpected vendor entry'
+check 0 check --workspace . --as-module vendor/apps/demo/view.dx
+check 0 test --workspace . vendor/apps/demo/view.test.dx
+grep -Fq '1 passed, 0 failed, 0 file errors' ../out
+cp vendor/ui/paint/color.dx ../original-color
+printf '; changed\n' >>vendor/ui/paint/color.dx
+reject_vendor check 'Git dependency content differs from dx.lock' --repository-paths
+reject_vendor export 'Git dependency content differs from dx.lock' --repository-paths
+[[ ! -e export ]]
+mv ../original-color vendor/ui/paint/color.dx
+verify . export --repository-paths | cmp - <(printf 'Exported 3 libraries and 11 files\n')
+diff -r ../full export
+check 0 fetch --locked --from export pins
+diff -r ../full pins/_build/dx-deps
+cmp pins/dx.lock ../tree.lock
+
+# A second repository with the same output paths must fail before any files appear.
+mkdir -p ../other/ui/paint ../conflict/pins
+(
+  cd ../other
+  fixture_git init -q
+  printf '%s\n' '(library "alternate" (expose color))' >ui/paint/lib.dx
+  cp ../offline/ui/paint/color.dx ui/paint/
+  fixture_git add .
+  fixture_git commit -qm Alternate
+)
+cd ../conflict
+other=$(git -C ../other rev-parse HEAD)
+cat >pins/lib.dx <<DX
+(library "clash"
+  (depend a (git "../../offline" "$revision" "ui/paint"))
+  (depend b (git "../../other" "$other" "ui/paint")))
+DX
+check 0 fetch pins
+for action in stage check export; do
+  reject_vendor "$action" 'ambiguous vendor destination: vendor/ui/paint/' --repository-paths
+  [[ ! -e vendor && ! -e export ]]
+done
+verify . stage
+verify . check
+diff -r ../offline/ui/paint vendor/paint
+diff -r ../other/ui/paint vendor/alternate

@@ -78,6 +78,15 @@
       (option/filter (get item snapshot) (lambda [snapshot] (apply include (get (get snapshot entry) digest)))))))]
     (new Plan copies report)))
 
+; Keeps the first copy of a shared file and rejects any disagreement about its contents.
+; Returns true when a new path needs to be written.
+(export/fn keep-file [(seen (map/T text/T text/T)) (target text/T) (source text/T)] (result/T bool/T text/T)
+  (match (map/get seen target)
+    ((Some earlier)
+      (if (text/= source earlier) (variant _ Ok false)
+        (raise (text/format "Conflicting package contents for " target))))
+    ((None) (do (map/put seen target source) (variant _ Ok true)))))
+
 ; Stages the UTF-8 bytes retained by lock verification without reopening any source files.
 ; A shared path table lets overlapping inventories publish the same bytes exactly once.
 (export/fn stage [(dir text/T) (cache text/T) (snapshot lock/Snapshot)
@@ -92,11 +101,7 @@
         (target (if (text/= dir ".") file (path/join dir file)))
         (_ (match paths
           ((Some seen)
-            (match (map/get seen target)
-              ((Some earlier)
-                (if (text/= source earlier) (return (variant _ Ok ()))
-                  (raise (text/format "Conflicting package contents for " target))))
-              ((None) (map/put seen target source))))
+            (if (try/result (keep-file seen target source)) () (return (variant _ Ok ()))))
           ((None) ())))
         (bytes (try/result (utf8/encode source) :map-error (lambda [_] (text/format "Invalid Unicode in " key))))]
         (git-blob/stage-file target bytes parents))))))

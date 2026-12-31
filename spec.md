@@ -234,9 +234,11 @@ The [installed walkthrough](tests/release-loop.sh) rejects a stale plan even whe
 A fresh preview preserves the save and changes only the four references in the greeting project.
 [Project searches](bench/editor.md#searches-with-one-caller) reserve the shared cache for potentially reusable imports.
 The [effect checker](docs/spec/stored.md#cursors-that-release-their-source) follows known callbacks through `iter/of-pull` while allowing a cursor to release its source on exhaustion.
+Use [`grapheme/cluster-end`](.claude/skills/dx/references/standard-library/unicode.md) for one step from a known UTF-16 boundary.
+The [vendor helper](support/README.md#keeping-relative-imports-in-a-vendor-tree) can preserve repository paths for locked packages that reach siblings by relative imports.
 
-Next, preserve [relative imports between locked packages](https://github.com/dialect-x/dx/issues/299) in an opt-in vendor layout.
-Check destination conflicts before writing and exercise the staged tree as an ordinary offline workspace.
+Next, measure reference lookup in [projects with many callers](bench/editor.md#searches-with-one-caller) when only some import graphs request positions in a shared file.
+Keep the cache bounded and compare every returned span and diagnostic with an independent check.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.
