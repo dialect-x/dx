@@ -8,6 +8,7 @@ The [installation guide](../docs/guide/installation.md#copy-an-example-to-edit) 
 | --- | --- |
 | [Hello](hello.dx) | Run `./dx run examples/hello.dx "Hello!"` from this checkout. |
 | [Greet](greet/main.dx) | [Build a first command](../docs/guide/cli.md#start-a-command-project) with typed arguments and tests. |
+| [Catalog](catalog/greet.dx) | [Reach one catalog](../docs/guide/service.md) as CLI, JSON-RPC, MCP, HTTP and WebSocket. |
 | [CSV](csv-json.dx) and [JSON](json-csv.dx) | [Convert records](../docs/guide/filters.md#convert-csv-to-json-lines) with the built-in commands. |
 | [Dusk Ferry](dusk/play.md) | [Record a voyage](#record-a-ferry-voyage) or play in a browser. |
 | [Frame](../host/README.md#offline-scene-player) | Copy the browser host with `./dx example frame player` and supply your own scene. |

@@ -227,6 +227,14 @@ tools/search.dx
 tools/select.dx
 tools/selector-cache.dx
 tools/selector-command.dx
+tools/service-run.sh
+tools/service/cli.dx
+tools/service/dx.lock
+tools/service/jsonrpc.dx
+tools/service/lib.dx
+tools/service/mcp.dx
+tools/service/rest.dx
+tools/service/sha1.dx
 tools/size.dx
 tools/skill.sh
 tools/source-batch.dx

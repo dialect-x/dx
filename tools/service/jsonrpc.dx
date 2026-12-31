@@ -1,0 +1,71 @@
+; @module
+; Serves a service catalog as JSON-RPC on standard input or loopback TCP.
+
+(import protocol/call)
+(import protocol/catalog)
+(import protocol/rpc)
+(import std/cli)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/tcp)
+(import std/text)
+(import std/utf8)
+
+(fn reply-line [(service catalog/Catalog) (handler call/Handler) (line text/T)]
+  (result/T (option/T text/T) text/T)
+  (result/map-error (rpc/handle service handler line) (lambda [_] "cannot encode reply")))
+
+(fn process-line [(service catalog/Catalog) (handler call/Handler) (_ unit/T) (line text/T)]
+  (result/T unit/T text/T)
+  (match (try/result (reply-line service handler line))
+    ((None) (variant _ Ok ()))
+    ((Some message) (variant _ Ok (cli/println message)))))
+
+(fn tcp-reply [(service catalog/Catalog) (handler call/Handler) (data byte-array/T)]
+  (result/T byte-array/T text/T)
+  (let message (try/result (utf8/decode data) :map-error (lambda [_] "invalid UTF-8 request"))
+    (match (try/result (reply-line service handler message))
+      ((None) (variant _ Ok (byte-array/repeat 0 0)))
+      ((Some wire) (result/map-error (utf8/encode wire) (lambda [_] "invalid reply text"))))))
+
+(fn parse-int [(raw text/T) (fallback i32/T)] i32/T
+  (match (text/parse-i32 raw) ((Some n) n) ((None) fallback)))
+
+; Reads `--port`, `--count` and `--timeout` or falls back to standard input.
+(export/fn launch [(service catalog/Catalog) (handler call/Handler)] unit/T
+  (match (cli/args)
+    ((:array "--port" port :rest rest)
+      (listen service handler (parse-int port 0)
+        (match rest ((:array "--count" count :rest) (parse-int count 1)) (_ 1))
+        (match rest
+          ((:array _ _ "--timeout" timeout :rest) (parse-int timeout 10000))
+          ((:array "--timeout" timeout :rest) (parse-int timeout 10000))
+          (_ 10000))))
+    (_ (stdio service handler))))
+
+; Reads one JSON-RPC document per standard-input line.
+(export/fn stdio [(service catalog/Catalog) (handler call/Handler)] unit/T
+  (match (cli/fold-stdin-lines () (lambda [acc line] (process-line service handler acc line)))
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (match error
+          ((Io _) (cli/eprintln "could not read stdin"))
+          ((InvalidUtf8 at) (cli/eprintln (text/format "invalid UTF-8 at byte " at)))
+          ((Consumer message) (cli/eprintln message)))
+        (cli/exit 1)))))
+
+; Serves one JSON-RPC document per loopback connection.
+(export/fn listen [(service catalog/Catalog) (handler call/Handler)
+  (port i32/T) (count i32/T) (timeout i32/T)] unit/T
+  (match (tcp/serve-loopback port (lambda [data] (tcp-reply service handler data)) count timeout
+    :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (cli/eprintln (match error
+          ((Handler message) message)
+          ((Transport (Denied)) (text/format "requires --allow-listen 127.0.0.1:" port))
+          ((Transport _) "JSON-RPC listener failed")))
+        (cli/exit 1)))))

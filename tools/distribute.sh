@@ -40,6 +40,11 @@ tools=(
 sources=()
 for file in "${tools[@]}"; do sources+=("$repo/tools/$file"); done
 cp -- "${sources[@]}" "$out/tools/"
+cp -- "$repo/tools/service-run.sh" "$out/tools/"
+mkdir -p "$out/tools/service"
+cp -- "$repo/tools/service/cli.dx" "$repo/tools/service/dx.lock" "$repo/tools/service/jsonrpc.dx" \
+  "$repo/tools/service/lib.dx" "$repo/tools/service/mcp.dx" "$repo/tools/service/rest.dx" \
+  "$repo/tools/service/sha1.dx" "$out/tools/service/"
 
 # Stage the same files an installed launcher can copy.
 source "$out/tools/example.sh"

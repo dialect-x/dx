@@ -272,6 +272,26 @@ if (( $# == 0 )); then
   fi
 fi
 launcher_action=$1
+# Load a conforming service file through one generated host.
+if [[ ${1-} == cli || ${1-} == jsonrpc || ${1-} == mcp || ${1-} == rest ]]; then
+  mode=$1
+  shift
+  if [[ ${1-} == -h || ${1-} == --help ]]; then
+    command_help help "$mode"
+    exit
+  fi
+  [[ $# -ge 1 ]] || { printf 'Usage: dx %s FILE.dx [ARG ...]\n' "$mode" >&2; exit 2; }
+  file=
+  args=()
+  for arg in "$@"; do
+    if [[ -z $file && $arg == *.dx ]]; then file=$arg
+    else args+=("$arg")
+    fi
+  done
+  [[ -n $file ]] || { echo "dx $mode: expected a .dx service file" >&2; exit 2; }
+  [[ -f $repo/tools/service-run.sh && ! -L $repo/tools/service-run.sh ]] || { echo 'Missing tools/service-run.sh' >&2; exit 1; }
+  exec bash "$repo/tools/service-run.sh" "$repo" "$mode" "$file" "${args[@]}"
+fi
 # Listing packaged sources needs no compiler or guest runtime.
 if [[ ${1-} == run && ${2-} == --list-examples ]]; then
   [[ $# == 2 ]] || { usage; exit 2; }
@@ -351,7 +371,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
     *) command_help help "$@"; exit ;;
   esac
 fi
-[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size || ${1-} == cli || ${1-} == jsonrpc || ${1-} == mcp || ${1-} == rest ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
   echo 'DX_CACHE_DIR must be an absolute path' >&2
   exit 2

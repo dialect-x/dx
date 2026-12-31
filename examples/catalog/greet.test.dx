@@ -1,0 +1,13 @@
+(import greet)
+(import protocol/rpc)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(test "the greeting service answers a named JSON-RPC call"
+  (match (rpc/handle (greet/catalog) greet/handle
+    "{\"jsonrpc\":\"2.0\",\"method\":\"greet\",\"params\":{\"name\":\"Ada\"},\"id\":1}")
+    ((Ok (Some reply))
+      (text/= reply "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"Hello, Ada!\"}"))
+    (_ false)))

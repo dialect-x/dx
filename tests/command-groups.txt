@@ -107,6 +107,7 @@ all manifest-review script tests/commands/manifest-review.sh --compiler
 all vendor script tests/commands/vendor.sh --compiler
 all command-runner node tests/command-runner.mjs
 all http script tests/commands/http.sh
+all service script tests/commands/service.sh
 all libraries script tests/commands/libraries.sh
 all cold-tools script tests/commands/cold-tools.sh --compiler
 all search-reuse script tests/commands/search-reuse.sh --compiler

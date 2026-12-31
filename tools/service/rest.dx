@@ -1,0 +1,164 @@
+; @module
+; Serves a service catalog over HTTP JSON and one-shot WebSocket JSON-RPC.
+
+(import protocol/call)
+(import protocol/catalog)
+(import protocol/http :as route)
+(import protocol/ws)
+(import sha1)
+(import std/array)
+(import std/ascii)
+(import std/byte-array)
+(import std/base64)
+(import std/cli)
+(import std/http)
+(import std/option)
+(import std/result)
+(import std/tcp)
+(import std/text)
+(import std/url)
+(import std/utf8)
+(import std/websocket)
+
+(fn header [(request http/Request) (name text/T)] (option/T text/T)
+  (array/maybe-get (http/header-values request name) 0))
+
+(fn wants-websocket [(request http/Request)] bool/T
+  (match (header request "Upgrade")
+    ((Some value) (text/= (ascii/lowercase value) "websocket"))
+    ((None) false)))
+
+(fn accept-key [(key text/T)] (result/T text/T text/T)
+  (let data (try/result (utf8/encode (text/format key "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+    :map-error (lambda [_] "invalid websocket key"))
+    (variant _ Ok (base64/encode (sha1/digest data)))))
+
+(fn upgrade [(request http/Request)] (result/T byte-array/T text/T)
+  (match (header request "Sec-WebSocket-Key")
+    ((None) (raise "missing Sec-WebSocket-Key"))
+    ((Some key)
+      (let accept (try/result (accept-key key))
+        (result/map-error
+          (utf8/encode (text/format
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
+            accept "\r\n\r\n"))
+          (lambda [_] "cannot encode upgrade"))))))
+
+(fn http-reply [(reply route/Reply)] (result/T byte-array/T text/T)
+  (let body (try/result (utf8/encode (get reply body)) :map-error (lambda [_] "invalid reply text"))
+    (result/map-error
+      (http/write-response "GET" (get reply status) body
+        :headers (array/literal _ (new http/Header "Content-Type" (get reply content-type))))
+      (lambda [_] "cannot encode HTTP reply"))))
+
+(fn text-frame [(body text/T)] (result/T byte-array/T text/T)
+  (let payload (try/result (utf8/encode body) :map-error (lambda [_] "invalid reply text"))
+    (let header-bytes (try/result (websocket/write-header (variant _ FromServer) true (variant _ Text)
+      (i64/from-i32 (byte-array/length payload)))
+      :map-error (lambda [_] "cannot encode websocket frame"))
+      (match (byte-array/concat (array/literal _ header-bytes payload))
+        ((Some bytes) (variant _ Ok bytes))
+        ((None) (raise "websocket reply is too large"))))))
+
+(fn concat [(left byte-array/T) (right byte-array/T)] (result/T byte-array/T text/T)
+  (match (byte-array/concat (array/literal _ left right))
+    ((Some bytes) (variant _ Ok bytes))
+    ((None) (raise "reply is too large"))))
+
+(fn handle-http [(service catalog/Catalog) (handler call/Handler) (request http/Request)]
+  (result/T byte-array/T text/T)
+  (let target (url/split-target (get request target))
+    (let body (try/result (utf8/decode (get request body)) :map-error (lambda [_] "invalid UTF-8 body"))
+      (match (route/route service handler (get request method) (get target path) (get target query) body)
+        ((Ok reply) (http-reply reply))
+        ((Err message) (http-reply (new route/Reply 400 "text/plain" message)))))))
+
+(fn unmask [(frame websocket/Header) (payload byte-array/T)] byte-array/T
+  (match (get frame mask)
+    ((None) payload)
+    ((Some key) (get (websocket/mask-chunk key 0 payload) data))))
+
+(fn ws-reply [(service catalog/Catalog) (handler call/Handler)
+  (upgrade-bytes byte-array/T) (data byte-array/T)] (result/T (option/T byte-array/T) text/T)
+  (match (websocket/read-header (variant _ Server) data (i64/from-i32 65536))
+    ((Err (Incomplete _)) (variant _ Ok (variant _ None)))
+    ((Err _) (raise "invalid websocket frame"))
+    ((Ok frame)
+      (let need (+ (get frame size) (i64/low-bits (get frame length)))
+        (if (< (byte-array/length data) need) (variant _ Ok (variant _ None))
+          (if (! (match (get frame opcode) ((Text) true) (_ false)))
+            (raise "expected a text websocket frame")
+            (let payload (unmask frame (option/value-or
+              (byte-array/slice data (get frame size) need) (byte-array/repeat 0 0)))
+              (let message (try/result (utf8/decode payload) :map-error (lambda [_] "invalid websocket text"))
+                (match (ws/handle service handler message)
+                  ((Err _) (raise "cannot encode reply"))
+                  ((Ok (None)) (variant _ Ok (variant _ Some upgrade-bytes)))
+                  ((Ok (Some reply))
+                    (variant _ Ok (variant _ Some
+                      (try/result (concat upgrade-bytes (try/result (text-frame reply))))))))))))))))
+
+(enum Phase
+  (Http)
+  (Socket byte-array/T byte-array/T))
+
+(struct State [(reader http/Reader) (mut phase Phase)])
+
+(fn reject [(status i32/T)] (result/T byte-array/T text/T)
+  (result/map-error (http/write-response "GET" status (byte-array/repeat 0 0))
+    (lambda [_] "cannot encode HTTP reply")))
+
+(fn receive [(service catalog/Catalog) (handler call/Handler) (state State) (chunk byte-array/T)]
+  (result/T (option/T byte-array/T) text/T)
+  (match (get state phase)
+    ((Socket upgrade-bytes pending)
+      (let data (try/result (concat pending chunk))
+        (do (set state phase (variant _ Socket upgrade-bytes data))
+          (ws-reply service handler upgrade-bytes data))))
+    ((Http)
+      (if (= (byte-array/length chunk) 0) (variant _ Ok (variant _ Some (try/result (reject 400))))
+        (match (http/feed (get state reader) chunk)
+          ((Ok (More)) (variant _ Ok (variant _ None)))
+          ((Ok (Complete request consumed))
+            (if (wants-websocket request)
+              (let upgrade-bytes (try/result (upgrade request))
+                (let rest (option/value-or (byte-array/slice chunk consumed (byte-array/length chunk))
+                  (byte-array/repeat 0 0))
+                  (do (set state phase (variant _ Socket upgrade-bytes rest))
+                    (ws-reply service handler upgrade-bytes rest))))
+              (variant _ Ok (variant _ Some (try/result (handle-http service handler request))))))
+          ((Err (HeaderLimit)) (variant _ Ok (variant _ Some (try/result (reject 431)))))
+          ((Err (BodyLimit)) (variant _ Ok (variant _ Some (try/result (reject 413)))))
+          ((Err _) (variant _ Ok (variant _ Some (try/result (reject 400))))))))))
+
+(fn parse-int [(raw text/T) (fallback i32/T)] i32/T
+  (match (text/parse-i32 raw) ((Some n) n) ((None) fallback)))
+
+; Reads `--port`, `--count` and `--timeout` and listens on loopback.
+(export/fn launch [(service catalog/Catalog) (handler call/Handler)] unit/T
+  (match (cli/args)
+    ((:array "--port" port :rest rest)
+      (listen service handler (parse-int port 0)
+        (match rest ((:array "--count" count :rest) (parse-int count 1)) (_ 1))
+        (match rest
+          ((:array _ _ "--timeout" timeout :rest) (parse-int timeout 10000))
+          ((:array "--timeout" timeout :rest) (parse-int timeout 10000))
+          (_ 10000))))
+    (_ (do (cli/eprintln "dx rest requires --port PORT") (cli/exit 2)))))
+
+; Serves HTTP JSON and one WebSocket JSON-RPC message per loopback connection.
+(export/fn listen [(service catalog/Catalog) (handler call/Handler)
+  (port i32/T) (count i32/T) (timeout i32/T)] unit/T
+  (match (tcp/serve-chunks-loopback port
+    (lambda [] (new State (http/reader) (variant _ Http)))
+    (lambda [state chunk] (receive service handler state chunk))
+    count timeout
+    :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (cli/eprintln (match error
+          ((Handler message) message)
+          ((Transport (Denied)) (text/format "requires --allow-listen 127.0.0.1:" port))
+          ((Transport _) "HTTP listener failed")))
+        (cli/exit 1)))))

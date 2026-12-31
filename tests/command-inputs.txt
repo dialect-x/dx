@@ -4,6 +4,7 @@ docs/guide/installation.md checkout-portable
 docs/guide/library.md component-contract
 docs/guide/method-effects.md packed-view
 docs/guide/package-updates.md checkout-portable
+docs/guide/service.md service
 docs/spec/components.md component component-choices
 examples/basket/adapter.dx component-sharing packaging
 examples/basket/incoming.dx component-sharing packaging
@@ -11,6 +12,10 @@ examples/basket/lib.dx component-sharing packaging
 examples/basket/logic.dx component-sharing packaging
 examples/basket/wit-type.dx component-sharing packaging
 examples/basket/wit/lib.wit component-sharing packaging
+examples/catalog/dx.lock service
+examples/catalog/greet.dx service
+examples/catalog/greet.test.dx service
+examples/catalog/lib.dx service
 examples/change-client.test.dx packaging
 examples/change-feed.dx packaging
 examples/change-feed.test.dx packaging
@@ -351,6 +356,15 @@ tools/provider-matrix.dx provider
 tools/release-example.dx checkout-portable component-contract lint packed-view
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
+tools/service-run.sh service
+tools/service/cli.dx service
+tools/service/dx.lock service
+tools/service/jsonrpc.dx service
+tools/service/lib.dx service
+tools/service/mcp.dx service
+tools/service/rest.dx service
+tools/service/sha1.dx service
+tools/service/sha1.test.dx service
 tools/sexp-query.dx tree-query
 tools/skill.sh offline-help
 tools/test-report.bash completion

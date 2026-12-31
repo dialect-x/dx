@@ -1,0 +1,29 @@
+; @module
+; Serves a service catalog as MCP JSON-RPC on standard input.
+
+(import protocol/call)
+(import protocol/catalog)
+(import protocol/mcp)
+(import std/cli)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn process-line [(service catalog/Catalog) (handler call/Handler) (_ unit/T) (line text/T)]
+  (result/T unit/T text/T)
+  (match (try/result (mcp/handle service handler "dx" "1" line)
+    :map-error (lambda [_] "cannot encode reply"))
+    ((None) (variant _ Ok ()))
+    ((Some message) (variant _ Ok (cli/println message)))))
+
+; Reads one MCP JSON-RPC document per standard-input line.
+(export/fn stdio [(service catalog/Catalog) (handler call/Handler)] unit/T
+  (match (cli/fold-stdin-lines () (lambda [acc line] (process-line service handler acc line)))
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (match error
+          ((Io _) (cli/eprintln "could not read stdin"))
+          ((InvalidUtf8 at) (cli/eprintln (text/format "invalid UTF-8 at byte " at)))
+          ((Consumer message) (cli/eprintln message)))
+        (cli/exit 1)))))
