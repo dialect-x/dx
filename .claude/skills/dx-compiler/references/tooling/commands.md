@@ -274,6 +274,11 @@ Use `tests/commands.sh --native test-host dx-test` after changing the [focused t
 Run both groups with the optional host built locally to check that tests of the general cache still exercise its own records.
 Use `general` or `generalArgs` in `tests/dx-test.mjs` before inspecting `dx-tests-v4` records because the native workspace runner can use `dx-resident-v1`.
 Use `tests/commands.sh test-stdin` for [anonymous stdin tests](../../../../../tests/commands/test-stdin.sh) with and without a workspace.
+Use `tests/commands.sh test-changed test-watch` for [Git selection](../../../../../tests/commands/test-changed.sh) and [repeated runs](../../../../../tests/commands/test-watch.sh).
+When validating file reuse on a Wasm host, change bytes without changing the length, restore the timestamp and require a fresh result.
+The host can report identical metadata for both versions.
+Check that rewriting the same bytes leaves the result current.
+Use `cli/file-matches-at` with a saved `cli/FileContent` for exact comparisons across requests.
 Use `tests/commands.sh test-session test-replay` for [escaped filters](../../../../../tests/commands/test-session.sh), [seed boundaries and shrinking replays](../../../../../tests/commands/test-replay.sh).
 Use `tests/commands.sh test-filter` for [host import filtering](../../../../../tests/commands/test-filter.sh), including start functions, vector results and parallel batches.
 The general runner’s separate broad and selected Wasm artifacts remain covered by `dx-test`.

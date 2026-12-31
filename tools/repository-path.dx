@@ -30,10 +30,13 @@
 ; Shares file selection across repository tools.
 ; Streams visible files matching the optional suffixes and retains traversal errors.
 ; @param checkout Includes hidden files and descends into .claude for repository formatting.
+; @param dependencies Descends into .deps to observe changes to vendored modules.
 (export/fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
-  (checkout bool/T :default false)] (iter/T directory/Step)
+  (checkout bool/T :default false) (dependencies bool/T :default false)] (iter/T directory/Step)
   (let steps (directory/walk root read :descend (lambda [item]
-    (or (visible item) (and checkout (text/= (get item name) ".claude")))))
+    (or (visible item)
+      (and checkout (text/= (get item name) ".claude"))
+      (and dependencies (text/= (get item name) ".deps")))))
     (iter/filter steps (lambda [step]
       (match step
         ((Err _) true)

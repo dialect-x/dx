@@ -65,6 +65,39 @@ If Git is unavailable or a comparison fails, no tests run.
 The [command checks](../../tests/commands/test-changed.sh) cover empty selections, moves, missing imports and comparison with a parent commit.
 See the [package benchmark](../../bench/tests.md#previewing-a-git-working-tree) for a comparison with an explicit input.
 
+### Watching a project
+
+`dx test --watch` runs a saved dX test selection immediately and repeats the same command after an edit.
+Use the [walkthrough](../guide/cli.md#rerun-after-each-save) for a small example.
+Each run starts with the current files and uses the ordinary test caches.
+The watcher reports readiness on standard error after each run, including after a failed test or a compilation error.
+Press Ctrl+C to stop it.
+
+- Use `--watch --changed` to recompute the [Git selection](#testing-a-git-working-tree) after every observed change.
+  An edit followed by a revert can leave no affected suites.
+  Git metadata changes alone do not trigger a run.
+- Use `--watch --list` for a preview or `--watch --filter TEXT` to keep the same test name filter.
+  Explicit `--affected FILE` inputs and directory or file arguments also retain their meanings.
+- The watcher needs repeatable input.
+  It accepts saved dX tests and rejects stdin, path lists, Markdown, proposed dependencies and `--stdio`.
+
+With `--workspace DIR` the observer watches the workspace, so a sibling dependency can trigger a run.
+Without a workspace, it watches the supplied directories and the parent directories of named files.
+With no roots it watches the current directory.
+It follows visible `.dx` files and `dx.lock` recursively and includes vendored libraries in `.deps`.
+It skips other hidden directories, `node_modules`, `_build` and links encountered during traversal.
+The observer grants no additional access to a test.
+
+The [dX reader](../../tools/test-files.dx) compares names and bytes with its previous observation.
+It checks before the first run and immediately after each run.
+It checks again at short intervals during active editing and about every quarter second while idle.
+An edit during a run is visible to the next scan.
+Several saves between scans produce one new run for the resulting files.
+An identical rewrite produces none.
+The launcher replaces the reader when a watched directory is replaced.
+The [command checks](../../tests/commands/test-watch.sh) exercise same-length edits with restored timestamps, failures and repairs, adding and deleting suites, Git selection and shutdown.
+See the [timings](../../bench/tests.md#running-tests-while-editing) for observation and test execution costs.
+
 ### Selecting tests before saving
 
 Run `dx test --stdin-import MODULE.dx DIR < draft.dx` to discover and run the saved `*.test.dx` files under one directory that read the proposed source.

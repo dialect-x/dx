@@ -95,6 +95,24 @@ The [directory walker](../tools/test-files.dx) converts the two NUL-delimited Gi
 With 10,000 unrelated untracked files and one new test in a five-library workspace, the median preview fell from 316 ms with a shell loop to 52 ms with the dX reader.
 With just the new test it went from 35 to 39 ms.
 
+### Running tests while editing
+
+A [watched selection](../docs/spec/tests.md#watching-a-project) reads the current bytes even when the file length and modification time are unchanged.
+On Linux amd64 with the same CPU and Wasmtime version the installed observer took a median of 0.25 ms to rescan the offline catalog and 1.0 ms to rescan `compiler/` over twelve repetitions.
+These times cover the observation itself, including the request and reply.
+They exclude the wait between observations and execution of the tests.
+
+For an end-to-end measurement, use an empty directory containing `value.dx` and `value.test.dx`.
+Export `(export/fn number [] i32/T 1)` from the first file.
+Import `value` in the second and add `(test "one" (= (value/number) 1))`.
+Run `dx test --watch` with the installed Linux amd64 test host.
+As soon as the watcher reports readiness, replace the first file by atomic rename, alternating the return value between 2 and 1.
+Time each replacement through the next readiness message and check the alternating failure and success counts.
+
+Across ten replacements the median fell from 413 ms with a fixed 250 ms wait to 160 ms with an immediate scan after each run.
+The latter measures a save at the end of a run.
+A save after a long pause can wait up to another polling interval before the next scan begins.
+
 ### Portable test batches
 
 Use `./dx test tests/random.test.dx` for a small suite dominated by repeated seeds.

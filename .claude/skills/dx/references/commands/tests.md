@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]`.
+Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
 The same checkout can list suites with `./dx test --list DIR` and run loose suites with `./dx test --filter TEXT FILE.test.dx DIR`.
 Directory listings and batch runs build the walker on demand and reuse it while its inputs match.
@@ -21,6 +21,10 @@ Use `./dx test --changed --list --explain` to preview the [tests selected by Git
 Pass `--base REV` with `--changed` to compare current files against a specific commit.
 Discovery uses the supplied roots and explanations name inputs from the repository root.
 Use the [checkout selector](../../../../../docs/spec/tests.md#native-test-discovery) for compiler or test infrastructure changes.
+
+Use [`dx test --watch`](../../../../../docs/spec/tests.md#watching-a-project) to keep a selection open across saves and Ctrl+C to stop.
+Use `dx test --watch --changed` to follow working tree edits, or name a suite to repeat its tests without Git.
+Put `--workspace DIR` first when the selection uses sibling libraries.
 
 Preview tests for a saved edit with `./dx test --list --affected src/item.dx` and omit `--list` to run them.
 Repeat `--affected FILE` to match any of several inputs and add `--filter TEXT` to narrow the test names.

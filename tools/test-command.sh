@@ -89,11 +89,15 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
+  test_watch=-1
   test_roots=() test_grants=() test_selection=() test_affected=() test_explain=0 test_changed=0 test_base= input_page=0 test_inputs0= test_draft=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
       --explain) test_explain=1 ;;
+      --watch)
+        (( test_watch < 0 )) || test_usage
+        test_watch=$((${#test_args[@]}-$#)) ;;
       --changed)
         (( ! test_changed )) || test_usage
         test_changed=1 ;;
@@ -168,6 +172,13 @@ test_request() {
     [[ -z $unsaved && $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
   elif (( test_explain )); then test_usage
   fi
+  if (( test_watch >= 0 )); then
+    commands_available mkfifo stat sleep || { echo 'dx test --watch requires mkfifo, stat and sleep.' >&2; exit 1; }
+    [[ -z $unsaved && -z $test_draft && -z $test_inputs0 && -z $changes0 &&
+       $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
+    # Even a single file needs its parent grant for the observer.
+    if (( ! ${#test_affected[@]} )); then test_affected=(--watch); fi
+  fi
   if [[ -n $test_inputs0 ]]; then
     [[ -z $unsaved && $resident == 0 && ${#test_roots[@]} == 0 ]] || test_usage
   fi
@@ -239,7 +250,7 @@ test_request() {
       fi
     fi
   fi
-  if (( ! list )); then
+  if (( ! list && test_watch < 0 )); then
     local host=$repo/lib/test-host
     if (( find_library && resident )) || [[ ! -e $host ]]; then
       select_portable_tests || return 1
@@ -1869,16 +1880,14 @@ run_plan() {
   local -a report=(--batch "$first_seed" "$cases")
   report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
-# A Git path names an input for comparison only, even when its directory has been removed.
-# Run both Git queries from the same physical root and finish them before starting any suite.
-write_git_inputs() {
-  local up root commit
+# Resolve the Git working tree and comparison before starting a one-shot or repeated run.
+test_git_base() {
+  local up commit
   if ! type -P git >/dev/null; then echo 'dx test --changed requires Git.' >&2; return 1; fi
   if ! up=$(git rev-parse --show-cdup 2>/dev/null) || ! physical_directory "${up:-.}"; then
     echo 'Run dx test --changed inside a Git working tree.' >&2
     return 1
   fi
-  local -a tracked=()
   if commit=$(git -C "$root" rev-parse --verify --quiet "${test_base:-HEAD}^{commit}"); then
     tracked=(diff --no-ext-diff --no-renames --name-only -z "$commit" --)
   elif [[ -z $test_base ]] && git -C "$root" symbolic-ref -q HEAD >/dev/null; then
@@ -1888,6 +1897,13 @@ write_git_inputs() {
     printf 'Cannot resolve test base commit: %s\n' "${test_base:-HEAD}" >&2
     return 1
   fi
+}
+# A Git path names an input for comparison only, even when its directory has been removed.
+# Run both Git queries from the same physical root and finish them before starting any suite.
+write_git_inputs() {
+  local root
+  local -a tracked=()
+  test_git_base || return 1
   if ! git -C "$root" "${tracked[@]}" >"$work/git-inputs" ||
      ! git -C "$root" ls-files --others --exclude-standard -z >>"$work/git-inputs"; then
     echo 'Cannot read Git working tree changes.' >&2
@@ -1933,6 +1949,92 @@ write_test_inputs() {
     if (( test_explain )); then printf '%s\0' "$input" || return 1; fi
   done
   printf '\0'
+}
+# Each watch cycle owns the worker until its directory identities change.
+close_test_watch() {
+  if [[ -n ${watch_pid-} ]]; then
+    exec 7>&- 8<&-
+    if [[ $(jobs -p %+ 2>/dev/null) == "$watch_pid" ]]; then kill -TERM "$watch_pid" 2>/dev/null || :; fi
+    wait "$watch_pid" 2>/dev/null || :
+    watch_pid=
+  fi
+}
+# Keep the saved command's arguments and grants independent of the observation process.
+watch_tests() {
+  local work= path dir root old= current reply status index initial=1 quiet=0
+  local -a paths=() roots=() grants=() tracked=() stats=(-L -c '%d:%i' --)
+  if (( test_changed )); then test_git_base || exit 1; fi
+  if [[ $OSTYPE == darwin* ]]; then stats=(-L -f '%d:%i'); fi
+  if [[ -n $discovery_workspace ]]; then paths=("$discovery_workspace")
+  else paths=("${test_roots[@]}")
+  fi
+  for path in "${paths[@]}"; do
+    dir=$path
+    if [[ ! -d $path ]]; then
+      dir=.
+      if [[ $path == */* ]]; then dir=${path%/*}/; fi
+    fi
+    if [[ $dir != /* ]]; then dir=$PWD/$dir; fi
+    if [[ $dir == *::* || ! -d $dir ]]; then printf 'Cannot watch directory: %s\n' "$dir" >&2; exit 1; fi
+    # Keep the requested path so replacing a linked directory also replaces the reader.
+    root=${dir%/}
+    root=${root:-/}
+    for old in ${roots[@]+"${roots[@]}"}; do if [[ $old == "$root" ]]; then continue 2; fi; done
+    index=${#roots[@]}
+    roots+=("$root")
+    grants+=(--dir "$root::watch$index")
+  done
+  create_work || exit 1
+  if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 1; fi
+  ensure_test_reader || exit 1
+  mkfifo "$work/scan" "$work/reply" || exit 1
+  trap 'close_test_watch; cleanup_directories' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  trap 'exit 1' PIPE
+  unset 'test_args[test_watch]'
+  # The child selects its own installed compiler unless the caller supplied one.
+  if [[ $compiler_choice == default && ${test_args[0]-} == --compiler ]]; then
+    unset 'test_args[0]' 'test_args[1]'
+  fi
+  watch_pid= old=
+  while :; do
+    if ! current=$(stat "${stats[@]}" "${roots[@]}" 2>/dev/null); then
+      if [[ -z $old ]]; then echo 'Cannot identify the watched directories.' >&2; exit 1; fi
+      if [[ -n $watch_pid ]]; then
+        close_test_watch
+        echo 'Waiting for the watched directories to return.' >&2
+      fi
+      sleep 0.25
+      continue
+    fi
+    if [[ -z $watch_pid || $current != "$old" ]]; then
+      close_test_watch
+      "${compiler_runner[@]}" "${grants[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" \
+        --watch "${roots[@]}" <"$work/scan" >"$work/reply" &
+      watch_pid=$!
+      exec 7>"$work/scan" 8<"$work/reply"
+      old=$current initial=1
+    fi
+    if ! printf 'scan\n' >&7 || ! IFS= read -r reply <&8 || [[ $reply != same && $reply != changed ]]; then
+      echo 'Cannot read the watched test sources.' >&2
+      exit 1
+    fi
+    if [[ $initial == 1 || $reply == changed ]]; then
+      status=0
+      "$repo/dx" test ${test_args[@]+"${test_args[@]}"} </dev/null 7>&- 8<&- || status=$?
+      if (( status > 1 )); then exit "$status"; fi
+      echo 'Watching for dX changes. Press Ctrl+C to stop.' >&2
+      # Check immediately for a save that arrived while the tests were running.
+      initial=0 quiet=0
+    elif (( quiet < 4 )); then
+      quiet=$((quiet+1))
+      sleep 0.05
+    else
+      sleep 0.25
+    fi
+  done
 }
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (

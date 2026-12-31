@@ -2007,6 +2007,7 @@ if [[ $mode == test ]]; then
   if (( discover )); then
     session_image=$test_compiler
     if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
+    if (( test_watch >= 0 )); then watch_tests; fi
     if list_discovered; then exit 0
     elif [[ $? == 1 ]]; then exit 1
     fi

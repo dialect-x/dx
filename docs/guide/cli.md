@@ -86,6 +86,21 @@ Both commands leave the parser and its tests unchanged.
 Open `greeting.dx` with [dialect-X 0.3.0 or later in VS Code](../../plugins/vscode/README.md#run-affected-tests) and run **dX: Select Affected Tests...**.
 You can choose the case containing `loud` even when `greeting.test.dx` is closed.
 
+### Rerun after each save
+
+Start the watcher in `demo`.
+Change the expected greeting in `greeting.test.dx`, save it and then restore it.
+You should see a failing test followed by a passing run.
+
+```sh
+dx test --watch --filter loud
+```
+
+The [watcher](../spec/tests.md#watching-a-project) runs your selection once and repeats it when a source file or `dx.lock` changes.
+Press Ctrl+C to stop.
+In a larger Git project use `dx test --watch --changed` to limit each run to callers of current edits.
+Use `dx test --workspace . --watch --list --changed --explain app` to keep a preview open for a directory that imports sibling libraries.
+
 ### Check all callers before saving
 
 With dX v0.40.0 or later, use `dx check --all` to check every source and test in the folder.

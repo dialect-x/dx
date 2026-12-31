@@ -23,6 +23,16 @@
       (keep "page.md:2:3:4: extra field")
       (keep "No tests found"))))
 
+(test "a watched project follows source and lock changes and skips its build output"
+  (and
+    (test-files/watch-input "source.dx")
+    (test-files/watch-input "lib.dx")
+    (test-files/watch-input "dx.lock")
+    (test-files/watch-input "test with a\nline.test.dx")
+    (! (test-files/watch-input "old-dx.lock"))
+    (! (test-files/watch-input "file.dx~"))
+    (! (test-files/watch-input "binary.wasm"))))
+
 (test "Git selection keeps repository names and includes deleted parents"
   (let files "old/sub/word.dx\u0000other/\u0000line\nbreak λ.dx\u0000"
     (and

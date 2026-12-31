@@ -125,6 +125,61 @@
       (if (> (text/builder-length out) 0) (text/append out "\u0000") ())
       (variant _ Some (text/of-builder out)))))
 
+(type/alias Scan (map/T text/T (option/T cli/FileContent)))
+(struct Observation [(files Scan) (mut changed bool/T)])
+
+; Selects dX sources and the library lock while ignoring unrelated output files.
+(export/fn watch-input [(name text/T)] bool/T
+  (or (text/ends-with name ".dx") (text/= name "dx.lock")))
+
+; Compare the current bytes even if an editor restored both the length and modification time.
+; Retain unreadable entries so a failed read and its recovery each trigger a single run.
+(fn observe-file [(previous Scan) (next Observation) (fd i32/T) (root text/T) (path text/T)] unit/T
+  (let/* [
+    (key (path/join root path))
+    (old (map/get previous key))
+    (saved (match old
+      ((Some (Some snapshot)) :when (result/value-or (cli/file-matches-at fd path snapshot :follow false) false)
+        (return (map/put (get next files) key (variant _ Some snapshot))))
+      (_ (option/map (option/of-result (cli/read-file-bytes-at fd path 2147483647 :follow false)) cli/file-content))))]
+    (do
+      (map/put (get next files) key saved)
+      (match old
+        ((Some (None)) :when (option/is-none saved) ())
+        (_ (set next changed true))))))
+
+(fn observe-root [(previous Scan) (next Observation) (root text/T) (fd i32/T)] unit/T
+  (let entries (repository-path/files "." (lambda [path] (cli/read-directory-at fd path)) :dependencies true)
+    (iter/for-each entries (lambda [step]
+      (match step
+        ((Ok item)
+          (if (watch-input (get item name)) (observe-file previous next fd root (get item path)) ()))
+        ; A directory may disappear between the parent listing and the descent.
+        ((Err problem)
+          (let key (text/format (path/join root (get problem path)) "/")
+            (do
+              (if (map/contains previous key) () (set next changed true))
+              (map/put (get next files) key (variant _ None))))))))))
+
+(fn observe [(roots (array/T text/T)) (previous Scan)] Observation
+  (let next (new Observation (map/create) false)
+    (do
+      (iter/for-each (iter/range 0 (array/length roots)) (lambda [i]
+        (observe-root previous next (array/get roots i) (+ 3 i))))
+      (if (= (map/size previous) (map/size (get next files))) () (set next changed true))
+      next)))
+
+; Take the next observation only after the preceding test command has finished.
+(fn watch [(roots (array/T text/T))] unit/T
+  (let _ (iter/fold (cli/stdin-lines) ((map/create text/T (option/T cli/FileContent))) (lambda [previous line]
+    (let/* [
+      (_ (if (text/= (require line) "scan") () (cli/exit 2)))
+      (next (observe roots previous))]
+      (do
+        (cli/println (if (get next changed) "changed" "same"))
+        (get next files)))))
+    ()))
+
 ; Reports the empty selection diagnostic once, even if every directory batch was empty.
 (fn report [(filter text/T) (names (iter/T text/T))] unit/T
   (do
@@ -188,6 +243,7 @@
         (match (text/parse-i32 first)
           ((Some start) (pages names start 0))
           (_ (cli/exit 2))))
+      ((:array "--watch" :rest roots) (watch roots))
       ((:array "--git-inputs" root explain)
         (match (git-inputs root (require (cli/read-stdin-text)) (text/= explain "1"))
           ((Some inputs) (cli/print inputs))
