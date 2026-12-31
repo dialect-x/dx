@@ -93,13 +93,6 @@
           (out (new Selection forms (array/of-vector exports) (array/of-vector traits) (array/of-vector eager)))]
           (do (set body selected (ref/nullable out)) out))))))
 
-; Validates an import path.
-; Checks its spelling before resolving it against a source root.
-(export/fn valid-path [(name text/T)] bool/T
-  (and (! (text/= name "")) (! (text/contains name ":")) (! (text/contains name "\\"))
-    (! (text/contains name "\u0000"))
-    (! (array/any (text/split name "/") (lambda [part] (match part ((:or "" "." "..") true) (_ false)))))))
-
 ; Checks the suffix and line boundaries required for a supported data path.
 (export/fn data-path [(path text/T)] bool/T
   (and (or (text/ends-with path ".json") (text/ends-with path ".csv"))
@@ -127,7 +120,7 @@
   (if (mapped target) (json/quote (source-path target)) target))
 
 (fn valid [(name text/T) (inline bool/T)] bool/T
-  (and (valid-path name)
+  (and (path/is-module name)
     (! (and inline (or (text/= name "std") (text/starts-with name "std/"))))))
 
 (fn bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)

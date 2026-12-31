@@ -245,7 +245,8 @@ Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service)
 
 The [next milestone](docs/spec/milestones.md#v0450-release-milestone) brings command search, project targets and shell completion to the installed launcher.
 The checkout now finds commands by name, purpose or option and returns the same usage forms to tools.
-Next, list a project's command and component targets and offer matching names on Tab.
+The compiler now shares its [manifest reader](std/manifest.dx) with tools that inspect a project's declared targets without loading its dependencies.
+Next, list those commands and components in help and offer matching names on Tab.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

@@ -241,7 +241,7 @@ A [lint rule](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e26131
 
 ### Manifest
 
-A [manifest](../compiler/manifest.dx) is a `lib.dx` file that describes a library, its dependencies and any named targets.
+A [manifest](../std/manifest.dx) is a `lib.dx` file that describes a library, its dependencies and any named targets.
 
 ### Markdown fence
 

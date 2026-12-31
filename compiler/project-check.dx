@@ -2,7 +2,6 @@
 ; Checks the sources of one project without building commands or running tests.
 
 (import caller)
-(import module)
 (import pipeline)
 (import project)
 (import source)
@@ -72,7 +71,7 @@
 
 ; Checks whether an unsaved source belongs to the same directory tree as discovered entries.
 (export/fn source-path [(file text/T)] bool/T
-  (and (module/valid-path file) (text/ends-with file ".dx") (array/all (text/split file "/") included)))
+  (and (path/is-module file) (text/ends-with file ".dx") (array/all (text/split file "/") included)))
 
 ; Lists the sources in one project, including an optional new buffer and reporting every unreadable directory.
 (export/fn entries [(root text/T) (list directory/Reader) (edit (option/T Edit)) (failed (-> text/T unit/T))] (array/T text/T)
@@ -203,9 +202,9 @@
   (let/* [
     (root (get state root))
     (standard (get state standard))
-    (_ (if (or (text/= root ".") (module/valid-path root)) () (raise "invalid project directory")))
+    (_ (if (or (text/= root ".") (path/is-module root)) () (raise "invalid project directory")))
     (_ (match edit
-      ((Some {:file}) :when (! (and (module/valid-path file) (text/ends-with file ".dx")))
+      ((Some {:file}) :when (! (and (path/is-module file) (text/ends-with file ".dx")))
         (raise "invalid project edit"))
       (_ ())))
     (change (option/map edit (lambda [item] (with item {file (identity (get item file) standard)}))))

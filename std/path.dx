@@ -1,6 +1,14 @@
+(import std/array)
 (import std/bool)
 (import std/option)
 (import std/text)
+
+; Checks the spelling of a relative dX module path before resolution.
+; Rejects empty, current and parent components, colons, backslashes and NUL.
+(export/fn is-module [(name text/T)] bool/T
+  (and (! (text/= name "")) (! (text/contains name ":")) (! (text/contains name "\\"))
+    (! (text/contains name "\u0000"))
+    (! (array/any (text/split name "/") (lambda [part] (match part ((:or "" "." "..") true) (_ false)))))))
 
 (fn rooted [(path text/T)] bool/T
   (and (> (text/code-unit-length path) 0) (= (text/code-unit-at path 0) 47)))

@@ -1,0 +1,50 @@
+(import std/array)
+(import std/json)
+(import std/manifest)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Resolves a pinned package's path dependencies within its repository and revision.
+(export/fn pinned-dependencies [(data manifest/T) (repo text/T) (commit text/T) (directory text/T)] (result/T (array/T manifest/Pin) text/T)
+  (let local (try/result (array/try-map (get data dependencies) (lambda [edge] (result/T manifest/Pin text/T)
+    (let target (path/resolve directory (get edge directory))
+      (if (manifest/git-directory target) (variant _ Ok (new manifest/Pin (get edge nickname) repo commit target (variant _ None)))
+        (raise (text/format "Pinned path dependency '" (get edge nickname) "' leaves the Git tree")))))))
+    (result/of-option (array/concat (array/literal _ (get data git) local)) "Too many Git dependencies")))
+
+; Lists the WIT directories owned by a pinned package.
+; Rejects literal filesystem paths that leave the pinned tree and leaves named Git dependencies to the graph resolver.
+(export/fn pinned-wit-directories [(data manifest/T)] (result/T (set/T text/T) text/T)
+  (let directories ((set/create text/T))
+    (do
+      (set/insert directories "wit")
+      (try/result (array/try-for-each (get data targets) (lambda [target] (result/T unit/T text/T)
+        (match (get target world)
+          ((Some world)
+            (array/try-for-each (get world packages) (lambda [dep] (result/T unit/T text/T)
+              (match dep
+                ((Local dir)
+                  (if (or (text/= dir ".") (path/is-module dir))
+                    (do (set/insert directories dir) (variant _ Ok ()))
+                    (raise (text/format "WIT directory outside the pinned package: " dir))))
+                (_ (variant _ Ok ()))))))
+          (_ (variant _ Ok ()))))))
+      (variant _ Ok directories))))
+
+; Describes the repositories and local paths needed by the Git host adapter.
+(export/fn fetch-plan [(data manifest/T) (files (array/T text/T))] text/T
+  (let/* [
+    (git (array/map (get data git) (lambda [pin]
+      (text/format (json/quote (get pin nickname)) ":{\"repository\":" (json/quote (get pin repository))
+        ",\"commit\":" (json/quote (get pin commit))
+        (if (text/= (get pin directory) ".") "" (text/format ",\"directory\":" (json/quote (get pin directory)))) "}"))))
+    (allowed (array/map (get data allowed) json/quote))
+    (paths (array/map (get data dependencies) (lambda [edge]
+      (text/format "{\"nickname\":" (json/quote (get edge nickname))
+        ",\"directory\":" (json/quote (get edge directory)) "}"))))]
+    (text/format "{\"name\":" (json/quote (get data name)) ",\"git\":{" (text/join git ",")
+      "},\"allowed\":[" (text/join allowed ",") "],\"paths\":[" (text/join paths ",")
+      "],\"dataFiles\":[" (text/join (array/map files json/quote) ",") "]}")))

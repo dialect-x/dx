@@ -3,7 +3,6 @@
 (import library)
 (import lock)
 (import lock-change)
-(import manifest)
 (import module)
 (import registry)
 (import source)
@@ -12,6 +11,7 @@
 (import std/cli)
 (import std/iter)
 (import std/json)
+(import std/manifest)
 (import std/map)
 (import std/option)
 (import std/pair)
@@ -206,7 +206,7 @@
     (contract (try/result (contract-name data target directory)))]
     (match relative
       ("." (variant _ Ok (new AdapterLocation "" contract)))
-      (_ :when (and (module/valid-path relative) (! (text/= first "std"))
+      (_ :when (and (path/is-module relative) (! (text/= first "std"))
         (! (array/any (get data dependencies) (lambda [dep] (text/= first (get dep nickname))))))
         (variant _ Ok (new AdapterLocation (text/format relative "/") contract)))
       (_ (raise (text/format entry ": expected a local adapter directory under " (get data source)))))))

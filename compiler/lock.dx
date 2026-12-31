@@ -1,10 +1,11 @@
 (import git-tree)
-(import manifest)
+(import manifest-plan)
 (import source)
 (import std/array)
 (import std/iter)
 (import std/json)
 (import std/list)
+(import std/manifest)
 (import std/map)
 (import std/option)
 (import std/order)
@@ -189,9 +190,9 @@
     (if (> (array/length (get data allowed)) 0)
       (raise (text/format file ": pinned libraries cannot grant repository access"))
       (let/* [
-        (pins (try/result (manifest/pinned-dependencies data (get entry repository) (get entry commit) package)
+        (pins (try/result (manifest-plan/pinned-dependencies data (get entry repository) (get entry commit) package)
           :map-error (lambda [why] (manifest/diagnostic file why))))
-        (wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))]
+        (wit (try/result (manifest-plan/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))]
         (if (array/any (get entry files) (lambda [name]
           (and (text/ends-with name ".wit") (! (set/contains wit (path/parent name))))))
           (raise (text/format file ": undeclared WIT directory in Git inventory"))

@@ -1,7 +1,7 @@
 (import library)
-(import manifest)
 (import source)
 (import std/array)
+(import std/manifest)
 (import std/reader)
 (import std/result)
 (import std/text)

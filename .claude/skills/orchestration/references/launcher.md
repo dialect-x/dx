@@ -40,6 +40,10 @@ Use [count_forms](../../../../tests/wasm/recovery.sh) for repeated forms in reco
 Compare `wc` results numerically because macOS pads counts with spaces.
 Allow a missing match only at `grep` and check that a counter which prints the right count and exits with an error still fails the group.
 
+When testing shell completion on Bash 3.2, check `type complete` first because a build without Readline can lack this builtin.
+Sourcing a process substitution can succeed without registering a completion.
+Verify `complete -p` and the actual candidate words with the same setup shown to users.
+
 On Bash 3.2, deliberately change an expected value and check that the group fails because `set -e` alone can miss a false `[[ ... ]]`.
 For [generated Wasm assertions](../../../../tests/wasm/json/run.sh), use a distinct file per case and stop explicitly on a failed redirection.
 Break each case separately because Bash 3.2 can repeat a stale file after a `noclobber` error.

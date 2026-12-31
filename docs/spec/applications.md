@@ -26,7 +26,10 @@ An application should describe what it needs without naming a particular executi
 
 ## 1. Named targets and typed data
 
-Extend the existing [manifest](../../compiler/manifest.dx) and [lockfile](../../compiler/lock.dx) in small steps.
+The compiler and source tools share the pure [manifest reader](../../std/manifest.dx).
+Pass the text of `lib.dx` to `manifest/read` to inspect commands and components in declaration order without opening files or resolving dependencies.
+Use `manifest/entry-target` to select a name or the sole command with `.`.
+The compiler builds the [fetch plan](../../compiler/manifest-plan.dx) and checks the [lockfile](../../compiler/lock.dx) separately.
 Use local command and component targets in `lib.dx`.
 Keep direct file invocation for scripts.
 Develop standalone programs and their tests in [dialect-x/app](https://github.com/dialect-x/app).

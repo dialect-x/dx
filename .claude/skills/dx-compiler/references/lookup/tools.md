@@ -64,7 +64,7 @@ The default Linux amd64 launcher runs [dependency-report.dx](../../../../../comp
 Keep manifest and lockfile reads in [library-input.dx](../../../../../compiler/library-input.dx) so the command and the compiler agree on missing files and workspace boundaries.
 When invoking the full compiler, the launcher passes `-- --manifest-root DIR` after `target`, `deps` or `deps-json` to recognize duplicate WIT paths even when a relative path steps above the workspace and back into it.
 Use this root only when comparing paths and keep all loader paths relative to the preopen.
-Keep [manifest parsing](../../../../../compiler/manifest.dx) independent of file access.
+Keep [manifest parsing](../../../../../std/manifest.dx) independent of file access.
 The [library graph](../../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
 Verify both a shared dependency reached through two branches and an edge back to an active ancestor.
 

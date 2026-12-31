@@ -6,6 +6,11 @@
 (import std/text)
 (import std/u16-array :as units)
 
+(test "module paths preserve names and reject components needing resolution"
+  (and
+    (array/all (array/literal _ "a" "δ/hello world.dx" "src/data.csv" "a..b" ".hidden") path/is-module)
+    (! (array/any (array/literal _ "" "." ".." "/a" "a/" "a//b" "a/./b" "a/../b" "a:b" "a\\b" "a\u0000b") path/is-module))))
+
 (test "an extension belongs to the final component and preserves case"
   (and (text/= (option/value-or (path/extension "dir.name/data.tar.GZ///") "") "GZ")
     (text/= (option/value-or (path/extension ".config.json") "") "json")

@@ -1,0 +1,36 @@
+(import std/manifest)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+(fn project [] text/T
+  (text/format "(library \"catalog\" (source \"src\")"
+    " (target paint (component \"render.dx\") (world \"demo:canvas/paint@1.0.0\" (from canvas)))"
+    " (target demo (command \"tools/example app.dx\"))"
+    " (depend canvas (path \"../missing\")))"))
+
+(test "reading a manifest preserves target order without opening entries or WIT dependencies"
+  (match (manifest/read (project))
+    ((Ok {name "catalog" source "src" targets (:array
+      {name "paint" entry "render.dx" world (Some {id "demo:canvas/paint@1.0.0" packages (:array (Named "canvas" "wit"))})}
+      {name "demo" entry "tools/example app.dx" world (None)})}) true)
+    (_ false)))
+
+(test "a parsed manifest can resolve several names and the sole command shorthand"
+  (let input (project)
+    (match (reader/read input)
+      ((Ok tree)
+        (match (manifest/from-document input tree)
+          ((Ok data)
+            (and
+              (match (manifest/entry-target data input ".") ((Ok {name "demo"}) true) (_ false))
+              (match (manifest/select-target data input "paint") ((Ok {world (Some _)}) true) (_ false))
+              (result/is-err (manifest/select-target data input "."))))
+          (_ false)))
+      (_ false))))
+
+(test "a repeated target invalidates the entire declaration"
+  (match (manifest/read "(library \"a\" (target run (command \"a.dx\")) (target run (command \"b.dx\")))")
+    ((Err reason) (text/contains reason "duplicate target 'run'"))
+    (_ false)))

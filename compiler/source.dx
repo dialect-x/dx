@@ -1,6 +1,6 @@
 (import content)
-(import manifest)
 (import module)
+(import std/manifest)
 (import std/reader)
 (import std/array)
 (import std/bool)
@@ -354,7 +354,7 @@
       (let/* [
         (entry (get (get (get first unit) source) path))
         (target (local-path path))
-        (_ (if (and (module/valid-path path) (text/ends-with path ".dx") (! (text/= entry target))) ()
+        (_ (if (and (path/is-module path) (text/ends-with path ".dx") (! (text/= entry target))) ()
           (raise (variant Error Unavailable path "expected a relative .dx import distinct from the entry"))))
         (edit (new Replacement target text false))
         (_ (try/result (dependencies state root (with-import read edit) owner first)))]
@@ -388,7 +388,7 @@
   (entry-name text/T :default "") (import-source (option/T Source) :default (variant _ None))]
   (result/T Program Error)
   (let revision (begin-revision reuse)
-    (if (! (module/valid-path entry))
+    (if (! (path/is-module entry))
       (raise (variant Error InvalidEntry entry))
       (let/* [
         (leaf (option/value-or (path/file-name entry) ""))

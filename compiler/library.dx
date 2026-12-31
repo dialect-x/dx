@@ -1,10 +1,10 @@
 (import lock)
-(import manifest)
 (import module)
 (import source)
 (import std/array)
 (import std/json)
 (import std/list)
+(import std/manifest)
 (import std/map)
 (import std/option)
 (import std/pair)
@@ -326,7 +326,7 @@
     (name (if (text/ends-with relative ".dx")
       (text/slice-code-units relative 0 (- (text/code-unit-length relative) 3)) ""))
     (prefix (first name))]
-    (if (and (module/valid-path name) (! (text/= prefix "std"))
+    (if (and (path/is-module name) (! (text/= prefix "std"))
       (! (array/any (get data dependencies) (lambda [dep] (text/= (get dep nickname) prefix)))))
       (variant _ Ok (text/format (get data name) "/" name))
       (raise (text/format entry ": expected a local .dx module under " base)))))
@@ -350,7 +350,7 @@
 ; All imports in the selected module still use the library's source root.
 (export/fn sibling-resolver [(graph Graph) (entry text/T) (name text/T)] (result/T source/Resolver text/T)
   (let/* [
-    (_ (if (or (! (module/valid-path name)) (text/contains name "/")) (raise "expected a sibling module name") ()))
+    (_ (if (or (! (path/is-module name)) (text/contains name "/")) (raise "expected a sibling module name") ()))
     (file (path/resolve (path/parent entry) (text/format name ".dx")))
     (sibling (try/result (module-name graph file)))
     (base (resolver graph))]

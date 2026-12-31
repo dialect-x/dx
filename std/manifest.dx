@@ -1,8 +1,10 @@
-(import module)
+; @module
+; Reads dX library manifests without opening files or resolving dependencies.
+; Target entries are relative to the directory containing `lib.dx`, even with a separate source root.
+
 (import std/reader)
 (import std/array)
 (import std/ascii)
-(import std/json)
 (import std/option)
 (import std/pair)
 (import std/path)
@@ -41,7 +43,7 @@
 
 ; Checks one library name or dependency nickname.
 (export/fn valid-name [(name text/T)] bool/T
-  (and (module/valid-path name) (! (text/= name "std")) (! (text/contains name "/"))))
+  (and (path/is-module name) (! (text/= name "std")) (! (text/contains name "/"))))
 
 (fn source-end [(path text/T) (end i32/T)] i32/T
   (if (and (> end 0) (= (text/code-unit-at path (- end 1)) 47))
@@ -78,7 +80,7 @@
         (parts (try/result (https raw)))
         (path (get parts second))
         (clean (text/slice path 0 (source-end path (text/code-unit-length path))))]
-        (if (and (! query) (module/valid-path clean))
+        (if (and (! query) (path/is-module clean))
           (variant _ Ok (text/format "https://" (get parts first) "/" clean))
           (raise "invalid public HTTPS repository")))
       (if (text/contains raw ":") (raise invalid)
@@ -86,7 +88,7 @@
           (let/* [
             (parts (try/result (https origin)))
             (dir (path/resolve (get parts second) raw))]
-            (if (and (! query) (module/valid-path dir))
+            (if (and (! query) (path/is-module dir))
               (variant _ Ok (text/format "https://" (get parts first) "/" dir))
               (raise "invalid relative HTTPS repository")))
           (variant _ Ok (path/resolve origin raw)))))))
@@ -100,7 +102,7 @@
 (fn expose [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())
     (match (get (array/get items i) value)
-      ((Symbol path) :when (and (module/valid-path path) (! (text/= path "std"))
+      ((Symbol path) :when (and (path/is-module path) (! (text/= path "std"))
         (! (text/starts-with path "std/")) (set/insert (get fields exposed) path))
         (expose fields items (+ i 1)))
       (_ (raise "expected unique namespace paths in expose")))))
@@ -125,7 +127,7 @@
 (fn named-wit [(fields Fields) (seen (set/T text/T)) (name text/T) (pos i32/T)
   (raw text/T :default "wit")] (result/T WitPackage text/T)
   (let directory (path/normalize raw)
-    (if (and (relative raw) (single-line raw) (or (text/= directory ".") (module/valid-path directory)))
+    (if (and (relative raw) (single-line raw) (or (text/= directory ".") (path/is-module directory)))
       (match (vector/find (get fields dependencies) (lambda [edge] (text/= (get edge nickname) name)))
         ((Some edge)
           (do
@@ -172,7 +174,7 @@
           (_ (if (and (valid-name name) (! (text/starts-with name "-"))) () (raise (error pos "invalid target name"))))
           (_ (if (set/insert (get fields target-names) name) ()
             (raise (error pos (text/format "duplicate target '" name "'")))))
-          (_ (if (and (module/valid-path file) (text/ends-with file ".dx")
+          (_ (if (and (path/is-module file) (text/ends-with file ".dx")
             (! (text/ends-with file "/.dx")) (> (text/code-unit-length file) 3) (single-line file)) ()
             (raise (error at "expected a .dx file relative to the package"))))
           (world (match items
@@ -201,7 +203,7 @@
 ; Checks the canonical path of a package directory within its Git tree.
 (export/fn git-directory [(directory text/T)] bool/T
   (or (text/= directory ".")
-    (and (module/valid-path directory) (single-line directory)
+    (and (path/is-module directory) (single-line directory)
       (! (array/any (text/split directory "/") (lambda [part] (ascii/equal-ignore-case part ".git")))))))
 
 ; Checks the full lowercase object name for each supported Git format.
@@ -223,7 +225,7 @@
     (match (get item value)
       ((Group 40 (:array {value (Symbol "source")} {value (Text dir)})) :when (text/= (get fields source) "")
         (let clean (text/slice dir 0 (source-end dir (text/code-unit-length dir)))
-          (if (or (text/= clean ".") (module/valid-path clean))
+          (if (or (text/= clean ".") (path/is-module clean))
             (variant _ Ok (set fields source clean))
             (raise invalid))))
       ((Group 40 (:as (:array {value (Symbol "expose")} _ :rest) items))
@@ -292,33 +294,6 @@
 (export/fn has-pin [(data T) (nickname text/T)] bool/T
   (array/any (get data git) (lambda [pin] (text/= (get pin nickname) nickname))))
 
-; Resolves a pinned package's path dependencies within its repository and revision.
-(export/fn pinned-dependencies [(data T) (repo text/T) (commit text/T) (directory text/T)] (result/T (array/T Pin) text/T)
-  (let local (try/result (array/try-map (get data dependencies) (lambda [edge] (result/T Pin text/T)
-    (let target (path/resolve directory (get edge directory))
-      (if (git-directory target) (variant _ Ok (new Pin (get edge nickname) repo commit target (variant _ None)))
-        (raise (text/format "Pinned path dependency '" (get edge nickname) "' leaves the Git tree")))))))
-    (result/of-option (array/concat (array/literal _ (get data git) local)) "Too many Git dependencies")))
-
-; Lists the WIT directories owned by a pinned package.
-; Rejects literal filesystem paths that leave the pinned tree and leaves named Git dependencies to the graph resolver.
-(export/fn pinned-wit-directories [(data T)] (result/T (set/T text/T) text/T)
-  (let directories ((set/create text/T))
-    (do
-      (set/insert directories "wit")
-      (try/result (array/try-for-each (get data targets) (lambda [target] (result/T unit/T text/T)
-        (match (get target world)
-          ((Some world)
-            (array/try-for-each (get world packages) (lambda [dep] (result/T unit/T text/T)
-              (match dep
-                ((Local dir)
-                  (if (or (text/= dir ".") (module/valid-path dir))
-                    (do (set/insert directories dir) (variant _ Ok ()))
-                    (raise (text/format "WIT directory outside the pinned package: " dir))))
-                (_ (variant _ Ok ()))))))
-          (_ (variant _ Ok ()))))))
-      (variant _ Ok directories))))
-
 ; Validates a library declaration using the source reader's existing syntax tree.
 (export/fn from-document [(input text/T) (doc reader/Document) (origin text/T :default ".")
   (directory text/T :default ".")] (result/T T text/T)
@@ -359,18 +334,3 @@
   (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
     ((Some item) (variant _ Ok item))
     (_ (raise (reader/diagnostic "lib.dx" input 0 (text/format "unknown target '" name "'"))))))
-
-; Describes the repositories and local paths needed by the Git host adapter.
-(export/fn fetch-plan [(data T) (files (array/T text/T))] text/T
-  (let/* [
-    (git (array/map (get data git) (lambda [pin]
-      (text/format (json/quote (get pin nickname)) ":{\"repository\":" (json/quote (get pin repository))
-        ",\"commit\":" (json/quote (get pin commit))
-        (if (text/= (get pin directory) ".") "" (text/format ",\"directory\":" (json/quote (get pin directory)))) "}"))))
-    (allowed (array/map (get data allowed) json/quote))
-    (paths (array/map (get data dependencies) (lambda [edge]
-      (text/format "{\"nickname\":" (json/quote (get edge nickname))
-        ",\"directory\":" (json/quote (get edge directory)) "}"))))]
-    (text/format "{\"name\":" (json/quote (get data name)) ",\"git\":{" (text/join git ",")
-      "},\"allowed\":[" (text/join allowed ",") "],\"paths\":[" (text/join paths ",")
-      "],\"dataFiles\":[" (text/join (array/map files json/quote) ",") "]}")))

@@ -3,7 +3,6 @@
 
 (import cache-record)
 (import caller)
-(import manifest)
 (import module)
 (import pipeline)
 (import position)
@@ -17,6 +16,7 @@
 (import std/equal)
 (import std/iter)
 (import std/json)
+(import std/manifest)
 (import std/map)
 (import std/option)
 (import std/reader)

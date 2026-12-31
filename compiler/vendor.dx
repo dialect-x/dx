@@ -3,13 +3,12 @@
 
 (import library-input)
 (import lock)
-(import manifest)
-(import module)
 (import restore)
 (import std/array)
 (import std/cli)
 (import std/directory)
 (import std/iter)
+(import std/manifest)
 (import std/map)
 (import std/path)
 (import std/result)
@@ -40,7 +39,7 @@
     (owners ((map/create text/T lock/Entry)))
     (_ (try/result (array/try-for-each (map/entries entries) (lambda [[name entry]] (result/T unit/T text/T)
       (let/* [
-        (_ (if (and (module/valid-path name) (! (text/contains name "/"))) ()
+        (_ (if (and (path/is-module name) (! (text/contains name "/"))) ()
           (raise (text/format "invalid vendor directory: " name))))
         (directory (if repository-paths (lock/package-directory entry) name))
         (_ (if (manifest/git-directory directory) ()
@@ -50,7 +49,7 @@
         (array/try-for-each (get entry files) (lambda [(file text/T)] (result/T unit/T text/T)
           (let/* [
             (source (path/join cache file))
-            (_ (if (or (! (module/valid-path file)) (map/contains files source))
+            (_ (if (or (! (path/is-module file)) (map/contains files source))
               (raise (text/format "invalid or duplicate vendor file: " source)) ()))
             (target (path/join dest file))
             (_ (try/result (claim owners target entry)))]

@@ -1,6 +1,6 @@
 (import lock)
-(import manifest)
 (import std/array)
+(import std/manifest)
 (import std/map)
 (import std/option)
 (import std/result)
