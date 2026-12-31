@@ -2533,7 +2533,7 @@
     ((TestList) :when (match names
       ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
       ((:array (:or "--discover" "--discover-workspace" "--selected" "--inputs" "--explain-inputs") :rest) true) (_ false))
-      (match (test-input/request names)
+      (match (test-input/filter names (lambda [] (option/of-result (cli/read-stdin-text))))
         ((Some request) :when (text/= (get request records) "")
           (match (get request args)
             ((:array mode root repo compiler heap filter :rest labels) :when (and (> (array/length labels) 0)

@@ -577,6 +577,6 @@
 
 ; Rejects partial input selectors before reading a discovery request.
 (fn main [] unit/T
-  (match (test-input/request (cli/args))
+  (match (test-input/filter (cli/args) (lambda [] (option/of-result (cli/read-stdin-text))))
     ((Some inputs) (run inputs))
     (_ (cli/exit 2))))
