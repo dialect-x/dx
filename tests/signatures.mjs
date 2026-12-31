@@ -933,11 +933,12 @@ function checkCallbacks(pack, read) {
   compareEmission(`(import std/text) (export/fn f [(s text/T)] text/T
     (text/join (text/split s "/") "|"))`, cases, {...library, read, results: strings.map(s => s.replaceAll('/', '|'))})
 
-  const file = 'compiler/module.dx'
-  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'valid-path'})
+  const file = 'std/path.dx'
+  const name = 'is-module'
+  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name})
   const module = new WebAssembly.Module(bytes)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
-  const valid = new WebAssembly.Instance(module).exports['valid-path']
+  const valid = new WebAssembly.Instance(module).exports[name]
   for (const [i, [input]] of cases.entries()) {
     const result = valid(input)
     const path = strings[i]

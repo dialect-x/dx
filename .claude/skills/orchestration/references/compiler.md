@@ -4,6 +4,8 @@
 
 When assigning a new compiler entry point, include [the signature inventory](../../dx-compiler/references/migration/signatures.md) and require the `source-emission` group.
 An isolated adapter can build and pass its own tests while its private helpers are missing from the compiler coverage check.
+When moving a declaration, search the signature checks for the old file and the bare function name separately.
+Run the emission group that calls it because the source inventory alone cannot check a symbol passed as a string.
 Run `./dx check FILE.dx` directly on a new compiler module before checking its importers.
 A public name such as `start` can work as a qualified member and still be reserved when the file is the entry point.
 
