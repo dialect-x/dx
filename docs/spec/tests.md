@@ -140,6 +140,9 @@ Do not combine it with `--affected`, `--affected0-from`, `--files0-from`, Markdo
 
 [Run affected tests](../../plugins/vscode/README.md#run-affected-tests) from a trusted editor with one active dX input.
 The [editor compiler](../../compiler/editor.dx) follows the current import graph of each `*.test.dx` file in the innermost workspace folder.
+With `dx.tests.includeInline` enabled, it also looks for [inline tests](#discovering-inline-tests) in ordinary modules.
+It reads those modules to identify tests before resolving imports.
+Changing the setting clears the preview.
 It records only paths read during the final resolution pass, including absent manifests and locks.
 The editor uses open buffers over disk sources and returns expression ranges without opening closed suites.
 For test discovery and execution, the editor exposes [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples) in the entry only.
@@ -153,6 +156,7 @@ The [language server](../../plugins/vscode/src/project.ts) holds one selection p
 A new selection, a buffer change or a workspace change invalidates it.
 Before the first successful compile, the server checks the suite inventory and every saved input again.
 This includes suites that did not match because an edit can turn one into a caller before a file notification arrives.
+In inline mode the same check covers ordinary modules that had no tests at discovery time.
 Later compiles recheck the selected suite’s saved inputs.
 Each suite gets a fresh Wasm instance of the same release compiler.
 The extension verifies the names and offsets in the compiled module before running the chosen tests in a separate worker.

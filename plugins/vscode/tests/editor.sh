@@ -18,6 +18,7 @@ else
   mkdir "$job/extension"
   cp -R dist media skills syntaxes package.json snippets.json language-configuration.json "$job/extension/"
 fi
+project="$job/workspace"
 entry=tests/editor.ts
 marker='dX editor navigation, calls, completion, outline, rename, formatting and overlays passed'
 args=()
@@ -38,12 +39,16 @@ fi
 if [[ ${1-} == --testing ]]; then
   shift
   entry=tests/test-explorer.ts
+  # Keep settings outside the watched JSON inputs so the configuration event stands alone.
+  project="$job/editor.code-workspace"
+  printf '%s\n' '{"folders":[{"path":"workspace"}]}' > "$project"
   marker='dX Test Explorer reported a failure, an unsaved fix and a changed dependency'
   printf '%s\r\n' '(import price)' '(test "price" (= (price/cost) 99))' '; @example' '; ```dx' \
     '; (test "valid" [seed] (>= seed 0))' '; ```' '(fn ready [] bool/T true)' >"$job/workspace/price.test.dx"
   mkdir "$job/workspace/impact"
   printf '%s\n' '(export/fn enabled [] bool/T false)' >"$job/workspace/impact/flag.dx"
-  printf '%s\n' '(import flag)' '(export/fn checked [] bool/T (flag/enabled))' >"$job/workspace/impact/bridge.dx"
+  printf '%s\r\n' '(import flag)' '; @example' '; ```dx' '; (test "in docs" (! (checked)))' '; ```' \
+    '(export/fn checked [] bool/T (flag/enabled))' '(test "in source" (checked))' >"$job/workspace/impact/bridge.dx"
   printf '%s\n' '(import bridge)' '(test "same" (bridge/checked))' '(test "open 🐾" (bridge/checked))' >"$job/workspace/impact/a.test.dx"
   printf '%s\r\n' '; @module' '; @example' '; ```dx' '; (import flag)' \
     '; (test "same" (if (flag/enabled) false true))' '; ```' >"$job/workspace/impact/b.test.dx"
@@ -85,6 +90,11 @@ if [[ ${1-} == --testing ]]; then
     "$cli" test --list --affected impact/flag.dx impact > impact.txt
     "$cli" test --list --stdin-import impact/flag.dx impact < "$job/draft" > "$job/proposed"
     cmp impact.txt "$job/proposed"
+    # A published toolchain may predate --inline but accepts the same suites by name.
+    "$cli" test --list --affected impact/flag.dx impact impact/bridge.dx > inline.txt
+    if "$cli" test --help | grep -F -- '--inline' >/dev/null; then
+      "$cli" test --list --inline --stdin-import impact/flag.dx impact < "$job/draft" | cmp - inline.txt
+    fi
     printf '%s\n' 'impact/a.test.dx:2:14 same' 'impact/a.test.dx:3:16 open 🐾' 'impact/b.test.dx:5:16 same' | cmp - impact.txt
     check_failures() {
       local expected=$1 status=0
@@ -112,7 +122,7 @@ node_modules/.bin/esbuild "$entry" --bundle --format=cjs --platform=browser --ex
 "${CODE_BIN:-code}" --user-data-dir="$job/user" --extensions-dir="$job/extensions" \
   --extensionDevelopmentPath="$job/extension" --extensionTestsPath="$job/extension/test.js" \
   --disable-extensions --disable-workspace-trust --disable-telemetry --disable-gpu --skip-welcome --skip-release-notes \
-  ${args[@]+"${args[@]}"} "$@" "$job/workspace" 2>&1 | tee "$job/output"
+  ${args[@]+"${args[@]}"} "$@" "$project" 2>&1 | tee "$job/output"
 grep -Fq "dX editor test host $host" "$job/output"
 grep -Fq "$marker" "$job/output"
 if [[ $entry == tests/test-explorer.ts ]]; then

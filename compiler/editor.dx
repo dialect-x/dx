@@ -117,6 +117,11 @@
     (option/value-or (comment/maybe-example-source content :preserve-endings true) content)
     content))
 
+; Detects a test head after test-source exposes any marked examples.
+; Skips ordinary modules before looking up their imports.
+(export/fn has-test [(source text/T)] bool/T
+  (reader/has-test source))
+
 ; Lists named tests that read an edited project input without checking unrelated bodies.
 ; Begin with test-source for the suite and supply dependencies in their ordinary form.
 ; Supply pending files as for prepare and discard replies while a read is pending.

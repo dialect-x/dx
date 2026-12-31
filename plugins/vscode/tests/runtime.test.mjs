@@ -232,6 +232,18 @@ test('a newly affected suite invalidates the selection before its first run with
     const fixture = await archive(t)
     const preview = () => rpc.sendRequest('dx/affectedTests', {uri, version: 1})
     const later = '(import value) (test "also" (! (value/ok)))'
+    const inline = () => rpc.sendRequest('dx/affectedTests', {uri, version: 1, inline: true})
+    for (const update of ['change', 'add']) {
+      if (update === 'change') files.set('more.dx', '(fn ok [] bool/T true)')
+      const {selection, suites} = await inline()
+      assert.equal(suites.length, 1)
+      files.set('more.dx', later)
+      await assert.rejects(rpc.sendRequest('dx/testModule', {selection, uri: suites[0].uri,
+        version: fixture.release.tag_name, archive: fixture.bytes}), {code: -32801}, update)
+      assert.equal((await inline()).suites.length, 2)
+      assert.equal((await preview()).suites.length, 1)
+      files.delete('more.dx')
+    }
     for (const update of ['edit', 'add', 'remove', 'manifest']) {
       files.delete('lib.dx')
       files.delete('added.test.dx')

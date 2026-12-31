@@ -297,10 +297,10 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       if (file.version !== request.version) throw modified()
       return project.engine.tests(file.getText())
     }))
-  connection.onRequest('dx/affectedTests', (request: {uri: string, version: number}, token) =>
+  connection.onRequest('dx/affectedTests', (request: {uri: string, version: number, inline?: boolean}, token) =>
     revision(request.uri, token, file => {
       if (file.version !== request.version) throw modified()
-      return project.affectedTests(file, token)
+      return project.affectedTests(file, token, request.inline === true)
     }))
   connection.onRequest('dx/standard', ({path}) => project.engine.standard.get(path) ?? '')
   if (!local) {

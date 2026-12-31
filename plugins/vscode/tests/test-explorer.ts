@@ -209,13 +209,16 @@ export async function run() {
   }, affected)
   const closed = (file: string) => controller.items.get(vscode.Uri.joinPath(root, 'impact', file).toString())
   if (await selectTests(() => undefined) !== undefined || closed('a.test.dx')) throw new Error('Cancelled picker ran tests')
-  const listing = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, 'impact.txt'))
-  const expected = new TextDecoder().decode(listing).trimEnd().split('\n').map(line => line.replace(/:\d+ /, ' '))
-  const result = await selectTests(items => {
+  async function compareChoices(file: string, items: vscode.QuickPickItem[]) {
+    const listing = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, file))
+    const expected = new TextDecoder().decode(listing).trimEnd().split('\n').map(line => line.replace(/:\d+ /, ' '))
     const names = items.map(item => item.description + ' ' + item.label)
     if (names.length !== expected.length || names.some((name, i) => name !== expected[i])) {
       throw new Error('Test choices differ from the CLI ' + JSON.stringify({names, expected}))
     }
+  }
+  const result = await selectTests(async items => {
+    await compareChoices('impact.txt', items)
     return [items[2]]
   })
   if (result?.passed || result?.failed !== 1 || result.errored || result.skipped) {
@@ -231,6 +234,40 @@ export async function run() {
   if (!flag.isDirty || vscode.workspace.textDocuments.some(doc => doc.uri.path.includes('/impact/') && doc !== flag)) {
     throw new Error('Affected tests saved the input or opened a caller')
   }
+  const setting = () => vscode.workspace.getConfiguration('dx.tests', flag.uri)
+  if (setting().get('includeInline') !== false || closed('bridge.dx')) throw new Error('Inline discovery must be opt-in')
+  // The configuration notification can arrive after the settings write resolves.
+  async function configureInline(value?: boolean) {
+    let listener: vscode.Disposable | undefined
+    const changed = new Promise<void>(resolve => {
+      listener = vscode.workspace.onDidChangeConfiguration(event => {
+        if (event.affectsConfiguration('dx.tests.includeInline', flag.uri)) resolve()
+      })
+    })
+    try {
+      await setting().update('includeInline', value, vscode.ConfigurationTarget.Workspace)
+      await changed
+      if (setting().get('includeInline') !== (value ?? false)) throw new Error('Unexpected inline test setting')
+    } finally {
+      listener?.dispose()
+    }
+  }
+  await configureInline(true)
+  try {
+    const embedded = await selectTests(async items => {
+      await compareChoices('inline.txt', items)
+      return items.filter(item => item.description?.startsWith('impact/bridge.dx:'))
+    })
+    if (embedded?.passed !== 1 || embedded.failed !== 1 || embedded.errored || embedded.skipped) {
+      throw new Error('Unexpected inline results ' + JSON.stringify(embedded))
+    }
+    await expect(3, 2, affected)
+    if (closed('bridge.dx')?.children.size !== 2) throw new Error('Missing inline test items')
+  } finally {
+    await configureInline()
+  }
+  if (closed('bridge.dx')) throw new Error('Inline tests survived a configuration change')
+  console.log('dX selected inline tests in a closed module and reset the selection when disabled')
   const stale = await selectTests(async items => {
     await change(flag, 'true', 'false')
     return items

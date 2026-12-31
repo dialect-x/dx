@@ -19,6 +19,10 @@ Repeat with a real buffer edit and with a closed import in the same change batch
 Only the first request should complete.
 Exercise the [Test Explorer listener](../../../../plugins/vscode/tests/test-explorer.ts) separately because the client can cancel the run before the server sees it.
 
+For a [Test Explorer](../../../../plugins/vscode/tests/editor.sh) setting change, put a temporary `.code-workspace` file outside the watched folder and wait for the configuration event.
+A folder setting can write `.vscode/settings.json` and deliver a second event during the next scan.
+Check that toggling the setting removes a closed test item and that a real dependency change still cancels the run.
+
 ## Installed editor clients
 
 When a CLI change adds an import to a shared compiler module, check the editor before pushing.

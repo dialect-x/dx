@@ -25,7 +25,7 @@ interface SavedInput {
 interface TestSelection {
   id: number
   root: URI
-  pending?: {suites: string[], reads: SavedInput[]}
+  pending?: {inline: boolean, suites: string[], reads: SavedInput[]}
   modules: Map<string, {entry: string, files: Map<string, string>, reads: SavedInput[]}>
 }
 
@@ -365,12 +365,12 @@ export class Project {
     }
   }
 
-  private async testFiles(root: URI, check: () => void) {
+  private async testFiles(root: URI, inline: boolean, check: () => void) {
     const uris = new Set([...this.open.keys()].filter(uri => this.root(uri) === root))
     await this.collect(uris, [root], check)
     const suites = []
     for (const uri of uris) {
-      if (!uri.endsWith('.test.dx')) continue
+      if (!uri.endsWith(inline ? '.dx' : '.test.dx')) continue
       const parts = entry(URI.parse(uri), root).split('/')
       if (parts.some(p => p.startsWith('.') || skipped.includes(p))) continue
       // The CLI sorts siblings by name and descends into each directory before its next sibling.
@@ -381,7 +381,7 @@ export class Project {
   }
 
   /** Resolves test callers of an open input without opening their documents or compiling bodies. */
-  async affectedTests(document: Buffer, token: CancellationToken): Promise<AffectedTests> {
+  async affectedTests(document: Buffer, token: CancellationToken, inline: boolean): Promise<AffectedTests> {
     const root = this.root(document.uri)
     if (!root) throw new Error('Open a dX file in a trusted workspace folder to find affected tests')
     const target = entry(URI.parse(document.uri), root)
@@ -392,7 +392,7 @@ export class Project {
       if (id !== this.nextSelection) throw new ResponseError(LSPErrorCodes.ContentModified, 'The test selection changed')
     }
     this.selection = undefined
-    const paths = await this.testFiles(root, check)
+    const paths = await this.testFiles(root, inline, check)
     const inputs = new Inputs('select affected dX tests', testScanBudget)
     const modules: TestSelection['modules'] = new Map()
     const suites: AffectedTests['suites'] = []
@@ -427,7 +427,7 @@ export class Project {
     await new Promise(resolve => setTimeout(resolve, 0))
     check()
     if (suites.length) {
-      this.selection = {id, root, modules, pending: {suites: paths, reads: [...inputs.values.values()]}}
+      this.selection = {id, root, modules, pending: {inline, suites: paths, reads: [...inputs.values.values()]}}
     }
     return {selection: id, suites}
   }
@@ -451,7 +451,7 @@ export class Project {
     // Before the first compile, a formerly unrelated suite may have become a caller.
     const pending = selected.pending
     if (pending) {
-      const paths = await this.testFiles(selected.root, check)
+      const paths = await this.testFiles(selected.root, pending.inline, check)
       if (paths.length !== pending.suites.length || paths.some((path, i) => path !== pending.suites[i])) throw changed()
     }
     await this.verifyInputs(selected.root, pending?.reads ?? module.reads, check, changed)

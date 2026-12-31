@@ -63,6 +63,11 @@ Run `dx run main.dx` and expect `6`.
    For sibling libraries, pass `--workspace .` immediately after the command from the shared root, as in `dx test --workspace . --filter 'two rounds' score.test.dx`.
    Check the test names as well as the pass count.
 
+When `dx test --help` lists `--changed`, preview the Git working tree with `dx test --changed --list --explain`.
+Add `--inline` to include tests in ordinary sources and marked examples.
+Omit `--list` to run the selected tests.
+For an interactive loop, `dx test --watch --changed` follows saved edits until you press Ctrl+C.
+
 ## Check callers before saving
 
 With dX v0.40.0 or later, run `dx check --all` at the project root to check all sources and tests without executing them.

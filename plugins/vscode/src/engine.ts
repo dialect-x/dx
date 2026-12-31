@@ -20,6 +20,7 @@ interface Editor {
   symbols(content: Ref, published: boolean): Ref
   'test-source'(content: Ref): Ref
   'test-list'(content: Ref): Ref
+  'has-test'(source: Ref): number
   'affected-tests'(revision: Ref, file: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
   details(input: Ref, offset: number): Ref
@@ -176,8 +177,11 @@ export function language(assets: Assets | Installed) {
     tests: (source: string) => tests(text(api['test-list'](pack(source)))),
     /** Resolves the input graph through the compiler without running the test bodies. */
     async affected(input: BufferInput, file: string, read: Read) {
-      const target = pack(file)
       const source = testSource(input.source) ?? input.source
+      if (!input.entry.endsWith('.test.dx') && !api['has-test'](pack(source))) {
+        return {files: new Map<string, string>(), tests: []}
+      }
+      const target = pack(file)
       const {files, prepared} = await resolve({...input, source}, read, ref => api['affected-tests'](ref, target))
       return {files, tests: tests(answer(prepared))}
     },

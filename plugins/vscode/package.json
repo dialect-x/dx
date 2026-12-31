@@ -2,7 +2,7 @@
   "name": "dialect-x",
   "displayName": "dialect-X",
   "publisher": "dialect-x",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "icon": "media/icon-dark-256.png",
   "homepage": "https://dialect-x.com/",
   "galleryBanner": {
@@ -42,6 +42,17 @@
     }
   },
   "contributes": {
+    "configuration": {
+      "title": "dX",
+      "properties": {
+        "dx.tests.includeInline": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "markdownDescription": "Include tests and marked examples in ordinary `.dx` files when selecting or running affected tests. This reads more files in the active workspace folder."
+        }
+      }
+    },
     "languages": [
       {
         "id": "dx",

@@ -183,10 +183,17 @@ Close the test file.
    Test Explorer shows the failure in the closed file.
 4. Restore `12` in `price.dx` and run the command again to see the test pass.
 
-The commands find `*.test.dx` files under the active editor’s workspace folder, including unsaved tests.
+By default the commands find `*.test.dx` files under the active editor’s workspace folder, including unsaved tests.
 They follow dX imports and library metadata and skip hidden files and [generated directories](#navigate-code).
-Use **dX: Run Tests in Active File** for tests in an ordinary module.
+Use **dX: Run Tests in Active File** for tests in the current module.
 To compare [saved edits in a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#test-a-change), run `dx test --list --affected price.dx` from the project folder.
+
+Starting in 0.4.0, enable **dX › Tests › Include Inline** in Settings to include tests in ordinary modules.
+You can set `"dx.tests.includeInline": true` for one workspace folder.
+Close `order.dx` from the [test example](#run-tests) and repeat the selection in `price.dx`.
+The picker now includes `two orders` from `order.dx` alongside `price of two` from `order.test.dx`.
+Discovery also reads marked examples in these modules.
+Compare with `dx test --inline --list --affected price.dx` when your CLI supports `--inline`.
 
 Cancel discovery from the notification or stop execution in Test Explorer.
 A source edit or another selection invalidates the preview and removes the temporary entries for closed suites.
@@ -239,6 +246,7 @@ For test discovery, send `dx/testList` with the open document's `{"uri":"file://
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.
 The server returns an empty list for malformed test declarations and rejects requests for stale versions.
 With server 0.3.0 or later, send `dx/affectedTests` with the same parameters for an open input such as `price.dx`.
+With server 0.4.0 or later, include `"inline":true` in the request to search ordinary modules alongside `*.test.dx` files.
 The response contains a numeric `selection` and an ordered `suites` array.
 Each suite has a `uri` and a `tests` array of the same test records with an additional LSP `range` in UTF-16.
 A new request replaces the selection.

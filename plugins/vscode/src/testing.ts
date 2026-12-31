@@ -228,7 +228,8 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
       location: vscode.ProgressLocation.Notification, title: 'Finding affected dX tests', cancellable: true
     }, async (_, token) => {
       try {
-        const result = await client.sendRequest<AffectedTests>('dx/affectedTests', {uri, version}, token)
+        const inline = vscode.workspace.getConfiguration('dx.tests', doc.uri).get('includeInline', false)
+        const result = await client.sendRequest<AffectedTests>('dx/affectedTests', {uri, version, inline}, token)
         if (!token.isCancellationRequested) return result
       } catch (error) {
         if (token.isCancellationRequested || error instanceof vscode.CancellationError) return
@@ -271,6 +272,9 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
     }, true),
     vscode.workspace.onDidGrantWorkspaceTrust(scan),
     vscode.workspace.onDidChangeWorkspaceFolders(invalidate),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('dx.tests.includeInline')) invalidate()
+    }),
     watch.onDidCreate(invalidate), watch.onDidDelete(invalidate),
     watch.onDidChange(uri => { if (!open(uri.toString())) invalidate() }),
     vscode.workspace.onDidOpenTextDocument(doc => {

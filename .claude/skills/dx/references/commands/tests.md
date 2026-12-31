@@ -36,6 +36,7 @@ To find callers of a draft before saving, run `./dx test --list --stdin-import s
 Omit `--list` to run the selected suites with the same draft and add `--explain` to show the import for each suite.
 For unsaved input in a trusted folder, [select affected tests in VS Code](../../../../../plugins/vscode/README.md#run-affected-tests).
 The editor also finds imports inside [marked examples](#testing-source-examples) in the suite.
+Enable `dx.tests.includeInline` in the workspace folder to include ordinary modules as with `--inline`.
 Use a full run to check unrelated suites or to test Markdown pages.
 
 For a [NUL-terminated path list](../../../../../docs/spec/tests.md#reading-test-paths), use `--affected0-from FILE` for changed inputs and `--files0-from FILE` for the suites to search.

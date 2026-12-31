@@ -37,6 +37,14 @@
       (text/= (editor/test-list "(test \"same\" true) (test \"same\" false)") "[]")
       (text/= (editor/test-list "(fn main [] unit/T (trap))") "[]"))))
 
+(test "affected discovery recognizes inline tests before resolving imports"
+  (let sample "; @module\r\n; @example\r\n; ~~~dx\r\n; (test \"here\" true)\r\n; ~~~"
+    (and
+      (! (editor/has-test sample))
+      (editor/has-test (editor/test-source sample))
+      (! (editor/has-test "(import unknown)\n(fn text [] text/T \"(test\")"))
+      (editor/has-test "(import unknown)\n(export/* (test \"call\""))))
+
 (test "marked examples preserve editor offsets and add imports to test runs only"
   (let/* [
     (code (text/format "; @module\r\n; A sample 🐾.\r\n; @example\r\n; ```dx\r\n; (import value)\r\n"

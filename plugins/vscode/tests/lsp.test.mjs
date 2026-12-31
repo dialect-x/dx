@@ -94,6 +94,33 @@ test('stdio lists named test ranges in the current buffer without compiling or r
   await assert.rejects(request('dx/testModule', {uri: uri(path), documentVersion: 2}), {code: -32601})
 })
 
+test('stdio opts into ordinary modules, marked examples and unsaved tests without following unrelated imports', async t => {
+  const source = {
+    'cost.dx': '(export/fn value [] i32/T 7)',
+    'always.test.dx': '(import cost) (test "suite" (= (cost/value) 7))',
+    'closed.dx': '(import cost) (test "inline" (= (cost/value) 7))',
+    'docs.dx': '; @module\r\n; @example\r\n; ~~~dx\r\n; (import cost)\r\n; (test "example 🦊" (= (cost/value) 7))\r\n; ~~~',
+    'ignore.dx': '(import missing)\n; (test "comment" true)\n(fn title [] text/T "(test")',
+    'edited.dx': '(import cost)',
+    '_build/generated.dx': '(import cost) (test "hidden" false)'
+  }
+  const {open, change, request, uri} = await server(t, source)
+  await open('cost.dx')
+  await open('edited.dx', '(import cost) (test "draft" (= 7 (cost/value)))')
+  const preview = inline => request('dx/affectedTests', {uri: uri('cost.dx'), version: 1, inline})
+  const normal = ['always.test.dx'].map(uri)
+  assert.deepEqual((await preview(false)).suites.map(s => s.uri), normal)
+  const {suites} = await preview(true)
+  assert.deepEqual(suites.map(s => s.uri), ['always.test.dx', 'closed.dx', 'docs.dx', 'edited.dx'].map(uri))
+  assert.deepEqual(suites.map(s => s.tests[0].name), ['dx.test:suite', 'dx.test:inline', 'dx.test:example 🦊', 'dx.test:draft'])
+  const [sample] = suites[2].tests
+  assert.equal(source['docs.dx'].slice(sample.start, sample.end), '(= (cost/value) 7)')
+  assert.equal(sample.range.start.line, 4)
+  await change('edited.dx', 2, {text: '(import missing) (test "broken" true)'})
+  await assert.rejects(preview(true), /missing/)
+  assert.deepEqual((await preview(false)).suites.map(s => s.uri), normal)
+})
+
 test('stdio selects closed tests by resolved input and returns directory order and UTF-16 ranges', async t => {
   const source = {
     'lib.dx': '(library "shop")',
