@@ -166,7 +166,7 @@ Choose a new output filename.
   work=$(mktemp -d)
   trap 'rm -r -- "$work"' EXIT
   export DX_COMPILER="$PWD/lib/dx.wasm"
-  cp host/gpu/web/{dusk.html,frame.mjs,voyage.mjs} "$work/"
+  cp host/gpu/web/{dusk.html,frame.mjs,icon-dark.svg,voyage.mjs} "$work/"
   ./dx build --workspace . --module examples/dusk/ferry.dx -o "$work/ferry.wasm"
   ./dx build --workspace . --module examples/dusk/adapter.dx -o "$work/glide.wasm"
   ./dx build --workspace . --module examples/dusk/brake.dx -o "$work/brake.wasm"

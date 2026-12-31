@@ -92,7 +92,7 @@ done
 "$repo/dx" example dusk 'night shift'
 (
   cd 'night shift'
-  for file in examples/navigation/lib.dx examples/dusk/{play.md,wit/lib.wit} host/gpu/web/{asset.dx,dusk.dx,dusk.html,frame.mjs,voyage.mjs} \
+  for file in examples/navigation/lib.dx examples/dusk/{play.md,wit/lib.wit} host/gpu/web/{asset.dx,dusk.dx,dusk.html,frame.mjs,icon-dark.svg,voyage.mjs} \
       support/vendor/frame/{lib.dx,calibration.dx,wit/lib.wit}; do
     cmp "$repo/$file" "$file"
   done
@@ -116,10 +116,10 @@ cmp 'night shift/ferry.wasm' game.wasm
 "$repo/dx" example frame 'scene player'
 (
   cd 'scene player'
-  for file in host/gpu/rectangle.wgsl host/gpu/web/{asset.dx,frame.mjs,page.dx,view.html}; do
+  for file in host/gpu/rectangle.wgsl host/gpu/web/{asset.dx,dx-wordmark-dark.svg,frame.mjs,icon-dark.svg,page.dx,view.html}; do
     cmp "$repo/$file" "$file"
   done
-  [[ $(find . -type f | wc -l) -eq 5 ]] || exit 1
+  [[ $(find . -type f | wc -l) -eq 7 ]] || exit 1
   "$repo/dx" build --workspace .. --module '../night shift/examples/dusk/scene.dx' -o view.wasm
   "$repo/dx" build host/gpu/web/page.dx -o page.wasm
   wasmtime run --dir host/gpu::. -W gc=y,function-references=y,tail-call=y,exceptions=y \

@@ -3,24 +3,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>dX scene player</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,@ICON@">
 <style>
-  :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #10111d; color: #fff8ec }
+  :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #0B1324; color: #F6F8FF }
   * { box-sizing: border-box }
   body { margin: 0; min-height: 100svh; display: grid; place-items: center }
   main { width: min(960px, 94vw, max(320px, 160svh - 216px)) }
   header, footer { display: flex; gap: 1rem; align-items: center; height: 60px }
   header { justify-content: space-between }
-  strong { font: italic bold 26px Georgia, serif; color: #ffbe91 }
-  small, output { font: 13px ui-monospace, monospace; color: #d2c9dc }
+  header img { width: 50px; height: auto }
+  small, output { font: 13px ui-monospace, monospace; color: #b9cae7 }
   canvas { display: block; width: 100%; image-rendering: pixelated }
   button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-height: 44px }
   #toggle { width: 4rem; text-align: left }
-  input { min-width: 0; flex: 1; accent-color: #ffbe91; cursor: pointer }
-  button:hover { color: #ffbe91 }
+  input { min-width: 0; flex: 1; accent-color: #0A84FF; cursor: pointer }
+  button:hover { color: #76bdff }
   #error { max-width: 45em; overflow-wrap: anywhere; color: #ffc59a }
 </style>
 <main>
-  <header><strong>dX</strong><small id="backend">Loading scene…</small></header>
+  <header>
+    <img src="data:image/svg+xml;base64,@WORDMARK@" width="266" height="159" alt="dX">
+    <small id="backend">Loading scene…</small>
+  </header>
   <canvas width="960" height="600" aria-label="Animated dX scene"></canvas>
   <footer>
     <button id="toggle" disabled>Play</button>

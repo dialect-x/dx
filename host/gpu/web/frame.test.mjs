@@ -220,13 +220,17 @@ test('bundles a core module and replays every tick of Dusk through its exported 
   // Exercise both binary assets beyond the first 4 KiB read.
   const root = join(work, 'assets')
   mkdirSync(join(root, 'web'), {recursive: true})
-  for (const asset of ['web/view.html', 'rectangle.wgsl', 'web/frame.mjs']) {
+  for (const asset of ['web/view.html', 'web/icon-dark.svg', 'web/dx-wordmark-dark.svg', 'rectangle.wgsl', 'web/frame.mjs']) {
     const source = readFileSync(join(cwd, 'host/gpu', asset))
-    const suffix = asset.endsWith('.html') ? '' : '\n// ' + asset + ' '.repeat(4096) + 'end\n'
+    const suffix = /[.](html|svg)$/.test(asset) ? '' : '\n// ' + asset + ' '.repeat(4096) + 'end\n'
     writeFileSync(join(root, asset), Buffer.concat([source, Buffer.from(suffix)]), {flag: 'wx'})
   }
   const args = ['run', '--read-dir', root, 'host/gpu/web/page.dx']
   const page = execFileSync('./dx', [...args, '--ticks', '1440', '--rate', '30'], {...options, input: bytes}).toString()
+  for (const [attribute, name] of [['href', 'icon-dark.svg'], ['src', 'dx-wordmark-dark.svg']]) {
+    const svg = readFileSync(join(root, 'web', name)).toString('base64')
+    assert.ok(page.includes(attribute + '="data:image/svg+xml;base64,' + svg + '"'), name)
+  }
   assert.match(page, /max="1439"/)
   assert.match(page, /const rate = 30\b/)
   assert.doesNotMatch(page, /@[A-Z_]+@/)
@@ -319,7 +323,7 @@ test('replays both pilots through the browser and Wasmtime with the same ferry',
   const dir = mkdtempSync(join(tmpdir(), 'dx ferry '))
   t.after(() => rmSync(dir, {recursive: true, force: true}))
   const options = {cwd, env: {...process.env, DX_CACHE_DIR: join(dir, 'cache')}}
-  for (const file of ['frame.mjs', 'dusk.html', 'voyage.mjs']) {
+  for (const file of ['frame.mjs', 'dusk.html', 'icon-dark.svg', 'voyage.mjs']) {
     writeFileSync(join(dir, file), readFileSync(new URL(file, import.meta.url)), {flag: 'wx'})
   }
   function build(name, entry, ...flags) {
@@ -337,6 +341,7 @@ test('replays both pilots through the browser and Wasmtime with the same ferry',
     assert.equal(page.split(data.toString('base64')).length, 2, path)
     return data
   }
+  assert.ok(page.includes('href="data:image/svg+xml;base64,' + check('icon-dark.svg').toString('base64') + '"'))
   check('frame.mjs')
   const player = check('voyage.mjs')
   await checkFerryControls(page, player)

@@ -32,9 +32,10 @@
     (brake (try/result (guest "brake.wasm" false)))
     (host (try/result (asset/encoded "frame.mjs")))
     (player (try/result (asset/encoded "voyage.mjs")))
+    (icon (try/result (asset/encoded "icon-dark.svg")))
     (html (try/result (cli/read-file-text "dusk.html" :follow false)
       :map-error (lambda [_] "Cannot read dusk.html")))
-    (page (text/replace html "@FRAME_HOST@" host))
+    (page (text/replace (text/replace html "@ICON@" icon) "@FRAME_HOST@" host))
     (app (text/replace page "@VOYAGE@" player))
     (game (text/replace app "@FERRY@" boat))]
     (variant _ Ok (text/replace (text/replace game "@GLIDE@" glide) "@BRAKE@" brake))))

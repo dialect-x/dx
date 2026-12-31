@@ -119,8 +119,10 @@ host/gpu/rectangle.wgsl frame-page packaging
 host/gpu/web/asset.dx frame-page packaging
 host/gpu/web/dusk.dx frame-page packaging
 host/gpu/web/dusk.html frame-page packaging
+host/gpu/web/dx-wordmark-dark.svg frame-page packaging
 host/gpu/web/frame.mjs frame-page packaging
 host/gpu/web/frame.test.mjs frame-page
+host/gpu/web/icon-dark.svg frame-page packaging
 host/gpu/web/page.dx frame-page packaging
 host/gpu/web/view.html frame-page packaging
 host/gpu/web/voyage.mjs frame-page packaging

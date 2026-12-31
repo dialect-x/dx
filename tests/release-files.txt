@@ -118,7 +118,9 @@ host/gpu/rectangle.wgsl
 host/gpu/web/asset.dx
 host/gpu/web/dusk.dx
 host/gpu/web/dusk.html
+host/gpu/web/dx-wordmark-dark.svg
 host/gpu/web/frame.mjs
+host/gpu/web/icon-dark.svg
 host/gpu/web/page.dx
 host/gpu/web/view.html
 host/gpu/web/voyage.mjs

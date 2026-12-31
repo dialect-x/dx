@@ -15,7 +15,7 @@ The page builder reads the three modules and the browser assets in that director
   set -euC
   dx test --workspace . examples/navigation examples/dusk/harbor.dx examples/dusk/waterfront.dx support/vendor/frame
   mkdir build
-  cp host/gpu/web/{dusk.html,frame.mjs,voyage.mjs} build/
+  cp host/gpu/web/{dusk.html,frame.mjs,icon-dark.svg,voyage.mjs} build/
   dx build --workspace . --module examples/dusk/ferry.dx -o build/ferry.wasm
   dx build --workspace . --module examples/dusk/adapter.dx -o build/glide.wasm
   dx build --workspace . --module examples/dusk/brake.dx -o build/brake.wasm
