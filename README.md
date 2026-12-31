@@ -2,6 +2,11 @@
 
 [Try dX in your browser](https://dialect-x.com/) · [Documentation](docs/index.md) · [Glossary](docs/glossary.md) · [Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases) · [Roadmap](docs/spec/milestones.md#release-roadmap)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://dialect-x.com/brand/mascot-dark.svg">
+  <img align="right" width="122" src="https://dialect-x.com/brand/mascot-light.svg" alt="The leaping dialect-X lynx">
+</picture>
+
 dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
 We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
 
@@ -21,7 +26,14 @@ On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/f
 
 ## VS Code
 
-[Install the dX extension](plugins/vscode/README.md#install) for syntax highlighting, diagnostics, completion, go to definition and call hierarchy on desktop or the web.
+[Install dialect-X](docs/guide/installation.md#set-up-an-editor) for syntax highlighting, diagnostics, completion, go to definition and call hierarchy on desktop or the web.
+
+```sh
+code --install-extension dialect-x.dialect-x
+```
+
+Use `code-insiders` for VS Code Insiders.
+You can also [install from a VSIX](docs/guide/installation.md#set-up-an-editor).
 Editing works offline.
 Your first Wasm build or [Test Explorer run](plugins/vscode/README.md#run-tests) offers a separate compiler download.
 Other editors can [start the same language server over stdio](plugins/vscode/README.md#use-another-lsp-client).

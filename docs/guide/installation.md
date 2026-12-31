@@ -527,6 +527,23 @@ Install the native build host to use compile-time expressions in components.
 ## Set up an editor
 
 The [VS Code extension](../../plugins/vscode/README.md#install) includes an offline language server, a grammar and the dX skill for GitHub Copilot.
+Use VS Code 1.110 or later and replace `code` with `code-insiders` for Insiders.
+If you installed the original `dialect-x.dx` preview, uninstall that preview first.
+
+```sh
+code --install-extension dialect-x.dialect-x
+```
+
+If the gallery cannot find the extension, install the [tested 0.1.4 package](https://dialect-x.com/downloads/dialect-x-0.1.4.vsix) directly.
+You can [verify its SHA-256 checksum](https://dialect-x.com/downloads/dialect-x-0.1.4.vsix.sha256) before installing.
+
+```sh
+curl -fsSLO https://dialect-x.com/downloads/dialect-x-0.1.4.vsix
+code --install-extension ./dialect-x-0.1.4.vsix
+```
+
+For Remote SSH, [install in the connected window](https://code.visualstudio.com/docs/remote/ssh#_managing-extensions) and check the Extensions list under the SSH host.
+Open a `.dx` file and press F12 on an imported function to jump to its declaration.
 In a trusted folder, [run named tests](../../plugins/vscode/README.md#run-tests) from Test Explorer or build WebAssembly from the Command Palette.
 Use **dX: Install or Update Compiler** to change the optional compiler for both commands.
 Use `dx upgrade` for the separate terminal command.
