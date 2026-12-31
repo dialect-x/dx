@@ -21,7 +21,7 @@ repo_rel() {
   if [[ $path == "$repo" ]]; then printf '.\n'
   elif [[ $path == "$repo"/* ]]; then printf '%s\n' "${path#"$repo"/}"
   else
-    echo "dx $mode: service file must be inside the checkout" >&2
+    echo "dx $mode: path is outside the checkout" >&2
     exit 1
   fi
 }
@@ -38,13 +38,44 @@ relpath() {
   fi
 }
 
+# Keep generated path dependencies inside the checkout.
+copy_project() {
+  local src=$1 dest=$2 path rel target
+  mkdir -- "$dest" || exit 1
+  while IFS= read -r -d '' path; do
+    rel=${path#"$src"/}
+    case $rel in
+      _build|_build/*|.git|.git/*) continue ;;
+    esac
+    if [[ -L $path ]]; then
+      echo "dx $mode: unexpected link in $rel" >&2
+      exit 1
+    fi
+    target=$dest/$rel
+    if [[ -d $path ]]; then
+      mkdir -p -- "$target" || exit 1
+    elif [[ -f $path ]]; then
+      mkdir -p -- "$(dirname -- "$target")" || exit 1
+      cp -- "$path" "$target" || exit 1
+    else
+      echo "dx $mode: unsupported file $rel" >&2
+      exit 1
+    fi
+  done < <(find "$src" -mindepth 1 -print0)
+}
+
 host_rel=$(relpath "$work" "$host")
-dir_rel=$(relpath "$work" "$dir")
 
 import=service
 pin='(depend protocol
     (git "https://github.com/dialect-x/pkg.git" "ebcf6590bedbf94057cd72c8a19cb6b827c3060aac28a40446a267930a15e555" "incubator/protocol/service"))'
 if [[ -f $dir/lib.dx && ! -L $dir/lib.dx ]]; then
+  if [[ $dir == "$repo" || $dir == "$repo"/* ]]; then
+    dir_rel=$(relpath "$work" "$dir")
+  else
+    copy_project "$dir" "$work/app"
+    dir_rel=app
+  fi
   cat > "$work/lib.dx" <<EOF
 (library "dx-service-run"
   (depend host (path "$host_rel"))

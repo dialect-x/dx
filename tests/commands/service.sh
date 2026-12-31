@@ -114,3 +114,13 @@ assert b'"result":"Hello, Ada!"' in data, data
 PY
 wait "$server"
 server=
+
+"$repo/dx" example catalog "$work/catalog"
+(
+  cd "$work/catalog"
+  "$repo/dx" fetch --locked .
+  "$repo/dx" cli greet.dx greet --name Ada > "$work/copied-cli"
+  printf '%s\n' '{"jsonrpc":"2.0","method":"greet","params":{"name":"Ada"},"id":1}' | "$repo/dx" jsonrpc greet.dx > "$work/copied-rpc"
+)
+grep -Fxq 'Hello, Ada!' "$work/copied-cli"
+grep -Fq '"result":"Hello, Ada!"' "$work/copied-rpc"

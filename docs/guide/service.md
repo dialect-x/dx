@@ -7,7 +7,17 @@ The catalog names each method, its summary and its named parameters.
 The handler receives a method name and a JSON object of arguments.
 The same file can then run as a CLI, JSON-RPC, MCP or HTTP service.
 
-Use the [greeting example](../../examples/catalog/greet.dx) from the compiler checkout.
+Copy the [greeting example](../../examples/catalog/greet.dx) with `./dx example catalog demo`, then fetch and run it.
+
+```sh
+./dx example catalog demo
+cd demo
+dx fetch --locked .
+dx test .
+dx cli greet.dx greet --name Ada
+```
+
+From the compiler checkout, run the same file in place.
 
 ```sh
 ./dx cli examples/catalog/greet.dx --help

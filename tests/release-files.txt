@@ -12,6 +12,10 @@ examples/basket/lib.dx
 examples/basket/logic.dx
 examples/basket/wit-type.dx
 examples/basket/wit/lib.wit
+examples/catalog/dx.lock
+examples/catalog/greet.dx
+examples/catalog/greet.test.dx
+examples/catalog/lib.dx
 examples/change-client.test.dx
 examples/change-feed.dx
 examples/change-feed.test.dx
