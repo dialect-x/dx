@@ -16,7 +16,7 @@ if [[ -n ${DX_VSIX-} ]]; then
   unzip -q "$DX_VSIX" 'extension/*' -d "$job"
 else
   mkdir "$job/extension"
-  cp -R dist skills syntaxes package.json snippets.json language-configuration.json "$job/extension/"
+  cp -R dist media skills syntaxes package.json snippets.json language-configuration.json "$job/extension/"
 fi
 entry=tests/editor.ts
 marker='dX editor navigation, calls, completion, outline, rename, formatting and overlays passed'

@@ -26,6 +26,21 @@ test('desktop, browser and Copilot contributions ship together', async () => {
   }
 })
 
+test('the Marketplace icon and both dX language icons are available offline', async () => {
+  const {icon, contributes} = await json('package.json')
+  const language = contributes.languages.find(item => item.id === 'dx')
+  assert.match(icon, /\.png$/)
+  const data = await readFile(icon)
+  assert.equal(data.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  const size = data.readUInt32BE(16)
+  assert.ok(size >= 128)
+  assert.equal(data.readUInt32BE(20), size)
+  for (const theme of ['light', 'dark']) {
+    const file = language.icon[theme]
+    assert.ok((await readFile(file)).length, 'Missing ' + theme + ' file icon')
+  }
+})
+
 test('TextMate handles public and private forms, literals, escapes and whole symbols', async () => {
   await oniguruma.loadWASM(await readFile(require.resolve('vscode-oniguruma/release/onig.wasm')))
   const manifest = await json('package.json')

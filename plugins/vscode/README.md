@@ -8,17 +8,18 @@ Editing requires no download, shell command or local Wasmtime installation.
 ## Install
 
 Use VS Code 1.110 or later.
-Sign in to GitHub and download `dx.vsix` from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml).
-You can also [build the preview locally](#build-from-source).
-In the window where you edit dX files, run **Extensions: Install from VSIX…** and choose `dx.vsix` directly.
-For [Remote SSH](https://code.visualstudio.com/docs/remote/troubleshooting#_need-to-install-local-vsix-on-remote-endpoint), connect first and check that dX appears under the SSH host in the Extensions view.
+In the Extensions view, search for `@id:dialect-x.dx` and choose **Install**.
+For [Remote SSH](https://code.visualstudio.com/docs/remote/ssh#_managing-extensions), connect first and install dX in the SSH window.
 
 For a local project, you can also install from a terminal on the machine running the editor.
 Use `code-insiders` in place of `code` for VS Code Insiders.
 
 ```sh
-code --install-extension dx.vsix
+code --install-extension dialect-x.dx
 ```
+
+To try a preview, sign in to GitHub and download `dx.vsix` from a successful [VS Code build](https://github.com/dialect-x/dx/actions/workflows/vscode.yml) or [build it locally](#build-from-source).
+Run **Extensions: Install from VSIX…** and choose the downloaded file.
 
 Open a trusted workspace folder to resolve imports, including unsaved dX files and library projects with `lib.dx` and `dx.lock`.
 In Restricted Mode you can edit a single buffer and use the bundled standard library.

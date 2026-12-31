@@ -17,6 +17,12 @@ export async function run() {
   console.log('dX editor test host', typeof process === 'undefined' ? 'web' : 'node')
   const extension = vscode.extensions.getExtension('dialect-x.dx')
   check(extension, 'Expected the dX extension')
+  const {icon, contributes} = extension.packageJSON
+  const language = contributes.languages.find((item: {id: string}) => item.id === 'dx')
+  for (const path of [icon, language.icon.light, language.icon.dark]) {
+    const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(extension.extensionUri, path))
+    check(bytes.length, 'Missing packaged icon ' + path)
+  }
   const root = vscode.workspace.workspaceFolders?.[0].uri
   check(root, 'Expected the editor fixture folder')
   const uri = (name: string) => vscode.Uri.joinPath(root, name)
