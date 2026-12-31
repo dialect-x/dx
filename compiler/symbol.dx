@@ -45,7 +45,7 @@
 (enum Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T bool/T))
 (struct Recording [(file source/Source) (events (vector/T Report)) (mut complete bool/T)])
 ; Share the counter through projection contexts that also share callee and member tables.
-(struct Direct [(file source/Source) (mut reports i32/T)])
+(struct Direct [(file source/Source) (mut reports i32/T) (others (option/T (map/T text/T (array/T Cursor))))])
 
 (enum Resolution (Plain) (Checked) (Returned) :derive [equal/Eq hash/Hash])
 (struct ResolutionKey [(owner text/T) (name text/T) (display text/T) (mode Resolution)]
@@ -116,10 +116,27 @@
   (with index {recording (variant _ None) cursors (if (< (array/length cursors) 2) cursors
     (array/sorted-by cursors (lambda [item] (get item at))))
     direct (match cursors
-      ((:array first :rest) (variant _ Some (new Direct (get first source) 0)))
+      ((:array first :rest) (variant _ Some (new Direct (get first source) 0 (variant _ None))))
       (_ (variant _ None)))
     aliases (map/create) members (map/create) callees (map/create) results (map/create) ordinary (map/create) targets (map/create) tables (map/create) evidence (map/create)
     templates (array/new-default (Nullable Template) 128)}))
+
+; Shares one checking pass across disjoint sources in the same program.
+; Each nonempty group addresses one file and all groups request definitions.
+(export/fn for-files [(index T) (groups (array/T (array/T Cursor)))] T
+  (let active (array/filter groups (lambda [items] (> (array/length items) 0)))
+    (match active
+      ((:array) (for-pass index))
+      ((:array group) (for-pass index group))
+      ((:array group :rest rest)
+        (let/* [
+          (first (get (array/get group 0) source))
+          (other ((map/create text/T (array/T Cursor))))]
+          (do
+            (array/for-each rest (lambda [items]
+              (map/put other (get (get (array/get items 0) source) path)
+                (array/sorted-by items (lambda [item] (get item at))))))
+            (with (for-pass index group) {direct (variant _ Some (new Direct first 0 (variant _ Some other)))})))))))
 
 ; Starts an isolated checking pass that retains reports for one editor document.
 (export/fn recording [(index T) (file source/Source)] T
@@ -182,9 +199,12 @@
     (_ (match (get index direct) ((Some watch) (get watch reports)) (_ 0)))))
 
 ; A recording counts reports on every token in its file, including nested references.
-; Direct queries count only hits, so keep their entire file out of both caches.
+; Direct queries count only hits, so keep each requested file out of both caches.
 (fn direct-file [(index T) (file source/Source)] bool/T
-  (match (get index direct) ((Some watch) (ref/same (get watch file) file)) (_ false)))
+  (match (get index direct)
+    ((Some watch) :when (ref/same (get watch file) file) true)
+    ((Some {others (Some groups)}) (map/contains groups (get file path)))
+    (_ false)))
 
 ; A focused cursor runs after checking and must not reuse another cursor's answers.
 (fn can-share [(index T)] bool/T
@@ -351,6 +371,12 @@
 (fn query-token [(use reader/Form)] bool/T
   (match (get use value) ((:or (Symbol _) (Keyword _)) true) (_ false)))
 
+(fn file-cursors [(index T) (file source/Source)] (array/T Cursor)
+  (match (get index direct)
+    ((Some {file first others (Some groups)}) :when (! (ref/same first file))
+      (map/get-or groups (get file path) (get index cursors)))
+    (_ (get index cursors))))
+
 ; Finds all requested positions within the same written name or label, including duplicates.
 (export/fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (Nullable (array/T Cursor))
   (match (get index recording)
@@ -359,7 +385,7 @@
         (do
           (vector/push (get log events) (variant _ Answer use cursor))
           (ref/nullable (array/literal Cursor cursor)))))
-    (_ (let hits (matching (get index cursors) file use definition)
+    (_ (let hits (matching (file-cursors index file) file use definition)
       (do
         (match (get index direct)
           ((Some watch) :when (! (ref/is-null hits))

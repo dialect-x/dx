@@ -97,6 +97,9 @@ Keep export and test errors separate because a whole check validates exports bef
 After a recording fails, retry the requested positions with fresh symbols and dependency state.
 Reuse independent bodies only when every cursor points into the entry source because the planner invalidates all its namespaces together.
 Request a definition inside a retained dependency to check that a cursor outside the entry still visits that body.
+For a [batch across sources](../../../../../compiler/position.test.dx), select each source by its path and group all its offsets together.
+Inline namespaces share a source and occupy additional units in the import graph.
+Include equal offsets in different sources and check the results against independent queries in the same entry.
 To check retention, rotate calls through previously unused standard helpers and monitor resident memory across repeated passes.
 The adapter shares that baseline through `adapter/copy-files` and calls `pipeline/prepare-edit` for editor requests.
 Expand packed traits before planning reuse and collect the final index against the selected units once.

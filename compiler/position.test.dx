@@ -490,6 +490,49 @@
       (array/literal i32/T 262)
       (array/literal i32/T 276 291 316)))))
 
+(test "positions in an imported module keep the caller's import root and ignore entry tests at the same offsets"
+  (let/* [
+    (file "sub/m.dx")
+    (code (text/format "(import sub/n)\n(export cost)\n(fn cost [] i32/T (n/cost))\n"
+      "(namespace info (fn cost [] i32/T 2) (export cost))"))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("main.test.dx" (variant _ Ok "(import sub/m)\n(test \"cost\" (let amount 2 (= amount (m/cost))))"))
+        ("sub/m.dx" (variant _ Ok code))
+        ("sub/n.dx" (variant _ Ok "(export/fn cost [] i32/T 2)"))
+        (_ (raise "not found")))))
+    (input (match (source/load "main.test.dx" load) ((Ok value) value) (_ (trap))))
+    (prepared (match (pipeline/prepare input "function" "" :editor true) ((Ok value) value) (_ (trap))))
+    (named (lambda [(path text/T)]
+      (match (array/find (get input units) (lambda [unit] (text/= (get (get unit source) path) path)))
+        ((Some item) (get item source))
+        (_ (trap)))))
+    (groups (lambda [(src source/Source) (at (array/T i32/T))]
+      (array/literal _
+        (new position/Points (named "main.test.dx") (array/literal i32/T 54 49))
+        (new position/Points src at)
+        (new position/Points (named "sub/n.dx") (array/literal i32/T 11)))))
+    (query (lambda [(src source/Source) (at (array/T i32/T))]
+      (pipeline/definitions-in prepared (apply groups src at))))
+    (src (named file))
+    (points (apply groups src (array/literal i32/T 102 51 23 33 77 48)))
+    (separate (array/try-map points (lambda [group] (result/T (array/T text/T) text/T)
+      (variant _ Ok (array/get (try/result (pipeline/definitions-in prepared (array/literal _ group))) 0)))))
+    (together (pipeline/definitions-in prepared points))]
+    (and
+      (result/is-ok (pipeline/verify prepared))
+      (equal/same separate together)
+      (match together
+        ((Ok (:array (:array "sub/m.dx:3:5" "main.test.dx:2:19")
+          (:array "sub/m.dx:4:21" "sub/n.dx:1:12" "sub/m.dx:3:5" "sub/m.dx:3:5" "sub/m.dx:4:21" "sub/n.dx:1:12")
+          (:array "sub/n.dx:1:12"))) true)
+        (_ false))
+      (result/is-err (apply query src (array/literal i32/T -1)))
+      (match (apply query (named "sub/n.dx") (array/literal i32/T 11))
+        ((Err "duplicate definition source") true)
+        (_ false))
+      (result/is-err (apply query (source/create file code) (array/literal i32/T 23))))))
+
 (test "a named export follows its own namespace and keeps its written span in reference queries"
   (let/* [
     (code (text/format

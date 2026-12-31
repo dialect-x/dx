@@ -651,6 +651,26 @@
 ; Identifies a resolved definition and the written symbols that refer to it.
 (export/struct References [(definition text/T) (forms (array/T reader/Form))])
 
+; Groups definition requests by source snapshot in a single import graph.
+(export/struct Points [(file source/Source) (offsets (array/T i32/T))])
+
+; Validates the source identities and keeps the written order of each query group.
+(export/fn definition-cursors [(input source/Program) (groups (array/T Points))]
+  (result/T (array/T (array/T symbol/Cursor)) text/T)
+  (let/* [
+    (units (get input units))
+    (seen ((set/create text/T)))]
+    (array/try-map groups (lambda [group] (result/T (array/T symbol/Cursor) text/T)
+      (let/* [
+        (file (get group file))
+        (offsets (get group offsets))
+        (first (match (array/find-index units (lambda [unit] (ref/same file (get unit source))))
+          ((Some at) at)
+          (_ (raise "source outside the checked program"))))
+        (_ (if (set/insert seen (get file path)) () (raise "duplicate definition source")))
+        (_ (try/result (array/try-for-each offsets (lambda [at] (validate-offset (get file text) at)))))]
+        (variant _ Ok (cursors file (export-offsets units file offsets first) true)))))))
+
 ; Converts a one-based source position into a UTF-16 anchor.
 (export/fn anchor-offset [(input source/Program) (line i32/T) (column i32/T)] (result/T i32/T text/T)
   (let file (get (array/get (get input units) 0) source)
@@ -962,7 +982,7 @@
   (let i (- (array/upper-bound-by sites at (lambda [site] (get site start))) 1)
     (if (and (>= i 0) (< at (get (array/get sites i) end))) (get (array/get sites i) target) at)))
 
-; The loader groups all inline namespaces with the entry before visiting imports.
+; The loader keeps the inline namespaces of each source together.
 ; Redirect only the query so references and edits keep their original spans.
 (fn export-offsets [(units (array/T source/Unit)) (file source/Source) (offsets (array/T i32/T)) (i i32/T)]
   (array/T i32/T)
@@ -973,26 +993,38 @@
       (export-offsets units file next (+ i 1)))))
 
 (fn lookup [(input source/Program) (index symbol/T) (file source/Source)
-  (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
+  (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))]
+  (result/T (array/T text/T) signature/Error)
   (let/* [
     (requests (cursors file (export-offsets (get input units) file offsets 0) definition))
     (selected (option/and-then cache (lambda [state] (inspection input index state requests))))
     (active (match selected ((Some _) selected) (_ cache)))
     (graph (match selected ((Some state) (get state input)) (_ input)))
     (pass (try/result (checked graph index requests active)))
-    (items (get pass functions))
-    (local (source-functions items requests))
     (rows (match active
       ((Some {recording (Recorded prior) rows saved}) :when (and (! definition) (ref/same prior pass))
         (variant (option/T RowCache) Some saved))
       (_ (variant _ None))))]
+    (answers input pass requests rows)))
+
+; Reads one group of definition answers from the pass that checked its cursors.
+(export/fn definitions-in [(input source/Program) (pass Checked) (requests (array/T symbol/Cursor))]
+  (result/T (array/T text/T) text/T)
+  (result/map-error (answers input pass requests (variant _ None)) signature/format-error))
+
+(fn answers [(input source/Program) (pass Checked) (requests (array/T symbol/Cursor)) (rows (option/T RowCache))]
+  (result/T (array/T text/T) signature/Error)
+  (let/* [
+    (items (get pass functions))
+    (local (source-functions items requests))]
     (array/try-map requests (lambda [cursor] (result/T text/T signature/Error)
       (do
-        (match (get file rows)
+        (match (get (get cursor source) rows)
           ((non-null fields)
             (match (content/field-at fields (get cursor at))
               ((non-null field)
-                (return (variant _ Ok (if definition (source/location file (get field start)) (get field type)))))
+                (return (variant _ Ok (if (get cursor definition)
+                  (source/location (get cursor source) (get field start)) (get field type)))))
               (_ ())))
           (_ ()))
         (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor :rows rows))
@@ -1030,7 +1062,7 @@
       ; A test has a source body and optional seed but no callable name at the test keyword.
       (array/for-each tests (lambda [test]
         (let sig (get test signature)
-          (if (contains q (get (get sig definition) form))
+          (if (and (ref/same file (get (get sig definition) source)) (contains q (get (get sig definition) form)))
             (do
               (if definition () (parameters q (get sig parameters)))
               (visit-body q test)) ()))))

@@ -308,6 +308,16 @@
     (tests (try/result (test-case/check input index checked) :map-error signature/format-error))]
     (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
+; Checks every body and export once for all requested files under a single caller's imports.
+(export/fn definitions-in [(prepared Prepared) (groups (array/T position/Points))]
+  (result/T (array/T (array/T text/T)) text/T)
+  (let/* [
+    (input (get prepared graph))
+    (requests (try/result (position/definition-cursors input groups)))
+    (index (symbol/for-files (get prepared index) requests))
+    (pass (try/result (check-program input index)))]
+    (array/try-map requests (lambda [items] (position/definitions-in input pass items)))))
+
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
   (match (get prepared positions)
