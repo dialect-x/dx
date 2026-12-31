@@ -570,10 +570,6 @@
         (let/* [
           (read (listing-files record original files))
           (affected (get record affected))
-          ; Read the resolved graph before excluding a suite, even on a cache miss.
-          (_ (if (or (= (map/size affected) 0) (array/any read (lambda [file]
-            (map/contains affected (apply (get record locate) (get file path))))))
-            () (return (variant _ Ok (variant _ Lines (array/literal text/T))))))
           (report (if (text/= (get record compiler) "") ""
             (try/result (input-report read :locate (get record locate)))))]
           (do
@@ -582,11 +578,19 @@
                 ((Ok bytes)
                   (match (cache-record/display bytes (get record compiler) (get record workspace)
                     (lambda [inputs] (match (json/write inputs) ((Ok saved) (text/= saved report)) (_ false)))
-                    (option/value-or (get request test-label) "") test-filter)
+                    (option/value-or (get request test-label) "") test-filter :affected affected)
                     ((Some lines) (return (variant _ Ok (variant _ Lines lines))))
                     (_ ())))
                 (_ ())))
-            report)))
+            ; A miss can save the graph without checking or executing unrelated tests.
+            (if (or (= (map/size affected) 0) (array/any read (lambda [file]
+              (map/contains affected (apply (get record locate) (get file path))))))
+              report
+              (do
+                (if (text/= (get record slot) "") ()
+                  (do (cli/replace-file-at 5 (get record slot)
+                    (suite/record (get record compiler) (get record heap) report :workspace (get record workspace))) ()))
+                (return (variant _ Ok (variant _ Lines (array/literal text/T)))))))))
       (_ "")))
     (base (try/result (pipeline/prepare original (label query) (if all "" (array/get names 0))
       :previous (option/and-then group suite/prior))))
@@ -671,7 +675,7 @@
                   ((None) (variant _ Lines lines))
                   ((Some record) :when (text/= (get record compiler) "") (variant _ Lines lines))
                   ((Some record)
-                    (let bytes (suite/record tests (get record compiler) (get record heap) inputs :workspace (get record workspace))
+                    (let bytes (suite/record (get record compiler) (get record heap) inputs :workspace (get record workspace) :tests tests)
                       (if (text/= (get record slot) "")
                         (variant _ WithProof
                           (encoded (if (= 0 (array/length lines)) "" (text/format (text/join lines "\n") "\n")))

@@ -23,6 +23,7 @@ It can skip type checking and execution after proving that the requested paths a
 The [command checks](../../tests/commands/test-affected.sh) compare fresh discovery with validated listing records.
 A stale or damaged record forces fresh resolution.
 The selector needs neither Git nor a previous test run.
+See the [package collection comparison](../../bench/tests.md#previewing-tests-after-a-change) for a reproducible preview.
 It accepts saved dX sources, including their marked examples.
 Use the ordinary test command for Markdown, unsaved sources, proposed dependency changes and resident sessions.
 See the [installed walkthrough](../guide/cli.md#test-a-change) for a small project and [checkout selection](#native-test-discovery) for comparing revisions with Git.
@@ -94,6 +95,9 @@ The [checkout checks](../../tests/checkout-commands.sh) exercise both compiler c
 The launcher reports an empty selection only after combining listings from all files.
 The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
 It verifies the full record digest, selected compiler and input hashes before filtering names.
+A fresh `--affected` request can save the resolved inputs of an unrelated suite without checking its tests.
+Such a record omits the test table and can only exclude a suite after verifying every input.
+A matching request or an ordinary run needs the complete table even when the suite has no tests.
 The [record format](../../compiler/cache-record.dx) is shared with the compiler so callers can validate a listing without loading the command’s file readers.
 For one explicit dX file the launcher can print a verified nonempty listing before starting the file walker or scheduling workers.
 When the filter matches no saved names, the walker supplies the diagnostic without recompiling the suite.

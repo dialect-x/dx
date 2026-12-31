@@ -19,6 +19,7 @@
 (import std/equal)
 (import std/iter)
 (import std/list)
+(import std/map)
 (import std/wasm)
 (import std/option)
 (import std/reader)
@@ -301,7 +302,7 @@
       ((Ok items) items)
       (_ (trap))))
     (inputs "{\"a.dx\":\"sum\"}")
-    (record (suite/record tests "compiler" "heap" inputs))
+    (record (suite/record "compiler" "heap" inputs :tests tests))
     (valid (lambda [(value json/T)] (match (json/write value) ((Ok saved) (text/= saved inputs)) (_ false))))
     (read (lambda [] (cache-record/display record "compiler" "" valid "./a.dx" "two")))]
     (and
@@ -312,6 +313,24 @@
       (option/is-none (cache-record/display record "compiler" "" (lambda [_] false) "./a.dx" "two"))
       (do
         (byte-array/set record 0 (i32/^ (byte-array/get record 0) 1))
+        (option/is-none (read))))))
+
+(test "a verified graph alone rules out other inputs without supplying an empty test table"
+  (let/* [
+    (inputs "{\"/src/a.dx\":\"sum\",\"/src/lib.dx\":null}")
+    (record (suite/record "compiler" "heap" inputs))
+    (valid (lambda [(value json/T)] (match (json/write value) ((Ok saved) (text/= saved inputs)) (_ false))))
+    (paths ((map/create text/T unit/T)))
+    (read (lambda [] (cache-record/display record "compiler" "" valid "a.dx" "" :affected paths)))]
+    (and
+      (option/is-none (read))
+      (option/is-none (cache-record/display record "compiler" "" valid "a.dx" ""))
+      (do
+        (map/put paths "/src/other.dx" ())
+        (match (read) ((Some (:array)) true) (_ false)))
+      (option/is-none (cache-record/display record "compiler" "" (lambda [_] false) "a.dx" "" :affected paths))
+      (do
+        (map/put paths "/src/lib.dx" ())
         (option/is-none (read))))))
 
 (test "fresh and saved builds can defer either test section until input reporting succeeds"

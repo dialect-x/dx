@@ -89,6 +89,10 @@ if [[ $OSTYPE == linux* ]] && (( BASH_VERSINFO[0] >= 4 )) && type -P sha256sum >
 (fn ready [] bool/T true)
 (test "plain" true)
 DX
+  # An input graph can reject another miss without starting the compiler.
+  verify 1 list --list --affected state.dx
+  verify 1 '' --list --affected state.dx
+  # The first request for matching tests must still check them.
   verify 0 list --list --filter marked
   verify 0 '' --list
   printf '%s\n' 'pick.test.dx:3:18 marked' 'pick.test.dx:6:15 plain' | cmp - out

@@ -68,11 +68,29 @@ printf '%s\n' '(library "target" (expose word))' > target/lib.dx
 printf '%s\n' '(export/fn value [] i32/T 8)' > target/word.dx
 printf '%s\n' '(export/fn value [] i32/T 7)' > app/view/word.dx
 printf '%s\n' '(import view/word)' '(test "shadowed" (= (word/value) 8))' > app/shadow.test.dx
+cp -R app lazy
 run_selected 0 --workspace . --list app
-run_selected 1 --workspace . --list --affected target/word.dx app
+run_selected 1 --workspace . --list --affected target/word.dx app lazy
 [[ ! -s out ]]
 printf '%s\n' 'No tests found' | cmp - err
+# A complete listing keeps its table while the other suite only records its inputs.
+if [[ -d $DX_CACHE_DIR/dx-tests-v4 ]]; then
+  saved=0 partial=0
+  for record in "$DX_CACHE_DIR"/dx-tests-v4/*.bin; do
+    if grep -aFq '/app/shadow.test.dx"' "$record"; then
+      grep -aFq '"tests":[' "$record"
+      saved=1
+    elif grep -aFq '/lazy/shadow.test.dx"' "$record"; then
+      if grep -aFq '"tests":' "$record"; then exit 1; fi
+      partial=1
+    fi
+  done
+  (( saved && partial ))
+fi
 printf '%s\n' '(library "changed" (depend view (path "../target")))' > app/lib.dx
+cp app/lib.dx lazy/lib.dx
+run_selected 0 --workspace . --list --affected target/word.dx lazy app
+printf '%s\n' 'lazy/shadow.test.dx:2:18 shadowed' 'app/shadow.test.dx:2:18 shadowed' | cmp - out
 run_selected 0 --workspace . --affected target/word.dx app
 printf '%s\n' 'ok app/shadow.test.dx · shadowed' '1 passed, 0 failed, 0 file errors' | cmp - out
 run_selected 0 --workspace . --affected app/dx.lock --list app
