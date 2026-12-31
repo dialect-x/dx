@@ -2933,6 +2933,36 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
     exit 2
   fi
 fi
+if [[ $mode == check && ${1-} == --all ]]; then
+  shift
+  overlay=
+  if [[ ${1-} == --stdin-file ]]; then
+    [[ $# -ge 2 && $2 == *.dx && $2 != -* ]] || { usage; exit 2; }
+    overlay=$2
+    shift 2
+  fi
+  [[ $# == 0 || ( $# == 1 && -n $1 && $1 != -* ) ]] || { usage; exit 2; }
+  physical_directory "${1-.}" || { echo "Cannot open project directory: ${1-.}" >&2; exit 1; }
+  project_dir=$root
+  if [[ -n $workspace ]]; then
+    workspace_root "$workspace" || { echo "Cannot open workspace: $workspace" >&2; exit 1; }
+  fi
+  if [[ $project_dir == "$root" ]]; then entry=.
+  elif [[ $project_dir == "${root%/}/"* ]]; then entry=${project_dir#"${root%/}/"}
+  else echo "Expected the project inside the workspace: $root" >&2; exit 1
+  fi
+  # Pass one optional overlay to the same compiler process that visits every caller.
+  set -- --std-preopen --entry "$entry" check -- --all "$root" "$repo"
+  if [[ -n $overlay ]]; then
+    physical_source "$overlay" && [[ $resolved == "${root%/}/"* && ! -L $resolved &&
+      ( ! -e $resolved || -f $resolved ) ]] ||
+      { echo "Expected --stdin-file inside the project workspace: $root" >&2; exit 1; }
+    set -- "$@" "${resolved#"${root%/}/"}"
+  fi
+  if [[ -n $local_seed ]]; then standalone=$(manifest_compiler </dev/null); fi
+  "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$standalone" "$@"
+  exit
+fi
 find_library=0
 if [[ ( $mode == check && ${1-} == --as-module ) ||
       ( ( $mode == check || $mode == build ) && ${1-} == --find-library ) ]]; then

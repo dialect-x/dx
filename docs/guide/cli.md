@@ -32,6 +32,24 @@ The [entry point](../../examples/greet/main.dx) handles the terminal.
 The [parser](../../examples/greet/greeting.dx) takes a flag and an optional name.
 Its [four tests](../../examples/greet/greeting.test.dx) supply arguments directly, so they can check the default greeting, the flag, a name starting with a dash and an unknown option.
 
+### Check all callers before saving
+
+In a development checkout for v0.40.0, use `dx check --all` to check every source and test in the folder.
+The editor has the same [workspace check](../../plugins/vscode/README.md#check-a-project-before-saving).
+Stay in `demo` and try renaming the exported function without changing its callers.
+
+```sh
+dx check --all
+dx select --source '(replace (atom arguments) parse :expect 1)' greeting.dx |
+  dx check --all --stdin-file greeting.dx
+```
+
+The first command reports three checked files.
+The pipeline exits with status 1 and points to `greeting/arguments` in both `greeting.test.dx` and `main.dx`.
+Neither command runs the program or the tests.
+Run `dx check --all` again to confirm that the saved project still passes.
+Use [a workspace grant](../spec/commands.md#checking-a-project) when the project depends on a sibling library.
+
 ### Try a change before saving
 
 Stay in `demo`.

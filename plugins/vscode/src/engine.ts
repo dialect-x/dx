@@ -14,6 +14,7 @@ interface Editor {
   occurrences(input: Ref, name: Ref, definition: Ref): Ref
   calls(input: Ref): Ref
   problem(revision: Ref, input: Ref): Ref
+  context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
   'test-list'(content: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
@@ -115,6 +116,7 @@ export function language(assets: Assets | Installed) {
     }
     return {
       input, files, problem, details,
+      context: (): {metadata: boolean, relative: boolean, modules: string[]} => JSON.parse(text(api.context(revision))),
       references: (at: number): Hit[] => JSON.parse(answer(api.references(prepared, at))),
       occurrences: (name: string, definition: string): Hit[] =>
         JSON.parse(answer(api.occurrences(prepared, pack(name), pack(definition)))),

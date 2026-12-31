@@ -26,6 +26,7 @@
 (import build)
 (import evaluation)
 (import pipeline)
+(import project-check)
 (import preview)
 (import text-op)
 (import rename)
@@ -2196,8 +2197,45 @@
     ((:array _ _ _ "--import-buffer" file) (variant _ Some file))
     (_ (variant _ None))))
 
+; Checks a directory with one compiler and the same two read grants as an individual entry.
+(fn check-project [(root text/T) (base text/T) (standard text/T) (args (array/T text/T))] unit/T
+  (let/* [
+    (locate (locations base standard false))
+    (directory (option/value-or (path/maybe-relative base (path/join standard "std")) ""))
+    ((change (option/T project-check/Edit)) (match args
+      ((:array) (variant _ None))
+      ((:array file)
+        (match (cli/read-stdin-text)
+          ((Ok code) (variant _ Some (new project-check/Edit file code)))
+          ((Err why) (return (do (cli/eprintln (text/format file ": " (library-input/read-error why))) (cli/exit 1))))))
+      (_ (return (cli/exit 2)))))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (if (text/starts-with file "std/") (read true file)
+        (result/map-error (cli/read-file-text file :follow false) library-input/read-error))))
+    (report (match (project-check/check root cli/read-directory load :edit change :standard directory)
+      ((Ok value) value)
+      ((Err why) (return (do (cli/eprintln why) (cli/exit 1))))))
+    (errors (array/length (get report errors)))
+    (summary (text/format (get report checked) " checked, " errors
+      (if (= errors 1) " error, " " errors, ") (get report skipped) " skipped"))]
+    (if (= errors 0) (cli/println summary)
+      (do
+        (array/for-each (get report errors) (lambda [message]
+          (cli/eprintln (option/value-or (session-request/inspection-error (variant _ None) message locate) message))))
+        (cli/eprintln summary)
+        (cli/exit 1)))))
+
 (fn dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
+    ((Check) :when (match names ((:array "--all" :rest) true) (_ false))
+      (match (get entry entry)
+        ((Some root)
+          :when (and (get entry separate) (option/is-none owner) (! (get entry block))
+            (! (get entry library)) (! (get entry find-library)) (option/is-none (get entry library-root)))
+          (match names
+            ((:array "--all" base standard :rest args) (check-project root base standard args))
+            (_ (cli/exit 2))))
+        (_ (cli/exit 2))))
     (_ :when (and (get entry as-module)
       (or (option/is-none (get entry entry)) (option/is-some (get entry library-root))
         (! (match query

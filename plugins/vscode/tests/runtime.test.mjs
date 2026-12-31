@@ -398,7 +398,7 @@ test('a workspace check reports shared errors once and identifies unreadable sou
   const reads = []
   const rpc = await client(t, {read({path}) {
     reads.push(path)
-    return files.get(path) ? {content: files.get(path)} : {error: 'cannot read source'}
+    return files.get(path) ? {content: files.get(path)} : {error: files.has(path) ? 'cannot read source' : 'not found'}
   }})
   rpc.onRequest('dx/list', () => [...files.keys()])
   const events = new Map()

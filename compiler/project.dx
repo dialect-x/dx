@@ -1,0 +1,95 @@
+; @module
+; Resolves a workspace entry from the same saved or unsaved files for the editor and the command.
+
+(import library)
+(import manifest)
+(import source)
+(import std/array)
+(import std/declaration)
+(import std/option)
+(import std/path)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+
+(fn declaration-at [(entry text/T) (content text/T)] (result/T bool/T text/T)
+  (match (reader/read content)
+    ((Ok doc) (variant _ Ok (source/declaration entry doc)))
+    ((Err why) (raise (manifest/diagnostic entry (reader/format-error "manifest" content why))))))
+
+; Distinguishes manifests from ordinary modules named lib.dx, including malformed manifest inputs.
+(export/fn metadata [(entry text/T) (content text/T)] bool/T
+  (and (or (text/= entry "lib.dx") (text/ends-with entry "/lib.dx"))
+    (match (declaration-at entry content) ((Ok answer) answer) (_ true))))
+
+(fn optional-file [(load source/Loader) (name text/T)] (result/T (option/T text/T) text/T)
+  (match (apply load (source/local-path name))
+    ((Ok content) (variant _ Ok (variant _ Some content)))
+    ((Err "not found") (variant _ Ok (variant _ None)))
+    ((Err why) (raise (text/format name ": " why)))))
+
+(fn nearest [(directory text/T) (entry text/T) (load source/Loader)] (result/T (option/T library/Graph) text/T)
+  (let/* [
+    (file (path/resolve directory "lib.dx"))
+    (found (match (try/result (optional-file load file))
+      ((Some content) (try/result (declaration-at file content)))
+      (_ false)))]
+    (if found
+      ; A declaration checks its own syntax without requiring a second copy of vendored dependencies.
+      (if (text/= entry file) (variant _ Ok (variant _ None))
+        (let/* [
+          (locked (try/result (optional-file load (path/resolve directory "dx.lock"))))
+          (local (lambda [(name text/T)] (result/T text/T text/T) (apply load (source/local-path name))))]
+          (library/discover-root directory local locked ".")))
+      (if (text/= directory ".") (variant _ Ok (variant _ None))
+        (nearest (path/parent directory) entry load)))))
+
+; Finds the nearest library within the granted root, passing ordinary lib.dx modules on the way.
+(export/fn discover [(entry text/T) (load source/Loader)] (result/T (option/T library/Graph) text/T)
+  (nearest (path/parent entry) entry load))
+
+; Loads a command, test suite or module under its library name when the manifest assigns one.
+(export/fn program [(entry text/T) (graph (option/T library/Graph)) (read source/Loader) (cache source/Cache)]
+  (result/T source/Program source/Error)
+  (let owner (match graph
+    ((Some context) (match (library/module-name context entry) ((Ok name) name) (_ "")))
+    (_ ""))
+    (source/load-entry entry read true (variant _ None)
+      (option/map graph library/resolver) :reuse (variant _ Some cache)
+      :entry-name owner :workspace-entry true)))
+
+; Identifies only a missing loose import relative to the module's own directory.
+; Commands, tests and existing dependencies keep their independent diagnostics.
+(export/fn needs-caller [(entry text/T) (graph (option/T library/Graph)) (problem source/Error)] bool/T
+  (match problem
+    ((Import origin _ _ "not found")
+      :when (and (option/is-none graph) (text/= (get origin path) (source/local-path entry))
+        (! (text/ends-with entry ".test.dx")) (text/contains entry "/"))
+      (let/* [
+        (doc (match (reader/read (get origin text)) ((Ok input) input) (_ (return false))))
+        (forms (match (declaration/normalize (get doc roots) (set/create))
+          ((Ok value) value) (_ (return false))))]
+        (! (array/any forms (lambda [form]
+          (match (get form value)
+            ((Group 40 (:array {value (Symbol (:or "test" "start"))} :rest)) true)
+            ((Group 40 (:array {value (Symbol "fn")} {value (Symbol "main")} :rest)) true)
+            (_ false)))))))
+    (_ false)))
+
+; Lists nested loose sources whose imports resolved from this entry's directory.
+; The caller can establish a valid import root even if type checking later fails.
+(export/fn modules [(program source/Program)] (array/T text/T)
+  (let/* [
+    (_ (if (option/is-some (get program resolver)) (return (array/literal _)) ()))
+    (units (get program units))
+    (base (path/parent (get (get (array/get units 0) source) path)))
+    (paths ((set/create text/T)))]
+    (do
+      (array/for-each units (lambda [unit]
+        (let name (get (get unit source) path)
+          (if (and (! (text/starts-with name "std/")) (text/contains name "/")
+            (text/ends-with name ".dx") (! (text/= (path/parent name) base)))
+            (do (set/insert paths name) ())
+            ()))))
+      (set/values paths))))

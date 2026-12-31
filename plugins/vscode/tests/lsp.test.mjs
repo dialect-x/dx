@@ -415,6 +415,81 @@ test('workspace checks follow the creation, editing and removal of inputs', {tim
   await check(2, 0)
 })
 
+test('a loose module tracks both its caller and a separate local import root', {timeout: 15000}, async t => {
+  const files = {
+    'z.dx': '(import sub/m) (fn value [] i32/T (m/cost))',
+    'sub/m.dx': '(import sub/n) (export/fn cost [] i32/T (n/one))',
+    'sub/n.dx': '(export/fn one [] i32/T 1)'
+  }
+  const {request, diagnostics, uri, open, change, notify, id} = await server(t, files)
+  const check = async (checked, errors) => assert.deepEqual(await request('workspace/executeCommand',
+    {command: 'dx.checkWorkspace'}), {checked, errors, skipped: 0})
+  const issue = () => diagnostics('sub/m.dx', e => e.diagnostics.length === 1)
+  const cleared = () => diagnostics('sub/m.dx', e => !e.diagnostics.length)
+  await check(3, 0)
+  await open('z.dx', '(fn other [] i32/T 2)')
+  await check(3, 1)
+  assert.match((await issue()).diagnostics[0].message, /sub\/sub\/n.dx: not found/)
+  await change('z.dx', 2, {text: files['z.dx']})
+  await check(3, 0)
+  await cleared()
+  const nested = 'sub/sub/n.dx'
+  await mkdir(new URL(uri('sub/sub')))
+  await writeFile(new URL(uri(nested)), files['sub/n.dx'], {flag: 'wx'})
+  await check(4, 0)
+  await open(nested, '(export/fn one [] bool/T true)')
+  await check(4, 1)
+  const mismatch = (await issue()).diagnostics[0]
+  assert.match(mismatch.message, /function result expects i32\/T, got bool\/T/)
+  assert.deepEqual(mismatch.range, {start: {line: 0, character: 40}, end: {line: 0, character: 47}})
+  await notify('textDocument/didClose', {textDocument: id(nested)})
+  await check(4, 0)
+  await cleared()
+  await rm(new URL(uri(nested)))
+  await check(3, 0)
+  await rm(new URL(uri('sub/n.dx')))
+  await check(2, 2)
+  await writeFile(new URL(uri('sub/n.dx')), files['sub/n.dx'], {flag: 'wx'})
+  await check(3, 0)
+  await cleared()
+})
+
+test('an ordinary lib.dx uses its parent library and counts as a source', {timeout: 15000}, async t => {
+  const files = {
+    'common/lib.dx': '(library "common" (expose price))',
+    'common/price.dx': '(export/fn cost [] i32/T 1)',
+    'shop/lib.dx': '(library "shop" (source "src") (depend c (path "../common")))',
+    'shop/src/lib.dx': '(import c/price)\n(export/fn total [] i32/T (price/cost))',
+    'shop/src/order.test.dx': '(import lib)\n(test "one" (= (lib/total) 1))'
+  }
+  const {request, diagnostics, open, change} = await server(t, files)
+  const check = async errors => assert.deepEqual(await request('workspace/executeCommand',
+    {command: 'dx.checkWorkspace'}), {checked: 3, errors, skipped: 0})
+  await check(0)
+  await open('common/price.dx', '(export/fn cost [] bool/T false)')
+  await check(1)
+  const {diagnostics: [error]} = await diagnostics('shop/src/lib.dx', e => e.diagnostics.length === 1)
+  assert.match(error.message, /function result expects i32\/T, got bool\/T/)
+  assert.deepEqual(error.range, {start: {line: 1, character: 26}, end: {line: 1, character: 38}})
+  await change('common/price.dx', 2, {text: files['common/price.dx']})
+  await check(0)
+  await diagnostics('shop/src/lib.dx', e => !e.diagnostics.length)
+})
+
+test('a folder containing only a manifest still reports a broken declaration', {timeout: 15000}, async t => {
+  const {request, diagnostics, open, change} = await server(t, {'lib.dx': '(library "shop"'})
+  const check = async errors => assert.deepEqual(await request('workspace/executeCommand',
+    {command: 'dx.checkWorkspace'}), {checked: 0, errors, skipped: 0})
+  await check(1)
+  const issue = await diagnostics('lib.dx', e => e.diagnostics.length === 1)
+  assert.match(issue.diagnostics[0].message, /unclosed delimiter/)
+  await open('lib.dx')
+  await check(1)
+  await change('lib.dx', 2, {text: '(library "shop")'})
+  await check(0)
+  await diagnostics('lib.dx', e => e.version === 2 && !e.diagnostics.length)
+})
+
 test('navigation keeps the imports read by an earlier diagnostic check', {timeout: 15000}, async t => {
   const main = 'main.dx'
   const source = {

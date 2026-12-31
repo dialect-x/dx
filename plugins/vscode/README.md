@@ -97,7 +97,9 @@ printf '%s\n' '(export/fn cost [] bool/T true)' | dx check --stdin-import price.
 ```
 
 The command checks open and unopened `.dx` files, including test suites, without running the code.
-It reads `lib.dx` and `dx.lock` as project inputs and follows the [workspace search limits](#navigate-code).
+It validates library manifests, reads `dx.lock` as a project input and follows the [workspace search limits](#navigate-code).
+An ordinary module named `lib.dx` counts as a source.
+To [check the whole folder from a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#check-all-callers-before-saving), use `dx check --all` in a v0.40.0 development checkout.
 The first error per entry appears at its source, so callers that share a broken import produce one report for that error.
 The summary counts unreadable or oversized entries as skipped and includes an error for each in **Problems**.
 Cancel a long check from the notification.

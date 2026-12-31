@@ -54,6 +54,7 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate LOCK FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdin-file FILE.dx] [DIR]'
     'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
@@ -107,7 +108,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
   print_command_forms "$2" 'Usage: ' "$1" || exit 2
   if [[ $1 == synopsis ]]; then return; fi
   case $2 in
-    check|build) printf '%s\n' "$project_note" ;;
+    check) printf '%s\n' "$project_note" 'Use --all to check every source and test in a directory without running it.' ;;
+    build) printf '%s\n' "$project_note" ;;
     compose) printf '%s\n' \
       'Link a client component with provider files without running them.' \
       'Repeat --with for additional providers and use -o - to write the validated component to stdout.' ;;
@@ -494,7 +496,9 @@ Use --bundle DIR --invoke CALL to verify and run a published composed bundle.
 Use --verify-plan FILE to check the staged components against a recorded composition plan before running.
 Use --provider-dependency NAME and --provider-target NAME TARGET to use a published dependency provider.'
 describe check 'Check types and diagnostics.' "$project_note" "$source_note" \
-'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
+'Use --all to check the current folder or DIR, including unopened commands and tests.
+Add --stdin-file FILE.dx after --all to try one unsaved change across the project.
+Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
 Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.
 Use --candidate LOCK FILE.dx to check a caller offline against a proposed lock without installing it.
 Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.

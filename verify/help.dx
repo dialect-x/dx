@@ -385,10 +385,13 @@
         "Add --composition-plan to validate the complete component graph and report its bindings without running it."
         "Use --provider-target NAME TARGET to locate builds in a selected editable dependency."))
       (direct "test" (array/literal text/T))
-      (let project (array/literal text/T
-        "Use . for the only command in the current lib.dx."
-        "Use --target NAME to choose among several commands.")
-        (do (direct "check" project) (direct "build" project)))
+      (let/* [
+        (one "Use . for the only command in the current lib.dx.")
+        (many "Use --target NAME to choose among several commands.")]
+        (do
+          (direct "check" (array/literal text/T one many
+            "Use --all to check every source and test in a directory without running it."))
+          (direct "build" (array/literal text/T one many))))
       (direct "select" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag"
         "bad-search" "bad-module")
@@ -441,6 +444,8 @@
       (contains "topic-build" (array/literal _ "--stdin-import MODULE.dx ENTRY" "wasm|wat|native]"))
       (contains "topic-build" (array/literal _ "-o FILE" "-o -" "stdout"))
       (includes "topic-check" "--stdin-file FILE.dx")
+      (includes "topic-check" "--all [--stdin-file FILE.dx] [DIR]")
+      (includes "topic-check" "one unsaved change")
       (contains "topic-check" (array/literal _ "--candidate LOCK FILE.dx" "offline" "without installing it"))
       (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
       (contains "topic-check" (array/literal _ "check-import" "two JSON strings" "proposed source"))

@@ -35,8 +35,7 @@ interface Outline {
 interface Checked {
   calls?: Edge[]
   occurrences?: {name: string, definition: string, hits: Hit[]}
-  problem?: Problem | null
-  checked?: symbol
+  checked?: {stamp: symbol, error?: Problem, context: ReturnType<Prepared['context']>}
 }
 
 interface Indexed extends Checked {
@@ -144,7 +143,7 @@ export class Project {
   }
 
   private async read(root: URI | undefined, file: string, dependencies?: Set<string>, inputs?: Inputs): Promise<Source> {
-    if (!root) return {error: 'open a trusted workspace folder to resolve project imports'}
+    if (!root) return {error: file === 'lib.dx' ? 'not found' : 'open a trusted workspace folder to resolve project imports'}
     const path = projectPath(file)
     const uri = Utils.joinPath(root, path).toString()
     dependencies?.add(uri)
@@ -218,18 +217,20 @@ export class Project {
     // Keep one reference query and one edge list per source, without retaining compiler graphs.
     const source = file.getText()
     const prior = this.saved(file)
-    const {calls, occurrences, problem, checked} = {...prior, ...update}
+    const {calls, occurrences, checked} = {...prior, ...update}
+    const problem = checked?.error
     const dependencies = new Set(prior?.dependencies)
     for (const uri of inputs) dependencies.add(uri)
     let units = source.length + file.uri.length + 128 +
       (calls?.reduce((n, e) => n + e.path.length + 64, 0) ?? 0) +
       (occurrences ? occurrences.name.length + occurrences.definition.length + 32 * occurrences.hits.length : 0) +
-      (problem ? problem.message.length + (problem.target?.path.length ?? 0) + 64 : 0)
+      (problem ? problem.message.length + (problem.target?.path.length ?? 0) + 64 : 0) +
+      (checked?.context.modules.reduce((n, name) => n + name.length + 32, 0) ?? 0)
     for (const uri of dependencies) units += uri.length + 32
     const next = this.indexUnits - (this.index.get(file.uri)?.units ?? 0) + units
     // Allow one full compiler project under the same source budget as the editor.
     if (next <= budget) {
-      this.index.set(file.uri, {source, units, calls, occurrences, problem, checked, dependencies})
+      this.index.set(file.uri, {source, units, calls, occurrences, checked, dependencies})
       this.indexUnits = next
     }
   }
@@ -261,13 +262,13 @@ export class Project {
   /** Retains both checked errors and unreadable entries until their inputs change. */
   hasCheck(uri: string) {
     const source = this.checkedInputs?.values.get(uri)?.source
-    return this.index.get(uri)?.problem !== undefined || (source !== undefined && 'error' in source)
+    return this.index.get(uri)?.checked !== undefined || (source !== undefined && 'error' in source)
   }
 
   // Clients can miss a file notification and some stdio clients never send one.
   private async unchanged(file: Buffer, prior: Indexed, inputs: Inputs, check: () => void) {
     const before = this.checkedInputs
-    if (!before || before.stamp !== prior.checked) return false
+    if (!before || before.stamp !== prior.checked?.stamp) return false
     const root = this.root(file.uri)
     for (const uri of prior.dependencies) {
       if (this.open.has(uri)) continue
@@ -284,10 +285,10 @@ export class Project {
   private async diagnose(file: Buffer, check: () => void, inputs: Inputs) {
     check()
     const prior = this.saved(file)
-    if (prior?.problem !== undefined && await this.unchanged(file, prior, inputs, check)) {
+    if (prior?.checked && await this.unchanged(file, prior, inputs, check)) {
       check()
-      prior.checked = inputs.stamp
-      return prior.problem
+      prior.checked.stamp = inputs.stamp
+      return prior.checked
     }
     check()
     const current = this.index.get(file.uri)
@@ -298,9 +299,9 @@ export class Project {
     this.prepared.delete(file.uri)
     const compiler = await this.prepare(file, undefined, inputs)
     check()
-    const problem = compiler.problem() ?? null
-    this.remember(file, compiler.dependencies, {problem, checked: inputs.stamp})
-    return problem
+    const checked = {stamp: inputs.stamp, error: compiler.problem(), context: compiler.context()}
+    this.remember(file, compiler.dependencies, {checked})
+    return checked
   }
 
   private async *batches(uris: Set<string>, roots: URI[], check: () => void) {
@@ -327,8 +328,7 @@ export class Project {
     const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
     const inputs = new Inputs()
     for await (const paths of this.batches(uris, [...this.roots.values()], check)) {
-      // The compiler loads manifests while resolving each entry.
-      const sources = paths.filter(uri => uri.endsWith('.dx') && !uri.endsWith('/lib.dx'))
+      const sources = paths.filter(uri => uri.endsWith('.dx'))
       const batch = await Promise.all(sources.map(uri => this.file(uri, undefined, inputs)))
       for (const [i, file] of batch.entries()) {
         check()
@@ -340,8 +340,8 @@ export class Project {
           continue
         }
         try {
-          const error = await this.diagnose(file, check, inputs)
-          yield {uri, file, error}
+          const {error, context} = await this.diagnose(file, check, inputs)
+          yield {uri, file, error, context}
         } catch (reason) {
           check()
           if (!(reason instanceof InputLimitError)) throw reason

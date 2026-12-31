@@ -1,0 +1,145 @@
+(import project-check)
+(import std/array)
+(import std/directory)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(fn files [(names (array/T text/T))] directory/Reader
+  (lambda [root]
+    (variant _ Ok (array/map names (lambda [name] (new directory/Entry name (variant _ File)))))))
+
+(fn fixture [(path text/T)] (result/T text/T text/T)
+  (match path
+    ("lib.dx" (variant _ Ok "(library \"shop\")"))
+    ("main.dx" (variant _ Ok "(import price)\n(fn total [] i32/T (price/cost))"))
+    ("main.test.dx" (variant _ Ok "(import price)\n(test \"one\" (= (price/cost) 1))\n(test \"never executed\" false)"))
+    ("price.dx" (variant _ Ok "(export/fn cost [] i32/T 1)"))
+    (_ (raise "not found"))))
+
+(test "a workspace edit checks unopened callers and groups shared errors without running tests"
+  (let/* [
+    (list (files (array/literal text/T "price.dx" "main.test.dx" "main.dx" "lib.dx")))
+    (check (lambda [(edit text/T)]
+      (project-check/check "." list fixture :edit (variant _ Some (new project-check/Edit "price.dx" edit)))))]
+    (and
+      (match (check "(export/fn cost [] bool/T false)")
+        ((Ok {checked 3 skipped 0 errors (:array
+          "main.dx:2:20: function result expects i32/T, got bool/T"
+          "main.test.dx:2:16: argument 1 of '=' expects i32/T, got bool/T")}) true)
+        (_ false))
+      (match (check "(export/fn cost [] i32/T true)")
+        ((Ok {checked 3 skipped 0 errors (:array "price.dx:1:26: function result expects i32/T, got bool/T")}) true)
+        (_ false))
+      (match (project-check/check "." list fixture)
+        ((Ok {checked 3 skipped 0 errors (:array)}) true)
+        (_ false)))))
+
+(test "one unreadable source and one directory error leave other project checks available"
+  (let/* [
+    (item (lambda [(name text/T) (kind directory/Kind)] directory/Entry (new directory/Entry name kind)))
+    (list (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (match path
+        ("." (variant _ Ok (array/literal directory/Entry
+          (item "blocked" (variant _ Directory)) (item "missing.dx" (variant _ File))
+          (item "main.dx" (variant _ File)) (item "main.dx" (variant _ File))
+          (item ".git" (variant _ Directory)) (item ".local" (variant _ Directory))
+          (item "target" (variant _ Directory)) (item "node_modules" (variant _ Directory))
+          (item "_build" (variant _ Directory)) (item "linked.dx" (variant _ Symlink))
+          (item "data.csv" (variant _ File)))))
+        ("blocked" (variant _ Err (variant _ Io 2)))
+        (_ (trap)))))
+    (reads ((vector/create text/T)))
+    (read (lambda [(path text/T)] (result/T text/T text/T)
+      (do (vector/push reads path) (fixture path))))]
+    (match (project-check/check "." list read)
+      ((Ok {checked 1 skipped 1 errors (:array "blocked: cannot read directory" "missing.dx: not found")})
+        (match (array/of-vector reads)
+          ((:array "main.dx" "lib.dx" "dx.lock" "price.dx" "missing.dx") true)
+          (_ false)))
+      (_ false))))
+
+(test "a new source joins the check and a replaced sibling outside the project must be used"
+  (let list (files (array/literal text/T))
+    (and
+      (match (project-check/check "." list fixture :edit
+        (variant _ Some (new project-check/Edit "first.dx" "(fn answer [] i32/T 42)")))
+        ((Ok {checked 1 errors (:array)}) true)
+        (_ false))
+      (match (project-check/check "other" list fixture :edit
+        (variant _ Some (new project-check/Edit "ignored.dx" "(")))
+        ((Ok {checked 0 errors (:array "ignored.dx: not an input of the selected project")}) true)
+        (_ false))
+      (match (project-check/check "." list fixture)
+        ((Ok {checked 0 errors (:array ".: no dX files found")}) true)
+        (_ false))
+      (result/is-err (project-check/check "../outside" list fixture))
+      (result/is-err (project-check/check "." list fixture :edit
+        (variant _ Some (new project-check/Edit "../outside.dx" "")))))))
+
+(test "a loose caller provides a root for module imports without concealing an existing standalone type error"
+  (let/* [
+    (item (lambda [(name text/T)] (new directory/Entry name (variant _ File))))
+    (list (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (match path
+        ("." (variant _ Ok (array/literal directory/Entry
+          (new directory/Entry "sub" (variant _ Directory)) (item "z.dx"))))
+        ("sub" (variant _ Ok (array/literal directory/Entry (item "m.dx") (item "n.dx"))))
+        (_ (trap)))))
+    (code "(import sub/n) (export/fn cost [] i32/T (n/one))")
+    (read (lambda [(name text/T)] (result/T text/T text/T)
+      (match name
+        ("z.dx" (variant _ Ok "(import sub/m) (fn value [] i32/T (m/cost))"))
+        ("sub/m.dx" (variant _ Ok code))
+        ("sub/n.dx" (variant _ Ok "(export/fn one [] i32/T 1)"))
+        (_ (raise "not found")))))
+    (edit (lambda [(name text/T) (input text/T)]
+      (project-check/check "." list read :edit (variant _ Some (new project-check/Edit name input)))))
+    (missing (lambda [(file text/T) (input text/T)]
+      (match (edit file input)
+        ((Ok {errors (:array "sub/m.dx:1:1: sub/sub/n.dx: not found")}) true)
+        (_ false))))
+    (change "(export/fn one [] bool/T true)")
+    (mismatch (lambda [(file text/T)]
+      (match (edit file change)
+        ((Ok {errors (:array "sub/m.dx:1:41: function result expects i32/T, got bool/T")}) true)
+        (_ false))))]
+    (and
+      (match (project-check/check "." list read)
+        ((Ok {checked 3 errors (:array)}) true)
+        (_ false))
+      (missing "z.dx" "(fn other [] i32/T 2)")
+      (missing "sub/m.dx" (text/format code " (test \"one\" true)"))
+      (missing "sub/m.dx" (text/format code " (export/fn main [] unit/T ())"))
+      (mismatch "sub/n.dx")
+      (mismatch "sub/sub/n.dx"))))
+
+(test "an ordinary lib.dx inherits its parent library and an unreadable lock cannot be ignored"
+  (let/* [
+    (list (files (array/literal text/T "lib.dx")))
+    (read (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("src/lib.dx" (variant _ Ok "(import price) (export/fn total [] i32/T (price/cost))"))
+        ("src/price.dx" (variant _ Ok "(export/fn cost [] i32/T 1)"))
+        ("lib.dx" (variant _ Ok "(library \"shop\" (source \"src\"))"))
+        ("dx.lock" (raise "cannot read file"))
+        (_ (raise "not found")))))]
+    (match (project-check/check "src" list read)
+      ((Ok {checked 1 errors (:array "dx.lock: cannot read file")}) true)
+      (_ false))))
+
+(test "a standalone manifest checks its own declaration without installing a second dependency tree"
+  (let/* [
+    (list (files (array/literal text/T "lib.dx")))
+    (read (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("lib.dx" (variant _ Ok "(library \"pins\" (depend p (path \"missing\")))"))
+        (_ (trap)))))]
+    (and
+      (match (project-check/check "." list read)
+        ((Ok {checked 0 errors (:array)}) true)
+        (_ false))
+      (match (project-check/check "." list read :edit (variant _ Some (new project-check/Edit "lib.dx" "(library")))
+        ((Ok {checked 0 errors (:array "lib.dx: manifest:1:1: unclosed delimiter, expected )")}) true)
+        (_ false)))))

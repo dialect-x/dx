@@ -552,6 +552,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
   # Bash 3.2 propagates failure from a function call even when it would ignore a bare subshell.
   check_portable_install() (
     source "$repo/tests/release-loop.sh"
+    if [[ -z $previous ]]; then check_greet_example; fi
     check_portable_example
     work=$work/standalone
     mkdir "$work"

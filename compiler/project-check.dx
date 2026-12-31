@@ -1,0 +1,140 @@
+; @module
+; Checks the sources of one project without building commands or running tests.
+
+(import module)
+(import pipeline)
+(import project)
+(import source)
+(import std/array)
+(import std/directory)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Replaces a source in memory for the whole scan, including its consumers.
+(export/struct Edit [(file text/T) (content text/T)])
+
+; Lists distinct errors with the number of checked and unreadable source entries.
+(export/struct Report [(checked i32/T) (skipped i32/T) (errors (array/T text/T))])
+
+(struct Issue [(message text/T) (relative text/T)])
+
+(struct Scan [(mut checked i32/T) (mut skipped i32/T) (modules (set/T text/T)) (errors (vector/T Issue))
+  (mut used bool/T) (mut remaining i32/T)])
+
+(fn issue [(scan Scan) (message text/T) (relative text/T :default "")] unit/T
+  (vector/push (get scan errors) (new Issue message relative)))
+
+; A later caller can supply the import root for an earlier loose module.
+(fn messages [(scan Scan)] (array/T text/T)
+  (let seen ((set/create text/T))
+    (array/filter-map (array/of-vector (get scan errors)) (lambda [item]
+      (if (and (! (set/contains (get scan modules) (get item relative))) (set/insert seen (get item message)))
+        (variant _ Some (get item message))
+        (variant _ None))))))
+
+(fn descend [(item directory/Visit)] bool/T
+  (match (get item name)
+    ((:or ".git" ".local" "_build" "node_modules" "target") false)
+    (_ true)))
+
+(fn entries [(scan Scan) (root text/T) (list directory/Reader) (edit (option/T Edit))] (array/T text/T)
+  (let/* [
+    (names ((set/create text/T)))
+    (walk (directory/walk root list :descend descend))]
+    (do
+      (iter/for-each walk (lambda [step]
+        (match step
+          ((Ok {kind (File) :path}) :when (text/ends-with path ".dx") (do (set/insert names path) ()))
+          ((Err {:path}) (issue scan (text/format path ": cannot read directory")))
+          (_ ()))))
+      (match edit
+        ((Some {:file}) :when (or (text/= root ".") (text/starts-with file (text/format root "/")))
+          (do (set/insert names file) ()))
+        (_ ()))
+      (set/values names))))
+
+; Only files in the selected toolchain's own directory have standard names.
+(fn identity [(file text/T) (standard text/T)] text/T
+  (if (and (! (text/= standard "")) (text/= (path/parent file) standard))
+    (path/join "std" (option/value-or (path/file-name file) ""))
+    (source/local-path file)))
+
+; Cache failed reads as well so every caller can reuse the same missing manifest.
+(fn loader [(scan Scan) (read source/Loader) (edit (option/T Edit))] source/Loader
+  (let cache ((map/create text/T (result/T text/T text/T)))
+    (lambda [(file text/T)] (result/T text/T text/T)
+      (match edit
+        ((Some item) :when (text/= file (get item file))
+          (do (set scan used true) (variant _ Ok (get item content))))
+        (_ (match (map/get cache file)
+          ((Some prior) prior)
+          (_ (let/* [
+            (data (apply read file))
+            (units (+ 64 (+ (text/code-unit-length file)
+              (match data ((:or (Ok s) (Err s)) (text/code-unit-length s))))))]
+            (do
+              (if (<= units (get scan remaining))
+                (do (set scan remaining (- (get scan remaining) units)) (map/put cache file data))
+                ())
+              data)))))))))
+
+(fn verify [(scan Scan) (file text/T) (name text/T) (load source/Loader) (cache source/Cache) (history pipeline/History)]
+  (result/T unit/T text/T)
+  (let/* [
+    (standard (text/starts-with name "std/"))
+    (graph (if standard (variant _ None) (try/result (project/discover file load))))
+    (loaded (if standard
+      (source/load-entry name load true (variant _ None) (variant _ None) :reuse (variant _ Some cache))
+      (project/program file graph load cache)))
+    (program (match loaded
+      ((Ok input) input)
+      ((Err why) :when (and (! standard) (project/needs-caller file graph why))
+        (return (variant _ Ok (issue scan (source/format-error why) name))))
+      ((Err why) (raise (source/format-error why)))))
+    (_ (array/for-each (project/modules program) (lambda [path] (do (set/insert (get scan modules) path) ()))))
+    (prepared (try/result (pipeline/prepare-edit history program "function" "")))]
+    (pipeline/verify prepared)))
+
+; Checks regular dX files in sorted path order under a workspace-relative directory.
+; Reports the first error from each entry once and keeps scanning after a failure.
+; @param standard Names the toolchain's standard directory relative to the grant.
+(export/fn check [(root text/T) (list directory/Reader) (read source/Loader)
+  (edit (option/T Edit) :default (variant _ None)) (standard text/T :default "")]
+  (result/T Report text/T)
+  (let/* [
+    (_ (if (or (text/= root ".") (module/valid-path root)) () (raise "invalid project directory")))
+    (_ (match edit
+      ((Some {:file}) :when (! (and (module/valid-path file) (text/ends-with file ".dx")))
+        (raise "invalid project edit"))
+      (_ ())))
+    (scan (new Scan 0 0 (set/create) (vector/create) false 8388608))
+    (load (loader scan read (option/map edit (lambda [item] (with item {file (identity (get item file) standard)})))))
+    (names (entries scan root list edit))
+    (cache (source/cache))
+    (history (pipeline/history))]
+    (do
+      (array/for-each names (lambda [file]
+        (let name (identity file standard)
+          (match (apply load name)
+            ((Err why)
+              (do
+                (set scan skipped (+ (get scan skipped) 1))
+                (issue scan (text/format file ": " why))))
+            ((Ok content)
+              (do
+                (if (project/metadata file content) () (set scan checked (+ (get scan checked) 1)))
+                (match (verify scan file name load cache history)
+                  ((Err why) (issue scan why))
+                  (_ ()))))))))
+      (match edit
+        ((Some {:file}) :when (! (get scan used)) (issue scan (text/format file ": not an input of the selected project")))
+        (_ ()))
+      (if (and (= (array/length names) 0) (= (vector/length (get scan errors)) 0))
+        (issue scan (text/format root ": no dX files found")) ())
+      (variant _ Ok (new Report (get scan checked) (get scan skipped) (messages scan))))))

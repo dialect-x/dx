@@ -1540,17 +1540,24 @@ check_greet_example() (
   local guide=$repo/docs/guide/cli.md i
   mkdir "$work/first command"
   cd "$work/first command"
-  for i in 1 2 3 4; do release_example "$guide" sh "$i" > "step-$i"; done
+  for i in 1 2 3 4 5; do release_example "$guide" sh "$i" > "step-$i"; done
   bash -euCo pipefail step-1 > first.out
   grep -Fxq 'HELLO, Ada!' first.out
   grep -Fxq '4 passed, 0 failed, 0 file errors' first.out
   grep -Fxq 'Hello, Mira!' first.out
   cd demo
   cp greeting.dx original
-  expect_status 2 bash -euCo pipefail ../step-2 > rejected.out 2> rejected.err
+  expect_status 1 bash -euCo pipefail ../step-2 > callers.out 2> callers.err
+  grep -Fxq '3 checked, 0 errors, 0 skipped' callers.out
+  grep -Fq "greeting.test.dx:6:37: unbound name 'greeting/arguments'" callers.err
+  grep -Fq "main.dx:6:56: unbound name 'greeting/arguments'" callers.err
+  grep -Fxq '3 checked, 2 errors, 0 skipped' callers.err
+  cmp original greeting.dx
+  expect '3 checked, 0 errors, 0 skipped' dx check --all
+  expect_status 2 bash -euCo pipefail ../step-3 > rejected.out 2> rejected.err
   grep -Fq 'FAIL keep the name unchanged in a loud greeting' rejected.err
   cmp original greeting.dx
-  bash -euCo pipefail ../step-3 > changed.out
+  bash -euCo pipefail ../step-4 > changed.out
   grep -Fxq 'HELLO, Ada!' changed.out
   dx run . --help > changed.help
   grep -Fq -- '-l, --shout' changed.help
@@ -1558,7 +1565,7 @@ check_greet_example() (
   printf '%s\0' --shout | cmp - changed.options
   expect_status 2 dx run . --loud Ada > old.out 2> old.err
   grep -Fq "unknown option '--loud'" old.err
-  bash -euCo pipefail ../step-4 | cmp - <(printf 'HELLO, Mira!\n')
+  bash -euCo pipefail ../step-5 | cmp - <(printf 'HELLO, Mira!\n')
   cd ../delivery
   wasmtime run greet.wasm --help | cmp - ../demo/changed.help
   wasmtime run greet.wasm --dx-complete --sh | cmp - ../demo/changed.options

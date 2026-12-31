@@ -52,26 +52,33 @@ export class WorkspaceChecks {
   /** Checks each source once and groups shared errors at the file where they originate. */
   async run(project: Project, token: CancellationToken, progress: WorkDoneProgressReporter): Promise<WorkspaceSummary> {
     const check = project.checkpoint(token)
-    const findings: Finding[] = []
+    const pendingFindings: Finding[] = []
+    const relative = new Set<string>()
+    const modules = new Set<string>()
     const live = new Set<string>()
     let checked = 0
     let skipped = 0
-    for await (const {uri, file, error, skipped: why} of project.checks(check)) {
-      const visited = checked + skipped + 1
+    let visited = 0
+    for await (const {uri, file, error, context, skipped: why} of project.checks(check)) {
+      visited++
       if (visited === 1 || visited % 12 === 0) progress.report(visited === 1 ? '1 file' : visited + ' files')
       if (!file) {
-        findings.push({entry: uri, uri, diagnostic: diagnostic({message: why})})
+        pendingFindings.push({entry: uri, uri, diagnostic: diagnostic({message: why})})
         skipped++
         continue
       }
       if (project.open.has(uri)) live.add(uri)
-      checked++
+      if (!context.metadata) checked++
+      for (const path of context.modules) modules.add(project.target(file, path))
       if (!error) continue
+      if (context.relative) relative.add(uri)
       const target = error.target ? project.target(file, error.target.path) : uri
-      findings.push({entry: uri, uri: target, diagnostic: diagnostic(error)})
+      pendingFindings.push({entry: uri, uri: target, diagnostic: diagnostic(error)})
     }
     // Stage the whole scan so a cancellation or concurrent edit cannot publish partial results.
     check()
+    // A loose module can resolve from a caller discovered later in this scan.
+    const findings = pendingFindings.filter(item => !relative.has(item.entry) || !modules.has(item.entry))
     const reports = project.engine.documents.reports(findings)
     const clear = new Set(this.shown.map(item => item.uri))
     // Replace any live link to a dependency that this check now reports at its source.

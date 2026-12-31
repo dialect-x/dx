@@ -35,6 +35,9 @@ An unresolved import alone can fail before the server saves any result.
 For an explicit workspace check, change a closed dependency on disk without sending a file notification.
 Compare the result with a fresh compiler and repeat after creating or removing a manifest.
 When two entries report errors in the same file, invalidate one and verify that each remaining error still has a caller.
+Compare a whole checkout with its source subtree under the same grant.
+Include a manifest without consumers and a nested loose module whose import resolves to different files from two roots.
+Change only the second file and require a type error at the original use.
 
 ## Unsaved tests and checked writes
 

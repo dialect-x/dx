@@ -1,6 +1,6 @@
 (import adapter)
 (import editor-symbol)
-(import library)
+(import project)
 (import pipeline)
 (import position)
 (import rename :as edit)
@@ -13,7 +13,6 @@
 (import std/line-index)
 (import std/map)
 (import std/option)
-(import std/path)
 (import std/reader)
 (import std/result)
 (import std/text)
@@ -25,7 +24,7 @@
 
 ; Tracks the requested sources for one immutable revision of an editor buffer.
 (export/struct/opaque Revision [(session Session) (entry text/T) (files (map/T text/T (result/T text/T text/T)))
-  (cache source/Cache) (mut pending (vector/T text/T)) (mut graph (option/T source/Program))])
+  (cache source/Cache) (mut pending (vector/T text/T)) (mut graph (option/T source/Program)) (mut relative bool/T)])
 
 ; Creates a session without any filesystem access or host imports.
 (export/fn session [] Session
@@ -42,7 +41,7 @@
 ; Opens an unsaved buffer at a workspace-relative path.
 (export/fn begin [(session Session) (entry text/T) (content text/T)] Revision
   (let revision (new Revision session entry (map/create)
-    (source/fork-cache (get session cache)) (vector/create) (variant _ None))
+    (source/fork-cache (get session cache)) (vector/create) (variant _ None) false)
     (do
       (supply revision (source/local-path entry) true content)
       revision)))
@@ -68,40 +67,44 @@
             (if (text/= (pending revision) "") (vector/push (get revision pending) file) ())
             (raise "source not supplied")))))))
 
-(fn discover [(directory text/T) (load source/Loader)] (result/T (option/T library/Graph) text/T)
-  (match (apply load (source/local-path (path/resolve directory "lib.dx")))
-    ((Ok _)
-      (let locked (match (apply load (source/local-path (path/resolve directory "dx.lock")))
-        ((Ok value) (variant (option/T text/T) Some value))
-        (_ (variant _ None)))
-        (library/discover-root directory load locked ".")))
-    (_ (if (text/= directory ".") (variant _ Ok (variant _ None))
-      (discover (path/parent directory) load)))))
-
 ; Resolves imports through the same manifest, lock and module loaders as the command.
 ; Retries share parsed documents and retain a checked baseline only for complete revisions.
 (export/fn prepare [(revision Revision)] (result/T pipeline/Prepared text/T)
   (let/* [
     (_ (set revision pending (vector/create)))
     (_ (set revision graph (variant _ None)))
+    (_ (set revision relative false))
     (entry (get revision entry))
     (session (get revision session))
     (load (lambda [(file text/T)] (result/T text/T text/T) (read revision file)))
-    (project (try/result (discover (path/parent entry) load)))
+    (graph (try/result (project/discover entry load)))
     (_ (if (text/= (pending revision) "") () (raise "waiting for project files")))
-    (owner (match project
-      ((Some graph) (match (library/module-name graph entry) ((Ok name) name) (_ "")))
-      (_ "")))
     (probe (lambda [(file text/T)] (result/T text/T text/T) (read revision file true)))
-    (loaded (source/load-entry entry probe true (variant _ None)
-      (option/map project library/resolver) :reuse (variant _ Some (get revision cache))
-      :entry-name owner :workspace-entry true))
+    (loaded (project/program entry graph probe (get revision cache)))
     (_ (if (text/= (pending revision) "") () (raise "waiting for project imports")))
-    (input (try/result loaded :map-error source/format-error))]
+    (input (match loaded
+      ((Ok program) program)
+      ((Err why)
+        (do
+          (set revision relative (project/needs-caller entry graph why))
+          (raise (source/format-error why))))))]
     (do
       (set session cache (source/fork-cache (get revision cache)))
       (set revision graph (variant _ Some input))
       (pipeline/prepare-edit (get session history) input "function" ""))))
+
+; Reports the entry's role and the nested modules resolved by its complete import graph.
+(export/fn context [(revision Revision)] text/T
+  (let/* [
+    (entry (get revision entry))
+    (metadata (match (map/get (get revision files) (source/local-path entry))
+      ((Some (Ok content)) (project/metadata entry content))
+      (_ false)))
+    (modules (match (get revision graph)
+      ((Some graph) (array/map (project/modules graph) json/quote))
+      (_ (array/literal text/T))))]
+    (text/format "{\"metadata\":" metadata ",\"relative\":" (get revision relative)
+      ",\"modules\":[" (text/join modules ",") "]}")))
 
 ; Resolves the public members of an import alias against the selected library graph.
 (export/fn members [(revision Revision) (alias text/T)] text/T

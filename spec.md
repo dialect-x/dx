@@ -224,9 +224,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-For [v0.40.0](docs/spec/milestones.md#v0400-release-milestone), change a function in an unsaved buffer and check its callers across a project.
-Find the broken commands and tests, repair them and compare the results with fresh CLI checks.
-Keep analysis offline and avoid running project code during a check.
+Try [v0.40.0](docs/spec/milestones.md#v0400-release-milestone) in this checkout with [`./dx check --all DIR`](docs/guide/cli.md#check-all-callers-before-saving) or [dX: Check Workspace](plugins/vscode/README.md#check-a-project-before-saving) in the editor preview.
+Use `--all --stdin-file FILE.dx` to check a proposed change against the commands and tests in a folder.
+Compare the editor's results after edits and repairs with fresh CLI checks.
+Both checks work offline without executing project code.
 
 With [v0.39.0](releases/v0.39.0.md), follow a call into another module, fix a failing test and build a Wasm command from [VS Code](plugins/vscode/README.md).
 Use the [standalone language server](plugins/vscode/README.md#use-another-lsp-client) for Neovim or another LSP client.

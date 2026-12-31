@@ -65,6 +65,47 @@ Use [offline acceptance](dependencies.md#accepting-a-reviewed-lock) when the rev
 The adapters pass arguments through the cursor to the same dX parser.
 The command exits after writing candidates and skips the handler.
 
+## Checking a project
+
+Use `dx check --all [DIR]` in the v0.40.0 development checkout to check a folder recursively.
+Omit `DIR` for the current folder.
+Use `dx check .` to check just the only command target in the current library.
+
+```sh
+dx check --all shop
+dx check --workspace . --all shop
+dx check --workspace . --all --stdin-file prices/src/rate.dx shop < proposed.dx
+```
+
+In the second and third commands, the enclosing workspace grants access to sibling libraries.
+Only `shop` supplies the entries to check.
+The third command substitutes standard input everywhere the checker reads `prices/src/rate.dx`.
+A new file under the selected directory also becomes an entry.
+An edit outside that directory must be inside the workspace and used by the scan.
+Paths on the command line are relative to the current working directory.
+
+The checker visits regular `.dx` files in sorted path order, including tests.
+Discovery skips symbolic links, `.git`, `.local`, `_build`, `node_modules` and `target`.
+The nearest enclosing library determines import names for each entry.
+The checker validates each manifest, including a lone `lib.dx`.
+It resolves dependencies and reads locks offline for source entries, so a folder containing only a manifest can be checked before fetching its packages.
+An ordinary module called `lib.dx` counts as a source and can import from an enclosing library.
+The CLI gives the files in its own standard library their `std/` names even when checking that directory directly.
+A project's own folder named `std` keeps its local identity.
+The check never fetches dependencies or runs commands or tests.
+
+A loose command resolves its imports from its own directory.
+For example, `main.dx` can import `shared/input`, which itself imports `shared/codec`.
+If that graph resolves, a check of the whole folder accepts this module without requiring a second file under `shared/shared/`.
+Commands and tests still need their own imports to resolve.
+If the second file exists, the checker also reports type errors from the separate module check.
+
+The [CLI](../guide/cli.md#check-all-callers-before-saving) and [language server](../../plugins/vscode/README.md#check-a-project-before-saving) show the first error per entry and merge identical reports.
+The summary counts source entries, distinct errors and skipped entries.
+An unreadable file contributes both an error and a skip.
+A clean CLI check prints the summary on standard output and returns status 0.
+An empty directory, a failed check or an unused edit reports the errors and summary on standard error and returns status 1.
+
 ## Finding the library for a nested entry
 
 On macOS and Linux, use `--find-library` to choose the closest enclosing library for each entry.
