@@ -6,13 +6,27 @@
 (import std/u16-array :as units)
 
 (fn offsets [(s text/T) (expected (array/T i32/T))] bool/T
-  (equal/same (array/of-iter (grapheme/boundaries s)) expected))
+  (and (equal/same (array/of-iter (grapheme/boundaries s)) expected)
+    (iter/all (iter/range 1 (array/length expected)) (lambda [i]
+      (match (grapheme/cluster-end s (array/get expected (- i 1)))
+        ((Some next) (= next (array/get expected i)))
+        (_ false))))))
 
 (fn parts [(s text/T) (expected (array/T text/T))] bool/T
   (equal/same (array/of-iter (iter/map (grapheme/clusters s) (lambda [c] (get c value)))) expected))
 
 (test "empty input has a single boundary and no clusters"
   (and (offsets "" (array/literal _ 0)) (parts "" (array/literal text/T))))
+
+(test "single steps start at a known boundary and return absolute UTF-16 offsets"
+  (offsets "x🇨🇭🇯🇵👩🏽\u200d💻a\u0301\r\n" (array/literal _ 0 1 5 9 16 18 20)))
+
+(test "a step refuses an empty suffix, invalid offset or split surrogate pair"
+  (and (equal/same (grapheme/cluster-end "" 0) (variant _ None))
+    (equal/same (grapheme/cluster-end "🙂" -1) (variant _ None))
+    (equal/same (grapheme/cluster-end "🙂" 1) (variant _ None))
+    (equal/same (grapheme/cluster-end "🙂" 2) (variant _ None))
+    (equal/same (grapheme/cluster-end "🙂" 3) (variant _ None))))
 
 (test "cluster offsets count UTF-16 units and repeated pulls stay exhausted"
   (let stream (grapheme/clusters "🙂a\u0301")
