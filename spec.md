@@ -238,7 +238,9 @@ Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from bef
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
 The [v0.44.0 milestone](docs/spec/milestones.md#v0440-release-milestone) focuses on the time from a local edit to a useful result.
-Next, reuse verified service commands and check that changes to their inputs still force a rebuild.
+Repeated CLI, MCP and JSON-RPC calls over standard input [reuse a verified command](docs/spec/launcher.md#library-commands).
+The [installed greeting](bench/launch.md#starting-a-service-again) took 35 ms on a repeat call after a 123 ms first call on Linux amd64.
+Next, select affected tests directly from working tree changes and explain which input selected each suite.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

@@ -61,9 +61,7 @@ service_request() {
     # A standalone service receives just the packaged protocol and its own source.
     source "$repo/tools/example.sh"
     create_work
-    example_inventory copy catalog "$work/template"
-    mkdir -- "$work/app"
-    mv -- "$work/template/lib.dx" "$work/template/.deps" "$work/app/"
+    example_inventory copy catalog "$work/app" --dependencies
     cp -- "$file" "$work/app/snippet.dx"
     DX_SERVICE_ORIGINAL=$file "$repo/dx" "$service_mode" ${flags[@]+"${flags[@]}"} "$work/app/snippet.dx" "$@"
     exit
@@ -119,4 +117,30 @@ service_source() {
   printf '(import %s :as service)\n' "$service_module"
   cat -- "$repo/tools/service/$service_mode.dx"
   printf '\n(fn main [] unit/T (%s (service/catalog) service/handle%s))\n' "$service_entry" "$service_parameters"
+}
+
+# Use the same verified input report as a library command.
+# The generated entry goes to the reader on its own descriptor and never enters the source tree.
+service_compile() {
+  local compiler=$standalone standalone=$standalone entry=$service_resolved dir=$root
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-service-run-v1 run_key= snapshot= tag identity=$root
+  local -a source=("${buffer_source[@]}") plain_compiler=("${plain_compiler[@]}")
+  service_source > "$work/input"
+  if [[ -n ${DX_SERVICE_ORIGINAL-} && $service_module == snippet ]]; then
+    identity=$PWD/$DX_SERVICE_ORIGINAL
+  fi
+  if [[ -z $service_port ]] && plain_library_command &&
+     library_run_key "dx-service-run-v1/$service_mode/$service_module" "$identity" "${source[1]}" </dev/null 2>/dev/null; then
+    if restore_library_run --load-generated 2>/dev/null; then return 0; fi
+    standalone=$compiler
+    plain_compiler+=(--env "DX_RUN_KEY=$run_key")
+  fi
+  query_stdin build "$run_module" < "$work/input"
+  if [[ -n $run_key ]]; then
+    tag=$(< "$work/error")
+    if [[ $tag == 'dx-run-v1 '* ]]; then
+      run_record=$cache/$run_key
+      run_report=${tag#* }
+    fi
+  fi
 }

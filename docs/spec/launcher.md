@@ -384,6 +384,15 @@ This includes the lockfile or its absence and files verified as part of a Git sn
 A miss compiles the command again.
 The launcher validates the module and applies the current arguments, stdin and grants even on a hit.
 
+For [service files](../guide/service.md), `dx cli`, `dx mcp` and `dx jsonrpc` over standard input can [reuse a compiled command](../../bench/launch.md#starting-a-service-again) under `dx-service-run-v1`.
+Each transport has a separate entry keyed by the compiler, source location, module and generated entry path.
+For a standalone file the original location remains stable across private copies.
+The launcher regenerates the entry in a private directory for every request.
+The reader checks its exact bytes separately from the project's files.
+It verifies the search for the owning manifest from the entry directory through each parent, including missing manifests and the owning library's lockfile or its absence.
+An input change triggers compilation and only a successful build can replace a saved command.
+An explicit compiler or a listener with `--port` skips this cache.
+
 A Linux checkout with only the seed can [reuse library builds, runs and checks](../../bench/launch.md#building-and-running-outline) with `sha256sum` and `/proc/self/fd`.
 For a named command or `.`, the launcher hashes a private copy of the compiler selected during target resolution.
 This gives a command in the manifest directory the same record as a direct invocation.

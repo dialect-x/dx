@@ -4343,6 +4343,7 @@ native_destination() {
 # Bind portable library runs to the compiler bytes, entry and both directory grants.
 library_run_key() {
   local script_reader=$repo/lib/test-record.wasm key
+  local domain=${1:-dx-library-run-v1} grant=${2:-$dir} label=${3:-$entry}
   local -a sum=(portable_digest)
   [[ $cache == /* && $cache != */../* && ! -L $cache && ! -L $repo/std &&
      -f $entry && ! -L $entry && ! -L ${entry%/*}/lib.dx ]] || return 1
@@ -4355,13 +4356,13 @@ library_run_key() {
   if can_cache_tool; then sum=(sha256sum); fi
   if [[ -n $local_seed ]]; then
     [[ -d /proc/self/fd ]] && can_cache_tool || return 1
-    # Target planning selected the compiler before the entry path was available.
-    if [[ -n $target_name ]]; then snapshot=$(sha256sum <"$compiler") || return 1; fi
+    # Target and service planning select the compiler before the entry path is available.
+    if [[ -n $target_name || -n $service_mode ]]; then snapshot=$(sha256sum <"$compiler") || return 1; fi
     [[ ${snapshot%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
-    key=$(printf '%s\0' dx-library-run-v1 "$dir" "$entry" "$repo" "${snapshot%% *}" | sha256sum) || return 1
+    key=$(printf '%s\0' "$domain" "$grant" "$label" "$repo" "${snapshot%% *}" | sha256sum) || return 1
   else
     key=$(set -o pipefail; {
-      printf '%s\0' dx-library-run-v1 "$dir" "$entry" "$repo" && cat "$compiler"
+      printf '%s\0' "$domain" "$grant" "$label" "$repo" && cat "$compiler"
     } | "${sum[@]}") || return 1
   fi
   key=${key%% *}
@@ -4371,10 +4372,12 @@ library_run_key() {
 # Never reopen a cached module after checking its inputs.
 restore_library_run() {
   local record=$cache/$run_key reader=$repo/lib/test-record.wasm
+  local -a extra=()
+  if [[ ${1-} == --load-generated ]]; then extra=(--dir "$work::generated"); fi
   [[ -f $record && ! -L $record ]] || return 1
   if [[ -n $local_seed ]]; then checkout_record_reader "$compiler" || return 1; fi
-  "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" "$reader" \
-    --load-run "${source[1]}" "$run_key" <"$record" >"$run_module" &&
+  "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" ${extra[@]+"${extra[@]}"} "$reader" \
+    "${1:---load-run}" "${source[1]}" "$run_key" <"$record" >"$run_module" &&
     core_binary <"$run_module"
 }
 # Publish the proof, input report and validated command as a single record.
@@ -4477,13 +4480,13 @@ elif (( stream )); then
   imports='false false false'
   if [[ -n $service_mode ]]; then
     # Keep the caller's standard input available for the running service.
-    service_source > "$work/service.dx"
-    query_stdin "$query" "$run_module" < "$work/service.dx"
+    service_compile
     if [[ -n $service_port ]]; then imports='false false true'; fi
   else
     query_stdin "$query" "$run_module"
   fi
   validate_private_core "$run_module"
+  if [[ -n $run_record ]]; then save_library_run 2>/dev/null || :; fi
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
   script_features "$trace_mode"

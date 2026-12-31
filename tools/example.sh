@@ -2,8 +2,8 @@
 # Packages start at their manifest and workspaces preserve the checkout layout.
 example_inventory() {
   local LC_ALL=C action=$1 requested=${2-} dest=${3-} name kind previous= file part
-  local base strip= target seen=' '
-  local -a row files=()
+  local base strip= target seen=' ' parent directory=
+  local -a row files=() batch=()
   while read -r -a row; do
     if (( ${#row[@]} < 3 )) || [[ ! ${row[0]} =~ ^[a-z][a-z0-9-]*$ || ! $previous < ${row[0]} ]]; then
       echo 'Invalid example list' >&2
@@ -67,7 +67,17 @@ example_inventory() {
     [[ $seen != *" $file "* ]] || continue
     seen+="$file "
     target=${file#"$strip"}
-    if [[ $target == */* && ! -d $dest/${target%/*} ]]; then mkdir -p -- "$dest/${target%/*}" || return 1; fi
-    cp -- "$repo/$file" "$dest/$target" || return 1
+    if [[ ${4-} == --dependencies && $target != lib.dx && $target != .deps/* ]]; then continue; fi
+    # Copy adjacent files together without expanding a source directory beyond the inventory.
+    parent=$dest
+    if [[ $target == */* ]]; then parent=$dest/${target%/*}; fi
+    if [[ $parent != "$directory" ]]; then
+      if [[ -n $directory ]]; then cp -- "${batch[@]}" "$directory/" || return 1; fi
+      if [[ ! -d $parent ]]; then mkdir -p -- "$parent" || return 1; fi
+      directory=$parent
+      batch=()
+    fi
+    batch+=("$repo/$file")
   done
+  if [[ -n $directory ]]; then cp -- "${batch[@]}" "$directory/" || return 1; fi
 }

@@ -66,6 +66,25 @@
       (! (text/= proof (cache-record/suite-proof "one" "app" "/std" "compiler" "" module)))
       (! (text/= proof (cache-record/suite-proof "one" "app" "/std" "compiler" "red blue" other))))))
 
+(test "a nested service needs every manifest lookup and its owning lock observation"
+  (let files ((map/create text/T json/T))
+    (do
+      (map/put files "lib.dx" (variant _ String "manifest"))
+      (map/put files "dx.lock" (variant _ Null))
+      (map/put files "src/api/lib.dx" (variant _ Null))
+      (and
+        (cache-record/library-observed "." files)
+        (! (cache-record/library-observed "src/api" files))
+        (do
+          (map/put files "src/lib.dx" (variant _ String "ordinary"))
+          (cache-record/library-observed "src/api" files))
+        (do
+          (map/put files "lib.dx" (variant _ Null))
+          (! (cache-record/library-observed "src/api" files)))
+        (do
+          (map/put files "src/dx.lock" (variant _ String "locked"))
+          (cache-record/library-observed "src/api" files))))))
+
 (test "affected suites include recorded absent inputs and match only complete paths"
   (let/* [
     (changes ((map/create text/T unit/T)))

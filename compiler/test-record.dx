@@ -362,7 +362,7 @@
   (verified-source-in entry library rows examples (root "." 3) (root "std" 4)))
 
 (fn verified-source-in [(entry text/T) (library bool/T) (rows (array/T json/T)) (examples bool/T)
-  (local Root) (standard Root)] (option/T text/T)
+  (local Root) (standard Root) (generated bool/T :default false)] (option/T text/T)
   (let/* [
     (dir (path/parent entry))
     (manifest (path/resolve dir "lib.dx"))
@@ -378,12 +378,16 @@
                 (matches standard (text/slice name 4 (text/code-unit-length name)) expected)
                 (matches local name expected)))))
         (_ false)))))
-    (layout (if library
-      (and (map/contains seen manifest) (map/contains seen lock))
-      (! (or (map/contains seen manifest) (map/contains seen lock)))))
+    (layout (if generated (cache-record/library-observed dir seen)
+      (if library
+        (and (map/contains seen manifest) (map/contains seen lock))
+        (! (or (map/contains seen manifest) (map/contains seen lock))))))
     (_ (if (and verified layout) () (return (variant _ None))))
     (expected (try/option (map/get seen entry)))
-    (physical (try/option (option/of-result (cli/read-file-text-at (get local fd) entry :follow false))))
+    ; Only the virtual entry uses the launcher's private snapshot.
+    (physical (try/option (option/of-result (if generated
+      (cli/read-file-text-at 5 "input" :follow false)
+      (cli/read-file-text-at (get local fd) entry :follow false)))))
     (source (if (and examples (text/contains physical "@example"))
       (option/value-or (comment/maybe-example-source physical) physical) physical))]
     (match expected
@@ -406,7 +410,7 @@
       (_ (variant _ None)))))
 
 ; Checks every source before returning a publication frame or a portable command.
-(fn saved-build [(entry text/T) (key text/T)] (option/T byte-array/T)
+(fn saved-build [(entry text/T) (key text/T) (generated bool/T)] (option/T byte-array/T)
   (let/* [
     (data (try/option (option/of-result (cli/read-stdin-bytes 16777216))))
     (end (try/option (byte-array/index-of data 10 64)))
@@ -415,7 +419,7 @@
     (report (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 64 end))))))
     (_ (if (text/= proof (cache-record/build-proof key report frame)) () (return (variant _ None))))
     (rows (try/option (read-rows report)))
-    (_ (try/option (verified-source entry true rows :examples false)))]
+    (_ (try/option (verified-source-in entry true rows false (root "." 3) (root "std" 4) :generated generated)))]
     (variant _ Some frame)))
 
 ; Verify the module and all inputs before staging any bytes for the batch host.
@@ -532,8 +536,8 @@
           (restore-libraries (new Libraries cwd workspace standard compiler filter (root workspace 3) (root standard 4) (map/create))
             (text/split plan "\u0000") 0))
         (_ (cli/exit 2))))
-    ((:array (:as (:or "--load-build" "--load-run") action) entry key)
-      (match (saved-build entry key)
+    ((:array (:as (:or "--load-build" "--load-run" "--load-generated") action) entry key)
+      (match (saved-build entry key (text/= action "--load-generated"))
         ((Some frame) (do (cli/write-bytes frame) (if (text/= action "--load-build") (cli/print "\n") ())))
         (_ (cli/exit 2))))
     ((:array "--check-library" entry dir standard compiler)

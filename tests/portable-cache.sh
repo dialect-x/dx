@@ -27,7 +27,7 @@ cat > bin/wasmtime <<'SH'
 #!/usr/bin/env bash
 set -eu
 case " $* " in
-  *' --load-command '*|*' --load-run '*) echo reader >> "$DX_CACHE_CALLS" ;;
+  *' --load-command '*|*' --load-run '*|*' --load-generated '*) echo reader >> "$DX_CACHE_CALLS" ;;
   *' --entry '*) echo compiler >> "$DX_CACHE_CALLS" ;;
 esac
 exec "$DX_TEST_ENGINE" "$@"
@@ -61,6 +61,88 @@ invoke() {
     cmp err diagnostics
   fi
 }
+# A generated entry and every library input must still agree before bypassing the compiler.
+check_services() (
+  local changed=$'reader\ncompiler'
+  export DX_CACHE_DIR="$work/service results"
+  "$root/dx" example catalog service
+  cd service
+  mkdir nested
+  cp greet.dx nested/api.dx
+  check_reply() {
+    local trace=$1 greeting=$2 name=$3 status=0
+    shift 3
+    : >| "$DX_CACHE_CALLS"
+    "$root/dx" cli "$@" greet --name "$name" >| out 2>| err || status=$?
+    if [[ $greeting == fail ]]; then
+      [[ $status == 1 && ! -s out && -s err ]] || exit 1
+    else
+      [[ $status == 0 && ! -s err ]] || { cat err >&2; exit 1; }
+      printf '%s, %s!\n' "$greeting" "$name" | cmp - out
+    fi
+    [[ $(cat "$DX_CACHE_CALLS") == "$trace" ]] || { cat "$DX_CACHE_CALLS" >&2; exit 1; }
+  }
+  check_api() {
+    check_reply "$1" "$2" "${3:-Ada}" --workspace . nested/api.dx
+  }
+  check_api compiler Hello
+  check_api reader Hello Grace
+  printf corrupt >| "$DX_CACHE_DIR"/dx-service-run-v1/*
+  check_api "$changed" Hello
+  check_api reader Hello
+  sed 's/Hello, /Howdy, /' greet.dx >| nested/api.dx
+  touch -t 200001010101 nested/api.dx
+  check_api "$changed" Howdy
+  check_api reader Howdy
+  printf '(library "inner")\n' > nested/lib.dx
+  check_api "$changed" fail
+  grep -Fq 'protocol/call.dx' err
+  rm nested/lib.dx
+  check_api reader Howdy
+  printf '(library "broken"\n' > dx.lock
+  check_api "$changed" fail
+  grep -Fq 'dx.lock' err
+  rm dx.lock
+  check_api reader Howdy
+  cp .deps/vendor/service/cli.dx dependency.original
+  printf '\n(fn invalid [] i32/T ())\n' >> .deps/vendor/service/cli.dx
+  check_api "$changed" fail
+  grep -Fq 'function result expects i32/T' err
+  mv dependency.original .deps/vendor/service/cli.dx
+  check_api reader Howdy
+  # A modified launcher must regenerate the call even with the same compiler and service.
+  cp "$root/tools/service/cli.dx" cli.original
+  printf '\n(fn invalid [] i32/T ())\n' >> "$root/tools/service/cli.dx"
+  check_api "$changed" fail
+  grep -Fq 'function result expects i32/T' err
+  mv cli.original "$root/tools/service/cli.dx"
+  check_api reader Howdy
+  # Each transport consumes its own input even on a cache hit.
+  check_stdio() {
+    local action=$1 trace=$2 id=$3
+    : >| "$DX_CACHE_CALLS"
+    printf '{"jsonrpc":"2.0","id":%s,"method":"greet","params":{"name":"Lee"}}\n' "$id" |
+      "$root/dx" "$action" --workspace . nested/api.dx >| out
+    if [[ $action == jsonrpc ]]; then
+      printf '{"jsonrpc":"2.0","id":%s,"result":"Howdy, Lee!"}\n' "$id" | cmp - out
+    else
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32002,"message":"Server not initialized"}}\n' "$id" | cmp - out
+    fi
+    [[ $(cat "$DX_CACHE_CALLS") == "$trace" ]] || { cat "$DX_CACHE_CALLS" >&2; exit 1; }
+  }
+  check_stdio jsonrpc compiler 1
+  check_stdio mcp compiler 2
+  check_stdio jsonrpc reader 3
+  check_stdio mcp reader 4
+  check_api reader Howdy
+  # The standalone project moves between invocations and may never reuse a previous caller's bytes.
+  cp greet.dx '../one file.dx'
+  check_reply compiler Hello Bo '../one file.dx'
+  check_reply reader Hello Jo '../one file.dx'
+  cp nested/api.dx '../one file.dx'
+  check_reply "$changed" Howdy Jo '../one file.dx'
+)
+check_services
 change 41
 invoke run 41 compiler
 invoke check '' compiler

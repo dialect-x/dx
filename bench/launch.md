@@ -92,6 +92,30 @@ The median time to run and then build across six edits fell from 298.9 to 271.0 
 When the manifest selected a different entry, only `.` followed the change.
 The direct invocation kept using `main.dx`.
 
+### Starting a service again
+
+Compare the unpacked [v0.43.0 tools](https://github.com/dialect-x/dx/releases/tag/v0.43.0) and a package with [service command reuse](../docs/spec/launcher.md#library-commands).
+Use the default compiler, no optional native hosts and a different empty `DX_CACHE_DIR` per package.
+In one empty directory run `dx example greet demo`, `dx example catalog api` and `cp api/greet.dx loose.dx` once.
+Time a new process on each invocation.
+Alternate the order of the two packages and compare their output bytes each time.
+Send `{"jsonrpc":"2.0","id":1,"method":"greet","params":{"name":"Ada"}}` followed by a newline on standard input for the JSON-RPC case.
+
+The measurements used Linux amd64 on a Ryzen 9 7950X3D with Wasmtime 48.0.11.
+The first service call with reuse includes creation of the new record.
+The warm times are medians of the next 15 calls.
+The comparison leaves the system's Wasmtime cache in place.
+
+| Command | First v0.43.0 | First with reuse | Warm v0.43.0 | Warm with reuse |
+| --- | ---: | ---: | ---: | ---: |
+| `dx run demo/main.dx Ada` | 116 ms | 111 ms | 36 ms | 36 ms |
+| `dx cli api/greet.dx greet --name Ada` | 107 ms | 123 ms | 104 ms | 35 ms |
+| `dx cli loose.dx greet --name Ada` | 121 ms | 131 ms | 128 ms | 48 ms |
+| `dx jsonrpc api/greet.dx` | 102 ms | 123 ms | 105 ms | 36 ms |
+
+The [portable cache check](../tests/portable-cache.sh) counts compiler and reader invocations separately.
+It changes the arguments and request IDs on repeated calls to check that the service still runs each time.
+
 ### Streaming selectors
 
 Run `bench/warm-run.sh --streams 9` to include CSV column selection and JSON Lines field selection.

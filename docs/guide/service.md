@@ -30,6 +30,11 @@ Run the remaining examples from `demo`.
 The CLI passes every argument after the file name to the service.
 Use `dx cli greet.dx greet --help` for the fields of one method.
 
+With the default compiler, repeated CLI and standard input calls can [reuse the compiled service](../spec/launcher.md#library-commands).
+Each call runs a new instance with the current arguments and input.
+Edit the greeting or one of its imports and run the same command to try the change.
+A listener started with `--port` always builds for that invocation.
+
 Run `dx deps --registry --affected . .` inside `demo` to see the [package that contains the service](../spec/dependencies.md#selecting-affected-packages).
 Use `dx test --list --affected .deps/vendor/service/catalog.dx` to find the greeting test through its dependency on the catalog.
 

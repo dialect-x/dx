@@ -309,7 +309,9 @@ The [dX tests](../../tests/reader.test.dx) distinguish unfinished strings from i
 
 Use `tests/commands.sh checkout-portable` for [library runs and checks](launcher.md#library-commands) with the checkout seed.
 The Linux check counts reader calls, changes a file without advancing its timestamp, adds a stale lock and exercises an unavailable cache.
-Run `bash tests/portable-cache.sh DIR` on an unpacked tools directory to check repeated script and library commands without Node or GNU checksums.
+Run `bash tests/portable-cache.sh DIR` on an unpacked tools directory to check repeated script, library and service commands without Node or GNU checksums.
+For services it checks the generated entry, a nested manifest, a vendored dependency and the lockfile.
+It also switches between CLI, JSON-RPC and MCP with new arguments and request IDs.
 It compares the output, diagnostics and exit status with explicit compilation after changing the source, manifest or saved record.
 
 The [frontend suite](../../tests/frontend.mjs) checks reader diagnostics and symbol lookup across independently emitted modules during clean bootstrap.

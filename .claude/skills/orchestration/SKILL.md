@@ -124,6 +124,8 @@ Change only that field to a present value in a disposable fixture and require th
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
 For a read-only review, ask for a specific counterexample and verify it against the real code and a deliberately incorrect alternative.
+For a cache review, include how each mode derives its effective directory grant and entry path.
+Alternate modes with distinct visible results and compare each reply with an independent fresh run before accepting a reported collision.
 When a shortcut discards candidates, give Sol the exact rule and what counts as a distinct solution.
 Ask for a proof or counterexample in one request without tools.
 Check the surviving choices against an independent exhaustive reference on small inputs and include ties at the cutoff.

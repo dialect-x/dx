@@ -5,10 +5,19 @@
 (import std/json)
 (import std/map)
 (import std/option)
+(import std/path)
 (import std/result)
 (import std/sha256)
 (import std/text)
 (import std/utf8)
+
+; Requires a manifest and lock observation for the library that owns a generated entry.
+; Every directory searched on the way to the manifest must appear in the same input report.
+(export/fn library-observed [(dir text/T) (files (map/T text/T json/T))] bool/T
+  (match (map/get files (path/resolve dir "lib.dx"))
+    ((None) false)
+    ((Some (String _)) :when (map/contains files (path/resolve dir "dx.lock")) true)
+    (_ (let parent (path/parent dir) (and (! (text/= dir parent)) (library-observed parent files))))))
 
 ; Hashes the UTF-8 bytes of a cache key or input report.
 (export/fn text-digest [(s text/T)] text/T
