@@ -18,6 +18,38 @@
           (text/= (protocol/content next) "😀cost")
           (text/= (protocol/failure (protocol/change next message)) "stale LSP version"))))))
 
+(test "a replacement uses the open version and the original UTF-16 positions on both lines"
+  (let/* [
+    (file (protocol/open "demo:bill" "dx" 0 "😀cost\r\ncost"))
+    (spans "[[2,6],[8,12]]")
+    (first "{\"start\":{\"line\":0,\"character\":2},\"end\":{\"line\":0,\"character\":6}}")
+    (second "{\"start\":{\"line\":1,\"character\":0},\"end\":{\"line\":1,\"character\":4}}")]
+    (and
+      (match (protocol/replacements file spans "charge" true "rename")
+        ((Ok reply) (text/= reply (text/format
+          "{\"textDocument\":{\"uri\":\"demo:bill\",\"version\":0},\"edits\":["
+          "{\"range\":" first ",\"newText\":\"charge\",\"annotationId\":\"rename\"},"
+          "{\"range\":" second ",\"newText\":\"charge\",\"annotationId\":\"rename\"}]}")))
+        (_ false))
+      (match (protocol/replacements file spans "fee" false "")
+        ((Ok reply) (and (text/contains reply "\"version\":null") (! (text/contains reply "annotationId"))))
+        (_ false))
+      (text/= (protocol/content file) "😀cost\r\ncost"))))
+
+(test "a malformed, overlapping or split replacement invalidates the entire edit"
+  (let/* [
+    (file (protocol/open "demo:bill" "dx" 3 "😀cost\r\ncost"))
+    (rejects (lambda [(spans text/T) (expected text/T)]
+      (match (protocol/replacements file spans "price" true "")
+        ((Err reason) (text/= reason expected))
+        (_ false))))]
+    (and
+      (rejects "bad" "invalid replacement spans")
+      (rejects "[[0,2],[3]]" "expected a replacement span")
+      (rejects "[[1,2]]" "invalid replacement range at index 0")
+      (rejects "[[2,6],[7,8]]" "invalid replacement range at index 1")
+      (rejects "[[4,5],[2,6]]" "overlapping replacement at index 0"))))
+
 (test "the editor replaces only unsupported errors at a common URI and rejects malformed findings"
   (let/* [
     (point "{\"line\":1,\"character\":5}")

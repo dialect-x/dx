@@ -230,8 +230,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       const current = await project.prepare(file)
       if (current.local(at)) {
         const result = current.rename(at, newName)
-        return {changes: {[file.uri]: result.spans.map(([start, end]) =>
-          ({range: range(file, start, end), newText: result.replacement}))}}
+        const change = project.engine.documents.replacements(file, result.spans, result.replacement, true)
+        return {changes: {[file.uri]: change.edits}}
       }
       if (!versionedEdits) throw new Error('Renaming a dX function requires versioned document changes')
       const preview = await project.renameFunction(file, at, newName, token)
@@ -240,11 +240,9 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       const description = preview.implicitWasmExport ?
         'Building ' + preview.definition.replace(/:\d+:\d+$/, '') + ' as a Wasm module also changes its automatic export from ' +
           preview.original + ' to ' + preview.replacement + '.' : undefined
-      const result: WorkspaceEdit = {documentChanges: preview.files.map(({file, spans, version}) => ({
-        textDocument: {uri: file.uri, version},
-        edits: spans.map(([start, end]) => ({range: range(file, start, end), newText: preview.replacement,
-          ...(annotations ? {annotationId: 'rename'} : {})}))
-      }))}
+      const documentChanges = preview.files.map(({file, spans, opened}) =>
+        project.engine.documents.replacements(file, spans, preview.replacement, opened, annotations ? 'rename' : ''))
+      const result: WorkspaceEdit = {documentChanges}
       if (annotations) result.changeAnnotations = {rename: {label, description, needsConfirmation: true}}
       else if (description) void connection.sendNotification('window/showMessage', {type: 2, message: description})
       return result

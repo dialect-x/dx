@@ -395,7 +395,7 @@ export class Project {
       if (!file || !uris.includes(uri)) throw changed()
       const source = file.getText()
       if (spans.some(([start, end]) => source.slice(start, end) !== preview.original)) throw changed()
-      return {file, spans, version: this.open.get(uri)?.version ?? null}
+      return {file, spans, opened: this.open.has(uri)}
     }))
     check()
     return {...preview, files}

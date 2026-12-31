@@ -1,6 +1,7 @@
 (import analysis/call)
 (import lsp/diagnostic :as issue)
 (import lsp/document)
+(import lsp/edit)
 (import lsp/navigation)
 (import std/array)
 (import std/json)
@@ -39,6 +40,23 @@
 ; Converts a zero-based UTF-16 position to an editor offset or returns minus one.
 (export/fn offset [(file document/Snapshot) (line i32/T) (character i32/T)] i32/T
   (option/value-or (document/maybe-offset file (new document/Position line character)) -1))
+
+; Converts a checked replacement preview to simultaneous text edits for exactly one document.
+; An empty annotation omits the field for clients that only support plain edits.
+(export/fn replacements [(file document/Snapshot) (input text/T) (name text/T) (opened bool/T) (annotation text/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (rows (try/result ((json/read-as (array/T (array/T i32/T))) input) :map-error (lambda [_] "invalid replacement spans")))
+    ((label (option/T text/T)) (if (text/= annotation "") (variant _ None) (variant _ Some annotation)))
+    (spans (try/result (array/try-map rows (lambda [row] (result/T edit/Span text/T)
+      (match row
+        ((:array start end) (variant _ Ok (new edit/Span start end name label)))
+        (_ (raise "expected a replacement span")))))))
+    (change (try/result (edit/changes file spans :open opened) :map-error (lambda [error]
+      (match error
+        ((InvalidRange i) (text/format "invalid replacement range at index " i))
+        ((Overlap i) (text/format "overlapping replacement at index " i))))))]
+    (result/map-error (json/write change) (lambda [_] "cannot encode document edit"))))
 
 ; Creates a table containing exactly the source snapshots supplied by the host.
 (export/fn sources [] (map/T text/T text/T) (map/create))

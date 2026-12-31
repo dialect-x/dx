@@ -1,0 +1,82 @@
+(import document)
+(import edit)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn span [(start i32/T) (end i32/T) (value text/T)] edit/Span
+  (new edit/Span start end value (variant _ None)))
+
+(fn run [(items (array/T edit/Span))] (result/T edit/Document edit/Error)
+  (edit/changes (document/open (new document/Item "untitled:sample" "plain" 5 "abcdef")) items))
+
+(test "report original index for insertion inside replacement"
+  (match (run (array/literal _ (span 4 5 "X") (span 1 4 "Y") (span 2 2 "Z")))
+    ((Err (Overlap 2)) true)
+    (_ false)))
+
+(test "return unordered changes in the original order with all positions in the same snapshot"
+  (let/* [
+    (file (document/open (new document/Item "file:///t" "plain" 0 "😀a\r\nb")))
+    (items (array/literal _ (span 5 6 "next") (span 2 3 "a longer word") (span 3 5 "")))]
+    (match (edit/changes file items)
+      ((Ok {textDocument {uri "file:///t" version (Some 0)} edits (:array
+        {range {start {line 1 character 0} end {line 1 character 1}} newText "next"}
+        {range {start {line 0 character 2} end {line 0 character 3}} newText "a longer word"}
+        {range {start {line 0 character 3} end {line 1 character 0}} newText ""})})
+        (text/= (get (document/item file) text) "😀a\r\nb"))
+      (_ false))))
+
+(test "keep successive inserts at one start before a replacement and allow touching endpoints"
+  (let items (array/literal _ (span 4 6 "after") (span 2 2 "first") (span 0 2 "") (span 2 2 "second")
+    (span 2 4 "replace") (span 6 6 "last"))
+    (match (run items)
+      ((Ok {edits (:array {newText "after"} {newText "first"} {newText ""} {newText "second"}
+        {newText "replace"} {newText "last"})}) true)
+      (_ false))))
+
+(test "reject nested and intersecting replacements and inserts after a replacement at the same start"
+  (let rejected (lambda [(other edit/Span)]
+    (match (run (array/literal _ (span 1 5 "") other))
+      ((Err (Overlap 1)) true)
+      (_ false)))
+    (and (rejected (span 2 4 "")) (rejected (span 4 6 "x"))
+      (rejected (span 1 4 "")) (rejected (span 1 1 "x")))))
+
+(test "invalid boundaries identify their input index and leave the snapshot unchanged"
+  (let/* [
+    (file (document/open (new document/Item "urn:book" "plain" 3 "😀a\r\nb")))
+    (rejected (lambda [(a i32/T) (b i32/T)]
+      (match (edit/changes file (array/literal _ (span 0 0 "x") (span a b "")))
+        ((Err (InvalidRange 1)) true)
+        (_ false))))]
+    (and (rejected -1 0) (rejected 0 1) (rejected 1 2) (rejected 4 5) (rejected 3 4)
+      (rejected 3 2) (rejected 0 7) (rejected 2147483647 2147483647)
+      (text/= (get (document/item file) text) "😀a\r\nb"))))
+
+(test "a saved revision has an explicit null version and only annotated edits carry an ID"
+  (let/* [
+    (file (document/open (new document/Item "file:///price" "plain" 17 "abc")))
+    (items (array/literal _ (new edit/Span 0 3 "item" (variant _ Some "name")) (span 3 3 "!")))]
+    (match (edit/changes file items :open false)
+      ((Ok change)
+        (match (json/write change)
+          ((Ok data) (and
+            (text/contains data "\"textDocument\":{\"uri\":\"file:///price\",\"version\":null}")
+            (text/contains data "\"newText\":\"item\",\"annotationId\":\"name\"")
+            (text/contains data "\"newText\":\"!\"}")
+            (match ((json/read-as edit/Document) data)
+              ((Ok {textDocument {version (None)} edits (:array {annotationId (Some "name")} {annotationId (None)})}) true)
+              (_ false))))
+          (_ false)))
+      (_ false))))
+
+(test "an empty change retains the exact version of an open snapshot"
+  (match (run (array/literal _))
+    ((Ok change)
+      (match (json/write change)
+        ((Ok data) (text/= data "{\"textDocument\":{\"uri\":\"untitled:sample\",\"version\":5},\"edits\":[]}"))
+        (_ false)))
+    (_ false)))

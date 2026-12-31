@@ -1,0 +1,49 @@
+(import document)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+
+; Replaces a half-open UTF-16 range in one original snapshot.
+; The annotation identifies an optional entry in the workspace edit's changeAnnotations map.
+(export/struct Span [(start i32/T) (end i32/T) (text text/T) (annotation (option/T text/T))])
+
+; Identifies an open document by version or a saved document by a required JSON null.
+(export/struct Identifier [(uri text/T) (version (option/T i32/T))] :derive [json/Encode json/Decode])
+
+; Describes one LSP text edit with an optional change annotation.
+(export/struct T [(range document/Range) (newText text/T) (annotationId (option/T text/T) :json/optional)]
+  :derive [json/Encode json/Decode])
+
+; Groups simultaneous edits against the same document revision.
+(export/struct Document [(textDocument Identifier) (edits (array/T T))] :derive [json/Encode json/Decode])
+
+; Identifies a rejected span by its zero-based index in the input array.
+(export/enum Error (InvalidRange i32/T) (Overlap i32/T))
+
+(fn convert [(file document/Snapshot) (i i32/T) (item Span)] (result/T T Error)
+  (let/* [
+    (start (get item start))
+    (end (get item end))
+    (invalid (variant Error InvalidRange i))
+    (_ (if (> start end) (raise invalid) ()))
+    (first (match (document/maybe-position file start) ((Some p) p) (_ (raise invalid))))
+    (last (match (document/maybe-position file end) ((Some p) p) (_ (raise invalid))))]
+    (variant _ Ok (new T (new document/Range first last) (get item text) (get item annotation)))))
+
+; Builds a TextDocumentEdit from simultaneous changes in their original order.
+; Allows insertions at the same start in input order before a single replacement or deletion.
+; Rejects invalid editor boundaries and overlapping ranges before returning any edits.
+; @param open Uses the snapshot's version when true and a null version for saved files when false.
+(export/fn changes [(file document/Snapshot) (spans (array/T Span)) (open bool/T :default true)]
+  (result/T Document Error)
+  (let/* [
+    (edits (try/result (array/try-map-indexed spans (lambda [i item] (convert file i item)))))
+    (indices (array/init (array/length spans) (lambda [i] i)))
+    (ordered (array/sorted-by indices (lambda [i] (get (array/get spans i) start))))
+    (_ (try/result (array/try-fold ordered 0 (lambda [end i] (result/T i32/T Error)
+      (let item (array/get spans i)
+        (if (< (get item start) end) (raise (variant Error Overlap i)) (variant _ Ok (get item end))))))))
+    (source (document/item file))
+    (version (if open (variant (option/T i32/T) Some (get source version)) (variant _ None)))]
+    (variant _ Ok (new Document (new Identifier (get source uri) version) edits))))

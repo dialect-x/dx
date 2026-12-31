@@ -1,6 +1,6 @@
 import type {
-  CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, DidChangeTextDocumentParams,
-  Diagnostic, Position, PublishDiagnosticsParams, Range, TextDocumentItem
+  AnnotatedTextEdit, CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, DidChangeTextDocumentParams,
+  Diagnostic, Position, PublishDiagnosticsParams, Range, TextDocumentEdit, TextDocumentItem, TextEdit
 } from 'vscode-languageserver'
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {exchange, type Ref} from './bridge'
@@ -13,11 +13,17 @@ interface Protocol {
   updated(reply: Ref): Ref
   content(file: Ref): Ref
   offset(file: Ref, line: number, character: number): number
+  replacements(file: Ref, spans: Ref, name: Ref, opened: boolean, annotation: Ref): Ref
   sources(): Ref
   put(sources: Ref, file: Ref, content: Ref): void
   calls(sources: Ref, report: Ref): Ref
   hierarchy(sites: Ref, incoming: boolean): Ref
   reports(input: Ref, removed: Ref): Ref
+}
+
+/** Limits replacement results to literal text even when the language client supports snippets. */
+interface Replacements extends TextDocumentEdit {
+  edits: (TextEdit | AnnotatedTextEdit)[]
 }
 
 /** Carries an editor snapshot and the matching index used by the protocol adapter. */
@@ -64,6 +70,10 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return at
   }
 
+  function replacements(file: Buffer, spans: [number, number][], name: string, opened: boolean, annotation = ''): Replacements {
+    return JSON.parse(answer(api.replacements(file.snapshot, pack(JSON.stringify(spans)), pack(name), opened, pack(annotation))))
+  }
+
   function calls(files: Map<string, string>, report: string): Edge[] {
     const sources = api.sources()
     for (const [file, source] of files) {
@@ -88,5 +98,5 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     if (!findings.length || removed?.length === 0) return []
     return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
   }
-  return {open, change, offset, calls, incoming, outgoing, reports}
+  return {open, change, offset, replacements, calls, incoming, outgoing, reports}
 }

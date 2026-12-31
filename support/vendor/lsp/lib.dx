@@ -1,2 +1,2 @@
-; Provides transport-independent LSP document synchronization, diagnostics and navigation.
-(library "lsp" (expose diagnostic document navigation))
+; Provides transport-independent LSP document synchronization, diagnostics, edits and navigation.
+(library "lsp" (expose diagnostic document edit navigation))
