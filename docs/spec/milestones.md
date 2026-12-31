@@ -11,6 +11,8 @@ Work beyond the next few milestones stays unversioned until its scope is clear.
 The [package version](../../tools/version.txt) is `unreleased` during development.
 It changes to the target version when the whole milestone is ready for a candidate.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies the default download.
+For a preview on `main`, use the checkout CLI and the [editor preview](../../plugins/vscode/README.md#install).
+Each preview still needs a [numbered candidate and verified downloads](organization.md#publishing-a-milestone) before its milestone closes.
 
 | Version | GitHub milestone | Delivery |
 |---|---|---|
@@ -54,8 +56,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.37.0 | [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.37.0) |
 | v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.38.0) |
 | v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.39.0) |
-| v0.40.0 | [Check an API change across a project before saving it](https://github.com/dialect-x/dx/milestone/49) | [Next release](#v0400-release-milestone) |
-| v0.41.0 | [Rename an exported function and its callers together](https://github.com/dialect-x/dx/milestone/50) | [Planned](#v0410-release-milestone) |
+| v0.40.0 | [Check an API change across a project before saving it](https://github.com/dialect-x/dx/milestone/49) | [Next release, preview on main](#v0400-release-milestone) |
+| v0.41.0 | [Rename an exported function and its callers together](https://github.com/dialect-x/dx/milestone/50) | [Preview on main](#v0410-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -767,6 +769,10 @@ Use the same project from the terminal and the editor.
 - Verify cancellation and concurrent edits on desktop, the web and a standalone language server.
   Keep analysis offline, respect workspace trust and execute no project code.
 
+On `main`, [try an unsaved change](../guide/cli.md#check-all-callers-before-saving) to `greeting.dx` with `dx check --all` or [check the workspace in VS Code](../../plugins/vscode/README.md#check-a-project-before-saving).
+Both checks identify the broken command and test without running either one.
+The [development build](https://github.com/dialect-x/dx/actions/runs/52894931915) at `2d10281b8` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
 ## v0.41.0 release milestone
 
 [Rename an exported function and its callers together](https://github.com/dialect-x/dx/milestone/50).
@@ -782,6 +788,12 @@ When building the file as a module would change an automatic export name, flag i
   Cover unsaved buffers, unopened callers, cancellation and changes made during review.
 - Keep the operation inside the workspace and report incomplete analysis without offering partial edits.
   Confirm the same command output and passing tests before and after accepting a rename.
+
+On `main`, [preview a rename of `greeting/arguments`](../../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) with `dx rename --all` or [press F2](../../plugins/vscode/README.md#rename-an-exported-function) on an exported function.
+The greeting project needs four edits across three files.
+The [three-platform rehearsal](https://github.com/dialect-x/dx/actions/runs/52902278826) at `f04543629` checked the original implementation.
+The [editor build](https://github.com/dialect-x/dx/actions/runs/52907592758) at `b14324f4a` passed the desktop and web checks on Linux ARM64.
+The [compiler benchmark](../../bench/editor.md#renaming-an-exported-function) compares the same 140 edits before and after sharing checks for unrelated declarations.
 
 ## v0.5.1 release milestone
 
