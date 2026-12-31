@@ -428,7 +428,8 @@
       (array/for-each (array/literal text/T "topic-rename" "usage-rename") (lambda [page]
         (do
           (contains page (array/literal _ "--all" "[--stdin-file] FILE.dx" "--select QUERY" "NAME"))
-          (contains page (array/literal _ "[--workspace DIR]" "--apply (PLAN.json | -)"))
+          (contains page (array/literal _ "[--workspace DIR]" "{--review | --apply}" "(PLAN.json | -)"))
+          (contains page (array/literal _ "--review PLAN.json" "changed lines" "without writing files"))
           (contains page (array/literal _ "implicitWasmExport" "automatic Wasm export")))))
       (includes "topic-check" "(. | --target NAME)")
       (includes "topic-run" "(. | --target NAME) [ARG ...]")

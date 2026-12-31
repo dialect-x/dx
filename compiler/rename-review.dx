@@ -1,0 +1,69 @@
+; @module
+; Shows a checked project rename without staging any files.
+
+(import project-rename)
+(import std/array)
+(import std/hex)
+(import std/json)
+(import std/line-index)
+(import std/text)
+
+; Escapes terminal controls, directional formatting and literal escape prefixes.
+(fn append-visible [(out text/Builder) (s text/T) (start i32/T) (at i32/T)] unit/T
+  (if (= at (text/code-unit-length s)) (text/append out (text/slice-code-units s start at))
+    (let unit (text/code-unit-at s at)
+      (match unit
+        ((:or 92 (:range 0 31) (:range 127 159) 0x061c 0x200e 0x200f (:range 0x2028 0x202e) (:range 0x2066 0x206f))
+          (do
+            (text/append out (text/slice-code-units s start at))
+            (text/append out (if (= unit 92) "\\\\"
+              (text/format "\\u" (hex/encode (byte-array/literal (i32/>>> unit 8) (i32/& unit 255))))))
+            (append-visible out s (+ at 1) (+ at 1))))
+        (_ (append-visible out s start (+ at 1)))))))
+
+(fn visible [(s text/T)] text/T
+  (let out (text/builder)
+    (do (append-visible out s 0 0) (text/of-builder out))))
+
+; A rename preserves line breaks, so both indexes use the same line number.
+(fn line [(source text/T) (lines line-index/T) (number i32/T)] text/T
+  (let at (match (line-index/maybe-at lines (- number 1)) ((Some first) first) (_ (trap)))
+    (visible (text/slice-code-units source at (text/line-end source at)))))
+
+(fn file [(out text/Builder) (item project-rename/Revision)] unit/T
+  (let/* [
+    (path (visible (get item path)))
+    (before (get item before))
+    (after (get item after))
+    (old (line-index/create before))
+    (new-lines (line-index/create after))]
+    (do
+      (array/fold (get item offsets) 0 (lambda [prior offset]
+        (let/* [
+          (point (line-index/position old offset))
+          (number (get point line))]
+          (do
+            (if (= number prior) ()
+              (text/append out (text/format "\n\n" path ":" number ":" (get point column)
+                "\n- " (line before old number)
+                "\n+ " (line after new-lines number))))
+            number))))
+      ())))
+
+; Reports the first edit position and both versions of every changed line exactly once.
+(export/fn render [(review project-rename/Review)] text/T
+  (let/* [
+    (items (get review revisions))
+    (files (array/length items))
+    (count (array/fold items 0 (lambda [n item] (+ n (array/length (get item offsets))))))
+    (original (visible (get review original)))
+    (replacement (visible (get review replacement)))
+    (out (text/builder))]
+    (do
+      (text/append out (text/format "Rename " original " to " replacement "\n"
+        count (if (= count 1) " edit in " " edits in ") files (if (= files 1) " file" " files")))
+      (if (get review implicitWasmExport)
+        (text/append out (text/format "\nAutomatic Wasm export changes from " (json/quote original) " to " (json/quote replacement) "."))
+        ())
+      (array/for-each items (lambda [item] (file out item)))
+      (text/of-builder out))))

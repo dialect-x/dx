@@ -105,7 +105,13 @@ It rebuilds the entire preview from the saved workspace and accepts the exact JS
 The `reviewSha256` digest binds the preview to the file inventory and the other source, dependency and metadata reads, including missing inputs.
 This detects stale edits and does not authenticate the author.
 
-The [compiler](../../compiler/lookup.dx) sends only its own paths, source bytes and replacements to a private staging directory.
+The [read-only report](../../compiler/rename-review.dx) for `dx rename --review PLAN.json` uses the same check and receives no staging directory.
+It displays the automatic Wasm export warning when applicable and one pair of lines for each changed line.
+Locations use the first affected column of the original line, counting Unicode scalars from one.
+The report escapes literal backslashes, terminal controls, Unicode line separators and directional formatting.
+An invalid or stale plan produces no report on stdout.
+
+For `--apply`, the [compiler](../../compiler/lookup.dx) sends only its own paths, source bytes and replacements to a private staging directory.
 The [launcher](../../tools/rename-files.sh) prepares every replacement beside its target before moving any original.
 It requires writable regular files with a single link and ordinary permission bits.
 It rejects linked ancestors below the workspace, checks the original bytes and preserves the permission bits on each new file.

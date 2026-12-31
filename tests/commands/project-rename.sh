@@ -73,7 +73,29 @@ references() {
   rm "$project/z.dx"
 }
 references
+cat > expected-review <<'REVIEW'
+Rename cost to invoice
+3 edits in 2 files
+
+café shop/a.dx:2:12
+- (export/fn cost [] i32/T 4)
++ (export/fn invoice [] i32/T 4)
+
+café shop/a.dx:4:16
+- (export "cost" cost)
++ (export "cost" invoice)
+
+café shop/b.test.dx:2:20
+- (test "cost" (= (a/cost) 4))
++ (test "cost" (= (a/invoice) 4))
+REVIEW
+"${dx[@]}" --review review.json | cmp - expected-review
+"${dx[@]}" --review - < review.json | cmp - expected-review
 unchanged
+reject 2 --review
+reject 2 --review review.json extra
+reject 2 --find-library --review review.json
+reject 1 --review references.json
 reject 1 --apply references.json
 reject 2 --apply
 reject 2 --apply review.json extra
@@ -83,6 +105,8 @@ reject 1 --apply missing.json
 reject 1 --all "$a" 2 12 café
 grep -Fq 'invalid declaration name' err
 sed 's/invoice/total/' review.json > changed.json
+reject 1 --review changed.json
+grep -Fq 'review a new rename preview' err
 reject 1 --apply changed.json
 grep -Fq 'review a new rename preview' err
 printf '\377' > invalid.json
@@ -91,6 +115,7 @@ echo '(import a) (fn later [] i32/T (a/cost))' > "$sources/later.dx"
 reject 1 --apply review.json
 rm "$sources/later.dx"
 echo '; changed comment' >> "$b"
+reject 1 --review review.json
 reject 1 --apply review.json
 cat original-b >| "$b"
 ln "$b" other-name

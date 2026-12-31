@@ -788,6 +788,7 @@ Let a user or coding agent inspect a proposed rename, apply the reviewed changes
 - [Find the references](../../.claude/skills/dx/references/commands/types.md#find-project-references) to an exported function before choosing its new name.
   Compare every source digest and span with the preview on a [151-file project](../../bench/editor.md#renaming-an-exported-function).
 - Keep the default preview read-only and separate review from writing.
+  Show the changed lines and any automatic Wasm export warning when [reviewing a saved preview](../guide/cli.md#apply-a-reviewed-rename).
   Verify the proposed edits against a fresh check of the saved project before changing any file.
 - Reject a changed source, redirected call, extra caller or modified proposal.
   Check workspace boundaries, links, non-ASCII identifiers and paths with spaces.

@@ -75,15 +75,24 @@ To apply the edits in [VS Code](../../plugins/vscode/README.md#rename-an-exporte
 
 ### Apply a reviewed rename
 
-To make the same change in the terminal, use a build where `dx rename --help` lists `--apply`.
+To make the same change in the terminal, use a build where `dx rename --help` lists `--review` and `--apply`.
 Start with the original demo and save the preview under a new name.
 
 ```sh
 dx rename --all main.dx --select '(atom greeting/arguments)' parser > parser.json
-cat parser.json
+dx rename --review parser.json
 ```
 
-Review the three paths, the four edits and the Wasm export warning.
+Check the four edits in three files and the automatic Wasm export warning.
+The review shows the first edit position on each changed line followed by the original and proposed text.
+
+```text
+greeting.dx:8:12
+- (export/fn arguments [] (command/Parser text/T)
++ (export/fn parser [] (command/Parser text/T)
+```
+
+The review leaves the project unchanged.
 If those are the changes you want, run the following commands from the same directory.
 
 ```sh

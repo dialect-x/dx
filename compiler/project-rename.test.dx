@@ -2,6 +2,7 @@
 (import pipeline)
 (import project)
 (import project-rename)
+(import rename-review)
 (import source)
 (import std/array)
 (import std/directory)
@@ -282,10 +283,38 @@
           (_ false))))
       (_ false))))
 
+(fn single [(_ text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (variant _ Ok (array/literal _ (new directory/Entry "price.dx" (variant _ File)))))
+
+(fn review [(code text/T)] (result/T text/T text/T)
+  (let/* [
+    (load (price-source code))
+    (proposal (try/result (project-rename/query "price.dx" (variant _ Coordinates 1 12) (variant _ Some "invoice") single load)))
+    (accepted (try/result (project-rename/accept proposal single load)))]
+    (variant _ Ok (rename-review/render accepted))))
+
+(test "the review shows one pair per changed line and the first scalar column after an emoji"
+  (let/* [
+    (code (text/format "(export/fn cost [] i32/T 4)\r\n; unchanged\r"
+      "(test \"😀\" (= (+ (cost) (cost)) 8))\n"))
+    (expected (text/format "Rename cost to invoice\n3 edits in 1 file\n"
+      "Automatic Wasm export changes from \"cost\" to \"invoice\".\n\n"
+      "price.dx:1:12\n- (export/fn cost [] i32/T 4)\n+ (export/fn invoice [] i32/T 4)\n\n"
+      "price.dx:3:18\n- (test \"😀\" (= (+ (cost) (cost)) 8))\n+ (test \"😀\" (= (+ (invoice) (invoice)) 8))"))]
+    (text/= (result/value-or (review code) "") expected)))
+
+(test "the review escapes controls and literal backslashes on a final line without a terminator"
+  (let/* [
+    (code "(export/fn cost [] i32/T 4) ; \u001b[31m\u009b\u202e\\u202e")
+    (suffix " ; \\u001b[31m\\u009b\\u202e\\\\u202e")
+    (expected (text/format "Rename cost to invoice\n1 edit in 1 file\n"
+      "Automatic Wasm export changes from \"cost\" to \"invoice\".\n\n"
+      "price.dx:1:12\n- (export/fn cost [] i32/T 4)" suffix "\n+ (export/fn invoice [] i32/T 4)" suffix))]
+    (text/= (result/value-or (review code) "") expected)))
+
 (test "an explicit exported main can be found but cannot be renamed"
   (let/* [
-    (list (lambda [_] (result/T (array/T directory/Entry) directory/Error)
-      (variant _ Ok (array/literal _ (new directory/Entry "price.dx" (variant _ File))))))
+    (list single)
     (load (price-source "(export/fn main [] unit/T ())"))
     (search (lambda [(name (option/T text/T))]
       (project-rename/query "price.dx" (variant _ Selector "(atom main)") name list load)))]

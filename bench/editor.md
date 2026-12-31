@@ -168,6 +168,7 @@ Check the automatic export warning and compare the JSON byte for byte, including
 On a disposable copy, save the output in a new file and inspect it before using the same compiler to apply the edits.
 
 ```sh
+./dx rename --compiler "$compiler" --workspace "$src" --review "$plan"
 ./dx rename --compiler "$compiler" --workspace "$src" --apply "$plan"
 ```
 
@@ -199,6 +200,11 @@ Both commands use the same precompiled Wasmtime settings as above and produce ex
 A separate invocation of the packaged launcher applied the 140 edits in 28.95 seconds.
 All 151 files matched the independently edited sources and original permissions.
 The command built from `lookup.dx` matched byte for byte before and after the rename.
+
+Checking the saved plan again with `--review` took 28.27 seconds through the development launcher.
+Compare the original and applied source line by line and count the Unicode scalars up to the first difference.
+For this input each replacement changes its first character.
+The resulting 140 line pairs, positions and automatic Wasm export warning matched all 28,534 bytes of the report.
 
 ## Editor check latency
 

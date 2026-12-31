@@ -29,7 +29,7 @@
 (struct Request [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)] :derive [json/Decode])
 
 ; Pairs the exact source bytes represented by the preview with their checked replacement.
-(export/struct Revision [(path text/T) (before text/T) (after text/T)])
+(export/struct Revision [(path text/T) (before text/T) (after text/T) (offsets (array/T i32/T))])
 (struct Uses [(file source/Source) (tokens (array/T reader/Form)) (answers (array/T text/T)) (edits (array/T reader/Form))])
 
 (struct Proposal [(name text/T) (revised caller/Cache)])
@@ -292,7 +292,8 @@
 (struct Checked [(reply text/T) (snapshot text/T)])
 
 ; Keeps the other project inputs separate so the launcher can check them on both sides of publication.
-(export/struct Review [(revisions (array/T Revision)) (snapshot text/T)])
+(export/struct Review [(revisions (array/T Revision)) (snapshot text/T)
+  (original text/T) (replacement text/T) (implicitWasmExport bool/T)])
 
 (fn stamp [(input (result/T text/T text/T))] text/T
   (match input
@@ -398,5 +399,5 @@
       (let/* [
         (file (get item file))
         (code (get file text))]
-        (new Revision (relative (get file path)) code (rename/replace code (get item edits) name))))))]
-    (variant _ Ok (new Review revisions (get checked snapshot)))))
+        (new Revision (relative (get file path)) code (rename/replace code (get item edits) name) (starts (get item edits)))))))]
+    (variant _ Ok (new Review revisions (get checked snapshot) original name (get target implicit)))))

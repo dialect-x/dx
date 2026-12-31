@@ -203,16 +203,22 @@ Check external consumers separately.
 ## Apply a reviewed rename
 
 If `dx rename --help` lists `--apply`, follow the [terminal walkthrough](../../../../../docs/guide/cli.md#apply-a-reviewed-rename) in a working copy.
-Save the exact output of `dx rename --all` in a new file and inspect it before writing.
-Run `dx rename --apply PLAN.json` from the same project or pass `--workspace DIR` before `--apply`.
-Use `--apply -` for an already reviewed preview on stdin.
+Save the exact output of `dx rename --all` in a new file.
+Use `dx rename --review PLAN.json` to check the saved project again and inspect each changed line without writing.
+The report shows the edit and file counts, a warning for automatic Wasm exports and one before-and-after pair per changed line.
+Each location gives the one-based line and Unicode scalar column of its first edit.
+The terminal form escapes backslashes and control characters.
+Keep the original JSON for applying the changes.
+
+Run `dx rename --apply PLAN.json` from the same project after reviewing it.
+For either command, put `--workspace DIR` before the action to choose another root or replace `PLAN.json` with `-` to read it from stdin.
 
 The `reviewSha256` field covers the proposal, project inventory and other checked inputs, including manifest and lock probes.
 It detects accidental changes.
 Anyone who can replace the review can generate a different valid proposal, so keep the reviewed file under your control.
 Do not reformat it or change a name, path or span.
 If the project or proposal changed, generate a fresh preview and review it again.
-A draft supplied with `--stdin-file` must match the saved file when applying.
+A draft supplied with `--stdin-file` must match the saved file when reviewing or applying.
 
 The [launcher](../../../../../docs/spec/positions.md#applying-reviewed-renames) keeps each original until the project checks succeed.
 Wait for other writers to finish and keep a separate backup of important work.
