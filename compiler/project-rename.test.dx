@@ -1,3 +1,4 @@
+(import build)
 (import pipeline)
 (import project)
 (import project-rename)
@@ -10,6 +11,7 @@
 (import std/result)
 (import std/text)
 (import std/vector)
+(import std/wasm)
 
 (struct File [(path text/T) (spans (array/T (array/T i32/T))) (sha256 text/T)] :derive [json/Decode])
 (struct Preview [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)
@@ -129,17 +131,17 @@
     (result/is-err (run store "order.dx" (variant _ Offset 24) "fee" (array/literal text/T "order.dx")))
     (result/is-err (run store "cost.dx" (variant _ Coordinates 5 15) "fee" (array/literal text/T "cost.dx")))))
 
+(fn price-source [(code text/T)] source/Loader
+  (lambda [(path text/T)] (result/T text/T text/T)
+    (if (text/= path "price.dx") (variant _ Ok code) (raise "not found"))))
+
 (test "only ordinary functions in the entry namespace can change automatic Wasm export names"
   (let reports (lambda [(code text/T) (automatic bool/T)]
-    (let/* [
-      (load (lambda [(path text/T)] (result/T text/T text/T)
-        (if (text/= path "price.dx") (variant _ Ok code) (raise "not found"))))
-      (preview (run load "price.dx" (variant _ Selector "(atom cost)") "charge" (array/literal text/T "price.dx")))]
-      (match preview
-        ((Ok reply) (match ((json/read-as Preview) reply)
-          ((Ok item) (equal/same (get item implicitWasmExport) automatic))
-          (_ false)))
-        (_ false))))
+    (match (run (price-source code) "price.dx" (variant _ Selector "(atom cost)") "charge" (array/literal text/T "price.dx"))
+      ((Ok reply) (match ((json/read-as Preview) reply)
+        ((Ok item) (equal/same (get item implicitWasmExport) automatic))
+        (_ false)))
+      (_ false)))
     (and
       (reports "(export/fn cost [] i32/T 1)" true)
       (reports "(export (fn cost [] i32/T 1))" true)
@@ -148,13 +150,43 @@
       (reports "(namespace math (export/fn cost [] i32/T 1))" false)
       (reports "(export/fn (cost T) [(x T)] T x)" false))))
 
+; Reads the export section of the generated module independently of the rename preview.
+(fn emitted-names [(code text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (snapshot (try/result (prepare "price.dx" (price-source code))))
+    (bytes (try/result (build/prepared snapshot true)))
+    (exports (try/result (wasm/exports bytes) :map-error (lambda [_] "cannot read Wasm exports")))]
+    (variant _ Ok (array/map (array/of-list exports) (lambda [item] (get item name))))))
+
+(test "the warning matches the Wasm names before and after applying the proposed edits"
+  (let/* [
+    (cost (array/literal text/T "cost"))
+    (total (array/literal text/T "total"))
+    (check (lambda [(code text/T) (before (array/T text/T)) (after (array/T text/T))]
+      (let/* [
+        (anchor (variant pipeline/Anchor Offset (option/value-or (text/index-of code "cost") -1)))
+        (preview (run (price-source code) "price.dx" anchor "charge" (array/literal text/T "price.dx")))]
+        (match preview
+          ((Ok reply) (match ((json/read-as Preview) reply)
+            ((Ok {implicitWasmExport warning replacement name files (:array file)})
+              (and
+                (equal/same warning (! (equal/same before after)))
+                (equal/same (emitted-names code) (variant _ Ok before))
+                (equal/same (emitted-names (rewrite file code name)) (variant _ Ok after))))
+            (_ false)))
+          (_ false)))))]
+    (and
+      (check "(export/fn cost [] i32/T 12)" cost (array/literal text/T "charge"))
+      (check "(module/exports explicit) (fn cost [] i32/T 12) (export cost) (export \"cost\" cost)" cost cost)
+      (check "(export/fn cost [] i32/T 12) (export \"fixed\" cost)"
+        (array/literal text/T "cost" "fixed") (array/literal text/T "charge" "fixed"))
+      (check "(export/fn (cost T) [(x T)] T x) (export/fn total [] i32/T (cost 12))" total total)
+      (check "(namespace math (export/fn cost [] i32/T 12)) (export/fn total [] i32/T (math/cost))" total total))))
+
 (test "only an automatic export can collide with a quoted label after a rename"
   (let attempt (lambda [(header text/T)]
-    (let load (lambda [(path text/T)] (result/T text/T text/T)
-      (if (text/= path "price.dx")
-        (variant _ Ok (text/format header "(export/fn cost [] i32/T 120)\n"
-          "(fn sale [] i32/T 90)\n(export \"sale-price\" sale)\n"))
-        (raise "not found")))
+    (let load (price-source (text/format header "(export/fn cost [] i32/T 120)\n"
+      "(fn sale [] i32/T 90)\n(export \"sale-price\" sale)\n"))
       (run load "price.dx" (variant _ Selector "(atom cost)") "sale-price" (array/literal text/T "price.dx"))))
     (and
       (match (attempt "")
