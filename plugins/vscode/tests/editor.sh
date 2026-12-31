@@ -58,6 +58,9 @@ if [[ ${1-} == --testing ]]; then
     cd "$job/workspace/greet"
     "$cli" build . -o "$job/cli.wasm"
     test ! -e main.wasm
+    # A development run can use a seed that predates project renames for the build.
+    unset DX_COMPILER
+    "$cli" rename --all main.dx --select '(atom greeting/arguments)' parser > ../rename.json
   )
   client=desktop
   if [[ $host == web ]]; then client=web; fi
@@ -74,7 +77,14 @@ node_modules/.bin/esbuild "$entry" --bundle --format=cjs --platform=browser --ex
 grep -Fq "dX editor test host $host" "$job/output"
 grep -Fq "$marker" "$job/output"
 if [[ $entry == tests/test-explorer.ts ]]; then
+  cmp "$job/cli.wasm" "$job/workspace/greet/before.wasm"
   cmp "$job/cli.wasm" "$job/workspace/greet/main.wasm"
+  (
+    cd "$job/workspace/greet"
+    export DX_CACHE_DIR="$job/cli-cache" DX_COMPILER="$job/dx-tools/lib/dx.wasm"
+    "$cli" build . -o "$job/renamed.wasm"
+    cmp "$job/cli.wasm" "$job/renamed.wasm"
+  )
   wasmtime run "$job/workspace/greet/main.wasm" -l Ada | cmp - <(printf 'HELLO, Ada!\n')
-  echo "dX $host build matched the CLI on the same project"
+  echo "dX $host builds matched the CLI before and after the project rename"
 fi

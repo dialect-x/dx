@@ -53,6 +53,45 @@ async function checkGreeting(main: vscode.TextDocument) {
       (middle - start).toFixed(1), (end - middle).toFixed(1))
   }
   await run('dx.build')
+  const root = vscode.workspace.workspaceFolders![0].uri
+  const project = vscode.Uri.joinPath(root, 'greet')
+  const file = (name: string) => vscode.Uri.joinPath(project, name)
+  await vscode.workspace.fs.rename(file('main.wasm'), file('before.wasm'))
+
+  // Ask for the same rename with both the declaration and tests still closed.
+  const preview = await run<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri, at, 'parser')
+  const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, 'rename.json'))
+  const plan = JSON.parse(new TextDecoder().decode(bytes))
+  const files: {path: string, spans: [number, number][]}[] = plan.files
+  if (plan.original !== 'arguments' || plan.replacement !== 'parser' || !plan.implicitWasmExport ||
+      files.map(f => f.path).join() !== 'greeting.dx,greeting.test.dx,main.dx' ||
+      files.map(f => f.spans.length).join() !== '1,2,1' || preview?.size !== files.length) {
+    throw new Error('Unexpected project rename ' + JSON.stringify(plan))
+  }
+  const accepted = new vscode.WorkspaceEdit()
+  const documents = []
+  for (const {path, spans} of files) {
+    const doc = await vscode.workspace.openTextDocument(file(path))
+    const edits = preview.get(doc.uri)
+    const offsets = edits.map(({range, newText}) => {
+      if (doc.getText(range) !== plan.original || newText !== plan.replacement) {
+        throw new Error('Incorrect replacement in ' + path)
+      }
+      return [doc.offsetAt(range.start), doc.offsetAt(range.end)]
+    }).sort((a, b) => a[0] - b[0])
+    if (JSON.stringify(offsets) !== JSON.stringify(spans)) throw new Error('Rename disagrees with CLI for ' + path)
+    accepted.set(doc.uri, edits)
+    const expected = spans.reduceRight((text, [start, end]) =>
+      text.slice(0, start) + plan.replacement + text.slice(end), doc.getText())
+    documents.push({doc, expected})
+  }
+  if (!await vscode.workspace.applyEdit(accepted)) throw new Error('Could not apply the greeting rename')
+  for (const {doc, expected} of documents) {
+    if (doc.getText() !== expected || !await doc.save()) throw new Error('Incorrect renamed source ' + doc.fileName)
+  }
+  await vscode.window.showTextDocument(main)
+  await run('dx.build')
+  console.log('dX applied the four CLI edits across the greeting project')
 }
 
 async function interrupt(when: 'before' | 'during' | 'timeout') {
