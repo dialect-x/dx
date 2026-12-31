@@ -197,6 +197,8 @@ This preview never writes files.
 When consuming spans in your own editor, verify every digest and apply the replacement from the last span to the first in each original buffer.
 
 Use this preview for exported dX functions other than `main`.
+Both project commands check [marked examples](tests.md#testing-source-examples) with their own imports and return spans in the original source.
+Review the lines starting with `;` and run `./dx test --inline` after applying the plan.
 It refuses incomplete projects, edits outside the project and changes that would redirect a reference.
 Check external consumers separately.
 

@@ -12,10 +12,12 @@
 (import source)
 (import symbol)
 (import std/array)
+(import std/comment)
 (import std/directory)
 (import std/equal)
 (import std/iter)
 (import std/json)
+(import std/line-index)
 (import std/manifest)
 (import std/map)
 (import std/option)
@@ -26,7 +28,7 @@
 (import std/vector)
 
 (struct Target [(path text/T) (name text/T) (location text/T) (implicit bool/T)] :derive [equal/Eq])
-(struct Changes [(file source/Source) (edits (array/T reader/Form))])
+(struct Changes [(file source/Source) (edits (array/T reader/Form)) (mut examples (option/T (array/T reader/Form)))])
 (struct Request [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)
   (reviewSha256 (option/T json/T) :json/optional)] :derive [json/Decode])
 
@@ -136,16 +138,36 @@
 (fn starts [(edits (array/T reader/Form))] (array/T i32/T)
   (array/map edits (lambda [form] (get form start))))
 
-; Every entry that sees a file must propose exactly the same edits, including none.
-(fn agree [(plan Plan) (file source/Source) (edits (array/T reader/Form))] (result/T unit/T text/T)
+(fn combined [(changes Changes)] (array/T reader/Form)
+  (option/value-or (get changes examples) (get changes edits)))
+
+; Marked examples add uses only on their own lines and keep every ordinary edit intact.
+(fn include-examples [(item Changes) (edits (array/T reader/Form))] bool/T
+  (let/* [
+    (file (get item file))
+    (ranges (if (= (array/length edits) 0) (array/literal comment/Example) (comment/examples (get file text))))
+    (ordinary (array/filter edits (lambda [edit]
+      (let line (+ 1 (get (line-index/utf16-position (source/lines file) (get edit start)) line))
+        (! (array/any ranges (lambda [span] (and (<= (get span start) line) (< line (get span end))))))))))]
+    (if (and (equal/same (starts (get item edits)) (starts ordinary))
+      (match (get item examples)
+        ((Some prior) (equal/same (starts prior) (starts edits)))
+        (_ true)))
+      (do (set item examples (variant _ Some edits)) true)
+      false)))
+
+; Importers see ordinary source even when a file has a second role as a test entry.
+(fn agree [(plan Plan) (file source/Source) (edits (array/T reader/Form)) (example text/T)] (result/T unit/T text/T)
   (let path (get file path)
     (match (map/get (get plan files) path)
       ((Some old)
-        (if (! (text/= (get (get old file) text) (get file text))) (raise (text/format path ": changed during " (operation plan)))
-          (if (equal/same (starts (get old edits)) (starts edits)) (variant _ Ok ())
+        (let same (if (text/= path example) (include-examples old edits)
+          (if (text/= (get (get old file) text) (get file text)) (equal/same (starts (get old edits)) (starts edits))
+            (raise (text/format path ": changed during " (operation plan)))))
+          (if same (variant _ Ok ())
             (raise (text/format path (if (option/is-some (get plan proposal))
               ": rename would change the binding in another caller" ": reference resolves differently in another caller"))))))
-      (_ (variant _ Ok (map/put (get plan files) path (new Changes file edits)))))))
+      (_ (variant _ Ok (map/put (get plan files) path (new Changes file edits (variant _ None))))))))
 
 (fn shifts [(sites Uses) (delta i32/T)] (array/T i32/T)
   (let offsets (starts (get sites edits))
@@ -210,7 +232,7 @@
     (iter/try-for-each (iter/range 0 (array/length all)) (lambda [i]
       (compare (array/get all i) (array/get answers i) moved)))))
 
-(fn inspect [(plan Plan) (before pipeline/Prepared)] (result/T unit/T text/T)
+(fn inspect [(plan Plan) (before pipeline/Prepared) (example text/T)] (result/T unit/T text/T)
   (let/* [
     (input (get before graph))
     (units (get input units))
@@ -224,7 +246,7 @@
       (do
         (try/result (pipeline/verify-caller (get plan original) before))
         (return (array/try-for-each sources (lambda [unit]
-          (agree plan (get unit source) (array/literal _))))))))
+          (agree plan (get unit source) (array/literal _) example)))))))
     ; A saved proposal supplies only a candidate identity, never a trusted definition or edit.
     (target (get plan target))
     (actual (array/find-map units (lambda [unit]
@@ -238,16 +260,44 @@
     (answers (try/result (pipeline/definitions-in before points (variant _ Some (get plan original)))))
     (all (try/result (array/try-map-indexed sources (lambda [i unit]
       (uses plan (get unit source) (array/get tokens i) (array/get answers i))))))
-    (_ (try/result (array/try-for-each all (lambda [sites] (agree plan (get sites file) (get sites edits))))))]
+    (_ (try/result (array/try-for-each all (lambda [sites] (agree plan (get sites file) (get sites edits) example)))))]
     (match (get plan proposal)
       ((Some proposal) (verify plan proposal input all))
       (_ (variant _ Ok ())))))
 
+; Checks marked examples as a second entry while keeping imports in their ordinary form.
+; The caller supplies the same loader so example-only imports join the review snapshot.
+(export/fn prepare-examples [(before pipeline/Prepared) (load source/Loader)]
+  (result/T (option/T pipeline/Prepared) text/T)
+  (let/* [
+    (input (get before graph))
+    (file (get (array/get (get input units) 0) source))
+    (path (get file path))
+    (code (get file text))
+    (_ (if (and (editable path) (text/contains code "@example")) () (return (variant _ Ok (variant _ None)))))
+    (block (match (comment/maybe-example-source code :preserve-endings true)
+      ((Some text) text)
+      (_ (return (variant _ Ok (variant _ None))))))
+    (reuse (option/map (get input documents) (lambda [cache] (source/fork-cache cache))))
+    (reloaded (try/result (source/reload-entry input (relative path) load true reuse :overlay block)
+      :map-error source/format-error))
+    (prepared (try/result (pipeline/prepare reloaded "function" "")))]
+    (variant _ Ok (variant _ Some prepared))))
+
+(fn inspect-entry [(plan Plan) (before pipeline/Prepared) (examples (option/T pipeline/Prepared))] (result/T unit/T text/T)
+  (do
+    (try/result (inspect plan before ""))
+    (match examples
+      ((Some expanded)
+        (let first (array/get (get (get before graph) units) 0)
+          (inspect plan expanded (get (get first source) path))))
+      (_ (variant _ Ok ())))))
+
 ; Checks an entry with its original import root and remembers any refusal for the entire plan.
-(export/fn visit [(plan Plan) (before pipeline/Prepared)] (result/T unit/T text/T)
+(export/fn visit [(plan Plan) (before pipeline/Prepared) (examples (option/T pipeline/Prepared) :default (variant _ None))] (result/T unit/T text/T)
   (match (get plan failure)
     ((Some why) (raise why))
-    (_ (match (inspect plan before)
+    (_ (match (inspect-entry plan before examples)
       ((Err why) (do (set plan failure (variant _ Some why)) (raise why)))
       (_ (variant _ Ok ()))))))
 
@@ -255,15 +305,25 @@
   (let/* [
     (file (get changes file))
     (hash (try/result (source/digest file)))
-    (spans (array/map (starts (get changes edits)) (lambda [at] (text/format "[" at "," (+ at size) "]"))))]
+    (spans (array/map (starts (combined changes)) (lambda [at] (text/format "[" at "," (+ at size) "]"))))]
     (variant _ Ok (text/format "{\"path\":" (json/quote (relative (get file path)))
       ",\"sha256\":" (json/quote hash) ",\"spans\":[" (text/join spans ",") "]}"))))
 
 (fn edited [(plan Plan)] (array/T Changes)
   (array/filter-map (map/keys (get plan files)) (lambda [path]
     (match (map/get (get plan files) path)
-      ((Some item) :when (> (array/length (get item edits)) 0) (variant _ Some item))
+      ((Some item) :when (> (array/length (combined item)) 0) (variant _ Some item))
       (_ (variant _ None))))))
+
+; A nested loose import can succeed in a caller but fail as an independent test entry.
+(fn require-examples [(item Changes)] (result/T unit/T text/T)
+  (let/* [
+    (file (get item file))
+    (code (get file text))]
+    (if (and (option/is-none (get item examples)) (text/contains code "@example")
+      (> (array/length (comment/examples code)) 0))
+      (raise (text/format (get file path) ": cannot check marked examples without a working entry"))
+      (variant _ Ok ()))))
 
 ; Lists sorted workspace references as half-open UTF-16 spans against the checked sources.
 ; Refuses to report dependencies outside the project's own file inventory.
@@ -273,8 +333,13 @@
     (owner (get plan target))
     (name (get owner name))
     (allowed ((set/create text/T)))
-    (_ (array/for-each files (lambda [file]
-      (if (project-check/source-path file) (do (set/insert allowed (source/local-path file)) ()) ()))))
+    (_ (try/result (array/try-for-each files (lambda [file]
+      (let path (source/local-path file)
+        (do
+          (if (project-check/source-path file) (do (set/insert allowed path) ()) ())
+          (match (map/get (get plan files) path)
+            ((Some item) (require-examples item))
+            (_ (variant _ Ok ())))))))))
     (changed (edited plan))
     (_ (if (array/any changed (lambda [item] (text/= (get (get item file) path) (get owner path)))) ()
       (raise "the selected declaration was not checked")))
@@ -308,7 +373,7 @@
   (let/* [
     (probes (array/filter-map (map/keys inputs) (lambda [path] (option/T Probe)
       (match (map/get (get plan files) path)
-        ((Some item) :when (> (array/length (get item edits)) 0) (variant _ None))
+        ((Some item) :when (> (array/length (combined item)) 0) (variant _ None))
         (_ (match (map/get inputs path)
           ((Some data) (variant _ Some (new Probe path (stamp data))))
           (_ (trap))))))))
@@ -348,7 +413,8 @@
           ((Some content) content)
           (_ (let data (apply read path) (do (map/put inputs path data) data))))))))
     (plan (try/result (apply start load)))
-    (report (try/result (project-check/visit "." list load (lambda [before] (visit plan before)) :edit edit :standard standard)))
+    (report (try/result (project-check/visit "." list load (lambda [before]
+      (visit plan before :examples (try/result (prepare-examples before load)))) :edit edit :standard standard)))
     (_ (match (get report errors) ((:array why :rest) (raise why)) (_ ())))
     (files (get report files))
     (_ (if (array/any files (lambda [path] (text/= entry path))) () (raise "entry outside the selected project")))
@@ -405,5 +471,5 @@
       (let/* [
         (file (get item file))
         (code (get file text))]
-        (new Revision (relative (get file path)) code (rename/replace code (get item edits) name) (starts (get item edits)))))))]
+        (new Revision (relative (get file path)) code (rename/replace code (combined item) name) (starts (combined item)))))))]
     (variant _ Ok (new Review revisions (get checked snapshot) original name (get target implicit)))))

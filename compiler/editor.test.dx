@@ -29,6 +29,32 @@
         ((Ok reply) (and (text/contains reply "\"replacement\":\"fee\"") (text/contains reply "\"spans\":[[11,15]]")))
         (_ false)))))
 
+(test "editor rename waits for example-only imports before recording an edit"
+  (let/* [
+    (session (editor/session))
+    (definition "(export/fn cost [] i32/T 4)")
+    (owner (editor/begin session "price.dx" definition))
+    (_ (editor/supply owner "lib.dx" false "not found"))
+    (input (editor/prepare owner))
+    (rename (editor/rename-begin input 11 "fee"))
+    (client (loose session (text/format "; @example\r\n; ```dx\r\n"
+      "; (import price :as p)\r\n; (test \"📦\" (= (p/cost) 4))\r\n; ```\r\n(fn idle [] unit/T ())")))
+    (before (editor/prepare client))]
+    (and
+      (text/= (editor/rename-visit rename owner input) "")
+      (text/= (editor/rename-visit rename client before) "")
+      (text/= (editor/pending client) "price.dx")
+      (do (editor/supply client "price.dx" true definition)
+        (text/= (editor/rename-visit rename client before) ""))
+      (text/= (editor/pending client) "")
+      (match (editor/rename-finish rename)
+        ((Ok reply)
+          (and
+            (text/contains reply "\"path\":\"main.dx\"")
+            (text/contains reply "\"spans\":[[64,68]]")
+            (text/contains reply "\"spans\":[[11,15]]")))
+        (_ false)))))
+
 (test "editor discovery lists named tests without loading imports or executing code"
   (let code "(import missing)\r\n(test \"ok🙂\" true)\n(test \"a\" [seed] (= seed 0))"
     (and

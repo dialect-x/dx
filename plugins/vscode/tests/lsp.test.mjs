@@ -636,6 +636,34 @@ test('a client without change annotations sees the automatic Wasm name and the m
   assert.equal(messages.length, 1)
 })
 
+test('rename includes marked example imports from a closed file and preserves the current draft', async t => {
+  const source = '(export/fn cost [] i32/T 4)'
+  const usage = '; (test "📦" (= (p/cost) 4))'
+  const example = '; @example\r\n; ```dx\r\n; (import price :as p)\r\n' + usage + '\r\n; ```\r\n(fn idle [] unit/T ())'
+  const {open, request, at, change, uri} = await server(t, {'price.dx': source, 'cart.dx': example}, renameClient)
+  await open('price.dx')
+  const marked = '; (test "cost" (= (cost) 4))'
+  const draft = '; @example\n; ```dx\n' + marked + '\n; ```\n' + source
+  await change('price.dx', 2, {text: draft})
+  const rename = () => request('textDocument/rename', {...at('price.dx', 4, 12), newName: 'invoice'})
+  const edit = await rename()
+  assert.deepEqual(edit.documentChanges.map(({textDocument, edits}) => [
+    textDocument.uri, textDocument.version, edits.map(({range: {start, end}, newText}) => {
+      assert.equal(newText, 'invoice')
+      assert.equal(end.character - start.character, 4)
+      return [start.line, start.character]
+    })
+  ]), [
+    [uri('cart.dx'), null, [[3, usage.indexOf('cost')]]],
+    [uri('price.dx'), 2, [[2, marked.lastIndexOf('cost')], [4, 11]]]
+  ])
+  await open('cart.dx')
+  await change('cart.dx', 2, {text: example.replace('import price', 'import missing')})
+  await assert.rejects(rename(), /missing/)
+  await change('cart.dx', 3, {text: example})
+  assert.equal((await rename()).documentChanges[0].textDocument.version, 3)
+})
+
 test('function rename checks a draft, an aliased call and a closed test before returning versioned edits', async t => {
   const disk = {
     'price.dx': '(export/fn cost [] i32/T 5)',

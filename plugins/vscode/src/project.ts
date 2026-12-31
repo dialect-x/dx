@@ -510,7 +510,8 @@ export class Project {
     const before = await this.prepare(document, document.getText(), inputs)
     check()
     const plan = before.beginRename(at, name)
-    before.visitRename(plan)
+    await before.visitRename(plan)
+    check()
     let last = Date.now()
     for (let i = 0; i < uris.length; i += batchSize) {
       const batch = await Promise.all(uris.slice(i, i + batchSize).map(uri => this.file(uri, undefined, inputs)))
@@ -520,7 +521,8 @@ export class Project {
         if (document !== file) {
           const next = await this.prepare(file, file.getText(), inputs)
           check()
-          next.visitRename(plan)
+          await next.visitRename(plan)
+          check()
         }
         // Give cancellation and file notifications a turn even in a batch of expensive graphs.
         if (j + 1 === batch.length || Date.now() - last >= yieldInterval) {

@@ -238,20 +238,24 @@
     (variant _ Ok (new Rename plan (vector/create) (set/create) (vector/create) (variant _ None)))))
 
 (fn examine [(state Rename) (revision Revision) (input (result/T pipeline/Prepared text/T))] (result/T unit/T text/T)
-  (let path (get revision entry)
-    (do
-      (vector/push (get state files) path)
-      (match input
-        ((Err why) :when (get revision relative)
-          (variant _ Ok (vector/push (get state deferred) (new Deferred (source/local-path path) why))))
-        ((Err why) (raise why))
-        ((Ok prepared)
-          (do
-            (array/for-each (project/modules (get prepared graph)) (lambda [file]
-              (do (set/insert (get state modules) file) ())))
-            (project-rename/visit (get state plan) prepared)))))))
+  (match input
+    ((Err why) :when (get revision relative)
+      (variant _ Ok (vector/push (get state deferred) (new Deferred (source/local-path (get revision entry)) why))))
+    ((Err why) (raise why))
+    ((Ok prepared)
+      (let/* [
+        (_ (set revision pending (vector/create)))
+        (views (project-rename/prepare-examples prepared (lambda [file] (read revision file :batch true))))
+        ; Keep the plan untouched while the host supplies imports used only by examples.
+        (_ (if (text/= (pending revision) "") () (return (variant _ Ok ()))))
+        (examples (try/result views))]
+        (do
+          (array/for-each (project/modules (get prepared graph)) (lambda [file]
+            (do (set/insert (get state modules) file) ())))
+          (project-rename/visit (get state plan) prepared :examples examples))))))
 
 ; Examines one checked entry and stops the request on the first definite failure.
+; Supply any pending example imports and repeat with the same revision before continuing.
 (export/fn rename-visit [(request (result/T Rename text/T)) (revision Revision) (input (result/T pipeline/Prepared text/T))] text/T
   (match request
     ((Err why) why)
@@ -259,7 +263,9 @@
     ((Ok state)
       (match (examine state revision input)
         ((Err why) (do (set state failure (variant _ Some why)) why))
-        (_ "")))))
+        (_ (do
+          (if (text/= (pending revision) "") (vector/push (get state files) (get revision entry)) ())
+          ""))))))
 
 ; Emits edits only after every nested loose source has a working import root.
 (export/fn rename-finish [(request (result/T Rename text/T))] (result/T text/T text/T)

@@ -284,3 +284,55 @@ cmp expected-b "$b"
 cmp original-a "$a"
 cmp original-b "$b"
 [[ -z $(find "$project" -name '.dx-rename-*') ]] || failure "$LINENO" "leftover staging directories"
+
+# Review example-only imports from the original comment text and reject either stale file.
+marked_examples() {
+  local -a dx=("$BASH" "$repo/dx" rename --workspace .)
+  local path
+  mkdir marked
+  cd marked
+  cat > rack.dx <<'DX'
+; @example
+; ```dx
+; (test "unit" (= (add-one 2) 3))
+; ```
+(export/fn add-one [(n i32/T)] i32/T (+ n 1))
+DX
+  cat > cart.dx <<'DX'
+; @example
+; ```dx
+; (import rack :as bins)
+; (test "pair" (= (bins/add-one 4) 5))
+; ```
+(fn idle [] unit/T ())
+DX
+  "$BASH" "$repo/dx" test rack.dx cart.dx | grep -Fx '2 passed, 0 failed, 0 file errors'
+  "${dx[@]}" --all rack.dx 5 12 increment > plan.json
+  "${dx[@]}" --review plan.json > reviewed
+  grep -Fxq '3 edits in 2 files' reviewed
+  grep -Fxq '+ ; (test "pair" (= (bins/increment 4) 5))' reviewed
+  grep -Fxq '+ ; (test "unit" (= (increment 2) 3))' reviewed
+  cp rack.dx saved-rack
+  cp cart.dx saved-cart
+  for path in rack cart; do
+    sed 's/(test /(test  /' "saved-$path" >| "$path.dx"
+    reject 1 --review plan.json
+    reject 1 --apply plan.json
+    sed 's/(test /(test  /' "saved-$path" | cmp - "$path.dx"
+    cp "saved-$path" "$path.dx"
+    cmp saved-rack rack.dx
+    cmp saved-cart cart.dx
+  done
+  "${dx[@]}" --apply plan.json | grep -Fx 'Updated 2 files.'
+  "$BASH" "$repo/dx" test rack.dx cart.dx | grep -Fx '2 passed, 0 failed, 0 file errors'
+
+  # A nested loose module can work as an import without a runnable standalone example.
+  mkdir sub
+  printf '%s\n' '(import sub/demo)' '(fn show [] i32/T (demo/value))' > main.dx
+  printf '%s\n' '(import rack)' '; @example' '; ```dx' '; (test "nested" (= (rack/increment 2) 3))' \
+    '; ```' '(export/fn value [] i32/T (rack/increment 3))' > sub/demo.dx
+  reject 1 --all rack.dx 5 12 add-one
+  grep -Fq 'sub/demo.dx: cannot check marked examples' err
+  cd "$work"
+}
+marked_examples

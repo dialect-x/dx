@@ -239,6 +239,7 @@ Use `--affected0-from -` for [NUL-terminated paths](docs/spec/tests.md#reading-t
 VS Code offers [the same selection in Test Explorer](plugins/vscode/README.md#run-affected-tests).
 
 Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
+The checkout includes calls in [marked examples](.claude/skills/dx/references/commands/tests.md#testing-source-examples) in project references and rename previews.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
 Repeated calls to one [typed service](docs/guide/service.md) over the CLI, MCP or JSON-RPC [reuse a verified command](docs/spec/launcher.md#library-commands).

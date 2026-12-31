@@ -30,7 +30,8 @@
   (let/* [
     (plan (try/result (project-rename/begin (try/result (prepare entry load)) anchor name)))
     (_ (try/result (array/try-for-each paths (lambda [path]
-      (project-rename/visit plan (try/result (prepare path load)))))))]
+      (let before (try/result (prepare path load))
+        (project-rename/visit plan before :examples (try/result (project-rename/prepare-examples before load))))))))]
     (project-rename/finish plan paths)))
 
 (fn run [(load source/Loader) (entry text/T) (anchor pipeline/Anchor) (name text/T) (paths (array/T text/T))]
@@ -258,6 +259,67 @@
       (array/literal text/T "order.dx" "other.dx" "cost.dx" "sales.test.dx")
       (array/literal text/T "order.dx" "other.dx" "cost.dx"))
       (variant _ Ok (array/map names (lambda [path] (new directory/Entry path (variant _ File))))))))
+
+(fn marked-source [(name text/T) (owner bool/T)] text/T
+  (if owner
+    (text/format "; 😀 `cost`\r\n; @example\r\n; ```dx\r\n"
+      "; (test \"cost\" (and (= (" name ") 4) (let cost 1 (= cost 1))))\r\n"
+      "; ```\r\n; ```dx\r\n; (cost)\r\n; ```\r\n"
+      "(export/fn " name " [] i32/T 4)\r\n")
+    (text/format "; @example\n; ```dx\n; (import cost :as p)\n"
+      "; (test \"p/cost\" (= (p/" name ") 4))\n; ```\n"
+      "(fn idle [] unit/T ())")))
+
+(fn marked-loader [(changed text/T)] source/Loader
+  (lambda [(path text/T)] (result/T text/T text/T)
+    (match path
+      ((:or "cost.dx" "order.dx")
+        (let code (marked-source "cost" (text/= path "cost.dx"))
+          (variant _ Ok (if (text/= changed path) (text/replace code "test " "test  ") code))))
+      (_ (store path)))))
+
+(test "a project rename checks the example entry and ordinary callers against the original source"
+  (let/* [
+    (load (marked-loader ""))
+    (list (inventory true))
+    (at (variant pipeline/Anchor Coordinates 9 12))
+    (request (lambda [(name (option/T text/T))] (project-rename/query "cost.dx" at name list load)))
+    (preview (request (variant _ Some "invoice")))]
+    (match preview
+      ((Ok plan)
+        (and
+          (match (project-rename/accept plan list load)
+            ((Ok {revisions (:array a b c)})
+              (and
+                (text/= (get a before) (marked-source "cost" true))
+                (text/= (get a after) (marked-source "invoice" true))
+                (text/= (get b before) (marked-source "cost" false))
+                (text/= (get b after) (marked-source "invoice" false))
+                (text/= (get c after) "(import cost)\n(test \"cost\" (= (cost/invoice) 4))")))
+            (_ false))
+          (match ((json/read-as References) (result/value-or (request (variant _ None)) ""))
+            ((Ok {files (:array a b c)})
+              (and
+                (text/= (rewrite a (marked-source "cost" true) "invoice") (marked-source "invoice" true))
+                (text/= (rewrite b (marked-source "cost" false) "invoice") (marked-source "invoice" false))
+                (= (array/length (get c spans)) 1)))
+            (_ false))
+          (result/is-err (project-rename/accept plan list (marked-loader "cost.dx")))
+          (result/is-err (project-rename/accept plan list (marked-loader "order.dx")))))
+      (_ false))))
+
+(test "a same-typed local inside a marked example cannot capture a renamed call"
+  (let/* [
+    (code (text/format "; @example\n; ```dx\n"
+      "; (test \"local\" (let fee (lambda [] 5) (= (cost) 4)))\n"
+      "; ```\n(export/fn cost [] i32/T 4)"))
+    (attempt (lambda [(name text/T)]
+      (project-rename/query "price.dx" (variant _ Coordinates 5 12) (variant _ Some name) single (price-source code))))]
+    (and
+      (result/is-ok (attempt "invoice"))
+      (match (attempt "fee")
+        ((Err why) (text/contains why "rename would change the binding"))
+        (_ false)))))
 
 (test "a reference search reports only the written suffixes and cannot serve as a rename proposal"
   (let/* [

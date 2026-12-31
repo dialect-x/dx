@@ -83,42 +83,44 @@ export function language(assets: Assets | Installed) {
     const revision = api.begin(session, pack(input.entry), pack(input.source))
     const files = new Map([[input.entry, input.source]])
     let remaining = 8 * 1024 * 1024 - input.source.length
-    let prepared: Ref
     let inputs = 0
-    for (;;) {
-      prepared = query(revision)
-      const paths = new Set<string>()
-      for (let i = 0; ; i++) {
-        const path = text(api.pending(revision, i))
-        if (!path) break
-        paths.add(path)
-        if (paths.size + inputs > 512) throw new InputLimitError('The dX project exceeds the 512 input limit')
-      }
-      if (!paths.size) break
-      inputs += paths.size
-      const pending = [...paths]
-      for (let i = 0; i < pending.length; i += 8) {
-        const batch = pending.slice(i, i + 8)
-        const replies = await Promise.all(batch.map(path => read(projectPath(path))))
-        for (const [j, path] of batch.entries()) {
-          const reply = replies[j]
-          if ('content' in reply) {
-            remaining -= reply.content.length
-            if (remaining < 0) throw new InputLimitError('The dX project exceeds the source size limit')
-            files.set(projectPath(path), reply.content)
-            api.supply(revision, pack(path), true, pack(reply.content))
-          } else {
-            api.supply(revision, pack(path), false, pack(reply.error))
+    // Continue an example import request on the same revision and within its original limits.
+    async function resume(request: (revision: Ref) => Ref) {
+      for (;;) {
+        const prepared = request(revision)
+        const paths = new Set<string>()
+        for (let i = 0; ; i++) {
+          const path = text(api.pending(revision, i))
+          if (!path) break
+          paths.add(path)
+          if (paths.size + inputs > 512) throw new InputLimitError('The dX project exceeds the 512 input limit')
+        }
+        if (!paths.size) return prepared
+        inputs += paths.size
+        const pending = [...paths]
+        for (let i = 0; i < pending.length; i += 8) {
+          const batch = pending.slice(i, i + 8)
+          const replies = await Promise.all(batch.map(path => read(projectPath(path))))
+          for (const [j, path] of batch.entries()) {
+            const reply = replies[j]
+            if ('content' in reply) {
+              remaining -= reply.content.length
+              if (remaining < 0) throw new InputLimitError('The dX project exceeds the source size limit')
+              files.set(projectPath(path), reply.content)
+              api.supply(revision, pack(path), true, pack(reply.content))
+            } else {
+              api.supply(revision, pack(path), false, pack(reply.error))
+            }
           }
         }
       }
     }
 
-    return {files, revision, prepared}
+    return {files, revision, prepared: await resume(query), resume}
   }
 
   async function prepare(input: BufferInput, read: Read) {
-    const {files, revision, prepared} = await resolve(input, read, ref => api.prepare(ref))
+    const {files, revision, prepared, resume} = await resolve(input, read, ref => api.prepare(ref))
 
     function locate(location: string | null) {
       const match = location?.match(/^(.+):(\d+):(\d+)$/)
@@ -161,8 +163,8 @@ export function language(assets: Assets | Installed) {
         JSON.parse(answer(api.rename(prepared, at, pack(name)))),
       functionName: (at: number) => text(api['rename-name'](prepared, at)),
       beginRename: (at: number, name: string) => api['rename-begin'](prepared, at, pack(name)),
-      visitRename(plan: Ref) {
-        const failure = text(api['rename-visit'](plan, revision, prepared))
+      async visitRename(plan: Ref) {
+        const failure = text(await resume(ref => api['rename-visit'](plan, ref, prepared)))
         if (failure) throw new Error(failure)
       },
       members: (alias: string): SymbolInfo[] => JSON.parse(text(api.members(revision, pack(alias))))

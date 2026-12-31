@@ -80,6 +80,9 @@ Check which declaration the shared call reaches from each root before and after 
 Both programs can still type-check after a shared call silently switches to a different function.
 Compare the automatic export warning with the actual exports of a module build, including a function in an inline namespace.
 Test the accepted edits in both VS Code hosts and compare them with the CLI preview.
+Include a [marked example](../../../../tests/commands/project-rename.sh) whose only import is inside the fence.
+Check the first and last code lines with CRLF and a non-BMP character, then change either reviewed source before applying.
+Use a nested loose module that resolves only through a caller to catch a skipped example entry.
 
 For [batched definition queries](../../../../compiler/position.test.dx), compare paired requests with the answers for each file alone.
 Use the reader's written symbols to enumerate positions in a small import cycle from both roots.

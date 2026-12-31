@@ -70,7 +70,13 @@ A search requires no replacement and produces no review digest.
 
 The [project rename](../../compiler/project-rename.dx) previews an exported function across the same sources.
 It resolves both spellings before and after the proposed change in each affected entry's import graph.
-Every entry sharing a file must agree on the set of changes to it, including an empty set.
+Every entry sharing a file must agree on the set of changes to its ordinary source, including an empty set.
+For a file with [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples), the compiler also checks it as a test entry.
+Only that entry exposes the examples, so their imports stay local to the test graph.
+The second pass must agree with the first on edits outside the examples.
+It can add written uses inside the marked fences.
+The reference report, review digest and edits use the original source, including comment prefixes and line endings.
+An example that cannot be checked from its own entry blocks the preview even when another caller can import the file.
 The original and proposed graphs use separate [scan caches](sessions.md#project-checks).
 Both passes recheck declarations containing requested positions and compute fresh definition answers under their own imports.
 The [project tests](../../compiler/project-rename.test.dx) cover same-type capture and a shared call that resolves to different functions under two import roots.

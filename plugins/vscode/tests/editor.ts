@@ -105,7 +105,7 @@ export async function run() {
   const unopened = () => vscode.languages.getDiagnostics(order).filter(d => d.source === 'dX')
   const scan = () => execute<{checked: number, errors: number, skipped: number}>('dx.checkWorkspace')
   const broken = await scan()
-  const fileCount = 15
+  const fileCount = 16
   check(broken?.checked === fileCount && broken.errors === 2 && broken.skipped === 0,
     'Incorrect check summary ' + JSON.stringify(broken))
   await until(() => unopened().some(d => d.message.includes('bool/T')), 'Missing unopened caller diagnostic')
@@ -121,8 +121,13 @@ export async function run() {
   console.log('dX checked', fileCount, 'files with unsaved edits and cleared both affected callers')
   const preview = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri,
     cursor.translate(0, 3), 'charge')
-  check(preview?.size === 3 && preview.get(price.uri).length === 1 && preview.get(order).length === 1,
-    'Expected changes to the declaration and both callers')
+  const receipt = uri('receipt.dx')
+  check(preview?.size === 4 && preview.get(price.uri).length === 1 && preview.get(order).length === 1,
+    'Expected changes to the declaration, both callers and the marked example')
+  const [example] = preview.get(receipt)
+  check(preview.get(receipt).length === 1 && example.newText === 'charge' &&
+    example.range.start.line === 3 && example.range.start.character === '; (test "📦" (= (shop/'.length,
+    'Expected the example edit to cover only the member after the alias')
   check(preview.get(main.uri).length === 2 && preview.get(main.uri).every(item =>
     item.newText === 'charge' && main.getText(item.range) === 'cost'), 'Rename should preserve the import alias')
   check(price.getText(preview.get(price.uri)[0].range) === 'cost', 'Rename changed the buffer before acceptance')
@@ -131,8 +136,10 @@ export async function run() {
   check(await vscode.workspace.applyEdit(accepted), 'Could not apply the reviewed workspace edits')
   await until(() => main.getText().includes('p/charge') && price.getText().includes('fn charge'),
     'The accepted rename did not reach the open documents')
+  const updated = await vscode.workspace.openTextDocument(receipt)
+  check(updated.lineAt(3).text === '; (test "📦" (= (shop/charge) 12))', 'The accepted rename broke a marked example')
   const renamed = await scan()
   check(renamed?.checked === fileCount && !renamed.errors && !renamed.skipped, 'The accepted rename broke a caller')
-  console.log('dX renamed an exported function across an unsaved source and both callers')
+  console.log('dX renamed an exported function across an unsaved source, two callers and a marked example')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }
