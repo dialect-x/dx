@@ -112,6 +112,32 @@ Every request includes reading the current inputs.
 The rename rechecked `session-request.dx`, its test, `lookup.dx` and the indirect caller `resident-command.dx`.
 Both the fresh check of `lookup.dx` with `--stdin-import` and the project session located the unbound name at line 412, column 4.
 
+## Renaming an exported function
+
+Use the [151 compiler files at 9f51b1678](https://github.com/dialect-x/dx/tree/9f51b1678043b34de014e13672885e82aae69872531f309fc17084f5a2780998/compiler) as a fixed project for both commands.
+Extract `git archive 9f51b1678 compiler` in a fresh temporary directory and set `src` to the absolute path of the extracted `compiler` directory.
+Set `compiler` to the command Wasm file being measured.
+
+```sh
+./dx rename --compiler "$compiler" --workspace "$src" --all "$src/symbol.dx" 836 12 resolve-binding
+```
+
+The [preview](../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) changes `symbol/lookup` at 140 locations across 31 files.
+Check the automatic export warning and compare the JSON byte for byte, including all source digests and UTF-16 spans.
+Applying the edits in a disposable copy and rebuilding `lookup.dx` produced the same compiler bytes.
+
+The measurements below used Wasmtime 48.0.11 on Linux amd64 with a 128 MiB initial GC heap.
+Both commands were compiled ahead of time with Wasmtime and ran on the same CPU core.
+Each request included discovery, checks before and after the proposed edit and a final comparison with the files on disk.
+
+| Reuse within one checking pass | First run | Second run | Peak resident memory |
+| --- | ---: | ---: | ---: |
+| Exclude every file containing a requested position | 51.96 s | 51.54 s | 555 MiB |
+| Exclude the declarations containing those positions | 37.49 s | 37.82 s | 299 MiB |
+
+Both versions resolve each caller under its own imports.
+The second version can reuse a signature or member list from another declaration in the same file if checking it produced no cursor reports.
+
 ## Editor check latency
 
 Run `bench/check-session.sh --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.

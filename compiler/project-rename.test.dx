@@ -148,6 +148,24 @@
       (reports "(namespace math (export/fn cost [] i32/T 1))" false)
       (reports "(export/fn (cost T) [(x T)] T x)" false))))
 
+(test "only an automatic export can collide with a quoted label after a rename"
+  (let attempt (lambda [(header text/T)]
+    (let load (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "price.dx")
+        (variant _ Ok (text/format header "(export/fn cost [] i32/T 120)\n"
+          "(fn sale [] i32/T 90)\n(export \"sale-price\" sale)\n"))
+        (raise "not found")))
+      (run load "price.dx" (variant _ Selector "(atom cost)") "sale-price" (array/literal text/T "price.dx"))))
+    (and
+      (match (attempt "")
+        ((Err "price.dx:3:9: duplicate export sale-price") true)
+        (_ false))
+      (match (attempt "(module/exports explicit)\n")
+        ((Ok reply) (match ((json/read-as Preview) reply)
+          ((Ok {implicitWasmExport false files (:array {spans (:array _)})}) true)
+          (_ false)))
+        (_ false)))))
+
 (test "a closed input, missing manifest or changed file inventory invalidates the entire preview"
   (let run (lambda [(change text/T)] (result/T text/T text/T)
     (let/* [

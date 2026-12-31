@@ -229,6 +229,10 @@ Use `--all --stdin-file FILE.dx` to check a proposed change against the commands
 Compare the editor's results after edits and repairs with fresh CLI checks.
 Both checks work offline without executing project code.
 
+The [v0.41.0 preview](docs/spec/milestones.md#v0410-release-milestone) also checks a proposed rename [across the project](bench/editor.md#renaming-an-exported-function).
+Use [`./dx rename --all`](.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) or [F2](plugins/vscode/README.md#rename-an-exported-function) on an exported function or a caller.
+The preview flags changes to automatic Wasm export names and preserves quoted labels.
+
 With [v0.39.0](releases/v0.39.0.md), follow a call into another module, fix a failing test and build a Wasm command from [VS Code](plugins/vscode/README.md).
 Use the [standalone language server](plugins/vscode/README.md#use-another-lsp-client) for Neovim or another LSP client.
 Run `dx upgrade` to update a managed CLI installation.

@@ -198,13 +198,26 @@
     ((Some log) (vector/length (get log events)))
     (_ (match (get index direct) ((Some watch) (get watch reports)) (_ 0)))))
 
-; A recording counts reports on every token in its file, including nested references.
-; Direct queries count only hits, so keep each requested file out of both caches.
-(fn direct-file [(index T) (file source/Source)] bool/T
-  (match (get index direct)
-    ((Some watch) :when (ref/same (get watch file) file) true)
-    ((Some {others (Some groups)}) (map/contains groups (get file path)))
-    (_ false)))
+; A query across files excludes only declarations containing a requested position.
+; Generated declarations can lack a written span or map their tokens to data rows.
+; Nested resolutions that report elsewhere still change the report count.
+(fn direct-declaration [(index T) (item Definition)] bool/T
+  (let file (get item source)
+    (match (get index direct)
+      ((Some {others (Some _)})
+        (let/* [
+          (points (file-cursors index file))
+          (form (get item form))
+          (start (get form start))
+          (end (get form end))]
+          (match points
+            ((:array first :rest) :when (ref/same (get first source) file)
+              (or (>= start end) (module/mapped (get item owner))
+                (let i (first-at points start 0 (array/length points))
+                  (and (< i (array/length points)) (< (get (array/get points i) at) end)))))
+            (_ false))))
+      ((Some watch) (ref/same (get watch file) file))
+      (_ false))))
 
 ; A focused cursor runs after checking and must not reuse another cursor's answers.
 (fn can-share [(index T)] bool/T
@@ -228,7 +241,7 @@
 ; Each body check still owns its mutable flags for callback contracts and helper calls.
 ; @param before Counts reports after recording the call site and before resolving the signature.
 (export/fn remember-callee [(index T) (owner text/T) (spelling text/T) (sig declaration/Function) (before i32/T)] unit/T
-  (if (and (can-share index) (! (direct-file index (get (get sig definition) source))) (= before (report-count index)))
+  (if (and (can-share index) (! (direct-declaration index (get sig definition))) (= before (report-count index)))
     (map/put (get index callees) (pair/make owner spelling) sig) ()))
 
 ; The bucket only selects a candidate because declarations can share offsets across files.
@@ -287,7 +300,7 @@
 
 ; Shares completed JSON row initializers only when no editor report would be lost.
 (export/fn remember-table [(index T) (item Definition) (table body/Passive) (before i32/T)] unit/T
-  (if (and (can-share index) (! (direct-file index (get item source))) (= before (report-count index)))
+  (if (and (can-share index) (! (direct-declaration index item)) (= before (report-count index)))
     (map/put (get index tables) (result-key item) table) ()))
 
 ; Member contexts resolve names in the declaring scope and keep only the caller's display namespace.
@@ -296,7 +309,7 @@
   (let index (signature/index ctx)
     (match type
       ({head (Named item) args (:array)}
-        :when (and (can-share index) (! (direct-file index (get item source))))
+        :when (and (can-share index) (! (direct-declaration index item)))
         (variant _ Some (resolution-key item (signature/display-owner ctx)
           (if data-only (variant _ Plain) (variant _ Checked)))))
       (_ (variant _ None)))))

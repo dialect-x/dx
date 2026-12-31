@@ -49,6 +49,11 @@ Both programs can still type-check after a shared call silently switches to a di
 Compare the automatic export warning with the actual exports of a module build, including a function in an inline namespace.
 Test the accepted edits in both VS Code hosts and compare them with the CLI preview.
 
+For [batched definition queries](../../../../compiler/position.test.dx), compare paired requests with the answers for each file alone.
+Use the reader's written symbols to enumerate positions in a small import cycle from both roots.
+Include duplicate positions, reverse the groups and test adjacent declarations at their shared boundary.
+Check the number of positions separately so a missing case cannot look like a wrong answer.
+
 ## Unsaved tests and checked writes
 
 When testing an [unsaved dependency](../../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.

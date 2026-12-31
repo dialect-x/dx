@@ -9799,12 +9799,21 @@
       (match (choice/cases (signature/context table item owner) type file (get item token))
         ((Ok tags) tags) (_ (trap)))))
     (direct (symbol/for-pass index (array/literal _ (new symbol/Cursor file 0 true "" -1 (variant _ None)))))
+    (dep (get (array/get (get input units) 1) source))
+    (batch (lambda [(at i32/T)]
+      (symbol/for-files index (array/literal _
+        (array/literal _ (new symbol/Cursor file at true "" -1 (variant _ None)))
+        (array/literal _ (new symbol/Cursor dep 0 true "" -1 (variant _ None)))))))
+    (outside (batch 0))
+    (inside (batch (option/value-or (text/index-of (get file text) "Mode") 0)))
     (before (symbol/report-count recording))
     (tags (cases recording mode))]
     (and
       (ref/same tags (cases recording mode))
       (= before (symbol/report-count recording))
       (! (ref/same (cases direct mode) (cases direct mode)))
+      (ref/same (cases outside mode) (cases outside mode))
+      (! (ref/same (cases inside mode) (cases inside mode)))
       (let/* [
         (first (cases recording event))
         (after (symbol/report-count recording))]
@@ -9914,6 +9923,30 @@
       (! (ref/same (fields) (fields)))
       (! (ref/same (cases) (cases))))))
 
+(test "multi-file queries share signatures only outside the requested declaration spans"
+  (let/* [
+    (input (load-program "(import dep) (fn sum [] i32/T (+ (dep/a) (dep/b)))"
+      "(export/fn a [] i32/T 1)(export/fn b [] i32/T 2)"))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (file (get (array/get (get input units) 0) source))
+    (item (match (symbol/lookup index owner (variant _ Function) "dep/b") ((Ok found) found) (_ (trap))))
+    (form (get item form))
+    (query (lambda [(at i32/T)] (new symbol/Cursor (get item source) at true "" -1 (variant _ None))))
+    (run (lambda [(reverse bool/T)]
+      (let/* [
+        (at (match (text/index-of (get file text) "dep/a") ((Some i) i) (_ (trap))))
+        (call (new symbol/Cursor file at true "" -1 (variant _ None)))
+        (main (array/literal _ call))
+        (dep (array/literal _ (query (get form end)) (query (get form start)) (query (get form start))))
+        (pass (symbol/for-files index (if reverse (array/literal _ dep main) (array/literal _ main dep))))]
+        (and
+          (result/is-ok (program/check input pass))
+          (text/= (get call answer) "dep.dx:1:12")
+          (option/is-some (symbol/callee pass owner "dep/a"))
+          (option/is-none (symbol/callee pass owner "dep/b"))))))]
+    (and (run false) (run true))))
+
 (test "direct cursor reports through a local alias prevent sharing the imported signature"
   (let/* [
     (input (load-program (text/format
@@ -9927,13 +9960,20 @@
     (at (match (text/index-of (get file text) "(Box A))") ((Some i) (+ i 1)) (_ (trap))))
     (cursor (new symbol/Cursor file at true "" -1 (variant _ None)))
     (direct (symbol/for-pass index (array/literal _ cursor)))
-    (other (symbol/for-pass index (array/literal _ (with cursor {at 0}))))]
+    (other (symbol/for-pass index (array/literal _ (with cursor {at 0}))))
+    (dep (get (array/get (get input units) 1) source))
+    (batch (symbol/for-files index (array/literal _
+      (array/literal _ (with cursor {source dep at 0}))
+      (array/literal _ (with cursor {at at})))))]
     (and
       (result/is-ok (program/check input direct))
       (> (symbol/report-count direct) 0)
       (match (symbol/callee direct owner "dep/echo") ((None) true) (_ false))
       (result/is-ok (program/check input other))
-      (match (symbol/callee other owner "dep/echo") ((Some _) true) (_ false)))))
+      (match (symbol/callee other owner "dep/echo") ((Some _) true) (_ false))
+      (result/is-ok (program/check input batch))
+      (> (symbol/report-count batch) 0)
+      (option/is-none (symbol/callee batch owner "dep/echo")))))
 
 (test "closed members keep data proofs and opaque access checks separate from checked storage"
   (let/* [

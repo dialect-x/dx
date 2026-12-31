@@ -127,7 +127,9 @@ Host call markers can make even a short profile several gigabytes.
 Read only the sample, stack, frame and function tables and the string table when possible.
 For a single Wasmtime thread, memory-map the file and check whether the `markers` table immediately precedes `nativeSymbols`.
 If so, omit that byte range before decoding JSON and verify the sample count and function names.
-If host markers dominate, run the mapped command through `fixtureResult` in [the test host](../../../../../tests/fixture.mjs) under `node --cpu-prof --cpu-prof-dir="$work"`.
+For a long project scan, start with a small fixture or profile the mapped command through `commandResult` in [the test host](../../../../../tests/fixture.mjs) under `node --cpu-prof --cpu-prof-dir="$work"`.
+Use `fixtureResult` for a single source query.
+Increasing the guest sampling interval does not bound the number of host markers.
 Check that the bytes match Wasmtime and repeat the comparison there without instrumentation because profiling can change allocation costs.
 
 Keep the compiler host target separate from the dX output target.
