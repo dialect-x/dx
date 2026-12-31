@@ -61,6 +61,11 @@ Use the reader's written symbols to enumerate positions in a small import cycle 
 Include duplicate positions, reverse the groups and test adjacent declarations at their shared boundary.
 Check the number of positions separately so a missing case cannot look like a wrong answer.
 
+For [caller reuse](../../../../compiler/caller.test.dx), alternate an ordinary check with one queried source and then with two.
+The single-source pass keeps the queried file fresh while a multi-file pass can share unrelated bodies in that file.
+Compare answers and diagnostics with the cache disabled before interpreting hit counts.
+Fill the remaining budget with late cursor positions and check the next ordinary request.
+
 ## Unsaved tests and checked writes
 
 When testing an [unsaved dependency](../../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.

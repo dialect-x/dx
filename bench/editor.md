@@ -241,6 +241,28 @@ The following runs used the same limit and the same core, with the baseline firs
 | `symbol/remember-targets` | 13.07 s and 12.91 s | 9.87 s and 9.91 s |
 | `symbol/lookup` | 13.05 s and 12.65 s | 12.54 s and 12.30 s |
 
+### Sharing imports between checks and lookups
+
+Run the three searches above with the [baseline compiler](https://github.com/dialect-x/dx/tree/2a79bf6213126fc9216f3f4b7e3bb93bd4be8fa38e967e5634b995076b2b6707) and a compiler with [separate validation and lookup groups](../compiler/caller.dx).
+Keep the project fixed at `9f51b1678`.
+Warm each compiler before timing and check every result against the same saved JSON.
+Run baseline, change, change and baseline on one CPU core.
+
+Some entry graphs import `library.dx` without reaching `symbol.dx`.
+The checker validates those graphs without asking where `lookup` resolves.
+Other graphs request ten positions in the same `library.dx`.
+The baseline treated those requests as a changed snapshot and checked ten entire graphs again.
+Sharing the source identity and separating the checked bodies [preserves the positions](../compiler/caller.test.dx) under the same cache limit.
+
+| Symbol | Baseline | Separate groups |
+| --- | ---: | ---: |
+| `symbol/lookup` | 12.33 s and 12.28 s | 10.93 s and 10.87 s |
+| `view/needs-expansion` | 9.28 s and 9.41 s | 9.41 s and 9.40 s |
+| `symbol/remember-targets` | 9.88 s and 9.86 s | 9.78 s and 9.67 s |
+
+The common search returned the same 140 locations in all four runs.
+Peak resident memory rounded to 303 or 304 MiB across the twelve searches.
+
 ## Editor check latency
 
 Run `bench/check-session.sh --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`.

@@ -31,29 +31,117 @@
     ("broken.dx" (variant _ Ok "(export/fn wrong [(x bool/T)] i32/T x)"))
     (_ (raise path))))
 
+(fn price-at [(history caller/Cache) (name text/T) (at i32/T)]
+  (result/T (array/T (array/T text/T)) text/T)
+  (let/* [
+    (prepared (prepare name "(import prices) (fn sum [] i32/T (prices/cost))" fixture))
+    (units (get (get prepared graph) units))
+    (file (get (array/get units 1) source))
+    (entry (get (array/get units 0) source))]
+    (pipeline/definitions-in prepared (array/literal _
+      (new position/Points file (array/literal _ at))
+      (new position/Points entry (array/literal _ 42)))
+      (variant _ Some history))))
+
 (test "shared import checks skip ordinary bodies but keep both the queried call and the entry fresh"
   (let/* [
     (history (caller/cache))
-    (inspect (lambda [(name text/T) (at i32/T)]
-      (let/* [
-        (prepared (prepare name "(import prices) (fn sum [] i32/T (prices/cost))" fixture))
-        (units (get (get prepared graph) units))
-        (file (get (array/get units 1) source))
-        (entry (get (array/get units 0) source))]
-        (pipeline/definitions-in prepared (array/literal _
-          (new position/Points file (array/literal _ at))
-          (new position/Points entry (array/literal _ 42)))
-          (variant _ Some history)))))
-    (first (inspect "a.dx" 52))
-    (second (inspect "b.dx" 52))
+    (first (price-at history "a.dx" 52))
+    (second (price-at history "b.dx" 52))
     (hits (caller/reused history))
-    (other (inspect "c.dx" 71))]
+    (other (price-at history "c.dx" 71))]
     (and
       (match first ((Ok (:array (:array "prices.dx:1:12") (:array "prices.dx:1:12"))) true) (_ false))
       (equal/same first second)
       (= hits 2)
       (match other ((Ok (:array (:array "prices.dx:3:5") (:array "prices.dx:1:12"))) true) (_ false))
       (= hits (caller/reused history)))))
+
+(test "a validation and a lookup can warm the same imports without losing a requested definition"
+  (let/* [
+    (history (caller/cache 900))
+    (expected (price-at (caller/cache 0) "fresh.dx" 52))
+    (validate (lambda [(entry text/T)] (result/is-ok (check history entry "(import prices)" fixture))))]
+    (and
+      (match expected ((Ok (:array (:array "prices.dx:1:12") (:array "prices.dx:1:12"))) true) (_ false))
+      (validate "a.dx")
+      (equal/same expected (price-at history "b.dx" 52))
+      (= (caller/reused history) 0)
+      (validate "c.dx")
+      (= (caller/reused history) 3)
+      (equal/same expected (price-at history "d.dx" 52))
+      (= (caller/reused history) 5)
+      (equal/same (price-at (caller/cache 0) "fresh.dx" 71) (price-at history "e.dx" 71))
+      (= (caller/reused history) 5)
+      (equal/same expected (price-at history "f.dx" 52))
+      (= (caller/reused history) 7))))
+
+(test "a lookup before validation leaves both groups under one shared limit"
+  (let/* [
+    (history (caller/cache 900))
+    (small (caller/cache 600))
+    (validate (lambda [(cache caller/Cache) (entry text/T)]
+      (result/is-ok (check cache entry "(import prices)" fixture))))
+    (expected (price-at (caller/cache 0) "fresh.dx" 52))]
+    (and
+      (equal/same expected (price-at history "a.dx" 52))
+      (validate history "b.dx")
+      (= (caller/reused history) 0)
+      (validate history "c.dx")
+      (= (caller/reused history) 3)
+      (equal/same expected (price-at history "d.dx" 52))
+      (= (caller/reused history) 5)
+      (equal/same expected (price-at small "a.dx" 52))
+      (validate small "b.dx")
+      (validate small "c.dx")
+      (equal/same expected (price-at small "d.dx" 52))
+      (= (caller/reused small) 0))))
+
+(test "a single queried import stays fresh while later validation reuses all three bodies"
+  (let/* [
+    (history (caller/cache))
+    (inspect (lambda [(name text/T)]
+      (let/* [
+        (prepared (prepare name "(import prices)" fixture))
+        (file (get (array/get (get (get prepared graph) units) 1) source))]
+        (pipeline/definitions-in prepared (array/literal _ (new position/Points file (array/literal _ 52)))
+          (variant _ Some history)))))]
+    (and
+      (match (inspect "a.dx") ((Ok (:array (:array "prices.dx:1:12"))) true) (_ false))
+      (result/is-ok (check history "b.dx" "(import prices)" fixture))
+      (match (inspect "c.dx") ((Ok (:array (:array "prices.dx:1:12"))) true) (_ false))
+      (= (caller/reused history) 0)
+      (result/is-ok (check history "d.dx" "(import prices)" fixture))
+      (= (caller/reused history) 3))))
+
+(test "a file without requests in an observed graph still distinguishes later cursor locations"
+  (let/* [
+    (history (caller/cache))
+    (prepared (prepare "a.dx" "(import prices) (fn sum [] i32/T (prices/cost))" fixture))
+    (entry (get (array/get (get (get prepared graph) units) 0) source))
+    (one (pipeline/definitions-in prepared (array/literal _ (new position/Points entry (array/literal _ 42)))
+      (variant _ Some history)))]
+    (and
+      (match one ((Ok (:array (:array "prices.dx:1:12"))) true) (_ false))
+      (equal/same (price-at history "b.dx" 52) (price-at (caller/cache 0) "c.dx" 52))
+      (= (caller/reused history) 0))))
+
+(test "late requests pay for all positions even if validation already recorded their source"
+  (let/* [
+    (history (caller/cache 900))
+    (warm (check history "a.dx" "(import prices)" fixture))
+    (lookup (lambda [(cache caller/Cache)]
+      (let/* [
+        (prepared (prepare "b.dx" "(import prices)" fixture))
+        (file (get (array/get (get (get prepared graph) units) 1) source))
+        (points (new position/Points file (array/repeat 52 512)))]
+        (pipeline/definitions-in prepared (array/literal _ points) (variant _ Some cache)))))
+    (fresh (lookup (caller/cache 0)))]
+    (and (result/is-ok warm)
+      (match fresh ((Ok (:array positions)) (= (array/length positions) 512)) (_ false))
+      (equal/same fresh (lookup history))
+      (result/is-ok (check history "c.dx" "(import prices)" fixture))
+      (= (caller/reused history) 0))))
 
 (test "failed callers never publish new imports as validated"
   (let/* [

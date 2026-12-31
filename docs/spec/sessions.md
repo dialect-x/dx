@@ -17,7 +17,11 @@ The [command tests](../../tests/commands/project-check.sh) change files between 
 
 Within one scan, the [caller cache](../../compiler/caller.dx) shares successful checks of ordinary imported functions across loose entries.
 Each entry still loads and resolves its entire graph, including the standard library.
-For each reusable namespace the cache compares the source path and digest, resolved imports and definition requests against the first snapshot seen by that name.
+For each reusable namespace the cache compares the source path, digest and resolved imports against the first snapshot seen by that name.
+[Validation and position queries](../../bench/editor.md#sharing-imports-between-checks-and-lookups) use separate groups of checked bodies under one limit.
+An ordinary check leaves cursor positions unset.
+The first query records the positions per reusable source, including an empty list for any source without a request in that graph.
+A later query with different positions falls back to a full check without replacing the earlier positions.
 The set of standard modules, the set of imported namespaces with `impl` declarations and the presence of checked storage must agree.
 A method can depend on an implementation outside its own import graph.
 The entry and all modules that import it, including cycles, always get fresh checks.

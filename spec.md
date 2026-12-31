@@ -236,9 +236,10 @@ A fresh preview preserves the save and changes only the four references in the g
 The [effect checker](docs/spec/stored.md#cursors-that-release-their-source) follows known callbacks through `iter/of-pull` while allowing a cursor to release its source on exhaustion.
 Use [`grapheme/cluster-end`](.claude/skills/dx/references/standard-library/unicode.md) for one step from a known UTF-16 boundary.
 The [vendor helper](support/README.md#keeping-relative-imports-in-a-vendor-tree) can preserve repository paths for locked packages that reach siblings by relative imports.
+[Project reference searches](bench/editor.md#sharing-imports-between-checks-and-lookups) share a source snapshot across validation and lookup while each checks its own bodies under one memory limit.
 
-Next, measure reference lookup in [projects with many callers](bench/editor.md#searches-with-one-caller) when only some import graphs request positions in a shared file.
-Keep the cache bounded and compare every returned span and diagnostic with an independent check.
+Next, run the complete [rename workflow](docs/spec/milestones.md#v0410-release-milestone) after upgrading a v0.40.0 installation.
+Check a saved preview from the older compiler and compare both explicit Wasm exports and callers before and after the change.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

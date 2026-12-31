@@ -17,8 +17,9 @@
 (import std/text)
 (import std/vector)
 
-(struct Snapshot [(path text/T) (digest text/T) (imports (array/T (pair/T text/T text/T))) (points (array/T i32/T))]
+(struct Identity [(path text/T) (digest text/T) (imports (array/T (pair/T text/T text/T)))]
   :derive [equal/Eq])
+(struct Snapshot [(identity Identity) (mut points (option/T (array/T i32/T)))])
 (type/alias Functions (map/T text/T (array/T text/T)))
 
 ; Retains source comparisons and successful function names without holding old symbol tables.
@@ -50,20 +51,26 @@
     (file (get unit source))
     (path (get file path))
     (prior (map/get (get history sources) owner))
-    (points (map/get-or requests path (array/literal i32/T)))
     (_ (if (or (option/is-some prior)
       (and (reserve history (text/code-unit-length (get file text)))
-        (reserve history (text/code-unit-length path)) (reserve history (array/length points)))) ()
+        (reserve history (text/code-unit-length path)))) ()
       (return false)))
     (hash (match (source/digest file)
       ((Ok value) value)
       (_ (return false))))
-    (value (new Snapshot path hash
-      (array/map (get body imports) (lambda [binding] (pair/make (get binding alias) (get binding target))))
-      points))]
-    (match prior
-      ((Some old) (equal/same old value))
-      (_ (do (map/put (get history sources) owner value) true)))))
+    (identity (new Identity path hash
+      (array/map (get body imports) (lambda [binding] (pair/make (get binding alias) (get binding target))))))
+    (snapshot (match prior
+      ((Some old) (if (equal/same (get old identity) identity) old (return false)))
+      (_ (let fresh (new Snapshot identity (variant _ None))
+        (do (map/put (get history sources) owner fresh) fresh)))))
+    ; Validation has its own group and makes no claim about future cursor requests.
+    (_ (if (= (map/size requests) 0) (return true) ()))
+    (points (map/get-or requests path (array/literal i32/T)))]
+    (match (get snapshot points)
+      ((Some previous) (equal/same previous points))
+      (_ (and (reserve history (array/length points))
+        (do (set snapshot points (variant _ Some points)) true))))))
 
 ; Selects a group with the same global providers, storage rules and source positions.
 ; A conflicting snapshot disables reuse for this caller without replacing any prior facts.
@@ -86,7 +93,9 @@
       () (return (variant _ None))))
     ; An implementation can supply a method to a function that never imported its provider.
     (providers (array/sorted (get scope providers)))
-    (name (text/format (if (symbol/has-checked-storage index) "+" "-") (text/join providers "\u0000")))
+    ; A body validated without requests can still answer a direct or indirect cursor in another caller.
+    (name (text/format (if (> (map/size requests) 0) "?" "")
+      (if (symbol/has-checked-storage index) "+" "-") (text/join providers "\u0000")))
     (known (match (map/get (get history groups) name)
       ((Some saved) saved)
       (_ :when (reserve history (text/code-unit-length name))
