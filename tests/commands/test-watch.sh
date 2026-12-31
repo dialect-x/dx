@@ -83,11 +83,16 @@ stop
 [[ -z $(ls -A "$TMPDIR") ]]
 
 # The selected preview follows a sibling change and drops it on a clean tree.
-start --workspace . --list --changed --watch --explain app/a.test.dx
+start --workspace . --list --changed --watch --explain --inline app
 expect 'No affected tests'
 printf '\n' >> .deps/value.dx
 expect 'app/a.test.dx: input .deps/value.dx'
 grep -Fq 'number' "$work/report"
+printf '%s\n' '(test "in source" true)' > app/helper.dx
+expect 'in source'
+rm app/helper.dx
+expect 'app/a.test.dx: input .deps/value.dx'
+if grep -Fq 'in source' "$work/report"; then exit 1; fi
 cp "$work/old" .deps/value.dx
 expect 'No affected tests'
 stop

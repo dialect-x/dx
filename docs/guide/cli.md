@@ -101,6 +101,17 @@ Press Ctrl+C to stop.
 In a larger Git project use `dx test --watch --changed` to limit each run to callers of current edits.
 Use `dx test --workspace . --watch --list --changed --explain app` to keep a preview open for a directory that imports sibling libraries.
 
+If your project keeps tests next to the functions they exercise, add [`--inline`](../spec/tests.md#discovering-inline-tests).
+For example, run these commands from the root of the [application repository](https://github.com/dialect-x/app) to list the six Outline tests and rerun them on each edit.
+
+```sh
+dx test --workspace . --inline --list app/outline
+dx test --workspace . --inline --watch app/outline
+```
+
+The tests live in `api.dx`.
+The workspace lets the compiler follow imports into `vendor/` and the watcher pick up changes there.
+
 ### Check all callers before saving
 
 With dX v0.40.0 or later, use `dx check --all` to check every source and test in the folder.

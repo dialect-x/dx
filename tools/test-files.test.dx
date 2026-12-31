@@ -23,6 +23,27 @@
       (keep "page.md:2:3:4: extra field")
       (keep "No tests found"))))
 
+(test "inline discovery accepts declarations and groups even with an unfinished test"
+  (and
+    (test-files/inline-tests "#!/usr/bin/env dx\n(test \"sum\" true)")
+    (test-files/inline-tests "(export/* (fn three [] i32/T 3)\n (test \"three\" (= (three) 3)))")
+    (test-files/inline-tests "( ; label\n test \"in progress\"")))
+
+(test "inline discovery skips tests in comments, strings, expressions and script headers"
+  (and
+    (! (test-files/inline-tests "#! (test\n; (test \"skip\" true)\n(testing true)"))
+    (! (test-files/inline-tests "(fn title [] text/T \"(test example)\")"))
+    (! (test-files/inline-tests "(fn nested [] bool/T (test true))"))))
+
+(test "inline discovery reads test forms only in runnable examples"
+  (let/* [
+    (marked "; @module\n; @example\n; ```")
+    (body "dx\n; (test \"in docs\" true)\n; ```\n")]
+    (and
+      (test-files/inline-tests (text/format marked body))
+      (! (test-files/inline-tests (text/format "; @module\n; ```" body)))
+      (! (test-files/inline-tests (text/format marked "dx\n; (fn test [] bool/T true)\n; ```\n"))))))
+
 (test "a watched project follows source and lock changes and skips its build output"
   (and
     (test-files/watch-input "source.dx")

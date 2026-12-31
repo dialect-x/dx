@@ -90,7 +90,7 @@ test_request() {
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   test_watch=-1
-  test_roots=() test_grants=() test_selection=() test_affected=() test_explain=0 test_changed=0 test_base= input_page=0 test_inputs0= test_draft=
+  test_roots=() test_grants=() test_selection= test_affected=() test_explain=0 test_changed=0 test_base= input_page=0 test_inputs0= test_draft=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
@@ -120,7 +120,9 @@ test_request() {
         test_inputs0=$2
         shift ;;
       --find-library|--as-module) (( ! find_library )) || test_usage; enable_library_search "$1" ;;
-      --markdown) test_selection=(--markdown) ;;
+      --markdown|--inline)
+        [[ -z $test_selection || $test_selection == "$1" ]] || test_usage
+        test_selection=$1 ;;
       --stdio) (( ! resident )) || test_usage; resident=1 ;;
       --filter) (( $# >= 2 )) || test_usage; filter=$2; shift ;;
       --seed|--cases|--jobs)
@@ -158,6 +160,7 @@ test_request() {
     esac
     shift
   done
+  if [[ $test_selection == --inline && ( -n $unsaved || $resident != 0 ) ]]; then test_usage; fi
   if (( test_changed )); then
     [[ -z $changes0 && ${#test_affected[@]} == 0 ]] || test_usage
     # Route even a single suite through the same affected discovery and grant checks.
@@ -169,13 +172,13 @@ test_request() {
     test_affected=("$test_draft")
   fi
   if (( ${#test_affected[@]} )) || [[ -n $changes0 ]]; then
-    [[ -z $unsaved && $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
+    [[ -z $unsaved && $resident == 0 && $test_selection != --markdown ]] || test_usage
   elif (( test_explain )); then test_usage
   fi
   if (( test_watch >= 0 )); then
     commands_available mkfifo stat sleep || { echo 'dx test --watch requires mkfifo, stat and sleep.' >&2; exit 1; }
     [[ -z $unsaved && -z $test_draft && -z $test_inputs0 && -z $changes0 &&
-       $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
+       $resident == 0 && $test_selection != --markdown ]] || test_usage
     # Even a single file needs its parent grant for the observer.
     if (( ! ${#test_affected[@]} )); then test_affected=(--watch); fi
   fi
@@ -198,7 +201,7 @@ test_request() {
   if (( find_library )) && [[ $unsaved == stdin ]]; then test_usage; fi
   if [[ $library_option == --as-module ]]; then
     # A module must have a source path inside its library.
-    (( ! ${#test_selection[@]} )) || test_usage
+    [[ -z $test_selection ]] || test_usage
     if [[ -z $unsaved ]]; then
       [[ -n $test_inputs0 ]] || (( ${#test_roots[@]} )) || test_usage
       for path in ${test_roots[@]+"${test_roots[@]}"}; do
@@ -207,7 +210,7 @@ test_request() {
     elif [[ $unsaved != block && $unsaved != import && $unsaved != candidate ]]; then test_usage
     fi
   fi
-  if [[ $unsaved == import || $unsaved == candidate ]] && (( ${#test_selection[@]} )); then test_usage; fi
+  if [[ ( $unsaved == import || $unsaved == candidate ) && -n $test_selection ]]; then test_usage; fi
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
     (( ! resident )) || test_usage
@@ -290,7 +293,7 @@ test_request() {
       if [[ $root == -* ]]; then root=./$root; fi
       test_grants+=(--dir "$root::root$path")
       test_roots[path]+=/
-      if (( ${#test_selection[@]} )); then has_page=1; fi
+      if [[ $test_selection == --markdown ]]; then has_page=1; fi
     elif [[ $root == *.[mM][dD] && -f $root && ! -L $root ]]; then
       has_page=1
     else
@@ -327,7 +330,7 @@ test_fallback() {
     exit 1
   fi
   # Bash 3 treats an empty array as unset under nounset.
-  if [[ -z $test_inputs0 && -f $repo/tools/test.mjs ]]; then exec "${test_reference[@]}" ${test_args[@]+"${test_args[@]}"}; fi
+  if [[ $test_selection != --inline && -z $test_inputs0 && -f $repo/tools/test.mjs ]]; then exec "${test_reference[@]}" ${test_args[@]+"${test_args[@]}"}; fi
   if [[ ! -f $test_compiler ]]; then
     printf 'Missing test compiler: %s\n' "$test_compiler" >&2
   elif [[ -n $test_workspace && ! -d $test_workspace ]]; then
@@ -1133,7 +1136,7 @@ walk_test_batches() {
     if [[ ${test_roots[i]} == */ ]]; then count=$((count+2)); fi
     if (( i+1 == ${#test_roots[@]} || i-start+1 == limit || bytes >= 65536 )); then
       if (( count )); then grants=("${test_grants[@]:first:count}"); else grants=(); fi
-      "${compiler_runner[@]}" ${grants[@]+"${grants[@]}"} "$reader" ${test_selection[@]+"${test_selection[@]}"} \
+      "${compiler_runner[@]}" ${grants[@]+"${grants[@]}"} "$reader" ${test_selection:+"$test_selection"} \
         --batch "$PWD" "${test_roots[@]:start:i-start+1}" </dev/null 2>/dev/null || return 2
       start=$((i+1)) first=$((first+count)) count=0 bytes=0
     fi
@@ -1163,8 +1166,9 @@ discover_test_files() {
     "${compiler_runner[@]}" "$reader" --merge "$PWD" "$filter" <"$work/walk-parts" >"$work/files" 2>/dev/null || return 2
   else
     local input=/dev/null
-    if [[ -n $test_draft ]]; then input=$work/draft; test_selection=(--import-buffer); fi
-    "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "$reader" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
+    if [[ -n $test_draft ]]; then input=$work/draft; fi
+    "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "$reader" ${test_draft:+--import-buffer} \
+      ${test_selection:+"$test_selection"} "$PWD" "$filter" "${test_roots[@]}" \
       >"$work/files" <"$input" 2>/dev/null || {
         if [[ $? == 3 && -n $test_draft ]]; then printf '<stdin>: invalid UTF-8\n' >&2; exit 1; fi
         return 2

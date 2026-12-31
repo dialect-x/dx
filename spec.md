@@ -245,7 +245,9 @@ Use `--base REV` to compare against a commit and omit `--list` to run the tests.
 The [package example](bench/tests.md#previewing-a-git-working-tree) selected 89 passing tests across 15 suites.
 [Watch a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or repeat just the Git selection with `dx test --watch --changed`.
 The reader checks source and lockfile bytes after each run and follows repairs without restarting the command.
-Next, check the installed edit loop on all three hosts and measure feedback from a real multi-library application.
+Add [`--inline`](docs/spec/tests.md#discovering-inline-tests) to include tests in ordinary dX source and marked examples alongside `*.test.dx` suites.
+The [application check](bench/tests.md#following-a-library-edit-in-outline) ran 137 tests and reported a failing dependency and its repair in about 210 ms each.
+Next, verify the complete installed workflow on all three hosts.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

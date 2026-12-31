@@ -274,7 +274,7 @@ Use `tests/commands.sh --native test-host dx-test` after changing the [focused t
 Run both groups with the optional host built locally to check that tests of the general cache still exercise its own records.
 Use `general` or `generalArgs` in `tests/dx-test.mjs` before inspecting `dx-tests-v4` records because the native workspace runner can use `dx-resident-v1`.
 Use `tests/commands.sh test-stdin` for [anonymous stdin tests](../../../../../tests/commands/test-stdin.sh) with and without a workspace.
-Use `tests/commands.sh test-changed test-watch` for [Git selection](../../../../../tests/commands/test-changed.sh) and [repeated runs](../../../../../tests/commands/test-watch.sh).
+Use `tests/commands.sh test-changed test-inline test-watch` for [Git selection](../../../../../tests/commands/test-changed.sh), [inline tests](../../../../../tests/commands/test-inline.sh) and [repeated runs](../../../../../tests/commands/test-watch.sh).
 When validating file reuse on a Wasm host, change bytes without changing the length, restore the timestamp and require a fresh result.
 The host can report identical metadata for both versions.
 Check that rewriting the same bytes leaves the result current.

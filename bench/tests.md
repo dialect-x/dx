@@ -113,6 +113,31 @@ Across ten replacements the median fell from 413 ms with a fixed 250 ms wait to 
 The latter measures a save at the end of a run.
 A save after a long pause can wait up to another polling interval before the next scan begins.
 
+### Following a library edit in Outline
+
+In a clean copy of the [applications](https://github.com/dialect-x/app/tree/7e9c989cc44df70a9dcd16eeba7eb9bcb762f9cf07580e1e247b731ff86d4cfb), default discovery found 118 tests.
+[Inline discovery](../docs/spec/tests.md#discovering-inline-tests) added 19 tests from seven ordinary source files, including the marked example in `app/json-field.dx`.
+All 137 passed.
+After ten separate edits to sources or manifests, the Git selection agreed with fresh v0.43.0 runs using explicit suite names and `--affected FILE`.
+The comparisons covered test locations, input reasons and execution results.
+
+Use the installed Linux amd64 test host and start each command separately from the application root.
+
+```sh
+dx test --workspace . --inline --watch app/outline
+dx test --workspace . --inline --watch --changed --explain app/outline
+```
+
+For the second command, add a comment to `app/outline/api.dx` so that the Git selection includes its six tests after every repair.
+After each readiness message replace `vendor/documentation/declaration.dx` by atomic rename.
+Change `(line (+ 1 (location/offset cursor at)))` to add 2 and then restore it.
+Check for four failures on each change and six passes on each repair.
+Measure from staging the new bytes through the next readiness message.
+
+Over ten pairs of edits on the same machine, the median times were 208 ms to report the failures and 213 ms to report a repair.
+With Git selection they were 224 ms and 222 ms.
+Restoring both files left the Git selection empty.
+
 ### Portable test batches
 
 Use `./dx test tests/random.test.dx` for a small suite dominated by repeated seeds.

@@ -163,6 +163,7 @@ all test-buffer script tests/commands/test-buffer.sh --compiler
 all test-filter script tests/commands/test-filter.sh --compiler
 all test-affected script tests/commands/test-affected.sh --compiler
 all test-changed script tests/commands/test-changed.sh --compiler
+all test-inline script tests/commands/test-inline.sh --compiler
 all test-watch script tests/commands/test-watch.sh --compiler
 all test-roots script tests/commands/test-roots.sh --compiler
 all test-session script tests/commands/test-session.sh --compiler

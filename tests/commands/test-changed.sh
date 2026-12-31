@@ -7,16 +7,6 @@ trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
 cd "$work"
 export GIT_CEILING_DIRECTORIES=${work%/*}
-run_test() {
-  local expected=$1 status=0
-  shift
-  "$dx" test "$@" >|"$work/out" 2>|"$work/err" || status=$?
-  if [[ $status != "$expected" ]]; then
-    printf 'dx test %s returned %s, expected %s\n' "$*" "$status" "$expected" >&2
-    cat "$work/out" "$work/err" >&2
-    exit 1
-  fi
-}
 run_test 1 --changed --list
 grep -Fq 'inside a Git working tree' err
 mkdir 'one λ'

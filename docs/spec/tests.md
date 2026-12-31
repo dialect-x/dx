@@ -35,6 +35,24 @@ Use [draft selection](#selecting-tests-before-saving) for an unsaved import.
 Use the ordinary test command for Markdown, proposed lock changes and resident sessions.
 See the [installed walkthrough](../guide/cli.md#test-a-change) for a small project and [checkout selection](#native-test-discovery) for comparing revisions with Git.
 
+### Discovering inline tests
+
+By default the directory walker selects regular `*.test.dx` files.
+Use `dx test --inline` to also find [named tests and marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples) in ordinary `.dx` files.
+For example, `dx test --workspace . --inline --list app` lists both kinds of tests under `app` and allows sibling libraries under the workspace root.
+The flag leaves directory order, exclusions, explicitly named files and import permissions unchanged.
+
+The [walker](../../tools/test-files.dx) looks for a top-level `test` form or one inside `export/*`.
+It also checks the source with runnable documentation exposed.
+It ignores lookalikes in strings, ordinary comments and nested expressions.
+A test with an unfinished body still reaches the compiler.
+Unreadable sources and invalid UTF-8 reach the usual file diagnostics.
+Use `dx check --all` to check modules with no tests.
+
+Combine `--inline` with a name filter, path list, [Git selection](#testing-a-git-working-tree), [watcher](#watching-a-project) or [revised import](#selecting-tests-before-saving) for a directory.
+Use `--markdown` separately for Markdown directory discovery.
+The [command checks](../../tests/commands/test-inline.sh) compare discovered and explicit tests, including their positions.
+
 ### Testing a Git working tree
 
 Use `dx test --changed` inside a Git working tree to run saved dX suites that read a changed file.

@@ -34,7 +34,7 @@ command_forms() {
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]'
+    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--inline | --markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
@@ -597,6 +597,7 @@ Repeat --affected FILE to select saved dX suites that read any named input.
 Use --affected0-from FILE for NUL-terminated changed inputs or --affected0-from - to read them from stdin.
 Combine the inputs with --list to see the matching tests without running them.
 Add --explain to show one matching input per selected suite on standard error.
+Use --inline to also discover tests and marked examples in ordinary .dx files.
 Use --markdown to discover Markdown pages in directories instead of *.test.dx suites.
 Use --files0-from FILE for NUL-terminated paths or --files0-from - to read them from stdin.
 An empty path list selects no tests.

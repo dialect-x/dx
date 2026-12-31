@@ -10,6 +10,7 @@
 (import std/markdown)
 (import std/option)
 (import std/path)
+(import std/reader)
 (import std/result)
 (import std/text)
 (import std/utf8)
@@ -24,22 +25,48 @@
       (if (map/contains (get files labels) key) () (vector/push (get files order) key))
       (map/put (get files labels) key label))))
 
+(enum Discovery (Suites) (Inline) (Pages))
+
+; Includes named tests in ordinary source and runnable documentation on a module or declaration.
+(export/fn inline-tests [(source text/T)] bool/T
+  (and (text/contains source "test")
+    (or (reader/has-test source)
+      (and (text/contains source "@example")
+        (match (comment/maybe-example-source source)
+          ((Some expanded) (reader/has-test expanded))
+          (_ false))))))
+
+; Always keep explicit suites and let the compiler diagnose unreadable or invalid sources.
+(fn selected [(mode Discovery) (directory i32/T) (path text/T)] bool/T
+  (match mode
+    ((Inline) :when (! (text/ends-with path ".test.dx"))
+      (match (cli/read-file-text-at directory path :follow false)
+        ((Ok source) (inline-tests source))
+        (_ true)))
+    (_ true)))
+
+(fn suffixes [(mode Discovery)] (array/T text/T)
+  (match mode
+    ((Pages) (repository-path/markdown-suffixes))
+    ((Inline) (array/literal text/T ".dx"))
+    ((Suites) (array/literal text/T ".test.dx"))))
+
 ; A trailing slash marks a directory and consumes exactly one preopen.
-(fn collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (markdown bool/T)] unit/T
+(fn collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (mode Discovery)] unit/T
   (if (= i (array/length arguments)) ()
     (let label (array/get arguments i)
       (if (text/ends-with label "/")
         (let steps (repository-path/files "." (lambda [name] (cli/read-directory-at directory name))
-          :suffixes (if markdown
-            (repository-path/markdown-suffixes)
-            (array/literal text/T ".test.dx")))
+          :suffixes (suffixes mode))
           (do
             (iter/for-each steps (lambda [step]
               (match step
-                ((Ok item) (add files (path/resolve label (get item path))))
+                ((Ok item)
+                  (if (selected mode directory (get item path))
+                    (add files (path/resolve label (get item path))) ()))
                 (_ (cli/exit 2)))))
-            (collect files arguments (+ i 1) (+ directory 1) markdown)))
-        (do (add files label) (collect files arguments (+ i 1) directory markdown))))))
+            (collect files arguments (+ i 1) (+ directory 1) mode)))
+        (do (add files label) (collect files arguments (+ i 1) directory mode))))))
 
 (fn field [(value text/T)] unit/T
   (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
@@ -186,14 +213,20 @@
     (field (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
     (iter/for-each names field)))
 
-(fn paths [(args (array/T text/T)) (markdown bool/T)] unit/T
+(fn paths [(args (array/T text/T)) (mode Discovery)] unit/T
   (let/* [
     (batch (text/= (array/get args 0) "--batch"))
     (files (new Files (array/get args (if batch 1 0)) (vector/create) (map/create)))]
     (do
-      (collect files args 2 3 markdown)
+      (collect files args 2 3 mode)
       (if batch (iter/for-each (labels files) field)
         (report (array/get args 1) (labels files))))))
+
+(fn discover [(args (array/T text/T))] unit/T
+  (match args
+    ((:array "--inline" :rest names) (paths names (variant _ Inline)))
+    ((:array "--markdown" :rest names) (paths names (variant _ Pages)))
+    (_ (paths args (variant _ Suites)))))
 
 (fn digits [(s text/T) (i i32/T)] i32/T
   (if (and (< i (text/code-unit-length s)) (ascii/is-digit (text/code-unit-at s i)))
@@ -255,8 +288,7 @@
       ; Validate the shared draft once before any directory workers can repeat a decoding error.
       ((:array "--import-buffer" :rest names)
         (match (cli/read-stdin-text)
-          ((Ok _) (paths names false))
+          ((Ok _) (discover names))
           ((Err (InvalidUtf8 _)) (cli/exit 3))
           (_ (cli/exit 2))))
-      ((:array "--markdown" :rest names) (paths names true))
-      (_ (paths args false)))))
+      (_ (discover args)))))
