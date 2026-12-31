@@ -224,11 +224,12 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.43.0 release](releases/v0.43.0.md) runs one [typed service](docs/guide/service.md) from scripts, JSON-RPC clients, MCP tools and loopback listeners.
-Use `dx upgrade` for the installed toolchain and [dialect-X 0.3.1](plugins/vscode/README.md#explore-a-service) for the service examples and TCP declarations in VS Code.
-Try `dx example catalog demo` and `dx cli demo/greet.dx greet --name Ada` offline.
-Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service) that needs its library.
-The [Outline service](docs/guide/service.md#inspect-source-from-a-client) uses the same API with workspace or locked Git dependencies.
+The [v0.44.0 release](releases/v0.44.0.md) selects tests for Git changes and reruns them after each edit.
+Run `dx upgrade` for a managed installation and update [dialect-X](plugins/vscode/README.md#rerun-after-a-save) to 0.4.0 for Continuous Run in VS Code.
+Preview the suites for staged edits, untracked files, moves and deletions with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
+Use `--base REV` to compare against a commit and omit `--list` to run the tests.
+[Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.
+Include marked examples and tests in ordinary source files with [`--inline`](docs/spec/tests.md#discovering-inline-tests) or `dx.tests.includeInline` in the editor.
 
 [Preview affected tests](docs/guide/cli.md#test-a-change) with `dx test --list --affected FILE --explain` and omit `--list` to run them.
 Use `--affected0-from -` for [NUL-terminated paths](docs/spec/tests.md#reading-test-paths) or pipe an edit into `dx test --stdin-import MODULE.dx DIR` to [test its callers](docs/spec/tests.md#selecting-tests-before-saving).
@@ -237,21 +238,12 @@ VS Code offers [the same selection in Test Explorer](plugins/vscode/README.md#ru
 Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
-The [v0.44.0 candidate](releases/v0.44.0.md) shortens the time from a local edit to a useful result.
-Follow the [milestone checks](docs/spec/milestones.md#v0440-release-milestone) for the CLI and editor.
-Repeated CLI, MCP and JSON-RPC calls over standard input [reuse a verified command](docs/spec/launcher.md#library-commands).
-The [installed greeting](bench/launch.md#starting-a-service-again) took 35 ms on a repeat call after a 123 ms first call on Linux amd64.
-In a Git project use [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree) to preview suites for staged edits, untracked files, moves and deletions.
-Use `--base REV` to compare against a commit and omit `--list` to run the tests.
-The [package example](bench/tests.md#previewing-a-git-working-tree) selected 89 passing tests across 15 suites.
-[Watch a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or repeat just the Git selection with `dx test --watch --changed`.
-The reader checks source files, `dx.lock` and quoted [JSON](docs/spec/data-imports.md) and [CSV](docs/spec/csv-imports.md) imports after each run.
-It follows repairs without restarting the command and refreshes a Git selection when its comparison commit moves.
-Add [`--inline`](docs/spec/tests.md#discovering-inline-tests) to include tests in ordinary dX source and marked examples alongside `*.test.dx` suites.
-The [application check](bench/tests.md#following-a-library-edit-in-outline) ran 137 tests and reported a failing dependency and its repair in about 210 ms each.
-The [0.4.0 editor preview](plugins/vscode/README.md#run-affected-tests) includes closed modules when `dx.tests.includeInline` is enabled.
-Use [Continuous Run](plugins/vscode/README.md#rerun-after-a-save) in Test Explorer to follow the selected open tests after each save.
-Next, verify upgrades from v0.43.0 and check the same archive on Linux amd64, Linux ARM64 and Apple Silicon.
+Repeated calls to one [typed service](docs/guide/service.md) over the CLI, MCP or JSON-RPC [reuse a verified command](docs/spec/launcher.md#library-commands).
+Try `dx example catalog demo` and `dx cli demo/greet.dx greet --name Ada` offline.
+Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service) that needs its library.
+
+The [next milestone](docs/spec/milestones.md#v0450-release-milestone) brings command search, project targets and shell completion to the installed launcher.
+First, let users find a command by name, purpose or option and return the same usage forms to tools.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

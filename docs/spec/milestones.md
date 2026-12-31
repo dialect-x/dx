@@ -60,7 +60,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.41.0 | [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.41.0) |
 | v0.42.0 | [Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.42.0) |
 | v0.43.0 | [Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.43.0) |
-| v0.44.0 | [Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53) | [Next release](#v0440-release-milestone) |
+| v0.44.0 | [Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.44.0) |
+| v0.45.0 | [Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54) | [Next release](#v0450-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -884,6 +885,27 @@ Keep the time from an edit to a useful result short for scripts, services and pr
   Check interruption and cleanup, new tests and removal of obsolete results.
 - Compare the selected tests with independent fresh runs in a multi-library workspace.
   Verify the installed commands on Linux amd64, Linux ARM64 and Apple Silicon.
+
+The [second candidate](https://github.com/dialect-x/dx/actions/runs/53047594396) passed on all three native hosts.
+The [release workflow](https://github.com/dialect-x/dx/actions/runs/53049824296) matched the same revision and files.
+Both public download routes matched all eight files and the published compiler reproduced the toolchain.
+Try the [Git and watch examples](../../releases/v0.44.0.md) or [rerun tests on save](../../plugins/vscode/README.md#rerun-after-a-save) in dialect-X 0.4.0.
+
+## v0.45.0 release milestone
+
+[Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54).
+Give people and tools the same command names, options and usage examples in the checkout and after installation.
+
+- Look up a command by name, purpose or option with `dx help --commands`.
+  Match literal text and offer structured output for tools.
+  Compare every entry with the command's help page.
+- List command and component targets from a local project and show how to use each one.
+  Reuse the same target information for interactive completion without building an entry or fetching dependencies.
+- Set up Tab completion for Bash, Zsh and Fish from the installed launcher.
+  Offer commands, flags, values, packaged examples, standard modules and matching project targets.
+  Leave application arguments and ordinary file completion to the right handler.
+- Check the documented steps on real projects and compare the results with direct invocations.
+  Measure first and repeated requests and check the packaged workflow without Node on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone
 

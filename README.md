@@ -112,7 +112,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The latest release is [v0.43.0](https://github.com/dialect-x/dx/releases/latest).
+The latest release is [v0.44.0](https://github.com/dialect-x/dx/releases/latest).
+[Preview the tests affected by Git changes](releases/v0.44.0.md) and follow edits in the terminal or VS Code.
 [Run one typed service](releases/v0.43.0.md) as a command, JSON-RPC method, MCP tool or local HTTP and WebSocket endpoint.
 [Find and run the tests affected by an edit](releases/v0.42.0.md) from the terminal or VS Code, even before saving.
 [Review and apply a project rename](releases/v0.41.0.md) from the terminal and compare the original and updated builds.
