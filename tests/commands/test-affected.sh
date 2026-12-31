@@ -104,6 +104,57 @@ grep -Fq 'Usage: dx test' err
 run_selected 2 --affected 'two λ/value.dx' --stdin-file 'two λ/a.test.dx' </dev/null
 grep -Fq 'Usage: dx test' err
 
+# One draft should override both a warm saved graph and a broken or missing module on disk.
+draft=(--stdin-import link/value.dx 'two λ')
+cp 'two λ/value.dx' proposal
+printf '%s\n' '(export/fn value [] i32/T 9)' > different
+for records in dx-tests-v4 dx-test-v1 portable/dx-test-v1; do
+  if [[ -d $DX_CACHE_DIR/$records ]]; then
+    mkdir -p "saved/$records"
+    cp -R "$DX_CACHE_DIR/$records/." "saved/$records/"
+  fi
+done
+run_selected 1 --jobs 2 "${draft[@]}" <different
+grep -Fxq '0 passed, 2 failed, 0 file errors' out
+grep -Fq 'FAIL first' err
+grep -Fq 'FAIL second' err
+grep -Fq 'actual: 9' err
+cmp proposal 'two λ/value.dx'
+printf '(\n' >|'two λ/value.dx'
+run_selected 0 --explain --list --filter first "${draft[@]}" <proposal
+printf '%s\n' 'two λ/a.test.dx:2:15 first' | cmp - out
+printf '%s\n' 'two λ/a.test.dx: input link/value.dx' | cmp - err
+run_selected 0 --jobs 2 "${draft[@]}" <proposal
+cmp expected out
+printf '(\n' | cmp - 'two λ/value.dx'
+mv 'two λ/value.dx' broken
+run_selected 0 "${draft[@]}" <proposal
+cmp expected out
+[[ ! -e 'two λ/value.dx' ]]
+run_selected 1 --list "${draft[@]}" <broken
+grep -Fq 'value.dx:1:1: unclosed delimiter' err
+[[ ! -s out ]]
+cp proposal 'two λ/value.dx'
+run_selected 1 --stdin-import 'two λ/a.test.dx' 'two λ' <proposal
+printf '%s\n' 'No tests found' | cmp - err
+run_selected 1 --stdin-import 'two λ/unknown.dx' 'two λ' --filter first <proposal
+grep -Fq 'No tests match' err
+run_selected 1 --workspace app "${draft[@]}" <proposal
+grep -Fq 'inside the workspace' err
+for flag in --as-module --markdown --stdio 'two λ'; do
+  run_selected 2 "${draft[@]}" "$flag" <proposal
+done
+run_selected 2 "${draft[@]}" --affected 'two λ/value.dx' <proposal
+run_selected 2 "${draft[@]}" --affected0-from - <proposal
+run_selected 2 "${draft[@]}" --stdin-import link/value.dx 'two λ' <proposal
+for records in dx-tests-v4 dx-test-v1 portable/dx-test-v1; do
+  if [[ -d saved/$records ]]; then diff -r "saved/$records" "$DX_CACHE_DIR/$records"
+  else [[ ! -d $DX_CACHE_DIR/$records ]]
+  fi
+done
+run_selected 0 "${affected[@]}" 'two λ'
+cmp expected out
+
 # An import edge can disappear without changing the entry or the requested input.
 cp 'two λ/helper.dx' original
 printf '%s\n' '(export/fn ready [] bool/T true)' >|'two λ/helper.dx'
@@ -142,6 +193,10 @@ cp app/lib.dx lazy/lib.dx
 run_selected 0 --workspace . --list --affected target/word.dx lazy app
 printf '%s\n' 'lazy/shadow.test.dx:2:18 shadowed' 'app/shadow.test.dx:2:18 shadowed' | cmp - out
 run_selected 0 --workspace . --affected target/word.dx app
+printf '%s\n' 'ok app/shadow.test.dx · shadowed' '1 passed, 0 failed, 0 file errors' | cmp - out
+run_selected 1 --workspace . --stdin-import target/word.dx app <different
+grep -Fq 'actual: 9' err
+run_selected 0 --workspace . --find-library --stdin-import target/word.dx app <proposal
 printf '%s\n' 'ok app/shadow.test.dx · shadowed' '1 passed, 0 failed, 0 file errors' | cmp - out
 run_selected 0 --workspace . --affected app/dx.lock --list app
 printf '%s\n' 'app/shadow.test.dx:2:18 shadowed' | cmp - out
@@ -185,7 +240,18 @@ if [[ -d $DX_CACHE_DIR/dx-tests-v4 ]]; then
 fi
 printf '%s\n' 'batch/00.test.dx: input batch/value.dx' 'batch/17.test.dx: input batch/value.dx' \
   'batch/34.test.dx: input batch/value.dx' > parallel
+run_selected 0 --explain --jobs 2 --list --stdin-import batch/value.dx batch <proposal
+cmp names out
+cmp parallel err
+run_selected 0 --explain --jobs 2 --stdin-import batch/value.dx batch <proposal
+grep -Fxq '3 passed, 0 failed, 0 file errors' out
+cmp parallel err
 printf '%s\0' batch/value.dx > batch-inputs
+for opt in --list --explain; do
+  printf '\377' | run_selected 1 --jobs 2 "$opt" --stdin-import batch/value.dx batch
+  [[ ! -s out ]]
+  printf '%s\n' '<stdin>: invalid UTF-8' | cmp - err
+done
 for pass in mixed warm; do
   run_selected 0 --explain --jobs 2 --list --affected0-from batch-inputs batch
   cmp names out

@@ -328,19 +328,23 @@
       (set/insert seen owner)
       (walk state root read seen (list/prepend (new Frame (get entry unit) 0) (list/empty))))))
 
-; Observe the actual loader call because a resolver may provide an immutable snapshot at the same path.
-(struct Replacement [(file text/T) (code text/T) (mut used bool/T)])
+; Tracks whether a graph read the proposed source for one project import.
+(export/struct/opaque Replacement [(file text/T) (code text/T) (mut used bool/T)])
 
-(fn replace-import [(read Loader) (edit Replacement)] Loader
+; Starts a fresh observation for a draft relative to the project grant.
+(export/fn replacement [(draft Source)] Replacement
+  (new Replacement (local-path (get draft path)) (get draft text) false))
+
+; Reports whether the loader supplied the draft during this traversal.
+; A resolver can supply an immutable snapshot at the same path without calling the loader.
+(export/fn used [(edit Replacement)] bool/T (get edit used))
+
+; Supplies a draft to the project loader even when the saved import is missing.
+(export/fn with-import [(read Loader) (edit Replacement)] Loader
   (lambda [(file text/T)] (result/T text/T text/T)
     (if (text/= file (get edit file))
       (do (set edit used true) (variant _ Ok (get edit code)))
       (apply read file))))
-
-; Reuses a checked dependency draft when a second edit reloads the entry.
-; The new entry may drop the import entirely.
-(export/fn with-import [(read Loader) (draft Source)] Loader
-  (replace-import read (new Replacement (local-path (get draft path)) (get draft text) false)))
 
 (fn load-dependencies [(state State) (root text/T) (read Loader) (owner text/T) (first Registered)
   (change (option/T Source))] (result/T unit/T Error)
@@ -353,8 +357,8 @@
         (_ (if (and (module/valid-path path) (text/ends-with path ".dx") (! (text/= entry target))) ()
           (raise (variant Error Unavailable path "expected a relative .dx import distinct from the entry"))))
         (edit (new Replacement target text false))
-        (_ (try/result (dependencies state root (replace-import read edit) owner first)))]
-        (if (get edit used) (variant _ Ok ())
+        (_ (try/result (dependencies state root (with-import read edit) owner first)))]
+        (if (used edit) (variant _ Ok ())
           (raise (variant Error Unavailable path (text/format "not an editable import of " entry))))))))
 
 ; Resolves a local program.

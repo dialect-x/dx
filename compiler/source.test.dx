@@ -143,6 +143,28 @@
         (_ false))
       (apply saved))))
 
+(test "draft use belongs to one traversal even when a resolver supplies the same path"
+  (let/* [
+    (draft (source/create "price.dx" "(export/fn value [] i32/T 42)"))
+    (local (source/replacement draft))
+    (pinned (source/replacement draft))
+    (read (lambda [(file text/T)] (result/T text/T text/T)
+      (if (text/= file "main.dx") (variant _ Ok "(import price)") (raise file))))
+    (locked (new source/Resolver
+      (lambda [_ _ _] (variant _ Ok "pkg/price"))
+      (lambda [_] "price.dx")
+      (lambda [_ _ _] (variant _ Ok "(export/fn value [] i32/T 1)"))))]
+    (and
+      (! (source/used local))
+      (match (source/load "main.dx" (source/with-import read local))
+        ((Ok {units (:array _ {source {text "(export/fn value [] i32/T 42)"}})}) true)
+        (_ false))
+      (source/used local)
+      (match (source/load-entry "main.dx" (source/with-import read pinned) false (variant _ None) (variant _ Some locked))
+        ((Ok {units (:array _ {source {text "(export/fn value [] i32/T 1)"}})}) true)
+        (_ false))
+      (! (source/used pinned)))))
+
 (test "an import buffer only replaces a project file read by the resolver"
   (let/* [
     (edit (variant option/T Some (source/create "std/text.dx" "(export/fn revised [] i32/T 1)")))

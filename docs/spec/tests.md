@@ -31,10 +31,31 @@ A stale or damaged record forces fresh resolution.
 The selector needs neither Git nor a previous test run.
 See the [package collection comparison](../../bench/tests.md#previewing-tests-after-a-change) for a reproducible preview.
 It accepts saved dX sources, including their marked examples.
-Use the ordinary test command for Markdown, unsaved sources, proposed dependency changes and resident sessions.
+Use [draft selection](#selecting-tests-before-saving) for an unsaved import.
+Use the ordinary test command for Markdown, proposed lock changes and resident sessions.
 See the [installed walkthrough](../guide/cli.md#test-a-change) for a small project and [checkout selection](#native-test-discovery) for comparing revisions with Git.
 
 ### Selecting tests before saving
+
+Run `dx test --stdin-import MODULE.dx DIR < draft.dx` to discover and run the saved `*.test.dx` files under one directory that read the proposed source.
+Use `--list` for names and locations, `--filter TEXT` for matching cases and `--explain` to show which suites use the import.
+The [terminal example](../guide/cli.md#test-a-change) pipes a proposed edit straight from `dx select`.
+Use a [single named suite](#unsaved-native-tests) to require that suite to import the module.
+A directory skips noncallers and reports an empty selection if none match.
+
+The runner reads one UTF-8 draft and uses it for both dependency resolution and execution.
+The saved module may be broken or absent.
+The parent directory must exist and the usual source grants apply.
+Use `--workspace DIR` for sibling libraries and `--find-library` for suites nested below their manifest.
+A direct or transitive import must read the local project file.
+Neither the suite itself nor a pinned snapshot at the same path counts as a caller.
+A resolution error that prevents classifying a suite remains a file error.
+
+The runner leaves saved listings, suite tables and project files untouched.
+Other inputs come from disk when the compiler loads each suite.
+Keep them stable for the duration of the command.
+A draft already supplies the input to select and the directory to search.
+Do not combine it with `--affected`, `--affected0-from`, `--files0-from`, Markdown or another test root.
 
 [Run affected tests](../../plugins/vscode/README.md#run-affected-tests) from a trusted editor with one active dX input.
 The [editor compiler](../../compiler/editor.dx) follows the current import graph of each `*.test.dx` file in the innermost workspace folder.

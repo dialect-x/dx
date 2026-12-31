@@ -181,6 +181,7 @@
   (overlay (option/T text/T) :default (variant _ None))
   (example (option/T text/T) :default (variant _ None))
   (import-source (option/T source/Source) :default (variant _ None))
+  (trial (option/T source/Replacement) :default (variant _ None))
   (named bool/T :default false)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
@@ -218,7 +219,9 @@
             ((Some context) (try/result (library/module-name context path)))
             (_ (raise (text/format path ": --as-module requires a module in a library"))))
           ""))]
-        (result/map-error (source/load-entry path load standard block (option/map graph library/resolver)
+        (result/map-error (source/load-entry path
+          (match trial ((Some edit) (source/with-import load edit)) (_ load))
+          standard block (option/map graph library/resolver)
           :reuse reuse :overlay buffer :workspace-entry (or named find (option/is-some owner)) :entry-name name
           :import-source import-source)
           (lambda [problem] (entry-error problem path (and named (! find) (! (get input library))))))))
@@ -391,7 +394,8 @@
 
 ; A saved test listing carries a checked entry and its complete dependency table.
 (struct Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T)
-  (locate (-> text/T text/T)) (physical (option/T text/T)) (affected test-input/Filter)])
+  (locate (-> text/T text/T)) (physical (option/T text/T)) (affected test-input/Filter)
+  (draft (option/T source/Source))])
 
 ; A listing verifies the saved file even when its tests come from an expanded document.
 ; Add the physical entry first so source-files keeps it alongside imports from the expansion.
@@ -560,10 +564,14 @@
     (import-source (match import-file
       ((Some file) (variant option/T Some (source/create file (try/result (stream-source request)))))
       ((None) (variant _ None))))
+    (trial (option/and-then saved (lambda [record] (option/map (get record draft) source/replacement))))
     (original (try/result (program request (match query
       ((Build) :when (option/is-some run-key) (variant _ Some files))
       ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs) (Mapped) (MappedModule)) (variant _ Some files))
-      (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source)))
+      (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source :trial trial)))
+    (_ (match trial
+      ((Some edit) :when (! (source/used edit)) (return (variant _ Ok (variant _ Lines (array/literal text/T)))))
+      (_ ())))
     ; Compare the graph read under these grants before trusting cached names or skipping type checks.
     (inputs (match saved
       ((Some record)
@@ -947,7 +955,7 @@
       ((Some file) (variant _ Ok (get file content)))
       (_ (do (set reads covered false) (read (get (get cache input) separate) path)))))
     (match overlay
-      ((Some (Import file)) (source/with-import load file))
+      ((Some (Import file)) (source/with-import load (source/replacement file)))
       (_ load))))
 
 ; Save the bytes sent over the line protocol so a repeated reply needs no UTF-8 conversion.
@@ -1642,7 +1650,7 @@
         (! (get entry library)) (match query ((TestList) true) (_ false)))
       (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
         :test-filter filter :saved (variant _ Some (new Listing "" (path/join standard "std") "" compiler heap
-          (locations root standard false) (variant _ None) (test-input/all))))
+          (locations root standard false) (variant _ None) (test-input/all) (variant _ None))))
         (match reply
           ((Err message)
             (match (session-request/test-error label message)
@@ -2113,6 +2121,25 @@
         (_ (trap))))]
       (discover mode record entry first filter labels documents siblings (+ i 1) next))))
 
+; A draft request may use exactly one project import and cannot carry a writable listing identity.
+(fn discover-request [(entry Input) (request test-input/Filter) (args (array/T text/T))
+  (draft (option/T source/Source) :default (variant _ None))] unit/T
+  (match args
+    ((:array mode root repo compiler heap filter :rest labels) :when (and (> (array/length labels) 0)
+      (match mode
+        ((:or "--discover" "--discover-workspace" "--selected") true)
+        ("--list-file" (and (= (map/size (get request paths)) 0) (= (array/length labels) 1)))
+        (_ false))
+      (match draft
+        ((Some {path file}) (and (text/= compiler "") (module/valid-path file) (text/ends-with file ".dx")
+          (= (map/size (get request paths)) 1) (map/contains (get request paths) (path/join root file))))
+        (_ (text/= (get request records) ""))))
+      (discover mode
+        (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap
+          (locations root repo false) (variant _ None) request draft) entry
+        (option/value-or (get entry entry) "") filter labels (source/cache) (suite/group) 0 0))
+    (_ (cli/exit 2))))
+
 ; Binds the executable, source labels and position markers to one sequence of framed bytes.
 (fn mapped-data [(data byte-array/T) (mapping line-map/T)] (result/T byte-array/T text/T)
   (let/* [
@@ -2534,18 +2561,11 @@
       ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
       ((:array (:or "--discover" "--discover-workspace" "--selected" "--inputs" "--explain-inputs") :rest) true) (_ false))
       (match (test-input/filter names (lambda [] (option/of-result (cli/read-stdin-text))))
-        ((Some request) :when (text/= (get request records) "")
+        ((Some request)
           (match (get request args)
-            ((:array mode root repo compiler heap filter :rest labels) :when (and (> (array/length labels) 0)
-              (match mode
-                ((:or "--discover" "--discover-workspace" "--selected") true)
-                ("--list-file" (and (= (map/size (get request paths)) 0) (= (array/length labels) 1)))
-                (_ false)))
-              (discover mode
-                (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap
-                  (locations root repo false) (variant _ None) request) entry
-                (option/value-or (get entry entry) "") filter labels (source/cache) (suite/group) 0 0))
-            (_ (cli/exit 2))))
+            ((:array "--import-buffer" file :rest args)
+              (discover-request entry request args (variant _ Some (source/create file (get request records)))))
+            (_ (discover-request entry request (get request args)))))
         (_ (cli/exit 2))))
     ((ModuleInputs) :when (and (match names ((:array "--stream") true) (_ false))
       (! (get entry block)) (match owner ((None) true) (_ false)))

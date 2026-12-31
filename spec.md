@@ -239,8 +239,12 @@ The [selector](docs/spec/tests.md#selecting-tests-by-input) checks current depen
 In the [VS Code preview](plugins/vscode/README.md#run-affected-tests), use **dX: Select Affected Tests...** to choose tests for an unsaved input or **dX: Run Affected Tests** to run them all.
 Both commands find closed callers and stop when the selection changes.
 
-Next, [test an imported module before saving it](docs/spec/milestones.md#v0420-release-milestone) against its callers from the terminal.
-Use one draft for discovery and execution, check that saved inputs and caches remain unchanged and compare the result with the editor.
+To test an [unsaved import](docs/spec/tests.md#selecting-tests-before-saving) in a terminal, pipe its proposed source into `dx test --stdin-import MODULE.dx DIR`.
+The directory selects direct and transitive callers using the same draft as execution, even if the saved import is missing or broken.
+Give a single suite in place of the directory to require it to use that import.
+
+Next, include [marked examples](.claude/skills/dx/references/commands/tests.md#testing-source-examples) in Test Explorer and compare their ranges and outcomes with the terminal.
+Finish the [v0.42.0 milestone](docs/spec/milestones.md#v0420-release-milestone) with checks of both installed tools.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.
