@@ -58,6 +58,8 @@ check_launcher() {
   fi
 }
 check_launcher 'test' te
+check_launcher 'doctor' doc
+check_launcher '--compiler' doctor --com
 check_launcher '--version' --ve
 check_launcher '--watch' test --wa
 check_launcher '--base' test --changed --b

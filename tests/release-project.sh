@@ -36,6 +36,7 @@ if [[ $part != cache ]]; then
   # Compare a pristine archive before any command creates its own cache.
   bash "$tests/../tools/bootstrap.sh" --check-package "$bundle" "$release/dx.wasm"
   bash "$tests/offline-help.sh" --package "$bundle" "${@:2}"
+  bash "$tests/commands/doctor.sh" --package "$bundle"
   if "$portable"; then bash "$tests/portable-check.sh" "$bundle"; fi
 fi
 if "$portable" && [[ $part != project ]]; then

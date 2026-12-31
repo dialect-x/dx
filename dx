@@ -212,24 +212,35 @@ require_compiler_override() {
     exit 2
   fi
 }
-# Identify the selected file without invoking the compiler or reading a project.
-compiler_version() {
-  local file=$repo/lib/dx.wasm version= expected= digest
+# Use one compiler selection rule for identification and the installation check.
+identify_compiler() {
+  local action=$1 file=$repo/lib/dx.wasm selection=default
+  shift
   if [[ $# == 2 && $1 == --compiler && -n $2 ]]; then
-    file=$2
+    file=$2 selection=--compiler
   elif (( $# )); then
-    echo 'Usage: dx --version [--compiler FILE.wasm]' >&2
+    printf 'Usage: dx %s [--compiler FILE.wasm]\n' "$action" >&2
     exit 2
   elif [[ -n ${DX_COMPILER-} ]]; then
-    require_compiler_override
-    file=$DX_COMPILER
+    file=$DX_COMPILER selection=DX_COMPILER
   fi
+  if [[ $action == doctor ]]; then
+    source "$repo/tools/doctor.sh"
+    check_installation "$file" "$selection"
+  else
+    if [[ $selection == DX_COMPILER ]]; then require_compiler_override; fi
+    compiler_version "$file"
+  fi
+}
+# Identify the selected file without invoking the compiler or reading a project.
+compiler_version() {
+  local file=$1 version= expected= digest
   if [[ ! -f $file || ! -r $file ]]; then
     echo "Expected a readable compiler file: $file" >&2
-    exit 2
+    return 2
   fi
-  if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$file")
-  else digest=$(shasum -a 256 <"$file")
+  if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$file") || return 1
+  else digest=$(shasum -a 256 <"$file") || return 1
   fi
   digest=${digest%% *}
   # A checkout pin identifies the seed and a package records its reproduced compiler.
@@ -246,8 +257,7 @@ compiler_version() {
   fi
 }
 if [[ ${1-} == --version ]]; then
-  shift
-  compiler_version "$@"
+  identify_compiler "$@"
   exit
 fi
 # A linked home can contain a direct toolchain root, but a link to std or compiler is an alias.
@@ -302,7 +312,7 @@ fi
 # For example, "dx search --help" searches for a literal string.
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
-    run|fmt|inspect|locate|fix|skill|completion) command_help help "$1"; exit ;;
+    run|fmt|inspect|locate|fix|skill|completion|doctor) command_help help "$1"; exit ;;
     eval|check|build|select|test|deps|fetch|recover|size|example|compose) command_help direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       command_help inspection "$1"
@@ -359,6 +369,10 @@ wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y
 compiler_runner=("${wasm_runner[@]}")
 if [[ $OSTYPE == darwin* ]]; then compiler_runner+=(-C native-unwind-info=n); fi
 plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size=134217728)
+if [[ $1 == doctor ]]; then
+  identify_compiler "$@"
+  exit
+fi
 # Leave arguments outside the host's UTF-8 character classes to the original reader.
 stream_arguments() {
   if [[ $OSTYPE == darwin* ]]; then local LC_ALL=en_US.UTF-8 2>/dev/null

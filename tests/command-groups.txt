@@ -158,6 +158,7 @@ all size script tests/commands/size.sh
 all rename-edits script tests/commands/rename-edits.sh
 all offline-help script tests/offline-help.sh --native
 all completion script tests/completion.bash
+all doctor script tests/commands/doctor.sh --compiler
 all test-stdin script tests/commands/test-stdin.sh --compiler
 all test-buffer script tests/commands/test-buffer.sh --compiler
 all test-filter script tests/commands/test-filter.sh --compiler

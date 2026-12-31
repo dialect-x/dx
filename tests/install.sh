@@ -267,6 +267,10 @@ check_selected_release() (
   mkdir 'other tools'
   printf '%s\n' '#!/bin/sh' 'echo ran > "$HOME/other-dx"; exit 88' > 'other tools/dx'
   chmod +x 'other tools/dx'
+  PATH="$PWD/other tools:$PATH" "$bin" doctor > doctor.out 2> doctor.err
+  grep -Fxq "Launcher    $bin (managed)" doctor.out
+  grep -Fq 'Another dx comes first on PATH' doctor.err
+  grep -Fq '"$HOME/.local/bin/dx"' doctor.err
   PATH="$PWD/other tools:$PATH" install_version 2> shadow.err
   grep -Fq 'Another dx comes first on PATH:' shadow.err
   grep -Fq '"$HOME/.local/bin/dx"' shadow.err

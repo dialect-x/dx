@@ -189,6 +189,7 @@ tools/command-help.sh
 tools/compile-host.sh
 tools/compiler-worker.h
 tools/component-command.sh
+tools/doctor.sh
 tools/dx-completion.bash
 tools/dx-completion.fish
 tools/dx-completion.zsh

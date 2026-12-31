@@ -20,6 +20,7 @@ With dX v0.38.0 or later, `dx check .`, `dx run .` and `dx build .` select the [
 Use `--target NAME` to choose among several commands.
 List the [declared targets](docs/spec/documentation.md#project-targets) with `./dx help --targets [DIR]` and enable [Tab completion](docs/guide/installation.md#complete-commands-with-tab) for Bash, Zsh or Fish.
 Find a command from a flag with [`./dx help --commands --watch`](docs/spec/documentation.md) and add `--sexp` before `--commands` to query its usage lines.
+Check the [installation](docs/guide/installation.md#check-the-installation) with `./dx doctor` before building a project.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
 Send [`results`](.claude/skills/dx/references/commands/tests.md#test-sessions) to `dx test --stdio FILE.dx` to distinguish a failed assertion from a trap, a compilation error or an empty selection.
@@ -244,7 +245,7 @@ Repeated calls to one [typed service](docs/guide/service.md) over the CLI, MCP o
 Try `dx example catalog demo` and `dx cli demo/greet.dx greet --name Ada` offline.
 Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service) that needs its library.
 
-The [next milestone](docs/spec/milestones.md#v0450-release-milestone) brings command search, project targets and shell completion to the installed launcher.
+The [next milestone](docs/spec/milestones.md#v0450-release-milestone) brings command search, project targets, shell completion and installation checks to the installed launcher.
 The checkout finds commands by name, purpose or option and returns the same usage forms to tools.
 The compiler and launcher share a [manifest reader](std/manifest.dx) for project help and target completion.
 The next check compares the packaged commands on Linux amd64, Linux ARM64 and Apple Silicon with Node blocked.

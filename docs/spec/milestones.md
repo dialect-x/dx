@@ -902,8 +902,10 @@ Give people and tools the same command names, options and usage examples in the 
 - List command and component targets from a local project and show how to use each one.
   Reuse the same target information for interactive completion without building an entry or fetching dependencies.
 - Set up Tab completion for Bash, Zsh and Fish from the installed launcher.
-  Offer commands, flags, values, packaged examples, standard modules and matching project targets.
+  Offer commands, flags, values, packaged examples, standard modules, their members and matching project targets.
   Leave application arguments and ordinary file completion to the right handler.
+- Diagnose launcher conflicts and missing prerequisites with `dx doctor`.
+  Check a small function with the selected compiler and Wasmtime without loading a project.
 - Check the documented steps on real projects and compare the results with direct invocations.
   Measure first and repeated requests and check the packaged workflow without Node on Linux amd64, Linux ARM64 and Apple Silicon.
 

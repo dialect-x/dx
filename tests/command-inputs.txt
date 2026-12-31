@@ -386,6 +386,7 @@ tests/step-inference.test.dx local-inference
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
+tools/doctor.sh doctor
 tools/dx-completion.bash completion offline-help
 tools/dx-completion.fish completion offline-help
 tools/dx-completion.zsh completion offline-help

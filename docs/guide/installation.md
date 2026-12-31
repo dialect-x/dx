@@ -56,6 +56,24 @@ Creating it leaves any earlier `dx` shortcut in place.
 If another file already occupies `~/.local/bin/dx`, identify its owner and move it to a free name or change its installation directory before retrying.
 The installer leaves unrelated files and links untouched.
 
+## Check the installation
+
+In a development build, run `dx doctor` to see which launcher, compiler and Wasmtime executable you are using.
+If `dx` starts another program or your shell cannot find it, check the managed installation directly.
+
+```sh
+"$HOME/.local/bin/dx" doctor
+```
+
+The report compares the launcher with the first `dx` executable on `PATH`.
+Use `type -a dx` in your shell to [check for aliases and functions](#keep-another-dx-command) as well.
+The last line confirms that Wasmtime checked a small dX function.
+The check works offline and leaves your project and shell settings alone.
+
+From a checkout, run `./dx doctor` to test the seed before rebuilding the compiler.
+An absolute `DX_COMPILER` path overrides the default.
+Use `dx doctor --compiler custom.wasm` to [select a compiler](#identify-the-compiler) for this check only.
+
 ## Complete commands with Tab
 
 In a development build, check `type -a dx` and `dx --version` first.

@@ -289,7 +289,7 @@ capture check check
 for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
-  for command in run fmt inspect locate fix upgrade skill completion; do
+  for command in run fmt inspect locate fix upgrade skill completion doctor; do
     capture "$command$flag" "$command" "$flag"
   done
   for command in check build select test eval example compose fetch recover deps; do
@@ -324,6 +324,8 @@ for part in out err status; do
   cmp "$work/pages/update-flag.$part" "$work/pages/topic-upgrade.$part"
 done
 for flag in -h --help; do
+  cmp "$work/pages/doctor$flag.out" "$work/pages/topic-doctor.out"
+  [[ ! -s $work/pages/doctor$flag.err && $(cat "$work/pages/doctor$flag.status") == 0 ]] || exit 1
   cmp "$work/pages/completion$flag.out" "$work/pages/topic-completion.out"
   [[ ! -s $work/pages/completion$flag.err && $(cat "$work/pages/completion$flag.status") == 0 ]] || exit 1
   cmp "$work/pages/skill$flag.out" "$work/pages/topic-skill.out"

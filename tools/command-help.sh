@@ -64,6 +64,7 @@ command_forms() {
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx example --list'
     'dx example NAME DIR'
+    'dx doctor [--compiler FILE.wasm]'
     'dx completion {bash|zsh|fish}'
     'dx skill install [--claude | --copilot] [--global | DIR]'
     'dx compose CLIENT.wasm --with PROVIDER.wasm [--with PROVIDER.wasm]... -o OUTPUT'
@@ -833,6 +834,11 @@ Add --json for one JSON object per result.'
 describe recover 'Recover dX source from Wasm or WAT.'
 
 heading 'Manage dX'
+describe doctor 'Check the launcher, compiler and Wasmtime installation.' \
+  'Compare the launcher with the first dx executable on PATH.
+Run the selected compiler under Wasmtime on one fixed function.
+Use --compiler to try a specific file in place of DX_COMPILER or the bundled compiler.
+No project files or network access are needed.'
 describe completion 'Print shell completion setup for the dX launcher.' \
   'In Bash, run eval "$(dx completion bash)".
 In Zsh, run source <(dx completion zsh) after compinit.
