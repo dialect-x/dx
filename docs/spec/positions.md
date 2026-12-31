@@ -60,7 +60,15 @@ Both revisions still resolve the local bindings of every affected spelling.
 The [command checks](../../tests/commands/rename-edits.sh) compare saved and unsaved requests, ambiguous selectors and capture diagnostics.
 The [regressions](../../compiler/rename.test.dx) include type-correct capture in both directions, nested closures and shared field shorthand.
 
-The [project rename](../../compiler/project-rename.dx) previews an exported function across the sources discovered by `dx check --all`.
+The [project reference search](../../.claude/skills/dx/references/commands/types.md#find-project-references) checks the same inventory as `dx check --all`.
+It resolves written references to one exported dX function in each original caller graph.
+The report includes the declaration, separate exports and uses through import aliases.
+Spans cover the unqualified name and exclude quoted labels, comments and unrelated declarations.
+The caller graphs must agree on the spans for each shared file.
+The compiler rechecks the inventory and source inputs before returning any matches.
+A search requires no replacement and produces no review digest.
+
+The [project rename](../../compiler/project-rename.dx) previews an exported function across the same sources.
 It resolves both spellings before and after the proposed change in each affected entry's import graph.
 Every entry sharing a file must agree on the set of changes to it, including an empty set.
 The original and proposed graphs use separate [scan caches](sessions.md#project-checks).

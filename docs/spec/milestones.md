@@ -785,6 +785,8 @@ The [walkthrough](../../releases/v0.40.0.md) covers the CLI preview and the proj
 [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50).
 Let a user or coding agent inspect a proposed rename, apply the reviewed changes together and verify the resulting project without an editor.
 
+- [Find the references](../../.claude/skills/dx/references/commands/types.md#find-project-references) to an exported function before choosing its new name.
+  Compare every source digest and span with the preview on a [151-file project](../../bench/editor.md#renaming-an-exported-function).
 - Keep the default preview read-only and separate review from writing.
   Verify the proposed edits against a fresh check of the saved project before changing any file.
 - Reject a changed source, redirected call, extra caller or modified proposal.

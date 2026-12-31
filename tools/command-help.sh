@@ -393,6 +393,9 @@ Use --stdin-file FILE.dx to inspect an unsaved revision with the imports and dia
 Use --find-library to resolve imports through the closest library inside the workspace.
 Use --as-module to inspect a named source under its import name in that library."
 type_note='Use --sexp with --select to query written names, spans, types and function results.'
+references_note='Find same-spelling symbols in this file that resolve to the selected definition.
+Use --all to follow an exported function across the current project or --workspace DIR.
+Each matching file includes its path, source digest and UTF-16 spans of the unqualified name.'
 rename_note='Preview a rename on stdout without modifying files.
 Use --edits for a local binding to print JSON with original UTF-16 spans and the replacement.
 Use --all for an exported function in the current directory or --workspace DIR.
@@ -423,7 +426,7 @@ if [[ $1 == inspection ]]; then
     references|rename)
       if [[ $2 == rename ]]; then
         printf '%s\n' "$rename_note"
-      else printf '%s\n' 'Find same-spelling symbols in this file that resolve to the selected definition.'; fi
+      else printf '%s\n' "$references_note"; fi
       printf '%s\n' 'Use a one-based line and column, a UTF-16 offset or a selector matching exactly one symbol.' ;;
     effects)
       printf '%s\n' 'Use --select QUERY to report matching top-level function declarations in source order.' \
@@ -689,7 +692,8 @@ describe type 'Inspect the type at a source location.' "$inspection_note" \
 "Use --with-definition to get type and definition together for each offset or selected atom.
 $type_note"
 describe definition 'Locate a declaration.' "$inspection_note"
-describe references 'Find uses of a binding.' "$inspection_note"
+describe references 'Find uses of a binding.' "$inspection_note
+$references_note"
 describe rename 'Preview a rename or apply a reviewed project rename.' "$inspection_note
 $rename_note"
 describe bindings 'List bindings in a source file.' "$inspection_note"

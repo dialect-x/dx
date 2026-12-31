@@ -153,8 +153,15 @@ Extract `git archive 9f51b1678 compiler` in a fresh temporary directory and set 
 Set `compiler` to the command Wasm file being measured.
 
 ```sh
+./dx references --compiler "$compiler" --workspace "$src" --all "$src/symbol.dx" 836 12
 ./dx rename --compiler "$compiler" --workspace "$src" --all "$src/symbol.dx" 836 12 resolve-binding
 ```
+
+The [reference search](../.claude/skills/dx/references/commands/types.md#find-project-references) and rename must agree on `definition` and the complete `files` array.
+Verify that every span selects just `lookup` in the original source.
+A run of the ordinary launcher with a warm Wasmtime cache on Linux amd64 took 12.52 seconds for the search.
+The [standalone server](../plugins/vscode/README.md#use-another-lsp-client) returned the same 140 locations including the declaration and 139 without it.
+Compare the final six UTF-16 units of each editor range because it includes the qualifier.
 
 The [preview](../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) changes `symbol/lookup` at 140 locations across 31 files.
 Check the automatic export warning and compare the JSON byte for byte, including all source digests and UTF-16 spans.

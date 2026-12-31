@@ -14,6 +14,7 @@
 (import std/wasm)
 
 (struct File [(path text/T) (spans (array/T (array/T i32/T))) (sha256 text/T)] :derive [json/Decode])
+(struct References [(definition text/T) (name text/T) (files (array/T File))] :derive [json/Decode])
 (struct Preview [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)
   (files (array/T File))] :derive [json/Decode])
 
@@ -23,13 +24,17 @@
     (input (try/result (project/program path graph load (source/cache)) :map-error source/format-error))]
     (pipeline/prepare input "function" "" :editor true)))
 
-(fn run [(load source/Loader) (entry text/T) (anchor pipeline/Anchor) (name text/T) (paths (array/T text/T))]
+(fn inspect [(load source/Loader) (entry text/T) (anchor pipeline/Anchor) (name (option/T text/T)) (paths (array/T text/T))]
   (result/T text/T text/T)
   (let/* [
     (plan (try/result (project-rename/begin (try/result (prepare entry load)) anchor name)))
     (_ (try/result (array/try-for-each paths (lambda [path]
       (project-rename/visit plan (try/result (prepare path load)))))))]
     (project-rename/finish plan paths)))
+
+(fn run [(load source/Loader) (entry text/T) (anchor pipeline/Anchor) (name text/T) (paths (array/T text/T))]
+  (result/T text/T text/T)
+  (inspect load entry anchor (variant _ Some name) paths))
 
 (fn rewrite [(file File) (source text/T) (name text/T)] text/T
   (array/fold-right (get file spans) source (lambda [span input]
@@ -118,9 +123,14 @@
 
 (test "two roots must agree on a shared call even when either spelling type-checks"
   (let refused (lambda [(a text/T) (b text/T)]
-    (match (run roots "sub/n.dx" (variant _ Offset 11) "fee" (array/literal text/T "sub/n.dx" a b))
-      ((Err "sub/m.dx: rename would change the binding in another caller") true)
-      (_ false)))
+    (let paths (array/literal text/T "sub/n.dx" a b)
+      (and
+        (match (run roots "sub/n.dx" (variant _ Offset 11) "fee" paths)
+          ((Err "sub/m.dx: rename would change the binding in another caller") true)
+          (_ false))
+        (match (inspect roots "sub/n.dx" (variant _ Offset 11) (variant _ None) paths)
+          ((Err "sub/m.dx: reference resolves differently in another caller") true)
+          (_ false)))))
     (and (refused "main.dx" "sub/local.dx") (refused "sub/local.dx" "main.dx"))))
 
 (test "the inventory must include every edited source and the anchor must be an exported function"
@@ -199,7 +209,7 @@
         (_ false)))))
 
 (test "a closed input, missing manifest or changed file inventory invalidates the entire preview"
-  (let run (lambda [(change text/T)] (result/T text/T text/T)
+  (let run (lambda [(change text/T) (name (option/T text/T))] (result/T text/T text/T)
     (let/* [
       (reads ((vector/create text/T)))
       (list (lambda [(root text/T)] (result/T (array/T directory/Entry) directory/Error)
@@ -215,12 +225,14 @@
           (do
             (vector/push reads path)
             (if (and seen (text/= path change)) (variant _ Ok "(library \"changed\")") (store path))))))]
-      (project-rename/preview "cost.dx" (variant _ Coordinates 2 5) "fee" list load)))
+      (project-rename/query "cost.dx" (variant _ Coordinates 2 5) name list load)))
     (and
-      (result/is-ok (run "none"))
-      (match (run "lib.dx") ((Err "lib.dx: changed during rename") true) (_ false))
-      (match (run "order.dx") ((Err "order.dx: changed during rename") true) (_ false))
-      (match (run "add") ((Err "workspace files changed during rename") true) (_ false)))))
+      (result/is-ok (run "none" (variant _ Some "fee")))
+      (match (run "lib.dx" (variant _ Some "fee")) ((Err "lib.dx: changed during rename") true) (_ false))
+      (match (run "order.dx" (variant _ Some "fee")) ((Err "order.dx: changed during rename") true) (_ false))
+      (match (run "order.dx" (variant _ None)) ((Err "order.dx: changed during reference search") true) (_ false))
+      (match (run "add" (variant _ None)) ((Err "workspace files changed during reference search") true) (_ false))
+      (match (run "add" (variant _ Some "fee")) ((Err "workspace files changed during rename") true) (_ false)))))
 
 (test "a new name cannot turn a checked call into a primitive or create a second declaration"
   (let attempt (lambda [(name text/T)]
@@ -246,12 +258,47 @@
       (array/literal text/T "order.dx" "other.dx" "cost.dx"))
       (variant _ Ok (array/map names (lambda [path] (new directory/Entry path (variant _ File))))))))
 
+(test "a reference search reports only the written suffixes and cannot serve as a rename proposal"
+  (let/* [
+    (list (inventory true))
+    (from-use (project-rename/query "order.dx" (variant _ Offset 43) (variant _ None) list store))
+    (from-source (project-rename/query "cost.dx" (variant _ Coordinates 2 5) (variant _ None) list store))]
+    (match from-use
+      ((Ok reply) (and
+        (equal/same from-use from-source)
+        (! (text/contains reply "replacement"))
+        (! (text/contains reply "reviewSha256"))
+        (result/is-err (project-rename/accept reply list store))
+        (match ((json/read-as References) reply)
+          ((Ok {definition "cost.dx:2:5" name "cost" files (:array a b c)})
+            (and
+              (text/= (get a path) "cost.dx")
+              (text/= (get b path) "order.dx")
+              (text/= (get c path) "sales.test.dx")
+              (array/all (array/literal _ a b c) (lambda [file] (= (text/code-unit-length (get file sha256)) 64)))
+              (match (get a spans) ((:array (:array 15 19) (:array 40 44) (:array 89 93) (:array 169 173)) true) (_ false))
+              (match (get b spans) ((:array (:array 45 49) (:array 54 58)) true) (_ false))
+              (match (get c spans) ((:array (:array 36 40)) true) (_ false))))
+          (_ false))))
+      (_ false))))
+
+(test "an explicit exported main can be found but cannot be renamed"
+  (let/* [
+    (list (lambda [_] (result/T (array/T directory/Entry) directory/Error)
+      (variant _ Ok (array/literal _ (new directory/Entry "price.dx" (variant _ File))))))
+    (load (price-source "(export/fn main [] unit/T ())"))
+    (search (lambda [(name (option/T text/T))]
+      (project-rename/query "price.dx" (variant _ Selector "(atom main)") name list load)))]
+    (and
+      (result/is-ok (search (variant _ None)))
+      (result/is-err (search (variant _ Some "launch"))))))
+
 (test "review from either entry returns the same saved revisions and preserves every unedited code unit"
   (let/* [
     (list (inventory true))
     (name "invoice")
-    (proposal (project-rename/preview "order.dx" (variant _ Coordinates 2 24) name list store))
-    (source (project-rename/preview "cost.dx" (variant _ Coordinates 2 5) name list store
+    (proposal (project-rename/query "order.dx" (variant _ Coordinates 2 24) (variant _ Some name) list store))
+    (source (project-rename/query "cost.dx" (variant _ Coordinates 2 5) (variant _ Some name) list store
       :draft (variant _ Some (result/value-or (store "cost.dx") ""))))]
     (match proposal
       ((Ok reply)
@@ -277,7 +324,7 @@
 (test "a review binds the replacement and untouched inputs and refuses a new caller or modified JSON"
   (let/* [
     (list (inventory false))
-    (proposal (project-rename/preview "cost.dx" (variant _ Coordinates 2 5) "fee" list store))
+    (proposal (project-rename/query "cost.dx" (variant _ Coordinates 2 5) (variant _ Some "fee") list store))
     (changed (lambda [(path text/T)] (result/T text/T text/T)
       (if (text/= path "other.dx") (variant _ Ok "(export/fn cost [] bool/T true)") (store path))))]
     (match proposal

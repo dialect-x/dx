@@ -42,14 +42,15 @@ async function checkGreeting(main: vscode.TextDocument) {
   if (items.length !== 1 || location(items[0].uri, items[0].selectionRange) !== declaration) {
     throw new Error('Wrong greeting definition')
   }
+  let references: vscode.Location[] = []
   for (let i = 0; i < 3; i++) {
     const start = performance.now()
     const calls = await run<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', items[0])
     const middle = performance.now()
-    const refs = await run<vscode.Location[]>('vscode.executeReferenceProvider', main.uri, at)
+    references = await run<vscode.Location[]>('vscode.executeReferenceProvider', main.uri, at)
     const end = performance.now()
     compare(calls.flatMap(call => call.fromRanges.map(range => location(call.from.uri, range))), uses)
-    compare(refs.map(ref => location(ref.uri, ref.range)), [declaration, ...uses])
+    compare(references.map(ref => location(ref.uri, ref.range)), [declaration, ...uses])
     console.log('dX greet search %d, callers %s ms, references %s ms', i + 1,
       (middle - start).toFixed(1), (end - middle).toFixed(1))
   }
@@ -61,8 +62,14 @@ async function checkGreeting(main: vscode.TextDocument) {
 
   // Ask for the same rename with both the declaration and tests still closed.
   const preview = await run<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri, at, 'parser')
-  const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, 'rename.json'))
-  const plan = JSON.parse(new TextDecoder().decode(bytes))
+  const report = async (name: string) =>
+    JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, name))))
+  const plan = await report('rename.json')
+  const found = await report('references.json')
+  if (found.name !== plan.original || found.definition !== plan.definition ||
+      JSON.stringify(found.files) !== JSON.stringify(plan.files)) {
+    throw new Error('CLI references and rename disagree')
+  }
   const files: {path: string, spans: [number, number][]}[] = plan.files
   if (plan.original !== 'arguments' || plan.replacement !== 'parser' || !plan.implicitWasmExport ||
       files.map(f => f.path).join() !== 'greeting.dx,greeting.test.dx,main.dx' ||
@@ -73,6 +80,12 @@ async function checkGreeting(main: vscode.TextDocument) {
   const documents = []
   for (const {path, spans} of files) {
     const doc = await vscode.workspace.openTextDocument(file(path))
+    // Editor ranges include the qualifier while both CLI commands report the member span.
+    const hits = references.filter(ref => ref.uri.toString() === doc.uri.toString()).map(ref => {
+      const end = doc.offsetAt(ref.range.end)
+      return [end - found.name.length, end]
+    }).sort((a, b) => a[0] - b[0])
+    if (JSON.stringify(hits) !== JSON.stringify(spans)) throw new Error('References disagree with CLI for ' + path)
     const edits = preview.get(doc.uri)
     const offsets = edits.map(({range, newText}) => {
       if (doc.getText(range) !== plan.original || newText !== plan.replacement) {

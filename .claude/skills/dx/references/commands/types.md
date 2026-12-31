@@ -30,7 +30,7 @@ Use `./dx references FILE LINE COLUMN`, `--offset N` or `--select QUERY` to insp
 The position must fall on a resolved symbol and a selector must match exactly one atom.
 The result lists `start`, `end` and `definition` for each same-spelling symbol in the entry file that resolves to the same declaration.
 It includes the declaration when written there and excludes shadowed bindings.
-It does not follow alternate spellings or search other files.
+For an exported dX function, [use `--all`](#find-project-references) to follow qualified calls in other files.
 In `(export cost)`, the name refers to the declaration of `cost` in the same namespace.
 In `(export "cost" cost)`, only the final name refers to the declaration.
 
@@ -153,6 +153,28 @@ For example, try the two commands below with a current standalone build.
 ./dx type --compiler dx.wasm std/fold.dx 20 51
 # (-> (array/T E) Acc (-> Acc E Acc) Acc)
 ```
+
+## Find project references
+
+Use `./dx references --all FILE.dx LINE COLUMN` to find an exported function before choosing a new name.
+Start at the declaration, a separate export or a use of the function.
+Use `--offset N` or `--select QUERY` in place of the coordinates.
+Choose the project with `--workspace DIR` before `--all` or run the command in its root.
+Use `--stdin-file` after `--all` to substitute one unsaved entry.
+
+```sh
+./dx references --workspace examples/greet --all examples/greet/main.dx --select '(atom greeting/arguments)'
+```
+
+Read `definition` for the project-relative declaration location and `name` for the unqualified name.
+Each item in `files` gives a project-relative `path`, the SHA-256 digest `sha256` of the checked UTF-8 source and sorted half-open UTF-16 `spans` starting at zero.
+In `greeting/arguments`, only `arguments` falls inside the span.
+The report includes four occurrences across three files and leaves the project unchanged.
+
+Every caller must agree on the binding at each location.
+A failed check, a changed input or a conflicting resolution invalidates the search.
+Use the single-file form for a local binding.
+An exported `main` is searchable but cannot be renamed.
 
 ## Preview an exported function rename
 

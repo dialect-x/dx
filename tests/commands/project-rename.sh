@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises saved project renames and interrupts the real host operations at controlled boundaries.
+# Compares project references with saved rename previews and interrupts publication at controlled boundaries.
 set -euCo pipefail
 unset CDPATH
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
@@ -43,13 +43,38 @@ reject() {
   shift
   "${dx[@]}" "$@" >|out 2>|err || status=$?
   if [[ $status != "$wanted" || -s out || ! -s err ]]; then
-    echo "Unexpected rename status $status for $*" >&2
+    echo "Unexpected status $status for ${dx[*]} $*" >&2
     cat out err >&2
     exit 1
   fi
 }
 
+# A local reference covers the whole qualified symbol and a project search covers just the member.
+references() {
+  local -a dx=("$BASH" "$repo/dx" references --workspace "$project")
+  "$BASH" "$repo/dx" references "$b" --select '(atom a/cost)' > local.json
+  printf '[{"start":28,"end":34,"definition":"%s:2:12"}]\n' "$a" | cmp - local.json
+  "${dx[@]}" --all "$a" 2 12 > references.json
+  "${dx[@]}" --all "$b" --select '(atom a/cost)' | cmp - references.json
+  sed -e 's/"original":"cost","replacement":"invoice","implicitWasmExport":false/"name":"cost"/' \
+    -e 's/,"reviewSha256":"[0-9a-f]*"//g' review.json | cmp - references.json
+  printf '(import a :as s)\n(test "draft" (= (s/cost) (s/cost)))' |
+    "${dx[@]}" --all --stdin-file "$b" --offset 37 > draft.json
+  grep -Fq '"spans":[[37,41],[46,50]]' draft.json
+  reject 2 --all "$a" 2 12 extra
+  reject 2 --find-library --all "$a" 2 12
+  reject 1 --all "$a" --select '(atom cost)'
+  grep -Fq 'expected exactly one reference anchor' err
+  reject 1 --all "$project/spare.dx" 1 5
+  grep -Fq 'expected an exported dX function' err
+  echo '(fn broken [] i32/T false)' > "$project/z.dx"
+  reject 1 --all "$a" 2 12
+  grep -Fq 'z.dx:' err
+  rm "$project/z.dx"
+}
+references
 unchanged
+reject 1 --apply references.json
 reject 2 --apply
 reject 2 --apply review.json extra
 reject 2 --find-library --apply review.json

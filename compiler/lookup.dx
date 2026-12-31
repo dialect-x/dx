@@ -2276,7 +2276,8 @@
           (cli/eprintln (session-request/diagnostic (variant _ None) why (locations base standard false)))
           (cli/exit 1))))))
 
-(fn rename-project [(entry text/T) (base text/T) (standard text/T) (mode text/T) (row text/T) (column text/T) (name text/T)] unit/T
+(fn project-symbol [(entry text/T) (base text/T) (standard text/T) (mode text/T) (row text/T) (column text/T)
+  (name (option/T text/T))] unit/T
   (let/* [
     (directory (option/value-or (path/maybe-relative base (path/join standard "std")) ""))
     ((draft (option/T text/T)) (match mode
@@ -2285,7 +2286,7 @@
         ((Ok content) (variant _ Some content))
         ((Err why) (return (do (cli/eprintln (library-input/read-error why)) (cli/exit 1))))))
       (_ (return (cli/exit 2)))))]
-    (match (project-rename/preview entry (anchor row column) name cli/read-directory project-read :draft draft :standard directory)
+    (match (project-rename/query entry (anchor row column) name cli/read-directory project-read :draft draft :standard directory)
       ((Ok reply) (cli/println reply))
       ((Err why)
         (do
@@ -2321,7 +2322,7 @@
 
 (fn dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
-    ((:or (Check) (Rename)) :when (match names ((:array "--all" :rest) true) (_ false))
+    ((:or (Check) (References) (Rename)) :when (match names ((:array "--all" :rest) true) (_ false))
       (match (get entry entry)
         ((Some root)
           :when (and (get entry separate) (option/is-none owner) (! (get entry block))
@@ -2330,7 +2331,9 @@
             ((:array "--all" base standard mode) :when (match query ((Rename) (text/= root ".")) (_ false))
               (apply-rename base standard mode))
             ((:array "--all" base standard mode row column name) :when (match query ((Rename) true) (_ false))
-              (rename-project root base standard mode row column name))
+              (project-symbol root base standard mode row column (variant _ Some name)))
+            ((:array "--all" base standard mode row column) :when (match query ((References) true) (_ false))
+              (project-symbol root base standard mode row column (variant _ None)))
             ((:array "--all" base standard :rest args) :when (match query ((Check) true) (_ false))
               (check-project root base standard args))
             (_ (cli/exit 2))))

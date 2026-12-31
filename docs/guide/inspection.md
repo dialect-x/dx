@@ -97,6 +97,13 @@ This prints the updated file and leaves the original untouched.
 ./dx rename tools/find-files.dx --select '(inside (form iter/filter) (atom files))' paths
 ```
 
+For an exported function, use [project references](../../.claude/skills/dx/references/commands/types.md#find-project-references) to include its declaration and callers across files.
+This form requires a build where `./dx references --help` lists `--all`.
+
+```sh
+./dx references --workspace examples/greet --all examples/greet/main.dx --select '(atom greeting/arguments)'
+```
+
 To rename a public function, start at its declaration or a caller.
 With dX v0.40.0 or later, preview all the affected files in one project.
 

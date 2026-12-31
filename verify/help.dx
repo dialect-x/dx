@@ -54,7 +54,7 @@
     (usage (command-page (text/format "usage-" command)))
     (lines (forms usage "Usage: "))]
     (do
-      (require (= (array/length lines) (match command ((:or "type" "rename") 3) (_ 1))) command)
+      (require (= (array/length lines) (match command ((:or "type" "rename") 3) ("references" 2) (_ 1))) command)
       (require (equal/same lines (array/filter (text/split detail "\n") (lambda [line] (text/starts-with line "dx ")))) command))))
 
 (fn ordered [(line text/T) (terms (array/T text/T)) (index i32/T)] bool/T
@@ -421,6 +421,10 @@
               (require (text/contains (command-page (text/format "topic-" command)) (text/format "dx " command " ")) command))
             (_ (require false row))))))
       (array/for-each (array/literal text/T "type" "definition" "references" "rename" "effects" "calls" "bindings" "lint") syntax)
+      (array/for-each (array/literal text/T "topic-references" "usage-references") (lambda [page]
+        (do
+          (contains page (array/literal _ "--all" "[--stdin-file] FILE.dx" "--select QUERY"))
+          (contains page (array/literal _ "source digest" "UTF-16 spans" "unqualified name")))))
       (array/for-each (array/literal text/T "topic-rename" "usage-rename") (lambda [page]
         (do
           (contains page (array/literal _ "--all" "[--stdin-file] FILE.dx" "--select QUERY" "NAME"))

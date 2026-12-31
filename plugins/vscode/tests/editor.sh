@@ -60,6 +60,7 @@ if [[ ${1-} == --testing ]]; then
     test ! -e main.wasm
     # A development run can use a seed that predates project renames for the build.
     unset DX_COMPILER
+    "$cli" references --all main.dx --select '(atom greeting/arguments)' > ../references.json
     "$cli" rename --all main.dx --select '(atom greeting/arguments)' parser > ../rename.json
     "$cli" example greet "$job/terminal"
     cd "$job/terminal"

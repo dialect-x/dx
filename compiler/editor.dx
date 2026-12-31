@@ -197,7 +197,7 @@
 
 ; Starts a preview at a function declaration or checked reference.
 (export/fn rename-begin [(input (result/T pipeline/Prepared text/T)) (at i32/T) (name text/T)] (result/T Rename text/T)
-  (let plan (try/result (project-rename/begin (try/result input) (variant _ Offset at) name))
+  (let plan (try/result (project-rename/begin (try/result input) (variant _ Offset at) (variant _ Some name)))
     (variant _ Ok (new Rename plan (vector/create) (set/create) (vector/create) (variant _ None)))))
 
 (fn examine [(state Rename) (revision Revision) (input (result/T pipeline/Prepared text/T))] (result/T unit/T text/T)

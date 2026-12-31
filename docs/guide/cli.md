@@ -52,13 +52,23 @@ Use [a workspace grant](../spec/commands.md#checking-a-project) when the project
 
 ### Preview the rename across callers
 
-Start at the call in `main.dx` to see which files would change.
+Start at the call in `main.dx`.
+If `dx references --help` lists `--all`, inspect the callers before choosing a new name.
+
+```sh
+dx references --all main.dx --select '(atom greeting/arguments)'
+```
+
+The [reference report](../../.claude/skills/dx/references/commands/types.md#find-project-references) points to the declaration in `greeting.dx`, the call in `main.dx` and two uses in `greeting.test.dx`.
+The spans cover just `arguments`, including when written after `greeting/`.
+
+Try `parser` as the new name.
 
 ```sh
 dx rename --all main.dx --select '(atom greeting/arguments)' parser
 ```
 
-The [preview](inspection.md#trace-uses-and-preview-a-rename) lists the declaration, the call and two uses in the test file.
+The [preview](inspection.md#trace-uses-and-preview-a-rename) checks the proposed name at all four locations.
 The flag `implicitWasmExport` also tells you that building `greeting.dx` as a module would change the exported name from `arguments` to `parser`.
 The preview leaves your files alone.
 To apply the edits in [VS Code](../../plugins/vscode/README.md#rename-an-exported-function), press **F2** on the same call and enter `parser`.

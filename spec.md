@@ -224,14 +224,15 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.41.0 milestone](docs/spec/milestones.md#v0410-release-milestone) supports [applying a reviewed rename](docs/guide/cli.md#apply-a-reviewed-rename) on the development branch.
+For the [v0.41.0 milestone](docs/spec/milestones.md#v0410-release-milestone), find project references and [apply a reviewed rename](docs/guide/cli.md#apply-a-reviewed-rename) on the development branch.
+Use [`dx references --all`](.claude/skills/dx/references/commands/types.md#find-project-references) from a declaration or caller before choosing the replacement.
+The [151-file project](bench/editor.md#renaming-an-exported-function) gives the same locations in the terminal and the editor.
 Review `dx rename --all` output before running `dx rename --apply PLAN.json` in the same project.
-The original and proposed sources use separate [caller checks](docs/spec/sessions.md#project-checks) and the [file checks](docs/spec/positions.md#applying-reviewed-renames) preserve concurrent saves.
 [Workspace checks](bench/editor.md#comparing-workspace-checks) share validated bodies in the terminal and the editor.
-Each folder gets its own cache and a cancelled check leaves the prior diagnostics visible.
+The [file checks](docs/spec/positions.md#applying-reviewed-renames) preserve concurrent saves.
 
-Next, inspect references to an exported function across a project before choosing its replacement name.
-Compare `dx references --all` with the [151-file rename](bench/editor.md#renaming-an-exported-function) and preserve the current single-file output.
+Next, show the affected source lines and the Wasm export warning when reviewing a saved rename from the terminal.
+Keep the review read-only and reject stale proposals.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.
