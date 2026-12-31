@@ -231,10 +231,12 @@ Use `dx upgrade` for the installed toolchain and [dialect-X 0.2.1](plugins/vscod
 
 In a development build, [preview the tests for a saved change](docs/guide/cli.md#test-a-change) with `dx test --list --affected FILE`.
 Omit `--list` to run the matching tests and repeat `--affected FILE` for several inputs.
+Add `--explain` for one matching input per suite on standard error.
 The [selector](docs/spec/tests.md#selecting-tests-by-input) checks current dependencies on the first run and revalidates saved listings on later runs.
 [Repeated previews](bench/tests.md#previewing-tests-after-a-change) reuse the input graphs of unrelated suites without treating them as checked.
 
-Next, [explain which input selected each suite](docs/spec/milestones.md#v0420-release-milestone) and add unsaved edits in the editor.
+Next, [run affected tests from the editor](docs/spec/milestones.md#v0420-release-milestone) with unsaved inputs and closed callers.
+Check cancellation and changes to the selection in both desktop and web hosts.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

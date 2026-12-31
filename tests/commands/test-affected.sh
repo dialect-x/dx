@@ -25,12 +25,19 @@ run_selected() {
   shift
   "$repo/dx" test "$@" >|out 2>|err || status=$?
   if [[ $status != "$expected" ]]; then cat out err >&2; exit 1; fi
-  if [[ $expected == 0 && -s err ]]; then cat err >&2; exit 1; fi
+  if [[ $expected == 0 && -s err && ${1-} != --explain ]]; then cat err >&2; exit 1; fi
 }
 affected=(--affected 'two λ/value.dx')
 printf '%s\n' 'ok two λ/a.test.dx · first' 'ok two λ/b.test.dx · second' \
   '2 passed, 0 failed, 0 file errors' > expected
+printf '%s\n' 'two λ/a.test.dx: input two λ/helper.dx' 'two λ/b.test.dx: input link/value.dx' > reasons
 for pass in cold warm; do
+  run_selected 0 --explain --affected link/value.dx --affected 'two λ/helper.dx' "${affected[@]}" 'two λ'
+  cmp expected out
+  cmp reasons err
+  run_selected 0 --explain --list --affected link/value.dx --filter second 'two λ'
+  printf '%s\n' 'two λ/b.test.dx:2:16 second' | cmp - out
+  tail -1 reasons | cmp - err
   run_selected 0 "${affected[@]}" 'two λ'
   cmp expected out
   run_selected 0 --list --affected link/value.dx --filter first 'two λ'
@@ -46,11 +53,17 @@ run_selected 0 --files0-from - --list "${affected[@]}" <paths
 printf '%s\n' 'two λ/b.test.dx:2:16 second' 'two λ/a.test.dx:2:15 first' | cmp - out
 run_selected 0 --affected 'two λ/a.test.dx' 'two λ/a.test.dx'
 grep -Fxq '1 passed, 0 failed, 0 file errors' out
+run_selected 1 --explain --affected 'two λ/c.test.dx' 'two λ'
+grep -Fxq 'two λ/c.test.dx: input two λ/c.test.dx' err
+grep -Fq 'FAIL other' err
+grep -Fxq '0 passed, 1 failed, 0 file errors' out
 run_selected 1 --affected 'two λ/value.dx' 'two λ/c.test.dx'
 [[ ! -s out ]]
 printf '%s\n' 'No tests found' | cmp - err
 run_selected 1 --affected 'two λ' --list
 grep -Fq 'Expected a test input path' err
+run_selected 2 --explain 'two λ'
+grep -Fq 'Usage: dx test' err
 run_selected 2 --affected 'two λ/value.dx' --stdin-file 'two λ/a.test.dx' </dev/null
 grep -Fq 'Usage: dx test' err
 
@@ -133,7 +146,24 @@ if [[ -d $DX_CACHE_DIR/dx-tests-v4 ]]; then
   done
   (( i >= 35 ))
 fi
-run_selected 0 --jobs 2 --list --affected batch/value.dx batch
-cmp names out
-run_selected 0 --jobs 2 --affected batch/value.dx batch
-grep -Fxq '3 passed, 0 failed, 0 file errors' out
+printf '%s\n' 'batch/00.test.dx: input batch/value.dx' 'batch/17.test.dx: input batch/value.dx' \
+  'batch/34.test.dx: input batch/value.dx' > parallel
+for pass in mixed warm; do
+  run_selected 0 --explain --jobs 2 --list --affected batch/value.dx batch
+  cmp names out
+  cmp parallel err
+  # Recheck the middle suite between two hits without moving the name.
+  if [[ $pass == mixed ]]; then printf '\n' >> batch/17.test.dx; fi
+  run_selected 0 --explain --jobs 2 --affected batch/value.dx batch
+  grep -Fxq '3 passed, 0 failed, 0 file errors' out
+  cmp parallel err
+done
+
+# A test name can contain the plan delimiter and the caller's path can contain a line break.
+odd=$'two\nlines.test.dx'
+printf '%s\n' '(test "a\u0000b" true)' > "$odd"
+for pass in cold warm; do
+  run_selected 0 --explain --list --affected "$odd" "$odd"
+  printf '%s:1:18 a\0b\n' "$odd" | cmp - out
+  printf '%s\n' '"two\nlines.test.dx": input "two\nlines.test.dx"' | cmp - err
+done

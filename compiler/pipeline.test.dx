@@ -12,6 +12,7 @@
 (import suite)
 (import symbol)
 (import test-case)
+(import test-input)
 (import cache-record)
 (import std/json)
 (import std/array)
@@ -320,15 +321,16 @@
     (inputs "{\"/src/a.dx\":\"sum\",\"/src/lib.dx\":null}")
     (record (suite/record "compiler" "heap" inputs))
     (valid (lambda [(value json/T)] (match (json/write value) ((Ok saved) (text/= saved inputs)) (_ false))))
-    (paths ((map/create text/T unit/T)))
-    (read (lambda [] (cache-record/display record "compiler" "" valid "a.dx" "" :affected paths)))]
+    (selection (test-input/all))
+    (paths (get selection paths))
+    (read (lambda [] (cache-record/display record "compiler" "" valid "a.dx" "" :affected selection)))]
     (and
       (option/is-none (read))
       (option/is-none (cache-record/display record "compiler" "" valid "a.dx" ""))
       (do
         (map/put paths "/src/other.dx" ())
         (match (read) ((Some (:array)) true) (_ false)))
-      (option/is-none (cache-record/display record "compiler" "" (lambda [_] false) "a.dx" "" :affected paths))
+      (option/is-none (cache-record/display record "compiler" "" (lambda [_] false) "a.dx" "" :affected selection))
       (do
         (map/put paths "/src/lib.dx" ())
         (option/is-none (read))))))

@@ -9,6 +9,11 @@ Omit `--list` to run the matching tests.
 Use a file or directory argument to narrow discovery or pass a [list of paths](#reading-test-paths) to control the order.
 Repeat `--affected` for a union of inputs and use `--filter TEXT` to keep matching names within the selected suites.
 One suite can match several inputs and still runs once.
+Add `--explain` with `--affected` to report one matching input per selected suite on standard error.
+Only suites with matching names receive a reason.
+The first match follows the suite's input order and uses the first spelling supplied for that path.
+For example, `dx test --list --affected greeting.dx --explain` can report `greeting.test.dx: input greeting.dx`.
+Reasons follow discovery order even when fresh and cached listings share a parallel request.
 An empty selection follows the ordinary no-tests diagnostic and exits with status 1.
 
 Resolve each input relative to the working directory and follow links to its parent.
