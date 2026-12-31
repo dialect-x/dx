@@ -1884,6 +1884,10 @@ run_plan() {
   local -a report=(--batch "$first_seed" "$cases")
   report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
+# Resolve moving branches through Git so packed refs and linked worktrees behave the same.
+test_git_commit() {
+  git -C "$1" rev-parse --verify --quiet "${test_base:-HEAD}^{commit}"
+}
 # Resolve the Git working tree and comparison before starting a one-shot or repeated run.
 test_git_base() {
   local up commit
@@ -1892,7 +1896,7 @@ test_git_base() {
     echo 'Run dx test --changed inside a Git working tree.' >&2
     return 1
   fi
-  if commit=$(git -C "$root" rev-parse --verify --quiet "${test_base:-HEAD}^{commit}"); then
+  if commit=$(test_git_commit "$root"); then
     tracked=(diff --no-ext-diff --no-renames --name-only -z "$commit" --)
   elif [[ -z $test_base ]] && git -C "$root" symbolic-ref -q HEAD >/dev/null; then
     # An initial checkout has no base commit and every staged file is new.
@@ -1966,8 +1970,12 @@ close_test_watch() {
 # Keep the saved command's arguments and grants independent of the observation process.
 watch_tests() {
   local work= path dir root old= current reply status index initial=1 quiet=0
+  local git_root= last_commit= commit burst=4
   local -a paths=() roots=() grants=() tracked=() stats=(-L -c '%d:%i' --)
-  if (( test_changed )); then test_git_base || exit 1; fi
+  if (( test_changed )); then
+    test_git_base || exit 1
+    git_root=$root
+  fi
   if [[ $OSTYPE == darwin* ]]; then stats=(-L -f '%d:%i'); fi
   if [[ -n $discovery_workspace ]]; then paths=("$discovery_workspace")
   else paths=("${test_roots[@]}")
@@ -2025,6 +2033,12 @@ watch_tests() {
       echo 'Cannot read the watched test sources.' >&2
       exit 1
     fi
+    # Compare only the revision between edits and leave the diff to the child command.
+    if (( test_changed )) && [[ $reply == changed || $initial == 1 || $quiet -ge $burst ]]; then
+      commit=$(test_git_commit "$git_root" 2>/dev/null) || commit=
+      if [[ $commit != "$last_commit" ]]; then reply=changed; fi
+      last_commit=$commit
+    fi
     if [[ $initial == 1 || $reply == changed ]]; then
       status=0
       "$repo/dx" test ${test_args[@]+"${test_args[@]}"} </dev/null 7>&- 8<&- || status=$?
@@ -2032,7 +2046,7 @@ watch_tests() {
       echo 'Watching for dX changes. Press Ctrl+C to stop.' >&2
       # Check immediately for a save that arrived while the tests were running.
       initial=0 quiet=0
-    elif (( quiet < 4 )); then
+    elif (( quiet < burst )); then
       quiet=$((quiet+1))
       sleep 0.05
     else

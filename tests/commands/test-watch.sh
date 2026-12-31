@@ -95,6 +95,23 @@ expect 'app/a.test.dx: input .deps/value.dx'
 if grep -Fq 'in source' "$work/report"; then exit 1; fi
 cp "$work/old" .deps/value.dx
 expect 'No affected tests'
+printf '\n' >> .deps/value.dx
+expect 'app/a.test.dx: input .deps/value.dx'
+fixture_git add .deps/value.dx
+fixture_git commit -qm update
+expect 'No affected tests'
+stop
+
+# Move the comparison branch without changing any workspace files.
+fixture_git branch dx-watch-base HEAD^
+start --workspace . --watch --changed --base dx-watch-base --list --explain app
+expect 'app/a.test.dx: input .deps/value.dx'
+fixture_git branch -f dx-watch-base HEAD
+expect 'No affected tests'
+fixture_git branch -D dx-watch-base >/dev/null
+expect 'Cannot resolve test base commit: dx-watch-base'
+fixture_git branch dx-watch-base HEAD^
+expect 'app/a.test.dx: input .deps/value.dx'
 stop
 
 # Both data files sort before their importers and a sibling keeps an unrelated copy.

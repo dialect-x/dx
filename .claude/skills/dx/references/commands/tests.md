@@ -27,6 +27,7 @@ Use the [checkout selector](../../../../../docs/spec/tests.md#native-test-discov
 Use [`dx test --watch`](../../../../../docs/spec/tests.md#watching-a-project) to keep a selection open across saves and Ctrl+C to stop.
 Use `dx test --watch --changed` to follow working tree edits, or name a suite to repeat its tests without Git.
 It follows source, `dx.lock` and quoted JSON and CSV imports within watched directories.
+With `--changed`, moving `HEAD` or the chosen `--base` also refreshes the selection.
 Put `--workspace DIR` first when the selection uses sibling libraries.
 
 Preview tests for a saved edit with `./dx test --list --affected src/item.dx` and omit `--list` to run them.

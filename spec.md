@@ -245,7 +245,7 @@ Use `--base REV` to compare against a commit and omit `--list` to run the tests.
 The [package example](bench/tests.md#previewing-a-git-working-tree) selected 89 passing tests across 15 suites.
 [Watch a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or repeat just the Git selection with `dx test --watch --changed`.
 The reader checks source files, `dx.lock` and quoted [JSON](docs/spec/data-imports.md) and [CSV](docs/spec/csv-imports.md) imports after each run.
-It follows repairs without restarting the command.
+It follows repairs without restarting the command and refreshes a Git selection when its comparison commit moves.
 Add [`--inline`](docs/spec/tests.md#discovering-inline-tests) to include tests in ordinary dX source and marked examples alongside `*.test.dx` suites.
 The [application check](bench/tests.md#following-a-library-edit-in-outline) ran 137 tests and reported a failing dependency and its repair in about 210 ms each.
 The [0.4.0 editor preview](plugins/vscode/README.md#run-affected-tests) includes closed modules when `dx.tests.includeInline` is enabled.

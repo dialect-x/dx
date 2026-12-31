@@ -93,7 +93,10 @@ Press Ctrl+C to stop it.
 
 - Use `--watch --changed` to recompute the [Git selection](#testing-a-git-working-tree) after every observed change.
   An edit followed by a revert can leave no affected suites.
-  Git metadata changes alone do not trigger a run.
+  The watcher also checks whether `HEAD` or the revision passed to `--base` resolves to a different commit.
+  Committing the last change can clear the selection without another save.
+  If a named branch disappears during a session, the watcher reports it once and resumes when the branch returns.
+  Resolving the same commit after staging a file or packing Git references does not by itself trigger a run.
 - Use `--watch --list` for a preview or `--watch --filter TEXT` to keep the same test name filter.
   Explicit `--affected FILE` inputs and directory or file arguments also retain their meanings.
 - The watcher needs repeatable input.

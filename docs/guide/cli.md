@@ -99,6 +99,7 @@ dx test --watch --filter loud
 The [watcher](../spec/tests.md#watching-a-project) runs your selection once and repeats it when a source file, an imported JSON or CSV file or `dx.lock` changes.
 Press Ctrl+C to stop.
 In a larger Git project use `dx test --watch --changed` to limit each run to callers of current edits.
+The selection refreshes after a commit even if you keep all the files open without saving again.
 Use `dx test --workspace . --watch --list --changed --explain app` to keep a preview open for a directory that imports sibling libraries.
 
 If your project keeps tests next to the functions they exercise, add [`--inline`](../spec/tests.md#discovering-inline-tests).
