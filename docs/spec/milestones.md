@@ -55,6 +55,7 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.38.0) |
 | v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.39.0) |
 | v0.40.0 | [Check an API change across a project before saving it](https://github.com/dialect-x/dx/milestone/49) | [Next release](#v0400-release-milestone) |
+| v0.41.0 | [Rename an exported function and its callers together](https://github.com/dialect-x/dx/milestone/50) | [Planned](#v0410-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -765,6 +766,21 @@ Use the same project from the terminal and the editor.
   Compare first and repeated requests on the compiler project.
 - Verify cancellation and concurrent edits on desktop, the web and a standalone language server.
   Keep analysis offline, respect workspace trust and execute no project code.
+
+## v0.41.0 release milestone
+
+[Rename an exported function and its callers together](https://github.com/dialect-x/dx/milestone/50).
+Start at a function or one of its uses and review the proposed changes across a project before accepting them.
+Keep the program's behavior and its Wasm host names intact.
+
+- Include declarations, separate exports, imported calls, function values and tests.
+  Preserve import aliases, local shadows, comments, strings and quoted host names.
+- Check every affected entry before and after the edit.
+  Reject accidental capture even when both versions type-check or a shared file resolves an import differently from two roots.
+- Compare the terminal preview with versioned edits in VS Code and a standalone language server.
+  Cover unsaved buffers, unopened callers, cancellation and changes made during review.
+- Keep the operation inside the workspace and report incomplete analysis without offering partial edits.
+  Confirm the same command output and passing tests before and after accepting a rename.
 
 ## v0.5.1 release milestone
 
