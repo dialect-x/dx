@@ -5,6 +5,9 @@ autoload -Uz compinit
 compinit -i -D
 source "$repo/tools/test-report.zsh"
 [[ $_comps[test-report] == _dx_report_complete ]]
+export PATH="$repo:$PATH"
+source <("$repo/dx" completion zsh)
+[[ $_comps[dx] == _dx_launcher_complete ]]
 
 _greet_complete() { _dx_complete "$repo/dx" run "$repo/tests/fixtures/completion.dx"; }
 compdef _greet_complete greet
@@ -48,6 +51,14 @@ editor_checks() {
   bindkey '^M' accept-line
   zle-line-init() { CURSOR=$offset; zle -U $'\t\r'; }
   zle -N zle-line-init
+  check_line 'dx te' 'dx test'
+  check_line 'dx test --wa' 'dx test --watch'
+  check_line 'dx test --filter "a b" --wa ignored' 'dx test --filter "a b" --watch ignored' ' ignored'
+  check_line 'dx run --example json-p' 'dx run --example json-patch'
+  check_line 'dx help std/arr' 'dx help std/array'
+  cd "$repo/examples/viewer"
+  check_line 'dx build --workspace .. --target vi' 'dx build --workspace .. --target viewer'
+  cd "$repo"
   check_line 'test-report li' 'test-report list'
   check_line 'test-report --ver' 'test-report --version'
   check_line 'test-report show arg' 'test-report show args'

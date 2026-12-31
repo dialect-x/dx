@@ -302,12 +302,28 @@ fi
 # For example, "dx search --help" searches for a literal string.
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
-    run|fmt|inspect|locate|fix|skill) command_help help "$1"; exit ;;
+    run|fmt|inspect|locate|fix|skill|completion) command_help help "$1"; exit ;;
     eval|check|build|select|test|deps|fetch|recover|size|example|compose) command_help direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       command_help inspection "$1"
       exit ;;
   esac
+fi
+if [[ ${1-} == completion ]]; then
+  if [[ $# == 2 ]]; then
+    case $2 in
+      bash|zsh|fish)
+        cat "$repo/tools/dx-completion.$2"
+        case $2 in
+          bash) printf '%s\n' '_dx_launcher_complete() { _dx_complete dx; }' 'complete -o default -F _dx_launcher_complete dx' ;;
+          zsh) printf '%s\n' '_dx_launcher_complete() { _dx_complete dx || _files; }' 'compdef _dx_launcher_complete dx' ;;
+          fish) printf '%s\n' "complete -c dx -k -f -n 'set -g __dx_launcher_matches (_dx_complete dx); set -q __dx_launcher_matches[1]' -a '\$__dx_launcher_matches'" ;;
+        esac
+        exit ;;
+    esac
+  fi
+  command_help synopsis completion >&2
+  exit 2
 fi
 if [[ ${1-} == skill ]]; then
   if [[ $# == 3 && $2 == install && ( $3 == -h || $3 == --help ) ]]; then
@@ -350,12 +366,16 @@ stream_arguments() {
   fi
   [[ "$*" =~ ^[[:print:][:cntrl:]]*$ ]]
 }
+if [[ $1 == --dx-complete ]]; then
+  source "$repo/tools/command-help.sh" complete "${@:2}"
+  exit
+fi
 dx_help_reader=
 dx_review_directory=
 if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
   case ${1-} in
-    std|std/*|--file|--library|--commands|--search|--sexp)
+    std|std/*|--file|--library|--commands|--targets|--search|--sexp)
       if stream_arguments "$@"; then
         source "$repo/tools/command-help.sh" module "$@"
       fi

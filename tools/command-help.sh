@@ -64,6 +64,7 @@ command_forms() {
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx example --list'
     'dx example NAME DIR'
+    'dx completion {bash|zsh|fish}'
     'dx skill install [--claude | --copilot] [--global | DIR]'
     'dx compose CLIENT.wasm --with PROVIDER.wasm [--with PROVIDER.wasm]... -o OUTPUT'
     'dx run --list-examples'
@@ -89,7 +90,8 @@ command_forms() {
   )
   syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
     "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}]"
-    'dx help [--sexp] --commands [TERM]')
+    'dx help [--sexp] --commands [TERM]'
+    'dx help [--sexp] --targets [DIR]')
 }
 # Share every command spelling between its topic and direct help flags.
 print_command_forms() {
@@ -245,10 +247,46 @@ list_modules() {
     names[i]=$name
     count=$((count + 1))
   done
-  printf 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n\n'
-  if (( count )); then printf 'std/%s\n' "${names[@]}"; fi
+  local format='std/%s\n'
+  case ${1-} in
+    words) ;;
+    bare) format='%s\n' ;;
+    *) printf 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n\n' ;;
+  esac
+  if (( count )); then printf "$format" "${names[@]}"; fi
   exit
 }
+
+# Use a prebuilt reader on Tab, even in a checkout with a compiler.
+if [[ $1 == complete ]]; then
+  shift
+  requested=-
+  if (( $# >= 2 )); then requested=$1; fi
+  reader=$repo/lib/help.wasm
+  if [[ ! -f $reader ]]; then reader=$repo/tools/offline/help.wasm; fi
+  [[ -f $reader ]] && type -P wasmtime >/dev/null && stream_arguments "$@" || exit 0
+  previous=
+  if (( $# >= 2 )); then index=$(($#-1)); previous=${!index}; fi
+  grant=()
+  case $requested in
+    run|check|build|deps)
+      if [[ $previous == --target && -f lib.dx && ! -L lib.dx ]]; then grant=(--dir .::project); fi ;;
+  esac
+  set -o pipefail
+  {
+    (source "$repo/tools/command-help.sh" catalog "$requested")
+    printf '\n'
+    case "$requested:$previous" in
+      example:example|run:--example|build:--example)
+        source "$repo/tools/example.sh"
+        if [[ $requested == example ]]; then example_inventory list; else example_inventory commands; fi ;;
+      help:std) list_modules bare ;;
+      help:*) if [[ ${!#} == std/* ]]; then list_modules words; fi ;;
+      eval:--import) list_modules words ;;
+    esac
+  } | "${plain_compiler[@]}" ${grant[@]+"${grant[@]}"} "$reader" complete "$@"
+  exit
+fi
 
 library_help_usage() {
   echo 'Usage: dx help [--sexp] --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]' >&2
@@ -270,6 +308,16 @@ module_help() {
         exit 2
       fi
       kind=commands ;;
+    --targets)
+      if [[ $# != 1 && ( $# != 2 || -z $2 || $2 == -* ) ]]; then
+        echo 'Usage: dx help [--sexp] --targets [DIR]' >&2
+        exit 2
+      fi
+      kind=targets path=${2-.}
+      if [[ ! -f $path/lib.dx || -L $path/lib.dx ]]; then
+        printf 'Expected a regular file at %s/lib.dx.\n' "${path%/}" >&2
+        exit 2
+      fi ;;
     --search)
       [[ $# == 2 && -n $2 ]] || unknown_topic
       kind=library ;;
@@ -344,7 +392,7 @@ module_help() {
         [[ $name =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
       fi ;;
     *)
-      echo 'Usage: dx help --sexp {--commands [TERM] | std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}' >&2
+      echo 'Usage: dx help --sexp {--commands [TERM] | --targets [DIR] | std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}' >&2
       exit 2 ;;
   esac
   type -P wasmtime >/dev/null || return 0
@@ -361,7 +409,7 @@ module_help() {
   else
     [[ -f $repo/tools/checkout-help.sh ]] || return 0
     help_command=$repo/tools/offline/help.wasm
-    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/dx.wasm ]]; then
+    if [[ $kind != targets && $kind != commands && $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/dx.wasm ]]; then
       local cached
       source "$repo/tools/checkout-help.sh"
       if cached=$(checkout_help </dev/null 2>/dev/null); then help_command=$cached; fi
@@ -374,6 +422,11 @@ module_help() {
     [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
     [[ -d $operations && ! -L $operations && -r $operations && -x $operations ]] || return 0
     reader=(--dir "$operations::operation" "$help_command")
+  fi
+  if [[ $kind == targets ]]; then
+    # Use a fixed grant name even when the directory contains the Wasmtime separator.
+    cd -P -- "$path" || exit 2
+    exec "${plain_compiler[@]}" --dir .::project "$help_command" targets "$format" "$path"
   fi
   if [[ $kind == commands ]]; then
     set -o pipefail
@@ -772,6 +825,11 @@ Add --json for one JSON object per result.'
 describe recover 'Recover dX source from Wasm or WAT.'
 
 heading 'Manage dX'
+describe completion 'Print shell completion setup for the dX launcher.' \
+  'In Bash, run eval "$(dx completion bash)".
+In Zsh, run source <(dx completion zsh) after compinit.
+In Fish, run dx completion fish | source.
+Use the same dx on your search path when pressing Tab.'
 describe skill 'Install the bundled dX skill for a coding agent.' \
 'Run dx skill install in a project or give an existing project directory.
 Use --global to install for your user across projects.
@@ -789,7 +847,8 @@ Add --archive FILE to install the local archive without a download.
 The next plain dx upgrade follows the latest release again.'
 describe help 'Browse commands, standard library docs and local modules.' \
   'Use --commands to find a command by name, summary or option.
-Add --sexp before --commands to read the matching forms as data.'
+Use --targets to see how to run or build the declared project targets.
+Add --sexp before --commands or --targets to read the matching forms as data.'
 if [[ $help_action == catalog ]]; then return; fi
 
 [[ -z $topic ]] || unknown_topic

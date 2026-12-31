@@ -1,0 +1,87 @@
+; @module
+; Shows the targets from one library declaration without loading its dependencies.
+
+(import std/array)
+(import std/ascii)
+(import std/json)
+(import std/manifest)
+(import std/option)
+(import std/order)
+(import std/result)
+(import std/text)
+
+; Only suggest words the shell can insert without interpreting metacharacters.
+(fn ordinary [(name text/T) (i i32/T)] bool/T
+  (or (= i (text/code-unit-length name))
+    (let c (text/code-unit-at name i)
+      (and (or (and (>= c 97) (<= c 122)) (and (>= c 65) (<= c 90)) (ascii/is-digit c)
+        (= c 45) (= c 46) (= c 95))
+        (ordinary name (+ i 1))))))
+
+; Selects the kinds accepted by a launcher command.
+(export/enum Selection (Both) (Commands) (Components))
+
+(fn accepts [(selection Selection) (item manifest/Target)] bool/T
+  (match selection
+    ((Both) true)
+    ((Commands) (option/is-none (get item world)))
+    ((Components) (option/is-some (get item world)))))
+
+; Returns target names in declaration order and stays quiet on incomplete edits.
+(export/fn names [(source text/T) (selection Selection)] (array/T text/T)
+  (match (manifest/read source)
+    ((Ok {:targets})
+      (array/filter-map targets (lambda [item]
+        (let name (get item name)
+          (if (and (accepts selection item) (ordinary name 0))
+            (variant _ Some name)
+            (variant _ None))))))
+    (_ (array/literal _))))
+
+(fn quoted [(name text/T)] text/T
+  (if (ordinary name 0) name
+    (text/format "'" (text/replace name "'" "'\\''") "'")))
+
+(fn parents [(directory text/T)] i32/T
+  (let parts (text/split directory "/")
+    (option/value-or (array/find-index parts (lambda [part] (! (text/= part "..")))) (array/length parts))))
+
+; The reader normalizes local paths and leaves just the leading parents unresolved.
+; Named WIT imports already appear in the library dependencies.
+(fn workspace [(directory-depth i32/T) (item manifest/Target)] text/T
+  (let depth (match (get item world)
+    ((None) directory-depth)
+    ((Some {:packages}) (array/fold packages directory-depth (lambda [depth package]
+      (match package
+        ((Local directory) (order/max depth (parents directory)))
+        ((Named _ _) depth))))))
+    (if (= depth 0) "" (text/format (text/repeat "../" (- depth 1)) ".."))))
+
+(fn line [(item manifest/Target) (depth i32/T) (structured bool/T)] text/T
+  (let/* [
+    ({:name :entry :world} item)
+    (base (workspace depth item))
+    (local (text/= base ""))]
+    (if structured
+      (text/format "(target " (json/quote name)
+        (match world
+          ((None) (text/format " (command " (json/quote entry) ")"))
+          ((Some {:id}) (text/format " (component " (json/quote entry) ") (world " (json/quote id) ")")))
+        (if local "" (text/format " (workspace " (json/quote base) ")")) ")")
+      (text/format
+        (match world
+          ((None) (text/format "Command " (json/quote entry) "\n  dx run"))
+          ((Some {:id}) (text/format "Component " (json/quote entry) "  " id "\n  dx build")))
+        (if local "" (text/format " --workspace " base)) " --target " (quoted name)))))
+
+; Lists the commands to use in this directory or returns one data form per target.
+(export/fn describe [(source text/T) (directory text/T) (structured bool/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (data (try/result (manifest/read source :directory directory)))
+    (depth (array/fold (get data dependencies) 0 (lambda [n edge] (order/max n (parents (get edge directory))))))
+    (lines (array/map (get data targets) (lambda [item] (line item depth structured))))]
+    (variant _ Ok
+      (if structured lines
+        (if (= (array/length lines) 0) (array/literal _ "No targets declared in lib.dx.")
+          (if (text/= directory ".") lines
+            (array/prepend (text/format "Run from " (json/quote directory)) lines)))))))

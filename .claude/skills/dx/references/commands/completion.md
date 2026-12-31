@@ -2,6 +2,23 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
+## Complete the launcher
+
+[Set up Tab completion](../../../../../docs/guide/installation.md#complete-commands-with-tab) with `dx completion bash`, `dx completion zsh` or `dx completion fish` from a trusted development build.
+The launcher reads the [command catalog](../../../../../docs/spec/documentation.md) and the packaged module and example names.
+Type a dash for options or start a name after `--example`, `--import` or `--target`.
+Completion stops at `--` or a guest entry so the launcher leaves program arguments alone.
+Ordinary paths still use the shell's file completion.
+
+For `--target`, the reader only opens a regular `lib.dx` in the current directory.
+It offers command and component names for `check` and `build`.
+For `run` it suggests commands and for `deps` and `build --module` it suggests components.
+It skips selections from dependencies and candidate manifests.
+Tab skips malformed, linked and oversized manifests and suggests names made of ASCII letters, digits, dots, hyphens or underscores.
+Use [`dx help --targets`](../../../../../docs/spec/documentation.md#project-targets) for diagnostics and the full list, including quoted names and manifests above the 1 MiB completion limit.
+
+## Complete your own command
+
 `cli/parse-as`, `cli/run-with`, `cli/parse`, `cli/dispatch` and `cli/run` handle completion from their existing declarations.
 To try the report command, source [test-report.bash](../../../../../tools/test-report.bash), [test-report.zsh](../../../../../tools/test-report.zsh) or [test-report.fish](../../../../../tools/test-report.fish) in the corresponding shell.
 Type `test-report list pro` and press Tab.
@@ -54,6 +71,8 @@ For other shells or editor integrations, pass `--dx-complete` first, followed by
 Exclude the program name.
 Include an empty last word after a space.
 Stdout contains NUL-terminated candidates.
+Use `cli/write-completions` to send a custom list in this format.
+It skips entries containing NUL.
 
 - `(argument/complete specs words)` returns an array of matching words for one command.
 - `(argument/complete-commands shared commands words)` also resolves subcommands without calling their handlers.

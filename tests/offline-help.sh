@@ -33,8 +33,9 @@ if ! $package; then
   PATH="$work/bin:$PATH" bash "$repo/tests/help-catalog.sh"
 fi
 
-# Installing agent instructions must work with no compiler, downloads or client binaries.
-(
+# Use named functions so Bash 3.2 propagates failures from synchronous subshells.
+# Installing agent instructions and completion scripts needs no compiler or client binaries.
+check_setup() (
   export HOME="$work/agent home" DX_COMPILER=missing
   project="$work/agent project"
   mkdir "$HOME" "$project" "$work/skill-bin"
@@ -50,6 +51,14 @@ fi
     install_agent "$@" >| out 2>| err || status=$?
     [[ $status == "$expected" && ! -s out && -s err ]] || exit 1
   }
+  for shell in bash zsh fish; do
+    PATH="$work/skill-bin" "$root/dx" completion "$shell" > "$work/$shell"
+    grep -Fq '_dx_complete dx' "$work/$shell"
+  done
+  status=0
+  PATH="$work/skill-bin" "$root/dx" completion unknown > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
+  grep -Fq 'Usage: dx completion {bash|zsh|fish}' err
   reject_agent 2
   reject_agent 2 install --global .
   reject_agent 2 install --unknown
@@ -96,6 +105,7 @@ fi
   reject_agent 1 install nested
   [[ ! -e outside/SKILL.md ]] || exit 1
 )
+check_setup
 
 # Compare complete options even when an argument continues on the next line.
 help_contains() {
@@ -105,7 +115,7 @@ help_contains() {
 }
 
 # Plain names need only Bash and the installed filenames.
-(
+check_plain_help() (
   index=$work/'fresh checkout'
   mkdir -p "$index"/{tools,std,bin}
   cp "$root/dx" "$index/"
@@ -167,7 +177,7 @@ help_contains() {
   DX_COMPILER=missing "$index/dx" example other "$index/plain copy"
   cmp "$index/examples/first.dx" "$index/plain copy/first.dx"
   # A packager must reject a conflicting root before it writes the first source.
-  (
+  check_example_collision() (
     repo=$index
     source "$index/tools/example.sh"
     mkdir "$index/staged"
@@ -176,6 +186,7 @@ help_contains() {
     grep -Fq 'Existing example directory host' "$work/collision"
     [[ ! -e $index/staged/examples && ! -e $index/staged/support && ! -e $index/other/web ]] || exit 1
   )
+  check_example_collision
   # Editing help must work before the checkout has a compiler or Wasmtime.
   for command in check build select; do
     PATH=$index/bin DX_COMPILER=missing "$index/dx" "$command" --help > "$work/$command" 2> "$work/$command.err"
@@ -244,6 +255,7 @@ help_contains() {
     [[ $(PATH=$index/bin DX_COMPILER="$PWD/custom compiler.wasm" "$root/dx" --version) == "dX sha256:$custom" ]] || exit 1
   fi
 )
+check_plain_help
 
 # Keep stdout and stderr byte-exact, including empty streams and final newlines.
 capture() {
@@ -277,7 +289,7 @@ capture check check
 for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
-  for command in run fmt inspect locate fix upgrade skill; do
+  for command in run fmt inspect locate fix upgrade skill completion; do
     capture "$command$flag" "$command" "$flag"
   done
   for command in check build select test eval example compose fetch recover deps; do
@@ -312,6 +324,8 @@ for part in out err status; do
   cmp "$work/pages/update-flag.$part" "$work/pages/topic-upgrade.$part"
 done
 for flag in -h --help; do
+  cmp "$work/pages/completion$flag.out" "$work/pages/topic-completion.out"
+  [[ ! -s $work/pages/completion$flag.err && $(cat "$work/pages/completion$flag.status") == 0 ]] || exit 1
   cmp "$work/pages/skill$flag.out" "$work/pages/topic-skill.out"
   help_contains "$work/pages/skill$flag.out" '--copilot --global'
   help_contains "$work/pages/skill$flag.out" '.github/skills/dx/SKILL.md'
@@ -326,6 +340,77 @@ pages=()
 if [[ -f $root/lib/help.wasm || -f $root/tools/offline/help.wasm ]]; then
   pages=(modules)
   reader_cache=$work/'module pages'
+  # The completion reader never builds a missing compiler or runs guest code.
+  check_completions() (
+    mkdir "$work/complete here"
+    cd "$work/complete here"
+    export DX_CACHE_DIR="$work/no-cache" DX_COMPILER=missing PATH="$work/bin:$PATH"
+    complete_words() {
+      local want=$1
+      shift
+      "$root/dx" --dx-complete "$@" >| reply 2>| errors
+      printf '%b' "$want" | cmp - reply
+      [[ ! -s errors && ! -e "$work/no-cache" ]] || exit 1
+    }
+    complete_words '--watch\0' test --wa
+    complete_words 'test\0' te
+    complete_words 'std/array\0' help std/arr
+    complete_words 'json-csv\0json-patch\0' run --example j
+    complete_words '' run --target ''
+    reader_cache=$work/no-cache
+    capture target-missing help --targets
+    capture target-empty-path help --targets ''
+    capture target-extra help --sexp --targets . .
+    capture target-order help --targets --sexp
+    # No source file, lock or dependency needs to be present.
+    cat > lib.dx <<'LIBRARY'
+(library "test"
+  (depend absent (path "not here"))
+  (target announce (command "hello.dx"))
+  (target answer (component "reply.dx") (world "test:service/answer@1.0.0"))
+  (target unsafe$HOME (command "ignore.dx")))
+LIBRARY
+    capture targets help --targets
+    capture target-catalog help --sexp --targets
+    (cd "$root/examples/viewer" && capture target-viewer help --targets)
+    (
+      cd "$work"
+      capture target-directory help --targets 'complete here'
+      capture target-other help --sexp --targets 'complete here'
+    )
+    complete_words 'announce\0answer\0' check --target a
+    complete_words 'announce\0' run --target a
+    complete_words 'answer\0' build --module --target a
+    complete_words 'answer\0' deps --wit --target a
+    complete_words '' deps --dependency spare --target a
+    complete_words '' run demo.dx --target a
+    mv lib.dx real.dx
+    ln -s real.dx lib.dx
+    capture target-link help --targets
+    complete_words '' check --target a
+    unlink lib.dx
+    mkfifo lib.dx
+    capture target-pipe help --targets
+    complete_words '' check --target ''
+    unlink lib.dx
+    printf '(library "plain")\n' > lib.dx
+    capture targets-none help --targets
+    capture target-none help --sexp --targets
+    printf '%s\n' '(library "app" (target go (command "old.dx")) (target go (command "new.dx")))' >| lib.dx
+    capture target-duplicate help --sexp --targets
+    complete_words '' run --target ''
+    printf '(library "unfinished"\n' >| lib.dx
+    capture target-invalid help --targets
+    complete_words '' check --target ''
+    printf '\377' >| lib.dx
+    capture target-encoding help --targets
+    complete_words '' check --target ''
+    # A manifest beyond the reader's size limit must not leak partial selections.
+    cat real.dx >| lib.dx
+    dd if=/dev/zero bs=1024 count=1024 2>/dev/null | tr '\0' ' ' >> lib.dx
+    complete_words '' check --target a
+  )
+  check_completions
   capture array help std/array
   (
     for name in immutable-array argument text i32 i64; do capture "$name" help "std/$name"; done
@@ -420,7 +505,7 @@ if [[ -f $root/lib/help.wasm || -f $root/tools/offline/help.wasm ]]; then
 fi
 if $package; then
   pages+=(package)
-  (
+  check_installed_help() (
     unset DX_COMPILER
     export DX_CACHE_DIR=$work/queries
     cd "$work/pages"
@@ -453,10 +538,11 @@ if $package; then
     select_forms '(child (form member "std/f64//") (form builtin))' catalog.out > division
     bash "$repo/tests/help-examples.sh" "$root"
   )
+  check_installed_help
 fi
 # A checkout without a compiler needs only the snapshot and the requested templates.
 if ! $package; then
-  (
+  check_unseeded_help() (
     tree=$work/'checkout with spaces'
     mkdir -p "$tree/lib"
     cp -R "$root"/{dx,examples,support,std,tools} "$tree/"
@@ -479,7 +565,8 @@ ENGINE
     cmp "$work/unseeded" "$work/pages/catalog.out"
     printf '%s\n' reader | cmp - "$work/bin/readers"
     ./dx help --sexp --commands | cmp - "$work/pages/command-catalog.out"
-    printf '%s\n' reader reader | cmp - "$work/bin/readers"
+    ./dx help --targets examples/greet | grep -Fx '  dx run --target greet' >/dev/null
+    printf '%s\n' reader reader reader | cmp - "$work/bin/readers"
     rm "$work/bin/wasmtime"
     ./dx help std array maybe-get > "$work/detail"
     ./dx help std/array/maybe-get | cmp - "$work/detail"
@@ -563,6 +650,7 @@ ENGINE
     [[ $status == 2 ]]
     grep -Fq 'Missing symbol absent.' "$work/diagnostic"
   )
+  check_unseeded_help
 fi
 # The verifier gets its own working compiler after the offline invocations have finished.
 if [[ $# != 0 ]]; then export DX_COMPILER="$root/lib/dx.wasm"; fi

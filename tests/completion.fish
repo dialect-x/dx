@@ -14,6 +14,22 @@ function check_candidates
     end
 end
 
+cd "$repo"
+set -lx PATH "$repo" $PATH
+dx completion fish | source
+or exit 1
+check_candidates 'dx te' test
+check_candidates 'dx test --wa' --watch
+check_candidates 'dx test --filter "a b" --wa' --watch
+check_candidates 'dx help std/arr' std/array
+check_candidates 'dx build --format w' wasm wat
+check_candidates 'dx run --example j' json-csv json-patch
+check_candidates 'dx completion ba' bash
+check_candidates 'dx run examples/hel' examples/hello.dx
+cd "$repo/examples/viewer"
+check_candidates 'dx build --workspace .. --target vi' viewer
+cd "$repo"
+
 check_candidates 'test-report ' list show
 check_candidates 'test-report --ver' --version
 check_candidates 'test-report --format=n' --format=names

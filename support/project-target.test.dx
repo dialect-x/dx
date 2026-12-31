@@ -1,0 +1,66 @@
+(import project-target)
+(import std/array)
+(import std/equal)
+(import std/result)
+(import std/text)
+
+(fn library [] text/T
+  (text/format "(library \"sample\""
+    " (target run-fast (command \"actions/start here.dx\"))"
+    " (target widget (component \"widget.dx\") (world \"ui:button/click@1.0.0\"))"
+    " (target $USER (command \"shell.dx\")))"))
+
+(test "the help command distinguishes buildable components from runnable commands"
+  (match (project-target/describe (library) "my app" false)
+    ((Ok lines) (equal/same lines (array/literal _
+      "Run from \"my app\""
+      "Command \"actions/start here.dx\"\n  dx run --target run-fast"
+      "Component \"widget.dx\"  ui:button/click@1.0.0\n  dx build --target widget"
+      "Command \"shell.dx\"\n  dx run --target '$USER'")))
+    (_ false)))
+
+(test "unusual names remain in help while Tab offers only ordinary words"
+  (and
+    (equal/same (project-target/names (library) (variant _ Both)) (array/literal _ "run-fast" "widget"))
+    (equal/same (project-target/names (library) (variant _ Components)) (array/literal _ "widget"))
+    (match (project-target/describe (library) "." true)
+      ((Ok lines) (equal/same lines (array/literal _
+        "(target \"run-fast\" (command \"actions/start here.dx\"))"
+        "(target \"widget\" (component \"widget.dx\") (world \"ui:button/click@1.0.0\"))"
+        "(target \"$USER\" (command \"shell.dx\"))")))
+      (_ false))))
+
+(test "single quotes in a target name are literal in the command line"
+  (match (project-target/describe "(library \"app\" (target a'b (command \"a.dx\")))" "." false)
+    ((Ok (:array line)) (text/= line "Command \"a.dx\"\n  dx run --target 'a'\\''b'"))
+    (_ false)))
+
+(test "workspace hints reflect direct dependencies and only a component's own local WIT"
+  (let source (text/format "(library \"motion\""
+    " (target paint (component \"main.dx\") (world \"demo:motion/paint@1.0.0\" (from api)"
+    "   (depend (path \"../assets/../../shared\"))))"
+    " (target go (command \"go.dx\"))"
+    " (depend api (path \"../api\"))"
+    " (depend local (path \"lib/../..extra\")))")
+    (and
+      (match (project-target/describe source "../app" false)
+        ((Ok lines) (equal/same lines (array/literal _
+          "Run from \"../app\""
+          "Component \"main.dx\"  demo:motion/paint@1.0.0\n  dx build --workspace ../.. --target paint"
+          "Command \"go.dx\"\n  dx run --workspace .. --target go")))
+        (_ false))
+      (match (project-target/describe source "." true)
+        ((Ok lines) (equal/same lines (array/literal _
+          "(target \"paint\" (component \"main.dx\") (world \"demo:motion/paint@1.0.0\") (workspace \"../..\"))"
+          "(target \"go\" (command \"go.dx\") (workspace \"..\"))")))
+        (_ false)))))
+
+(test "a library without targets is distinct from a malformed project"
+  (let/* [
+    (empty "(library \"simple\")")
+    (twice "(library \"app\" (target go (command \"old.dx\")) (target go (command \"new.dx\")))")]
+    (and
+      (match (project-target/describe empty "." true) ((Ok (:array)) true) (_ false))
+      (match (project-target/describe empty "." false) ((Ok (:array "No targets declared in lib.dx.")) true) (_ false))
+      (result/is-err (project-target/describe twice "." false))
+      (= (array/length (project-target/names twice (variant _ Both))) 0))))

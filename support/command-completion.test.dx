@@ -1,0 +1,79 @@
+(import command-completion)
+(import command-topic)
+(import std/array)
+(import std/equal)
+(import std/text)
+
+(test "one spelling per option"
+  (equal/same (command-completion/option-names (array/literal _
+    "dx x [--list|--files0-from FILE] -o OUT"
+    "dx x (--list | -i) -- - pre--skip --Bad -wrong --bad?"))
+    (array/literal _ "--list" "--files0-from" "-o" "-i")))
+
+(test "an empty list yields no options"
+  (= (array/length (command-completion/option-names (array/literal _))) 0))
+
+(test "known punctuation and token boundaries"
+  (equal/same (command-completion/option-names (array/literal _
+    "--first --a- --a1 --0foo (-n|-o) {-l|--level} [--level] END--bad --n.invalid '--quoted' -? --last"))
+    (array/literal _ "--first" "--a-" "--a1" "-n" "-o" "-l" "--level" "--last")))
+
+(fn choices-in [(args (array/T text/T)) (manifest (-> text/T))] text/T
+  (let/* [
+    (index (command-topic/read (text/format
+      "test\tDevelop\tTest.\tdx test [--watch] [--inline | --markdown] [--changed [--base REV]] [--filter TEXT] [--affected FILE]...\n"
+      "build\tDevelop\tBuild.\tdx build --target NAME [--format wasm|wat|native]\tdx build --module --target NAME\n"
+      "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run --target NAME\n"
+      "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\n"
+      "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
+      "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\n")))
+    (menu (new command-completion/Menu (array/literal _ "json-csv" "json-patch") manifest))]
+    (text/join (command-completion/suggest index args menu) " ")))
+
+(fn choices [(args (array/T text/T))] text/T
+  (choices-in args (lambda [] (trap))))
+
+(test "command names and flags come from the selected command"
+  (and
+    (text/= (choices (array/literal _ "")) "test build run deps help skill")
+    (text/= (choices (array/literal _ "--v")) "--version")
+    (text/= (choices (array/literal _ "te")) "test")
+    (text/= (choices (array/literal _ "help" "r")) "run")
+    (text/= (choices (array/literal _ "test" "--changed" "--b")) "--base")
+    (text/= (choices (array/literal _ "test" "--watch" "--w")) "")
+    (text/= (choices (array/literal _ "test" "--inline" "--ma")) "")
+    (text/= (choices (array/literal _ "test" "--markdown" "--in")) "")
+    (text/= (choices (array/literal _ "test" "--markdown" "--wa")) "--watch")
+    (text/= (choices (array/literal _ "test" "--affected" "a b" "--a")) "--affected")
+    (text/= (choices (array/literal _ "other" "--w")) "")))
+
+(test "choices distinguish options, values and guest arguments"
+  (and
+    (text/= (choices (array/literal _ "build" "--format" "w")) "wasm wat")
+    (text/= (choices (array/literal _ "build" "--module" "--format" "n")) "")
+    (text/= (choices (array/literal _ "test" "--filter" "--w")) "")
+    (text/= (choices (array/literal _ "test" "--" "--w")) "")
+    (text/= (choices (array/literal _ "skill" "i")) "install")
+    (text/= (choices (array/literal _ "skill" "install" "--copilot" "--c")) "")
+    (text/= (choices (array/literal _ "run" "--workspace" "a b" "demo.dx" "--w")) "")
+    (text/= (choices (array/literal _ "run" "--example" "j")) "json-csv json-patch")
+    (text/= (choices (array/literal _ "run" "--example" "json-csv" "--ex")) "")
+    (text/= (choices (array/literal _ "run" "--target" "demo" "--ex")) "")))
+
+(fn library [] text/T
+  (text/format "(library \"demo\"\n"
+    "  ; (target hidden (command \"ignored.dx\"))\n"
+    "  (target show (command \"show.dx\"))\n"
+    "  (target web (component \"a.dx\") (world \"x:y/w@1.0.0\"))\n"
+    "  (target a$HOME (command \"ignored.dx\")))"))
+
+(test "target lookup filters component selections through the manifest reader"
+  (and
+    (text/= (choices-in (array/literal _ "run" "--target" "") library) "show")
+    (text/= (choices-in (array/literal _ "build" "--target" "") library) "show web")
+    (text/= (choices-in (array/literal _ "build" "--target" "sh") library) "show")
+    (text/= (choices-in (array/literal _ "build" "--module" "--target" "") library) "web")
+    (text/= (choices-in (array/literal _ "deps" "--target" "") library) "web")
+    (text/= (choices (array/literal _ "deps" "--dependency" "other" "--target" "")) "")
+    (text/= (choices (array/literal _ "run" "script.dx" "--target" "")) "")
+    (text/= (choices-in (array/literal _ "run" "--target" "") (lambda [] "(")) "")))

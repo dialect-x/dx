@@ -42,6 +42,64 @@ COMP_CWORD=2
 _dx_complete "$repo/dx" run "$repo/tests/fixtures/completion.dx"
 [[ ${#COMPREPLY[@]} == 2 && ${COMPREPLY[0]} == 'very\ formal' && ${COMPREPLY[1]} == 'very\ casual' ]] || exit 1
 
+# The launcher itself completes from the packaged help reader without starting the compiler.
+export PATH="$repo:$PATH"
+eval "$("$repo/dx" completion bash)"
+[[ $(complete -p dx) == 'complete -o default -F _dx_launcher_complete dx' ]] || exit 1
+check_launcher() {
+  local expected=$1
+  shift
+  local -a COMP_WORDS=(dx "$@") COMPREPLY=()
+  local COMP_CWORD=$#
+  _dx_launcher_complete
+  if [[ ${COMPREPLY[*]-} != "$expected" ]]; then
+    printf 'Expected [%s], got [%s] for dx %s\n' "$expected" "${COMPREPLY[*]-}" "$*" >&2
+    exit 1
+  fi
+}
+check_launcher 'test' te
+check_launcher '--version' --ve
+check_launcher '--watch' test --wa
+check_launcher '--base' test --changed --b
+check_launcher '' test --inline --mark
+check_launcher '' test --markdown --in
+check_launcher '' check --find-library --as
+check_launcher '' eval --timeout 10 --ty
+check_launcher '' select --source --js
+check_launcher '--source-map' build --module --sour
+check_launcher '--select-provider --select' deps --select triple profile --sel
+check_launcher '' fetch --locked --unpack nickname --ca
+check_launcher '' test --filter --wa
+check_launcher '' test -- --wa
+check_launcher '' run app.dx --ex
+check_launcher 'std/array' help std/arr
+check_launcher 'array' help std arr
+check_launcher 'array' help --sexp std arr
+check_launcher '--targets' help --sexp --ta
+check_launcher '' help --targets here --se
+check_launcher '' example --list j
+check_launcher 'std/byte-array' eval --import std/byt
+check_launcher 'catalog' example ca
+check_launcher 'json-csv json-patch' run --example j
+check_launcher '' run --example catalog --ex
+check_launcher 'wasm wat' build --format w
+check_launcher 'unused-local unit' lint --rule un
+check_launcher 'unit' lint --rule uni
+check_launcher '--copilot' skill install --co
+check_launcher 'fish' completion f
+check_launcher '--check' update --ch
+check_launcher '' search --he
+check_viewer() (
+  cd "$repo/examples/viewer"
+  check_launcher 'viewer' build --workspace .. --target vi
+  check_launcher '' run --workspace .. --target vi
+)
+check_viewer
+COMP_WORDS=(dx test --filter 'part one' --wa ignored)
+COMP_CWORD=4
+_dx_launcher_complete
+[[ ${COMPREPLY[*]-} == '--watch' ]] || exit 1
+
 if command -v zsh >/dev/null; then
   zsh -f "$repo/tests/completion.zsh"
 fi

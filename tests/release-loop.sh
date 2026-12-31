@@ -1603,6 +1603,10 @@ check_greet_example() (
   grep -Fxq '4 passed, 0 failed, 0 file errors' first.out
   grep -Fxq 'Hello, Mira!' first.out
   cd demo
+  expect $'Command "main.dx"\n  dx run --target greet' dx help --targets
+  expect '(target "greet" (command "main.dx"))' dx help --sexp --targets
+  dx --dx-complete run --target gr | cmp - <(printf 'greet\0')
+  expect 'Hello, Mira!' dx run --target greet Mira
   bash -euCo pipefail ../affected.sh > affected.out 2> affected.err
   printf '%s\n' 'greeting.test.dx: input greeting.dx' | cmp - affected.err
   dx test --list > expected

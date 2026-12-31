@@ -56,6 +56,38 @@ Creating it leaves any earlier `dx` shortcut in place.
 If another file already occupies `~/.local/bin/dx`, identify its owner and move it to a free name or change its installation directory before retrying.
 The installer leaves unrelated files and links untouched.
 
+## Complete commands with Tab
+
+In a development build, check `type -a dx` and `dx --version` first.
+Use the line for your shell once in the current terminal.
+To keep completion across sessions, add that line to your shell's startup file after setting up `PATH`.
+
+In Bash, load the definitions from your trusted dX installation.
+
+```bash
+eval "$(dx completion bash)"
+```
+
+In Zsh, use this after `compinit`.
+If completion is not set up yet, run `autoload -Uz compinit` and `compinit -D` first.
+
+```zsh
+source <(dx completion zsh)
+```
+
+In Fish, pipe the definitions into the current shell.
+
+```fish
+dx completion fish | source
+```
+
+Type `dx test --wa` and press Tab to complete `--watch`.
+Try `dx help std/arr` for a module or `dx run --example json-p` for a built-in command.
+From a project directory, run [`dx help --targets`](../spec/documentation.md#project-targets) to see which commands to run or components to build.
+Type `dx check --target ` with a trailing space and press Tab for names from that project's `lib.dx`.
+
+For your own programs, see [shell completion](../../.claude/skills/dx/references/commands/completion.md).
+
 ## Run an installed example
 
 The [v0.23.0 release](../../releases/v0.23.0.md) and later versions include four filters with their source files.

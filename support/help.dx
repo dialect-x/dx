@@ -2,12 +2,15 @@
 ; Shows documentation for commands, local modules and installed modules.
 
 (import catalog)
+(import command-completion)
 (import command-topic)
+(import project-target)
 (import std/array)
 (import std/ascii)
 (import std/cli)
 (import std/directory)
 (import std/json)
+(import std/manifest)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -101,6 +104,29 @@
         (if local (text/format "--file " (json/quote path)) name) ".")))
       (_ (cli/println output)))))
 
+(fn local-manifest [] text/T
+  (match (cli/read-file-bytes "lib.dx" 1048576 :follow false)
+    ((Ok bytes) (result/value-or (utf8/decode bytes) ""))
+    (_ "")))
+
+; Replies to the shell from an internal command catalog and an optional list of names.
+(export/fn complete [(words (array/T text/T))] unit/T
+  (match (text/split-once (required (cli/read-stdin-text)) "\n\n")
+    ((Some [commands menu])
+      (cli/write-completions (command-completion/suggest
+        (command-topic/read commands) words (new command-completion/Menu (text/split menu "\n") local-manifest))))
+    (_ (cli/exit 4))))
+
+; Prints a validated target list without reading the entry files, lockfile or WIT packages.
+(export/fn targets [(format text/T) (directory text/T)] unit/T
+  (match (cli/read-file-text "lib.dx" :follow false)
+    ((Ok source)
+      (match (project-target/describe source directory (text/= format "sexp"))
+        ((Ok lines) (array/for-each lines cli/println))
+        ((Err why) (fail (manifest/diagnostic "lib.dx" why)))))
+    ((Err (InvalidUtf8 at)) (fail (text/format "lib.dx: invalid UTF-8 at byte " at)))
+    (_ (fail "Cannot read lib.dx."))))
+
 ; Lists command topics without opening the caller's standard input or workspace.
 (export/fn commands [(format text/T) (term text/T)] unit/T
   (let/* [
@@ -113,7 +139,9 @@
 ; Searches the installed library or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "complete" :rest words) (complete words))
     ((:array "commands" format term) (commands format term))
+    ((:array "targets" format directory) (targets format directory))
     ((:array "exposed" format term) (exposed format term))
     ((:array "library" format term)
       (let examples (required (cli/read-directory-at 4 "."))

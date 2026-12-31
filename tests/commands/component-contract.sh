@@ -25,6 +25,19 @@ reject() {
   fi
 }
 
+# Run the advertised build in the copied viewer with the sibling provider in scope.
+check_viewer_build() (
+  cd viewer
+  "$dx" help --targets | cmp - <(printf '%s\n' \
+    'Component "adapter.dx"  example:limits/viewer@1.0.0' '  dx build --workspace .. --target viewer')
+  "$dx" --dx-complete build --workspace .. --target vi | cmp - <(printf 'viewer\0')
+  "$dx" --dx-complete run --workspace .. --target vi | cmp - /dev/null
+  "$dx" build --workspace .. --target viewer
+  "$dx" deps --workspace .. --wit --target viewer --check-component adapter.component.wasm
+  mv adapter.component.wasm ../advertised.wasm
+)
+check_viewer_build
+
 # The dX catalog and the component contract expose different parts of the same library.
 "$dx" help --sexp --library "$work/limits" >api
 grep -F '(member "' api | sed 's/^.*(member "//;s/".*$//' | cmp - <(

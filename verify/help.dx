@@ -260,6 +260,36 @@
 
 ; Verifies offline command pages captured from a checkout or installed launcher.
 ; Compares the searchable index with the overview and every unwrapped command page.
+(fn check-targets [] unit/T
+  (let/* [
+    (lines (text/format
+      "Command \"hello.dx\"\n  dx run --target announce\n"
+      "Component \"reply.dx\"  test:service/answer@1.0.0\n  dx build --target answer\n"
+      "Command \"ignore.dx\"\n  dx run --target 'unsafe$HOME'\n"))
+    (catalog (text/format
+      "(target \"announce\" (command \"hello.dx\"))\n"
+      "(target \"answer\" (component \"reply.dx\") (world \"test:service/answer@1.0.0\"))\n"
+      "(target \"unsafe$HOME\" (command \"ignore.dx\"))\n"))]
+    (do
+      (require (text/= (page "targets") lines) "target commands")
+      (require (text/= (page "target-viewer")
+        "Component \"adapter.dx\"  example:limits/viewer@1.0.0\n  dx build --workspace .. --target viewer\n")
+        "viewer workspace")
+      (require (text/= (page "target-directory") (text/format "Run from \"complete here\"\n" lines)) "target directory")
+      (require (text/= (page "target-catalog") catalog) "target forms")
+      (require (text/= (page "target-other") catalog) "target forms in a directory")
+      (require (text/= (page "targets-none") "No targets declared in lib.dx.\n") "no targets")
+      (require (text/= (page "target-none") "") "no target forms")
+      (array/for-each (array/literal text/T "target-missing" "target-pipe" "target-link") (lambda [name]
+        (require (text/= (page name :error true) "Expected a regular file at ./lib.dx.\n") name)))
+      (array/for-each (array/literal text/T "target-order" "target-empty-path" "target-extra") (lambda [name]
+        (require (text/= (page name :error true) "Usage: dx help [--sexp] --targets [DIR]\n") name)))
+      (require (text/= (page "target-encoding" :error true) "lib.dx: invalid UTF-8 at byte 0\n") "target encoding")
+      (require (text/= (page "target-invalid" :error true)
+        "lib.dx: manifest:1:1: unclosed delimiter, expected )\n") "unfinished declaration")
+      (require (text/= (page "target-duplicate" :error true)
+        "lib.dx:1:55: duplicate target 'go'\n") "duplicate targets"))))
+
 (fn check-commands [(overview text/T)] unit/T
   (let/* [
     (names (array/filter-map (forms overview "  ") (lambda [row]
@@ -296,6 +326,7 @@
         ((:array "modules" :rest extra)
           (do
             (check-commands overview)
+            (check-targets)
             (modules)
             (catalog)
             (file-pages)
@@ -424,7 +455,7 @@
         "bad-search" "bad-module")
         (lambda [name] (require (text/= (page name :error true) "Unknown help topic. Try dx help.\n") name)))
       (require (text/= (page "bad-format" :error true)
-        "Usage: dx help --sexp {--commands [TERM] | std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}\n") "bad format")
+        "Usage: dx help --sexp {--commands [TERM] | --targets [DIR] | std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}\n") "bad format")
       (require (text/= (page "bad-file" :error true)
         "Usage: dx help [--sexp] --file FILE [SYMBOL | --search TERM]\n") "bad file")
       (require (text/= (page "missing-module" :error true)

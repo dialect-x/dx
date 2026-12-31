@@ -18,6 +18,7 @@ With dX v0.20.0 or later, [check several named buffers](docs/spec/commands.md#ch
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
 With dX v0.38.0 or later, `dx check .`, `dx run .` and `dx build .` select the [only command](docs/spec/components.md#named-commands) declared by the current project's `lib.dx`.
 Use `--target NAME` to choose among several commands.
+List the [declared targets](docs/spec/documentation.md#project-targets) with `./dx help --targets [DIR]` and enable [Tab completion](docs/guide/installation.md#complete-commands-with-tab) for Bash, Zsh or Fish.
 Find a command from a flag with [`./dx help --commands --watch`](docs/spec/documentation.md) and add `--sexp` before `--commands` to query its usage lines.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
@@ -244,9 +245,9 @@ Try `dx example catalog demo` and `dx cli demo/greet.dx greet --name Ada` offlin
 Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service) that needs its library.
 
 The [next milestone](docs/spec/milestones.md#v0450-release-milestone) brings command search, project targets and shell completion to the installed launcher.
-The checkout now finds commands by name, purpose or option and returns the same usage forms to tools.
-The compiler now shares its [manifest reader](std/manifest.dx) with tools that inspect a project's declared targets without loading its dependencies.
-Next, list those commands and components in help and offer matching names on Tab.
+The checkout finds commands by name, purpose or option and returns the same usage forms to tools.
+The compiler and launcher share a [manifest reader](std/manifest.dx) for project help and target completion.
+The next check compares the packaged commands on Linux amd64, Linux ARM64 and Apple Silicon with Node blocked.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

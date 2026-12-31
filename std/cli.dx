@@ -1151,14 +1151,15 @@
         (array/init (- (array/length argv) 1) (lambda [i] (array/get argv (+ i 1))))))
     (_ (variant option/T None))))
 
+; Writes NUL-terminated candidates for a custom command that handles `--dx-complete`.
+; Skips a candidate containing NUL so one value cannot become two choices.
+(export/fn write-completions [(items (array/T text/T))] unit/T
+  (array/for-each items (lambda [word]
+    (if (= (text/scan-to-unit word 0) (text/code-unit-length word))
+      (print (text/format word "\u0000")) ()))))
+
 (fn (reply A) [(items (array/T text/T))] A
-  (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
-    (do (array/for-each items
-      (lambda [word]
-        (if (= (text/scan-to-unit word 0) (text/code-unit-length word))
-          (print (text/format word nul)) ())))
-      (exit 0)
-      (trap))))
+  (do (write-completions items) (exit 0) (trap)))
 
 (fn show-version [(name text/T) (value text/T)] unit/T
   (do (println (text/format name " " value)) (exit 0)))

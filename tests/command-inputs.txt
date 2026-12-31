@@ -84,8 +84,9 @@ examples/extension.dx extension packaging
 examples/extension.test.dx extension packaging
 examples/greet/greeting.dx guide-examples packaging
 examples/greet/greeting.test.dx guide-examples packaging
-examples/greet/lib.dx guide-examples packaging
+examples/greet/lib.dx guide-examples packaging offline-help
 examples/greet/main.dx guide-examples packaging
+examples/hello.dx arguments completion
 examples/http-server.dx packaging
 examples/http-server.test.dx packaging
 examples/http.dx http packaging
@@ -147,7 +148,7 @@ examples/shipping/wit-type.dx component-choices packaging
 examples/shipping/wit/lib.wit component-choices packaging
 examples/viewer/adapter.dx component-contract packaging
 examples/viewer/incoming.dx component-contract packaging
-examples/viewer/lib.dx component-contract packaging
+examples/viewer/lib.dx component-contract packaging offline-help completion
 examples/viewer/logic.dx component-contract packaging
 examples/viewer/overlap.dx component-contract packaging
 host/README.md provider
@@ -224,6 +225,8 @@ tests/commands/tool-checkout.sh cold-tools search-reuse checkout-stdin checkout-
 tests/commands/type-cli.sh type-query
 tests/comment.test.dx guide-examples
 tests/component-string.c component-string
+tests/completion.fish completion
+tests/completion.zsh completion
 tests/dx-test.mjs dx-test
 tests/fixtures/bound-method.dx packed-view
 tests/fixtures/cli/csv-row.dx formats
@@ -243,6 +246,7 @@ tests/fixtures/compile-values/oversized.dx compile-values
 tests/fixtures/compile-values/values.dx compile-values compile-session
 tests/fixtures/compile-workspace/exchange.dx compile-workspace
 tests/fixtures/compile-workspace/units.wast compile-workspace
+tests/fixtures/completion.dx completion
 tests/fixtures/component/label/label.dx component-string
 tests/fixtures/component/label/lib.dx component-string
 tests/fixtures/component/motion/lib.dx component motion provider
@@ -382,8 +386,11 @@ tests/step-inference.test.dx local-inference
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
-tools/example.sh offline-help packaging extension component-contract component-records component-choices service
-tools/examples.txt offline-help packaging extension component-contract component-records component-choices service
+tools/dx-completion.bash completion offline-help
+tools/dx-completion.fish completion offline-help
+tools/dx-completion.zsh completion offline-help
+tools/example.sh completion offline-help packaging extension component-contract component-records component-choices service
+tools/examples.txt completion offline-help packaging extension component-contract component-records component-choices service
 tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
@@ -399,6 +406,8 @@ tools/service/rest.dx packaging service
 tools/sexp-query.dx tree-query
 tools/skill.sh offline-help
 tools/test-report.bash completion
+tools/test-report.fish completion
+tools/test-report.zsh completion
 tools/version.txt offline-help
 verify/array-law.dx array-law
 verify/ascii-law.dx ascii-law

@@ -59,6 +59,8 @@ Use a unique symbol for the target and a regular `.dx` file relative to the mani
 Imports resolve through the declaring library, including when the entry's directory contains its own manifest.
 Every path component must stay inside the package and filesystem symlinks are rejected.
 Targets require a self-hosted compiler with the `target` query.
+Use [`dx help --targets [DIR]`](../../../../../docs/spec/documentation.md#project-targets) to list command and component targets without a build.
+Add `--sexp` before `--targets` for machine-readable names, entry files, worlds and suggested workspaces.
 In a checkout, use [`std/manifest`](../../../../../std/manifest.dx) to inspect a declaration without loading its files.
 `manifest/read` returns both kinds of targets in their original order.
 `manifest/entry-target` selects a name or the sole command with `.`.

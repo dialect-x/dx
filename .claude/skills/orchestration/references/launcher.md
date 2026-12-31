@@ -40,6 +40,10 @@ Use [count_forms](../../../../tests/wasm/recovery.sh) for repeated forms in reco
 Compare `wc` results numerically because macOS pads counts with spaces.
 Allow a missing match only at `grep` and check that a counter which prints the right count and exits with an error still fails the group.
 
+For a suggested target command, run the printed arguments in a copied project and compare its output with a direct invocation.
+Include a sibling library or WIT directory that needs `--workspace` and copy the full dependency closure for execution.
+Remove the dependencies separately to verify that listing targets and pressing Tab only need the manifest.
+
 When testing shell completion on Bash 3.2, check `type complete` first because a build without Readline can lack this builtin.
 Sourcing a process substitution can succeed without registering a completion.
 Verify `complete -p` and the actual candidate words with the same setup shown to users.

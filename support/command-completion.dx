@@ -1,0 +1,173 @@
+; @module
+; Completes the dX launcher from the unwrapped command catalog.
+
+(import command-topic)
+(import project-target)
+(import std/array)
+(import std/ascii)
+(import std/option)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(fn letter [(c i32/T)] bool/T
+  (and (>= c 97) (<= c 122)))
+
+(fn option-tail [(word text/T) (i i32/T)] bool/T
+  (or (= i (text/code-unit-length word))
+    (let c (text/code-unit-at word i)
+      (and (or (letter c) (ascii/is-digit c) (= c 45)) (option-tail word (+ i 1))))))
+
+(fn option-name [(word text/T)] bool/T
+  (let n (text/code-unit-length word)
+    (and (>= n 2) (= (text/code-unit-at word 0) 45)
+      (if (= n 2) (letter (text/code-unit-at word 1))
+        (and (= (text/code-unit-at word 1) 45)
+          (letter (text/code-unit-at word 2)) (option-tail word 3))))))
+
+; Collects the literal short and long options in help order, excluding stdin and the option terminator.
+(export/fn option-names [(forms (array/T text/T))] (array/T text/T)
+  (let/* [
+    (seen ((set/create text/T)))
+    (out ((vector/create text/T)))
+    (marks (array/literal _ "[" "]" "{" "}" "(" ")" "|"))]
+    (do
+      (array/for-each forms (lambda [form]
+        (let words (array/fold marks form (lambda [s mark] (text/replace s mark " ")))
+          (array/for-each (text/split words " ") (lambda [word]
+            (if (and (option-name word) (set/insert seen word)) (vector/push out word) ()))))))
+      (array/of-vector out))))
+
+(fn contains [(items (array/T text/T)) (word text/T)] bool/T
+  (array/any items (lambda [item] (text/= item word))))
+
+(fn matching [(choices (array/T text/T)) (prefix text/T)] (array/T text/T)
+  (array/filter choices (lambda [word] (and (! (text/= word "")) (text/starts-with word prefix)))))
+
+(fn repeatable [(name text/T) (key text/T)] bool/T
+  (match key
+    ("--select" (text/= name "deps"))
+    ((:or "--affected" "--against" "--against-module" "--allow-run" "--env" "--feature"
+      "--from" "--grant" "--import" "--pin" "--pin-group" "--provider" "--provider-dependency"
+      "--provider-target" "--select-provider" "--test" "--test-module" "--with") true)
+    (_ false)))
+
+; A required value immediately follows its option in the same usage group.
+(fn has-value [(forms (array/T text/T)) (key text/T)] bool/T
+  (let marker (text/format key " ")
+    (array/any forms (lambda [form]
+      (match (text/split-once form marker)
+        ((Some [_ rest]) :when (! (text/= rest ""))
+          (! (text/contains "(-[|" (text/slice rest 0 1))))
+        (_ false))))))
+
+(fn arity [(topic command-topic/T) (key text/T)] i32/T
+  (match key
+    ((:or "--export-pinned-provider" "--import-pinned-provider" "--publish-pinned-provider") 6)
+    ((:or "--check-provider-artifacts" "--publish-provider") 4)
+    ((:or "--build-provider" "--compose-providers" "--plan-provider-build" "--provider-variants") 3)
+    ((:or "--artifacts" "--compare-plan" "--pin" "--plan-providers" "--provider-target" "--resolve" "--stdin-import"
+      "--unpack" "--unpack-tree") 2)
+    ("--source" :when (text/= (get topic name) "locate") 2)
+    ("--select" :when (text/= (get topic name) "deps") 2)
+    ((:or "--commands" "--targets") 1)
+    (_ (if (has-value (get topic forms) key) 1 0))))
+
+; A completion request only needs the current library declaration for a target value.
+; Other requests use the packaged example or module names and leave this callback untouched.
+(export/struct Menu [(names (array/T text/T)) (manifest (-> text/T))])
+
+(fn values [(name text/T) (key text/T) (seen (set/T text/T)) (menu Menu)] (array/T text/T)
+  (match key
+    ((:or "--import" "--example") (get menu names))
+    ("--target"
+      (if (or (set/contains seen "--candidate") (set/contains seen "--dependency")) (array/literal _)
+        (project-target/names (apply (get menu manifest))
+          (match name
+            ("run" (variant _ Commands))
+            ("deps" (variant _ Components))
+            (_ :when (set/contains seen "--module") (variant _ Components))
+            (_ (variant _ Both))))))
+    ("--format"
+      (if (or (set/contains seen "--module") (set/contains seen "--stdio"))
+        (array/literal _ "wasm" "wat")
+        (array/literal _ "wasm" "wat" "native")))
+    ("--rule" (array/literal _ "unused-local" "unit" "encoding" "flow" "all"))
+    (_ (array/literal _))))
+
+; Mark each set of mutually exclusive options with the first spelling in its usage form.
+(fn group [(name text/T) (key text/T)] text/T
+  (match key
+    ("--as-module" "--find-library")
+    ("--markdown" "--inline")
+    ("--copilot" "--claude")
+    ("--timeout" :when (text/= name "eval") "--type")
+    ((:or "--forms" "--spans" "--source") :when (text/= name "select") "--json")
+    (_ key)))
+
+(fn flags [(name text/T) (keys (array/T text/T)) (seen (set/T text/T)) (first bool/T)] (array/T text/T)
+  (let out ((vector/create text/T))
+    (do
+      (if (and first (! (text/= name "search")))
+        (do (vector/push out "-h") (vector/push out "--help")) ())
+      (if (and first (text/= name "skill")) ()
+        (array/for-each keys (lambda [key]
+          (if (or (! (set/contains seen (group name key))) (repeatable name key))
+            (vector/push out key) ()))))
+      (array/of-vector out))))
+
+(fn positions [(name text/T) (names (array/T text/T)) (words (array/T text/T))
+  (menu (array/T text/T)) (prefix text/T)] (array/T text/T)
+  (match name
+    ("completion" (array/literal _ "bash" "zsh" "fish"))
+    ("example" menu)
+    ("skill" (if (= (array/length words) 2) (array/literal _ "install") (array/literal _)))
+    ("help"
+      (if (text/starts-with prefix "std/") menu
+        (if (= (array/length words) 2) (array/prepend "std" names) (array/literal _ "std"))))
+    (_ (array/literal _))))
+
+; Stop at a guest entry point so a program's own arguments never acquire launcher flags.
+(fn arguments [(topic command-topic/T) (names (array/T text/T)) (keys (array/T text/T))
+  (words (array/T text/T)) (menu Menu) (seen (set/T text/T)) (i i32/T)] (array/T text/T)
+  (let/* [
+    (last (- (array/length words) 1))
+    (name (get topic name))
+    (prefix (array/get words last))
+    (word (array/get words i))]
+    (if (= i last)
+      (matching (if (text/starts-with prefix "-") (flags name keys seen (= i 1))
+        (positions name names words (get menu names) prefix)) prefix)
+      (if (and (text/starts-with word "-") (! (text/= word "-")))
+        (if (! (contains keys word)) (array/literal _)
+          (let/* [
+            (count (arity topic word))
+            (next (+ i (+ count 1)))
+            (_ (set/insert seen (group name word)))]
+            (if (> next last)
+              (if (= (+ i 1) last) (matching (values name word seen menu) prefix) (array/literal _))
+              (match word
+                ((:or "--commands" "--targets" "--search" "--list-examples") (array/literal _))
+                ("--list" :when (text/= name "example") (array/literal _))
+                ((:or "--example" "--target") :when (text/= name "run") (array/literal _))
+                (_ (arguments topic names keys words menu seen next))))))
+        (match name
+          ("help" :when (and (text/= word "std") (= (+ i 1) last))
+            (matching (get menu names) prefix))
+          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example") (array/literal _))
+          ("skill" :when (! (and (= i 1) (text/= word "install"))) (array/literal _))
+          (_ (arguments topic names keys words menu seen (+ i 1))))))))
+
+; Returns matching words through the cursor without invoking any command or evaluating user input.
+(export/fn suggest [(topics (array/T command-topic/T)) (words (array/T text/T))
+  (menu Menu)] (array/T text/T)
+  (let names (array/map topics (lambda [topic] (get topic name)))
+    (match words
+      ((:array) names)
+      ((:array prefix) (matching (if (text/starts-with prefix "-")
+        (array/literal _ "-h" "--help" "--version") names) prefix))
+      ((:array name :rest)
+        (let key (if (text/= name "update") "upgrade" name)
+          (match (array/find topics (lambda [topic] (text/= (get topic name) key)))
+            ((Some topic) (arguments topic names (option-names (get topic forms)) words menu (set/create) 1))
+            (_ (array/literal _))))))))

@@ -62,6 +62,41 @@ The [snapshot builder](../../tools/offline-help.sh) rebuilds the current compile
 The release workflow checks its bytes before packaging.
 The [launcher checks](../../tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 
+## Project targets
+
+Run `dx help --targets` from a directory containing `lib.dx` or give the directory as the last argument.
+The [target reader](../../support/project-target.dx) prints the source file and an example command for each declaration in source order.
+For a component, it includes the versioned WIT world.
+Run the suggested command from the directory containing that manifest.
+
+```sh
+dx example limits pair
+dx help --targets pair/viewer
+```
+
+```text
+Run from "pair/viewer"
+Component "adapter.dx"  example:limits/viewer@1.0.0
+  dx build --workspace .. --target viewer
+```
+
+The [manifest reader](../../std/manifest.dx) checks the whole declaration without opening the entries, following dependencies or reading a lockfile.
+When direct library dependencies or a target's local WIT paths leave the project directory, the example suggests the nearest parent that contains them.
+Review the [workspace](launcher.md#library-commands) before running the command.
+A transitive dependency may require a wider workspace.
+
+Use `dx help --sexp --targets pair/viewer` to read the same information as data.
+
+```text
+(target "viewer" (component "adapter.dx") (world "example:limits/viewer@1.0.0") (workspace ".."))
+```
+
+A command has a `command` field with its entry path in place of `component` and `world`.
+The optional `workspace` field is relative to the project directory.
+A library without targets prints a message in plain mode and no forms in structured mode.
+A missing, linked or invalid manifest gives status 2 with a diagnostic on standard error and no partial list.
+Use [shell completion](../guide/installation.md#complete-commands-with-tab) to choose a name at the prompt.
+
 ## Library help
 
 With an installed compiler or a seeded checkout, use `dx help --library DIR` to list the dX declarations in the modules exposed by `DIR/lib.dx`.
