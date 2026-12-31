@@ -53,7 +53,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.36.0 | [Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.36.0) |
 | v0.37.0 | [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.37.0) |
 | v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.38.0) |
-| v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Next release](#v0390-release-milestone) |
+| v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.39.0) |
+| v0.40.0 | [Check an API change across a project before saving it](https://github.com/dialect-x/dx/milestone/49) | [Next release](#v0400-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -742,6 +743,28 @@ Other editors can use the same language server over stdio.
   Require an explicit request to run project code and keep project execution disabled in untrusted folders.
 - Compare the editor's Wasm output with the same project built by the matching CLI release.
   Check offline reuse, refusal of an invalid compiler download and recovery after an interrupted update.
+
+The [second candidate](https://github.com/dialect-x/dx/actions/runs/52881976333) passed on native Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52884431442) reproduced all eight files at `ead5f7160`.
+The versioned and latest downloads matched the local builds.
+The [editor walkthrough](../../releases/v0.39.0.md) produced identical Wasm from the CLI, desktop and web.
+The public compiler rebuilt the command, adapter, 70 evaluation helpers and toolchain archive.
+
+## v0.40.0 release milestone
+
+[Check an API change across a project before saving it](https://github.com/dialect-x/dx/milestone/49).
+Edit an exported function, find the callers that no longer type-check and repair them without running the program.
+Use the same project from the terminal and the editor.
+
+- Check a project on request, including unopened commands and test files.
+  Compare the diagnostics with independent compiler checks and show which files could not be checked.
+- Use unsaved buffers for the entry and its imports.
+  Report errors at their source with exact ranges, avoid duplicate dependency errors and clear the results after repair.
+- Recheck only affected callers when a source, manifest or lock changes.
+  Verify the results against fresh checks after edits, creation, deletion and closing an overlay.
+  Compare first and repeated requests on the compiler project.
+- Verify cancellation and concurrent edits on desktop, the web and a standalone language server.
+  Keep analysis offline, respect workspace trust and execute no project code.
 
 ## v0.5.1 release milestone
 

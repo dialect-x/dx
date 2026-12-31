@@ -224,10 +224,14 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.39.0 milestone](docs/spec/milestones.md#v0390-release-milestone) follows a project from a definition in the editor to a tested Wasm build.
-Try the [VS Code preview](plugins/vscode/README.md) or connect another editor to the [standalone language server](plugins/vscode/README.md#use-another-lsp-client).
-Next, check the exact caller locations and build outputs in the same project on desktop, on the web and from the CLI.
-Keep editor analysis offline and require an explicit request before executing project code.
+For [v0.40.0](docs/spec/milestones.md#v0400-release-milestone), change a function in an unsaved buffer and check its callers across a project.
+Find the broken commands and tests, repair them and compare the results with fresh CLI checks.
+Keep analysis offline and avoid running project code during a check.
+
+With [v0.39.0](releases/v0.39.0.md), follow a call into another module, fix a failing test and build a Wasm command from [VS Code](plugins/vscode/README.md).
+Use the [standalone language server](plugins/vscode/README.md#use-another-lsp-client) for Neovim or another LSP client.
+Run `dx upgrade` to update a managed CLI installation.
+The editor and CLI manage their compilers separately.
 
 With [v0.38.0](releases/v0.38.0.md), use `dx example greet demo` to [make a project](docs/guide/cli.md#start-a-command-project) and try a tested edit before saving it.
 Choose the only command with `dx run .` and [hand off the Wasm](docs/guide/cli.md#share-the-command) from `dx build .`.
