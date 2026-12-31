@@ -22,6 +22,8 @@ check_candidates 'dx te' test
 check_candidates 'dx test --wa' --watch
 check_candidates 'dx test --filter "a b" --wa' --watch
 check_candidates 'dx help std/arr' std/array
+check_candidates 'dx help std/array/maybe' std/array/maybe-get
+check_candidates 'dx help --sexp std array ge' get
 check_candidates 'dx build --format w' wasm wat
 check_candidates 'dx run --example j' json-csv json-patch
 check_candidates 'dx completion ba' bash

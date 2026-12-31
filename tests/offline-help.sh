@@ -355,6 +355,15 @@ if [[ -f $root/lib/help.wasm || -f $root/tools/offline/help.wasm ]]; then
     complete_words '--watch\0' test --wa
     complete_words 'test\0' te
     complete_words 'std/array\0' help std/arr
+    complete_words 'std/array/maybe-get\0' help std/array/maybe
+    complete_words 'maybe-get\0' help --sexp std/array maybe
+    complete_words 'get\0' help std array ge
+    complete_words 'std/f64//\0' help --sexp std/f64//
+    complete_words '' help std/array/copy-r
+    complete_words '' help std/array/GET
+    complete_words '' help 'std/../'
+    complete_words '' help std invalid/name a
+    complete_words '' help std/array/get extra
     complete_words 'json-csv\0json-patch\0' run --example j
     complete_words '' run --target ''
     reader_cache=$work/no-cache
@@ -578,6 +587,15 @@ ENGINE
     [[ $status == 2 ]]
     cmp "$work/unseeded.err" "$work/pages/missing-term.err"
     [[ ! -e $DX_CACHE_DIR ]]
+    # A completion cannot follow a link or block on a non-regular module.
+    ln -s array.dx std/linked.dx
+    mkfifo std/pipe.dx
+    ./dx --dx-complete help std/linked/ | cmp - /dev/null
+    ./dx --dx-complete help std/pipe/ | cmp - /dev/null
+    unlink std/linked.dx
+    unlink std/pipe.dx
+    ./dx --dx-complete help std/array/ge | cmp - <(printf 'std/array/get\0')
+    [[ ! -e $DX_CACHE_DIR ]] || exit 1
     # A module needs only its own templates, including edits with unchanged timestamps.
     mv tools/builtin/array-write.dx "$work/unrelated"
     status=0

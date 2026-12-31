@@ -109,12 +109,44 @@
     ((Ok bytes) (result/value-or (utf8/decode bytes) ""))
     (_ "")))
 
+; Reads one regular standard module and its built-ins without loading project sources.
+(fn member-names [(name text/T) (prefix text/T) (qualified bool/T) (add (-> catalog/Page text/T unit/T))]
+  (array/T text/T)
+  (let/* [
+    (_ (if (ordinary name 0) () (return (array/literal _))))
+    (file (text/format name ".dx"))
+    (entries (result/value-or (cli/read-directory ".") (array/literal _)))
+    (_ (if (array/any entries (lambda [entry]
+      (match entry ({kind (File)} (text/= (get entry name) file)) (_ false)))) () (return (array/literal _))))]
+    (match (cli/read-file-text file :follow false)
+      ((Ok source)
+        (let names (catalog/member-names source prefix (lambda [page] (apply add page name)))
+          (if qualified (array/map names (lambda [key] (text/format "std/" name "/" key))) names)))
+      (_ (array/literal _)))))
+
+(fn help-words [(words (array/T text/T)) (add (-> catalog/Page text/T unit/T))] (option/T (array/T text/T))
+  (match words
+    ((:array path) :when (text/starts-with path "std/")
+      (match (text/split-once (text/slice path 4 (text/code-unit-length path)) "/")
+        ((Some [name prefix]) (variant _ Some (member-names name prefix true add)))
+        (_ (variant _ None))))
+    ((:array path prefix) :when (text/starts-with path "std/")
+      (variant _ Some (member-names (text/slice path 4 (text/code-unit-length path)) prefix false add)))
+    ((:array "std" name prefix) (variant _ Some (member-names name prefix false add)))
+    (_ (variant _ None))))
+
 ; Replies to the shell from an internal command catalog and an optional list of names.
-(export/fn complete [(words (array/T text/T))] unit/T
+(export/fn complete [(words (array/T text/T)) (add (-> catalog/Page text/T unit/T))] unit/T
   (match (text/split-once (required (cli/read-stdin-text)) "\n\n")
     ((Some [commands menu])
-      (cli/write-completions (command-completion/suggest
-        (command-topic/read commands) words (new command-completion/Menu (text/split menu "\n") local-manifest))))
+      (let members (match words
+        ((:array "help" "--sexp" :rest args) (help-words args add))
+        ((:array "help" :rest args) (help-words args add))
+        (_ (variant (option/T (array/T text/T)) None)))
+        (cli/write-completions (match members
+          ((Some names) names)
+          ((None) (command-completion/suggest (command-topic/read commands) words
+            (new command-completion/Menu (text/split menu "\n") local-manifest)))))))
     (_ (cli/exit 4))))
 
 ; Prints a validated target list without reading the entry files, lockfile or WIT packages.
@@ -139,7 +171,8 @@
 ; Searches the installed library or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "complete" :rest words) (complete words))
+    ((:array "complete" :rest words)
+      (complete words (lambda [page name] (operations page (required (cli/read-directory-at 4 ".")) name 0))))
     ((:array "commands" format term) (commands format term))
     ((:array "targets" format directory) (targets format directory))
     ((:array "exposed" format term) (exposed format term))

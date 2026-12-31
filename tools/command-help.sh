@@ -269,6 +269,14 @@ if [[ $1 == complete ]]; then
   if (( $# >= 2 )); then index=$(($#-1)); previous=${!index}; fi
   grant=()
   case $requested in
+    help)
+      # The reader uses the same preopens as a full catalog, only for a member lookup.
+      if [[ ${!#} == std/*/* || $previous == std/* || ( $# == 4 && ${2-} == std ) || ( $# == 5 && ${3-} == std ) ]]; then
+        operations=$repo/tools/operation
+        if [[ $reader == "$repo/tools/offline/help.wasm" ]]; then operations=$repo/tools/builtin; fi
+        [[ $repo != *::* && -d $repo/std && ! -L $repo/std && -d $operations && ! -L $operations ]] || exit 0
+        grant=(--dir "$repo/std::std" --dir "$operations::operation")
+      fi ;;
     run|check|build|deps)
       if [[ $previous == --target && -f lib.dx && ! -L lib.dx ]]; then grant=(--dir .::project); fi ;;
   esac
@@ -281,7 +289,7 @@ if [[ $1 == complete ]]; then
         source "$repo/tools/example.sh"
         if [[ $requested == example ]]; then example_inventory list; else example_inventory commands; fi ;;
       help:std) list_modules bare ;;
-      help:*) if [[ ${!#} == std/* ]]; then list_modules words; fi ;;
+      help:*) if [[ ${!#} == std/* && ${!#} != std/*/* ]]; then list_modules words; fi ;;
       eval:--import) list_modules words ;;
     esac
   } | "${plain_compiler[@]}" ${grant[@]+"${grant[@]}"} "$reader" complete "$@"

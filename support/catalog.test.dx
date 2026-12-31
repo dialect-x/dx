@@ -1,4 +1,6 @@
 (import catalog)
+(import std/array)
+(import std/equal)
 (import std/text)
 
 (test "local search matches public names and Markdown independently of the path"
@@ -67,6 +69,22 @@
       (text/= (catalog/render page)
         (text/format "(fn f [] i32/T)\n\nFirst.\n(fn f [] bool/T)\n\nSecond.\n"
           "Built-in operation (no import required)\n\n(example/f)  i32/T\n\nThird.")))))
+
+(test "member completion shares help order and keeps each public spelling once"
+  (let/* [
+    (source (text/format "(fn hidden [] i32/T 0)\n(export/fn fresh [] i32/T 1)\n"
+      "(export/fn fresh [] bool/T false)\n(export/type Face i32/T)"))
+    (lookup (lambda [(prefix text/T)]
+      (catalog/member-names source prefix (lambda [page]
+        (catalog/operations page (text/format
+          "(export/fn first [] i32/T (example/fresh))\n"
+          "(export/fn second [] i32/T (example/flip))\n"
+          "(export/fn divide [] i32/T (example//))"))))))]
+    (and
+      (equal/same (lookup "") (array/literal _ "fresh" "Face" "flip" "/"))
+      (equal/same (lookup "f") (array/literal _ "fresh" "flip"))
+      (equal/same (lookup "/") (array/literal _ "/"))
+      (= (array/length (lookup "hidden")) 0))))
 
 (test "built-in calls keep nested types and operands that do not name parameters"
   (let page (catalog/catalog "" "std/array" "from-elements" "" false false)

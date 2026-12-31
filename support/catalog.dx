@@ -6,11 +6,12 @@
 (import std/comment)
 (import std/json)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/unicode)
 (import std/vector)
 
-(enum Query (Overview) (Detail text/T) (Search text/T))
+(enum Query (Overview) (Detail text/T) (Search text/T) (Prefix text/T))
 
 ; Collects the selected declarations of one module, followed by any built-in operations.
 (export/struct/opaque Page [(name text/T) (query Query) (structured bool/T) (local bool/T)
@@ -20,6 +21,7 @@
   (match (get page query)
     ((Overview) true)
     ((Detail symbol) (text/= name symbol))
+    ((Prefix prefix) (text/starts-with name prefix))
     ((Search term)
       (let label (if (get page local) name (text/format (get page name) "/" name))
         (text/contains (unicode/lowercase (text/format label " " doc)) term)))))
@@ -32,11 +34,15 @@
 (fn summary-only [(page Page)] bool/T
   (match page ({structured false query (Search _)} true) (_ false)))
 
+(fn needs-signature [(page Page)] bool/T
+  (match (get page query) ((Prefix _) false) (_ (! (summary-only page)))))
+
 ; Keep declarations queryable while quoting Markdown so examples cannot create matches.
 (fn member [(page Page) (name text/T) (signature text/T) (doc text/T) (builtin bool/T)
   (location text/T) (requires-import bool/T :default false)] unit/T
   (let/* [
     (lines (get page lines))
+    (_ (match (get page query) ((Prefix _) (return (vector/push lines name))) (_ ())))
     (_ (if (summary-only page)
       (return (vector/push lines (text/format (get page name) "/" name "  " (summary doc)))) ()))
     (note (if requires-import "" " (no import required)"))]
@@ -58,11 +64,22 @@
 ; A nonempty symbol selects an exact name and an empty symbol enables search by term.
 ; Structured local output includes the original line and UTF-16 offsets.
 (export/fn catalog [(source text/T) (name text/T) (symbol text/T) (term text/T) (structured bool/T) (local bool/T)] Page
+  (let query (match symbol
+    ("" (if (text/= term "") (variant Query Overview) (variant Query Search (unicode/lowercase term))))
+    (_ (variant Query Detail symbol)))
+    (read-page source name query structured local)))
+
+; Returns public declarations and built-in operations once each in help order.
+(export/fn member-names [(source text/T) (prefix text/T) (add (-> Page unit/T))] (array/T text/T)
+  (let/* [
+    (page (read-page source "" (variant Query Prefix prefix) false false))
+    (_ (apply add page))
+    (seen ((set/create text/T)))]
+    (array/filter (array/of-vector (get page lines)) (lambda [name] (set/insert seen name)))))
+
+(fn read-page [(source text/T) (name text/T) (query Query) (structured bool/T) (local bool/T)] Page
   (let/* [
     (header (match (comment/maybe-header source) ((Some h) (get h markdown)) (_ "")))
-    (query (match symbol
-      ("" (if (text/= term "") (variant Query Overview) (variant Query Search (unicode/lowercase term))))
-      (_ (variant Query Detail symbol))))
     (page (new Page name query structured local header (vector/create) false))
     (cursor (location/create source))]
     (do
@@ -73,7 +90,7 @@
           (leading (match (get form leading) ((Some b) (get b markdown)) (_ "")))
           (doc (if (text/= leading "") (match (get form tail) ((Some b) (get b markdown)) (_ "")) leading))]
           (if (selected page name doc)
-            (member page name (if (summary-only page) "" (text/format "(" (comment/compact-signature source fields) ")")) doc false
+            (member page name (if (needs-signature page) (text/format "(" (comment/compact-signature source fields) ")") "") doc false
               (if (and local structured)
                 (text/format "\n    (location " (+ 1 (location/offset cursor at)) " " at " " (get token start) ")")
                 ""))
@@ -111,7 +128,8 @@
               (_ target)))
             (doc (match (get form leading) ((Some note) (get note markdown)) (_ "")))]
             (if (selected page name doc)
-              (member page name (text/format (written source body) "  " (operation-type source inputs output))
+              (member page name (if (needs-signature page)
+                (text/format (written source body) "  " (operation-type source inputs output)) "")
                 doc true "" :requires-import requires-import) ())))
         (_ ()))))))
 

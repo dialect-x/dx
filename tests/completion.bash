@@ -75,6 +75,11 @@ check_launcher '' run app.dx --ex
 check_launcher 'std/array' help std/arr
 check_launcher 'array' help std arr
 check_launcher 'array' help --sexp std arr
+check_launcher 'std/array/maybe-get' help std/array/maybe
+check_launcher 'get' help std/array ge
+check_launcher 'maybe-get' help --sexp std array maybe
+check_launcher 'std/f64/\*' help 'std/f64/*'
+check_launcher '' help std/array/copy-r
 check_launcher '--targets' help --sexp --ta
 check_launcher '' help --targets here --se
 check_launcher '' example --list j

@@ -56,6 +56,8 @@ editor_checks() {
   check_line 'dx test --filter "a b" --wa ignored' 'dx test --filter "a b" --watch ignored' ' ignored'
   check_line 'dx run --example json-p' 'dx run --example json-patch'
   check_line 'dx help std/arr' 'dx help std/array'
+  check_line 'dx help std/array/maybe' 'dx help std/array/maybe-get'
+  check_line 'dx help --sexp std array ge' 'dx help --sexp std array get'
   cd "$repo/examples/viewer"
   check_line 'dx build --workspace .. --target vi' 'dx build --workspace .. --target viewer'
   cd "$repo"

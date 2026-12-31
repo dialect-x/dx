@@ -82,7 +82,7 @@ dx completion fish | source
 ```
 
 Type `dx test --wa` and press Tab to complete `--watch`.
-Try `dx help std/arr` for a module or `dx run --example json-p` for a built-in command.
+Try `dx help std/arr` for a module, `dx help std/array/maybe` for a public function or `dx run --example json-p` for a built-in command.
 From a project directory, run [`dx help --targets`](../spec/documentation.md#project-targets) to see which commands to run or components to build.
 Type `dx check --target ` with a trailing space and press Tab for names from that project's `lib.dx`.
 

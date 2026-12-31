@@ -7,6 +7,8 @@
 [Set up Tab completion](../../../../../docs/guide/installation.md#complete-commands-with-tab) with `dx completion bash`, `dx completion zsh` or `dx completion fish` from a trusted development build.
 The launcher reads the [command catalog](../../../../../docs/spec/documentation.md) and the packaged module and example names.
 Type a dash for options or start a name after `--example`, `--import` or `--target`.
+Complete an exported name or built-in operation with `dx help std/array/ma`, `dx help std/array ma` or `dx help std array ma`.
+Matching uses the exact case and lists each spelling once in help order, including after `--sexp`.
 Completion stops at `--` or a guest entry so the launcher leaves program arguments alone.
 Ordinary paths still use the shell's file completion.
 
