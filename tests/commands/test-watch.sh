@@ -97,6 +97,37 @@ cp "$work/old" .deps/value.dx
 expect 'No affected tests'
 stop
 
+# Both data files sort before their importers and a sibling keeps an unrelated copy.
+mkdir orders orders/store archived
+printf '%s\n' '{"price":2}' > orders/store/prices.json
+printf '%s\n' name berry > orders/stock.csv
+printf '%s\n' '(import "store/prices.json" :as cfg)' '(test "price" (= (cfg/price) 2))' > orders/total.test.dx
+cat > orders/warehouse.dx <<'DX'
+; @module
+; @example
+; ```dx
+; (import "stock.csv" :as stock)
+; (import std/text)
+; (test "stock" (text/= (immutable-array/get (stock/name) 0) "berry"))
+; ```
+DX
+start --workspace . --watch --inline orders
+expect '2 passed, 0 failed'
+printf '%s\n' '{"price":3}' >| orders/store/prices.json
+expect 'FAIL price'
+printf '%s\n' '{"price":2}' >| orders/store/prices.json
+expect '2 passed, 0 failed'
+rm orders/stock.csv
+expect 'stock.csv'
+printf '%s\n' name apple > orders/stock.csv
+expect 'FAIL stock'
+printf '%s\n' name berry >| orders/stock.csv
+expect '2 passed, 0 failed'
+cp orders/stock.csv archived/stock.csv
+printf '%s\n' '{}' > orders/other.json
+quiet
+stop
+
 # Replacing the root must switch the observer to the new directory.
 mkdir solo
 printf '%s\n' '(test "original" true)' > solo/one.test.dx

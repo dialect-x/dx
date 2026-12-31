@@ -103,6 +103,10 @@ With `--workspace DIR` the observer watches the workspace, so a sibling dependen
 Without a workspace, it watches the supplied directories and the parent directories of named files.
 With no roots it watches the current directory.
 It follows visible `.dx` files and `dx.lock` recursively and includes vendored libraries in `.deps`.
+It also follows quoted [JSON](data-imports.md) and [CSV](csv-imports.md) imports in source and marked examples.
+A data path can start at the directory of a loose entry or at a library source root.
+The watcher checks the path under each ancestor of the importing module within the watched directory.
+When several of those files exist, a save to any of them can trigger a run.
 It skips other hidden directories, `node_modules`, `_build` and links encountered during traversal.
 The observer grants no additional access to a test.
 
@@ -113,7 +117,7 @@ An edit during a run is visible to the next scan.
 Several saves between scans produce one new run for the resulting files.
 An identical rewrite produces none.
 The launcher replaces the reader when a watched directory is replaced.
-The [command checks](../../tests/commands/test-watch.sh) exercise same-length edits with restored timestamps, failures and repairs, adding and deleting suites, Git selection and shutdown.
+The [command checks](../../tests/commands/test-watch.sh) exercise same-length edits with restored timestamps, data imports, failures and repairs, adding and deleting suites, Git selection and shutdown.
 See the [timings](../../bench/tests.md#running-tests-while-editing) for observation and test execution costs.
 
 ### Selecting tests before saving

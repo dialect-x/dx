@@ -588,7 +588,7 @@ describe test 'Discover and run tests and documentation examples.' \
  Use --workspace DIR for local imports.
 Use --find-library to discover the closest library for each named suite within the workspace.
 Use --as-module to run or list tests in named .dx files under their library import names.
-Use --watch to repeat saved tests after a source or lockfile change.
+Use --watch to repeat saved tests when source, imported JSON or CSV data or dx.lock changes.
 Press Ctrl+C to stop.
 Use --watch --changed to rerun only suites affected by current edits.
 Use --changed to test Git working tree edits and untracked files against HEAD.

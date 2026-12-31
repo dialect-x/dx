@@ -12,6 +12,7 @@
 (import std/path)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/utf8)
 (import std/vector)
@@ -152,35 +153,89 @@
       (if (> (text/builder-length out) 0) (text/append out "\u0000") ())
       (variant _ Some (text/of-builder out)))))
 
-(type/alias Scan (map/T text/T (option/T cli/FileContent)))
-(struct Observation [(files Scan) (mut changed bool/T)])
+(struct Watched [(content cli/FileContent) (imports (array/T text/T))])
+(type/alias Scan (map/T text/T (option/T Watched)))
+(struct Candidate [(fd i32/T) (root text/T) (path text/T)])
+(struct Observation [(files Scan) (imports (set/T text/T)) (data (vector/T Candidate)) (mut changed bool/T)])
 
-; Selects dX sources and the library lock while ignoring unrelated output files.
+; Selects dX sources and library locks on every scan.
 (export/fn watch-input [(name text/T)] bool/T
   (or (text/ends-with name ".dx") (text/= name "dx.lock")))
+
+(fn data-file [(path text/T)] bool/T
+  (or (text/ends-with path ".json") (text/ends-with path ".csv")))
+
+; Collects quoted data paths in source, namespaces and runnable examples without loading dependencies.
+(export/fn data-imports [(source text/T)] (array/T text/T)
+  (if (! (and (text/contains source "import")
+    (or (text/contains source ".json") (text/contains source ".csv") (text/contains source "\\u"))))
+    (array/literal _)
+    (let/* [
+      (read (lambda [(s text/T)] (reader/read-headed-roots s (array/literal _ "import" "namespace"))))
+      (expanded (if (text/contains source "@example") (comment/maybe-example-source source) (variant _ None)))
+      (parsed (match expanded
+        ((Some example) (result/or-else (read example) (lambda [_] (read source))))
+        (_ (read source))))
+      (roots (match parsed ((Ok input) input) (_ (return (array/literal _)))))
+      (items (iter/flat-map (iter/of-array roots) (lambda [form]
+        (match (get form value)
+          ((Group 40 (:array {value (Symbol "namespace")} :rest body)) (iter/of-array body))
+          (_ (iter/of-array (array/literal _ form)))))))]
+      (array/of-iter (iter/filter-map items (lambda [form]
+        (match (get form value)
+          ((Group 40 (:array {value (Symbol "import")} {value (Text path)} :rest))
+            :when (data-file path) (variant _ Some path))
+          (_ (variant _ None)))))))))
+
+; A loose entry or library root can be any ancestor of the importing module.
+(fn add-paths [(out (vector/T text/T)) (root text/T) (dir text/T) (name text/T)] unit/T
+  (do
+    (vector/push out (path/join root (repository-path/label dir name)))
+    (if (text/= dir ".") () (add-paths out root (path/parent dir) name))))
+
+(fn watched-imports [(root text/T) (path text/T) (bytes byte-array/T)] (array/T text/T)
+  (if (! (text/ends-with path ".dx")) (array/literal _)
+    (let/* [
+      (names (data-imports (result/value-or (utf8/decode bytes) "")))
+      (_ (if (= (array/length names) 0) (return names) ()))
+      (out ((vector/create text/T)))]
+      (do
+        (array/for-each names (lambda [name] (add-paths out root (path/parent path) name)))
+        (array/of-vector out)))))
+
+(fn remember [(next Observation) (key text/T) (item Watched)] unit/T
+  (do
+    (map/put (get next files) key (variant _ Some item))
+    (array/for-each (get item imports) (lambda [name] (do (set/insert (get next imports) name) ())))))
 
 ; Compare the current bytes even if an editor restored both the length and modification time.
 ; Retain unreadable entries so a failed read and its recovery each trigger a single run.
 (fn observe-file [(previous Scan) (next Observation) (fd i32/T) (root text/T) (path text/T)] unit/T
   (let/* [
     (key (path/join root path))
-    (old (map/get previous key))
-    (saved (match old
-      ((Some (Some snapshot)) :when (result/value-or (cli/file-matches-at fd path snapshot :follow false) false)
-        (return (map/put (get next files) key (variant _ Some snapshot))))
-      (_ (option/map (option/of-result (cli/read-file-bytes-at fd path 2147483647 :follow false)) cli/file-content))))]
-    (do
-      (map/put (get next files) key saved)
-      (match old
-        ((Some (None)) :when (option/is-none saved) ())
-        (_ (set next changed true))))))
+    (old (map/get previous key))]
+    (match old
+      ((Some (Some item)) :when (result/value-or (cli/file-matches-at fd path (get item content) :follow false) false)
+        (remember next key item))
+      (_
+        (match (cli/read-file-bytes-at fd path 2147483647 :follow false)
+          ((Ok bytes)
+            (do
+              (set next changed true)
+              (remember next key (new Watched (cli/file-content bytes) (watched-imports root path bytes)))))
+          (_
+            (do
+              (map/put (get next files) key (variant _ None))
+              (match old ((Some (None)) ()) (_ (set next changed true))))))))))
 
 (fn observe-root [(previous Scan) (next Observation) (root text/T) (fd i32/T)] unit/T
   (let entries (repository-path/files "." (lambda [path] (cli/read-directory-at fd path)) :dependencies true)
     (iter/for-each entries (lambda [step]
       (match step
         ((Ok item)
-          (if (watch-input (get item name)) (observe-file previous next fd root (get item path)) ()))
+          (let path (get item path)
+            (if (watch-input (get item name)) (observe-file previous next fd root path)
+              (if (data-file path) (vector/push (get next data) (new Candidate fd root path)) ()))))
         ; A directory may disappear between the parent listing and the descent.
         ((Err problem)
           (let key (text/format (path/join root (get problem path)) "/")
@@ -189,16 +244,20 @@
               (map/put (get next files) key (variant _ None))))))))))
 
 (fn observe [(roots (array/T text/T)) (previous Scan)] Observation
-  (let next (new Observation (map/create) false)
+  (let next (new Observation (map/create) (set/create) (vector/create) false)
     (do
       (iter/for-each (iter/range 0 (array/length roots)) (lambda [i]
         (observe-root previous next (array/get roots i) (+ 3 i))))
+      ; A data file can precede its importer in the walk.
+      (iter/for-each (iter/of-vector (get next data)) (lambda [item]
+        (if (set/contains (get next imports) (path/join (get item root) (get item path)))
+          (observe-file previous next (get item fd) (get item root) (get item path)) ())))
       (if (= (map/size previous) (map/size (get next files))) () (set next changed true))
       next)))
 
 ; Take the next observation only after the preceding test command has finished.
 (fn watch [(roots (array/T text/T))] unit/T
-  (let _ (iter/fold (cli/stdin-lines) ((map/create text/T (option/T cli/FileContent))) (lambda [previous line]
+  (let _ (iter/fold (cli/stdin-lines) ((map/create text/T (option/T Watched))) (lambda [previous line]
     (let/* [
       (_ (if (text/= (require line) "scan") () (cli/exit 2)))
       (next (observe roots previous))]

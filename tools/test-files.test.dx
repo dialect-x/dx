@@ -54,6 +54,26 @@
     (! (test-files/watch-input "file.dx~"))
     (! (test-files/watch-input "binary.wasm"))))
 
+(test "watching finds quoted data in groups and decodes escaped paths"
+  (let source (text/format
+    "#!/usr/bin/env dx\n(import \"settings.json\" :as cfg)\n"
+    "(namespace counts :as counts (import \"data/stock\\u002ecsv\" :as stock))")
+    (text/= (text/join (test-files/data-imports source) "|") "settings.json|data/stock.csv")))
+
+(test "watching separates marked examples from comments and ordinary imports"
+  (let source (text/format
+    "; @module\n; @example\n; ```dx\n; (import \"example.csv\" :as t)\n; ```\n"
+    "; (import \"doc.json\" :as doc)\n(import settings.json :as cfg)\n"
+    "(fn nested [] bool/T (import \"nested.json\" :as n))\n"
+    "(import \"other.JSON\" :as other)\n(test \"(import \\\"text.csv\\\")\" true)")
+    (text/= (text/join (test-files/data-imports source) "|") "example.csv")))
+
+(test "an incomplete example leaves imports in the module visible"
+  (let source (text/format
+    "; @module\n; @example\n; ```dx\n; (test\n; ```\n"
+    "(import \"store/settings.json\" :as cfg)")
+    (text/= (text/join (test-files/data-imports source) "|") "store/settings.json")))
+
 (test "Git selection keeps repository names and includes deleted parents"
   (let files "old/sub/word.dx\u0000other/\u0000line\nbreak λ.dx\u0000"
     (and

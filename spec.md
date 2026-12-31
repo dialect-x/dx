@@ -244,12 +244,13 @@ In a Git project use [`dx test --changed --list --explain`](docs/spec/tests.md#t
 Use `--base REV` to compare against a commit and omit `--list` to run the tests.
 The [package example](bench/tests.md#previewing-a-git-working-tree) selected 89 passing tests across 15 suites.
 [Watch a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or repeat just the Git selection with `dx test --watch --changed`.
-The reader checks source and lockfile bytes after each run and follows repairs without restarting the command.
+The reader checks source files, `dx.lock` and quoted [JSON](docs/spec/data-imports.md) and [CSV](docs/spec/csv-imports.md) imports after each run.
+It follows repairs without restarting the command.
 Add [`--inline`](docs/spec/tests.md#discovering-inline-tests) to include tests in ordinary dX source and marked examples alongside `*.test.dx` suites.
 The [application check](bench/tests.md#following-a-library-edit-in-outline) ran 137 tests and reported a failing dependency and its repair in about 210 ms each.
 The [0.4.0 editor preview](plugins/vscode/README.md#run-affected-tests) includes closed modules when `dx.tests.includeInline` is enabled.
 Use [Continuous Run](plugins/vscode/README.md#rerun-after-a-save) in Test Explorer to follow the selected open tests after each save.
-Next, check saved data imports in the terminal watcher and verify the full installed workflow on all three hosts.
+Next, verify the installed workflow on Linux amd64, Linux ARM64 and Apple Silicon.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

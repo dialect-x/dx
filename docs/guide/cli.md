@@ -96,7 +96,7 @@ You should see a failing test followed by a passing run.
 dx test --watch --filter loud
 ```
 
-The [watcher](../spec/tests.md#watching-a-project) runs your selection once and repeats it when a source file or `dx.lock` changes.
+The [watcher](../spec/tests.md#watching-a-project) runs your selection once and repeats it when a source file, an imported JSON or CSV file or `dx.lock` changes.
 Press Ctrl+C to stop.
 In a larger Git project use `dx test --watch --changed` to limit each run to callers of current edits.
 Use `dx test --workspace . --watch --list --changed --explain app` to keep a preview open for a directory that imports sibling libraries.
