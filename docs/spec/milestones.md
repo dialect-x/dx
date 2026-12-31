@@ -56,8 +56,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.37.0 | [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.37.0) |
 | v0.38.0 | [Build, revise and share a command from a fresh installation](https://github.com/dialect-x/dx/milestone/47) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.38.0) |
 | v0.39.0 | [Navigate, test and build a project from an editor](https://github.com/dialect-x/dx/milestone/48) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.39.0) |
-| v0.40.0 | [Check and rename a project API across its callers](https://github.com/dialect-x/dx/milestone/49) | [Next release](#v0400-release-milestone) |
-| v0.41.0 | [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50) | [Planned](#v0410-release-milestone) |
+| v0.40.0 | [Check and rename a project API across its callers](https://github.com/dialect-x/dx/milestone/49) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.40.0) |
+| v0.41.0 | [Apply a reviewed project rename from the terminal](https://github.com/dialect-x/dx/milestone/50) | [Next release](#v0410-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -774,6 +774,11 @@ Use the same project for the terminal preview, the editor and the final build.
 [Try an unsaved edit](../guide/cli.md#check-all-callers-before-saving) with `dx check --all` or [check the workspace](../../plugins/vscode/README.md#check-a-project-before-saving) in VS Code.
 The [project rename](../guide/cli.md#preview-the-rename-across-callers) updates four uses including the declaration.
 The [compiler benchmark](../../bench/editor.md#renaming-an-exported-function) compares the same 140 edits across 31 files.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52963387959) passed on native Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52966915260) reproduced all eight files at `b0d20306c`.
+The public compiler rebuilt both compiler interfaces, 70 evaluation helpers and the toolchain archive.
+The [walkthrough](../../releases/v0.40.0.md) covers the CLI preview and the project rename in [dialect-X 0.2.0](https://github.com/dialect-x/dx/actions/runs/52967545908).
 
 ## v0.41.0 release milestone
 

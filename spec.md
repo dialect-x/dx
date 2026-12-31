@@ -224,13 +224,13 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.40.0 milestone](docs/spec/milestones.md#v0400-release-milestone) combines project checks and exported function renames.
+The [v0.41.0 milestone](docs/spec/milestones.md#v0410-release-milestone) will apply a reviewed rename from the terminal.
+Recheck the saved project before writing and preserve existing files if the proposal no longer matches.
+
+With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.
 Use [`dx rename --all`](.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) to preview the changes or [F2](plugins/vscode/README.md#rename-an-exported-function) to apply them in the editor.
 The preview flags changes to automatic Wasm export names and preserves quoted labels.
-
-Next, [apply a reviewed rename from the terminal](docs/spec/milestones.md#v0410-release-milestone).
-Recheck the saved project before writing and preserve existing files if the proposal no longer matches.
 
 With [v0.39.0](releases/v0.39.0.md), follow a call into another module, fix a failing test and build a Wasm command from [VS Code](plugins/vscode/README.md).
 Use the [standalone language server](plugins/vscode/README.md#use-another-lsp-client) for Neovim or another LSP client.
