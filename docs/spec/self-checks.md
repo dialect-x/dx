@@ -148,6 +148,22 @@ The latter also [runs VS Code](../../.github/test-vscode.sh) in desktop and web 
 Tagged builds exercise Test Explorer with the candidate's own tool archive.
 A [manual editor preview](../../.github/workflows/vscode.yml) exercises the same hosts without running the compiler release suites.
 
+### Visual Studio Marketplace
+
+Group extension changes with [release milestones](organization.md#publishing-a-milestone).
+Advance the extension version in the manifest and lockfile together when shipping a changed extension.
+The extension and compiler have independent version numbers.
+Preview runs and compiler tags never publish to Marketplace.
+
+1. Run [VS Code and LSP](../../.github/workflows/vscode.yml) on `main` at the reviewed commit.
+   Compare its `dx.vsix` and `dx-lsp.tar.gz` with the local [editor downloads](#editor-downloads).
+2. Run [Publish VS Code extension](../../.github/workflows/publish-vscode.yml) on `main` with that run ID and extension version.
+   Leave `publish_sha256` empty to [verify the source run, digest and packaged manifest](../../.github/checked-vsix.sh).
+3. To publish, repeat the dispatch with the SHA-256 of the reviewed `dx.vsix`.
+   The `vscode-marketplace` environment limits [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_publish-with-github-actions-and-trusted-publishing) to the publishing job on `main`.
+   It downloads the same artifact by ID, checks the digest again and sends the file to Marketplace.
+4. Install `dialect-x.dx` by ID in a fresh VS Code profile and [check navigation](../../plugins/vscode/README.md#install).
+
 ### Checking the final tag
 
 The final tag rebuilds the compiler, checks the roadmap and packages the tools twice.

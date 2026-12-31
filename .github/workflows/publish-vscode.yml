@@ -1,0 +1,79 @@
+name: Publish VS Code extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful VS Code and LSP run on main
+        type: string
+        required: true
+      version:
+        description: Expected extension version
+        type: string
+        required: true
+      publish_sha256:
+        description: Leave empty to check only or enter the reviewed VSIX SHA-256 to publish
+        type: string
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: vscode-marketplace
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'dialect-x/dx' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      artifact: ${{ steps.check.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test the artifact checks offline
+        run: bash .github/test-checked-vsix.sh
+      - name: Verify the tested VSIX and its manifest
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
+          PUBLISH_SHA256: ${{ inputs.publish_sha256 }}
+        run: bash .github/checked-vsix.sh "$RUN_ID" "$VERSION" "$PUBLISH_SHA256" >> "$GITHUB_OUTPUT"
+
+  publish:
+    if: inputs.publish_sha256 != ''
+    needs: verify
+    environment: vscode-marketplace
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Install the locked publishing tool
+        run: npm ci --prefix plugins/vscode --ignore-scripts --no-fund --no-audit
+      - name: Retrieve the exact verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.verify.outputs.artifact }}
+          SHA256: ${{ inputs.publish_sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > dx.vsix
+          printf '%s  dx.vsix\n' "$SHA256" | sha256sum --check -
+      - name: Publish the tested VSIX to Visual Studio Marketplace
+        working-directory: plugins/vscode
+        run: ./node_modules/.bin/vsce publish --oidc --packagePath "$RUNNER_TEMP/dx.vsix"
