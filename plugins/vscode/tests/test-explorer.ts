@@ -4,7 +4,9 @@ import type {WorkspaceSummary} from '../src/protocol'
 
 interface TestProfile {
   controller: vscode.TestController
-  interruptScan(change?: () => Promise<void>): Promise<void>
+  interruptScan(change?: () => Promise<void>, command?: string): Promise<void>
+  selectTests(choose: (items: vscode.QuickPickItem[]) =>
+    Promise<vscode.QuickPickItem[]> | vscode.QuickPickItem[] | undefined): Promise<Counts | undefined>
   runWithChange(uri: vscode.Uri): Promise<Counts>
 }
 
@@ -144,10 +146,10 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, interruptScan, runWithChange} =
+  const {controller, interruptScan, runWithChange, selectTests} =
     await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
-  const expect = async (passed: number, failed: number) => {
-    const counts = await vscode.commands.executeCommand<Counts>('dx.test')
+  const expect = async (passed: number, failed: number, command = 'dx.test') => {
+    const counts = await vscode.commands.executeCommand<Counts>(command)
     if (counts?.passed !== passed || counts.failed !== failed || counts.errored || counts.skipped) {
       throw new Error('Unexpected Test Explorer result ' + JSON.stringify(counts))
     }
@@ -185,14 +187,52 @@ export async function run() {
   })
   const scan = () => vscode.commands.executeCommand<WorkspaceSummary>('dx.checkWorkspace')
   const broken = await scan()
-  if (broken?.checked !== 10 || broken.errors !== 3 || broken.skipped) {
+  if (broken?.checked !== 15 || broken.errors !== 3 || broken.skipped) {
     throw new Error('Unexpected workspace after interrupted scans ' + JSON.stringify(broken))
   }
   await change(dependency, 'bool/T true', 'i32/T 11')
   const repaired = await scan()
-  if (repaired?.checked !== 10 || repaired.errors) throw new Error('Workspace did not recover after the edit')
-  console.log('dX cancelled a workspace check, interrupted another with an edit and verified all ten files')
+  if (repaired?.checked !== 15 || repaired.errors) throw new Error('Workspace did not recover after the edit')
+  console.log('dX cancelled a workspace check, interrupted another with an edit and verified all fifteen files')
+  const affected = 'dx.testAffected'
+  await vscode.window.showTextDocument(dependency)
+  await expect(1, 1, affected)
   if (!suite.isDirty || !dependency.isDirty) throw new Error('Tests saved a source buffer')
+
+  const flag = await open('impact/flag.dx')
+  await vscode.window.showTextDocument(flag)
+  await interruptScan(undefined, affected)
+  await interruptScan(async () => {
+    await change(flag, 'false', 'true')
+    await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', flag.uri)
+  }, affected)
+  const closed = (file: string) => controller.items.get(vscode.Uri.joinPath(root, 'impact', file).toString())
+  if (await selectTests(() => undefined) !== undefined || closed('a.test.dx')) throw new Error('Cancelled picker ran tests')
+  const result = await selectTests(items => {
+    const names = items.map(item => item.description + ' ' + item.label)
+    if (names.join() !== 'impact/a.test.dx:2 same,impact/a.test.dx:3 open 🐾,impact/b.test.dx:2 same') {
+      throw new Error('Unexpected test choices ' + names.join())
+    }
+    return [items[2]]
+  })
+  if (result?.passed || result?.failed !== 1 || result.errored || result.skipped) {
+    throw new Error('A single duplicate name did not select one case ' + JSON.stringify(result))
+  }
+  await expect(2, 1, affected)
+  const range = closed('a.test.dx')?.children.get(encodeURIComponent('dx.test:open 🐾'))?.range
+  if (!range?.isEqual(new vscode.Range(2, 16, 2, 32)) || closed('other.test.dx')) {
+    throw new Error('Unexpected closed test items ' + JSON.stringify(range))
+  }
+  if (!flag.isDirty || vscode.workspace.textDocuments.some(doc => doc.uri.path.includes('/impact/') && doc !== flag)) {
+    throw new Error('Affected tests saved the input or opened a caller')
+  }
+  const stale = await selectTests(async items => {
+    await change(flag, 'true', 'false')
+    return items
+  })
+  if (stale !== undefined || closed('a.test.dx') || closed('b.test.dx')) throw new Error('Stale test selection survived')
+  await expect(1, 2, affected)
+  console.log('dX selected closed tests, cancelled discovery and stopped a stale preview')
   await checkGreeting(await open('greet/main.dx'))
   const greetings = await open('greet/greeting.test.dx')
   await vscode.window.showTextDocument(greetings)

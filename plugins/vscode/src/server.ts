@@ -297,6 +297,11 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       if (file.version !== request.version) throw modified()
       return project.engine.tests(file.getText())
     }))
+  connection.onRequest('dx/affectedTests', (request: {uri: string, version: number}, token) =>
+    revision(request.uri, token, file => {
+      if (file.version !== request.version) throw modified()
+      return project.affectedTests(file, token)
+    }))
   connection.onRequest('dx/standard', ({path}) => project.engine.standard.get(path) ?? '')
   if (!local) {
     function requireTrust() {
@@ -308,14 +313,31 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       run('main.dx', new Map([['main.dx', '(fn main [] unit/T ())']]), 'build')
       return true
     })
-    connection.onRequest('dx/testModule', (request: ReleaseInput & {uri: string, documentVersion: number}, token) =>
-      revision(request.uri, token, async file => {
-        requireTrust()
+    // Unpack the release once per selection, keeping each WASI instance and its inputs private to one suite.
+    const releases = new WeakMap<object, {version: string, run: Awaited<ReturnType<typeof compiler>>}>()
+    type TestRequest = {uri: string} & ((ReleaseInput & {documentVersion: number}) |
+      {selection: number, version: string, archive?: ReleaseInput['archive']})
+    connection.onRequest('dx/testModule', async (request: TestRequest, token) => {
+      requireTrust()
+      if ('selection' in request) {
+        const {archive, version, selection, uri} = request
+        const run = archive && await compiler(kit, archive, version)
+        const current = await project.selectedTests(selection, uri, token)
+        if (run) releases.set(current.owner, {version, run})
+        const release = releases.get(current.owner)
+        if (!release || release.version !== version) throw new Error('Supply the selected dX compiler for this test run')
+        const bytes = release.run(current.entry, current.files, 'tests')
+        await new Promise(resolve => setTimeout(resolve, 0))
+        current.complete()
+        return bytes
+      }
+      return revision(request.uri, token, async file => {
         if (file.version !== request.documentVersion) throw modified()
         const current = await project.prepare(file)
         const run = await compiler(kit, request.archive, request.version)
         return run(current.input.entry, current.files, 'tests')
-      }))
+      })
+    })
     connection.onRequest('dx/build', (request: ReleaseInput & {uri: string, asModule: boolean}, token) =>
       revision(request.uri, token, async file => {
         requireTrust()

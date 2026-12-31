@@ -97,6 +97,18 @@
         "enablement": "isWorkspaceTrusted && editorLangId == dx"
       },
       {
+        "command": "dx.testAffected",
+        "category": "dX",
+        "title": "Run Affected Tests",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+      },
+      {
+        "command": "dx.selectAffectedTests",
+        "category": "dX",
+        "title": "Select Affected Tests...",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+      },
+      {
         "command": "dx.build",
         "category": "dX",
         "title": "Build Active File to WebAssembly",
@@ -114,6 +126,14 @@
         {
           "command": "dx.test",
           "when": "editorLangId == dx"
+        },
+        {
+          "command": "dx.testAffected",
+          "when": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+        },
+        {
+          "command": "dx.selectAffectedTests",
+          "when": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
         },
         {
           "command": "dx.build",

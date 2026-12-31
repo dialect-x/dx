@@ -235,8 +235,11 @@ Add `--explain` for one matching input per suite on standard error.
 The [selector](docs/spec/tests.md#selecting-tests-by-input) checks current dependencies on the first run and revalidates saved listings on later runs.
 [Repeated previews](bench/tests.md#previewing-tests-after-a-change) reuse the input graphs of unrelated suites without treating them as checked.
 
-Next, [run affected tests from the editor](docs/spec/milestones.md#v0420-release-milestone) with unsaved inputs and closed callers.
-Check cancellation and changes to the selection in both desktop and web hosts.
+In the [VS Code preview](plugins/vscode/README.md#run-affected-tests), use **dX: Select Affected Tests...** to choose tests for an unsaved input or **dX: Run Affected Tests** to run them all.
+Both commands find closed callers and stop when the selection changes.
+
+Next, feed a list of changed inputs to the [v0.42.0 test workflow](docs/spec/milestones.md#v0420-release-milestone) from a terminal or a build job.
+Check that spaces, newlines and empty lists preserve the intended selection and that an incomplete list runs nothing.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

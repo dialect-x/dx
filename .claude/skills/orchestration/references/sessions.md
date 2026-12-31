@@ -10,6 +10,10 @@ Reproduce the result by blocking a later read, changing an earlier dependency an
 Check the obsolete value on the previous build, then require a content change error and a fresh result on the next request.
 The [worker tests](../../../../plugins/vscode/tests/runtime.test.mjs) exercise this without a timing threshold.
 
+For an affected test preview, ask the reviewer to change an excluded suite into a caller before the first compile.
+Delay the filesystem notification and check that the old selection stops and a new selection includes the caller.
+Also add a new suite to check the inventory separately from the contents of existing files.
+
 For test runs after saving, deliver a late filesystem change for the open buffer while an import read is paused.
 Repeat with a real buffer edit and with a closed import in the same change batch.
 Only the first request should complete.

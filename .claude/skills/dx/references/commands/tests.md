@@ -21,6 +21,7 @@ Preview tests for a saved edit with `./dx test --list --affected src/item.dx` an
 Repeat `--affected FILE` to match any of several inputs and add `--filter TEXT` to narrow the test names.
 Add `--explain` to show one matching input per suite on standard error while keeping the listing or test report on standard output.
 The [input selector](../../../../../docs/spec/tests.md#selecting-tests-by-input) follows current imports, manifests and lockfiles without Git.
+For unsaved input in a trusted folder, [select affected tests in VS Code](../../../../../plugins/vscode/README.md#run-affected-tests).
 Use a full run to check unrelated suites or to test Markdown pages.
 
 For a large selection, pass a [NUL-terminated path list](../../../../../docs/spec/tests.md#reading-test-paths) with `--files0-from FILE`.

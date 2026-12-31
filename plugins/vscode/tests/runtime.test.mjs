@@ -105,6 +105,145 @@ test('the released compiler runs only selected pure cases and reports the first 
   assert.match(blocked[0].message, /host imports/)
 })
 
+test('affected tests run closed callers against the open input and a shared dependency', {timeout: 10000}, async t => {
+  const disk = new Map([
+    ['z.test.dx', '(import helper)\r\n(test "ok🙂" (= (helper/value) 42))'],
+    ['a.test.dx', '(import value) (test "first" (= (value/count) 42))'],
+    ['helper.dx', '(import value) (export/fn value [] i32/T (value/count))'],
+    ['other.test.dx', '(test "other" false)'],
+    ['value.dx', '(export/fn count [] i32/T 0)']
+  ])
+  const reads = []
+  const rpc = await client(t, {read({path}) {
+    reads.push(path)
+    return disk.has(path) ? {content: disk.get(path)} : {error: 'not found'}
+  }})
+  rpc.onRequest('dx/list', () => [...disk.keys(), '.hidden/x.test.dx', 'target/a.test.dx'])
+  const uri = 'file:///project/value.dx'
+  await rpc.sendNotification('textDocument/didOpen',
+    {textDocument: {uri, version: 1, languageId: 'dx', text: '(export/fn count [] i32/T 42)'}})
+  const preview = () => rpc.sendRequest('dx/affectedTests', {uri, version: 1})
+  const {selection, suites} = await preview()
+  assert.deepEqual(suites.map(s => s.uri), ['file:///project/a.test.dx', 'file:///project/z.test.dx'])
+  assert.equal(reads.includes('value.dx'), false)
+  assert.equal(reads.includes('target/a.test.dx'), false)
+  assert.equal(reads.includes('.hidden/x.test.dx'), false)
+  const [last] = suites[1].tests
+  const body = '(= (helper/value) 42)'
+  assert.equal(last.name, 'dx.test:ok🙂')
+  assert.equal(disk.get('z.test.dx').slice(last.start, last.end), body)
+  assert.equal(last.range.start.line, 1)
+  assert.equal(last.range.start.character, '(test "ok🙂" '.length)
+  assert.equal(last.range.end.character, last.range.start.character + body.length)
+  const fixture = await archive(t)
+  const build = (uri, ticket = selection) => rpc.sendRequest('dx/testModule', {
+    uri, selection: ticket, version: fixture.release.tag_name, archive: fixture.bytes
+  })
+  await assert.rejects(build('file:///project/other.test.dx'), {code: -32801})
+  const reuse = (selection, version = fixture.release.tag_name) => rpc.sendRequest('dx/testModule', {
+    uri: suites[1].uri, selection, version
+  })
+  await assert.rejects(reuse(selection), /Supply the selected dX compiler/)
+  for (const [i, {uri, tests}] of suites.entries()) {
+    const events = await runTests(i ? await reuse(selection) : await build(uri), tests)
+    assert.deepEqual(events.map(e => e.type), ['started', 'result', 'done'])
+    assert.equal(events[1].error, undefined)
+  }
+  await assert.rejects(reuse(selection, 'v9.8.7'), /Supply the selected dX compiler/)
+  const next = await preview()
+  await assert.rejects(reuse(selection), {code: -32801})
+  await assert.rejects(reuse(next.selection), /Supply the selected dX compiler/)
+  await build(suites[0].uri, next.selection)
+  disk.set('helper.dx', '(export/fn value [] i32/T 42)')
+  await assert.rejects(reuse(next.selection), {code: -32801})
+  const fresh = await preview()
+  assert.deepEqual(fresh.suites.map(s => s.uri), [suites[0].uri])
+  await assert.rejects(build(suites[0].uri), {code: -32801})
+  await rpc.sendNotification('textDocument/didChange', {textDocument: {uri, version: 2},
+    contentChanges: [{text: '(export/fn count [] i32/T 43)'}]})
+  await assert.rejects(build(suites[0].uri, fresh.selection), {code: -32801})
+  await assert.rejects(preview(), {code: -32801})
+})
+
+test('a test scan spans independent graphs and rejects a partial list beyond its own limit',
+  {timeout: 15000}, async t => {
+    const uri = 'file:///project/flag.dx'
+    const source = '(import flag) (test "one" (flag/ok))\n;' + 'x'.repeat(1024 * 1024)
+    const rpc = await client(t, {read: ({path}) => path.endsWith('.test.dx') ? {content: source} : {error: 'not found'}})
+    let size = 9
+    rpc.onRequest('dx/list', () => Array.from({length: size}, (_, i) => i + '.test.dx'))
+    await rpc.sendNotification('textDocument/didOpen',
+      {textDocument: {uri, version: 1, languageId: 'dx', text: '(export/fn ok [] bool/T true)'}})
+    const preview = () => rpc.sendRequest('dx/affectedTests', {uri, version: 1})
+    assert.equal((await preview()).suites.length, 9)
+    size = 16
+    await assert.rejects(preview(), /smaller folder to select affected dX tests/)
+    size = 1
+    assert.equal((await preview()).suites.length, 1)
+  })
+
+test('a newly affected suite invalidates the selection before its first run without a notification',
+  {timeout: 10000}, async t => {
+    const files = new Map([
+      ['first.test.dx', '(import value) (test "first" (value/ok))'],
+      ['other.test.dx', '(test "unrelated" true)']
+    ])
+    const rpc = await client(t, {read: ({path}) => files.has(path) ?
+      {content: files.get(path)} : {error: 'not found'}})
+    rpc.onRequest('dx/list', () => [...files.keys()])
+    const uri = 'file:///project/value.dx'
+    await rpc.sendNotification('textDocument/didOpen',
+      {textDocument: {uri, version: 1, languageId: 'dx', text: '(export/fn ok [] bool/T true)'}})
+    const fixture = await archive(t)
+    const preview = () => rpc.sendRequest('dx/affectedTests', {uri, version: 1})
+    const later = '(import value) (test "also" (! (value/ok)))'
+    for (const update of ['edit', 'add', 'remove', 'manifest']) {
+      files.delete('lib.dx')
+      files.delete('added.test.dx')
+      files.set('other.test.dx', '(test "unrelated" true)')
+      const {selection, suites} = await preview()
+      assert.equal(suites.length, 1)
+      if (update === 'edit') files.set('other.test.dx', later)
+      if (update === 'add') files.set('added.test.dx', later)
+      if (update === 'remove') files.delete('other.test.dx')
+      if (update === 'manifest') files.set('lib.dx', '(library "demo")')
+      await assert.rejects(rpc.sendRequest('dx/testModule', {selection, uri: suites[0].uri,
+        version: fixture.release.tag_name, archive: fixture.bytes}), {code: -32801}, update)
+      if (update === 'edit' || update === 'add') assert.equal((await preview()).suites.length, 2)
+    }
+  })
+
+for (const cancel of [true, false]) {
+  test('affected test discovery discards a partial list on ' + (cancel ? 'cancellation' : 'a workspace edit'),
+    {timeout: 8000}, async t => {
+      const blocked = Promise.withResolvers()
+      const resume = Promise.withResolvers()
+      const rpc = await client(t, {read({path}) {
+        if (path === 'z.test.dx') {
+          blocked.resolve()
+          return resume.promise
+        }
+        return path === 'a.test.dx' ? {content: '(import price) (test "first" (price/ok))'} : {error: 'not found'}
+      }})
+      rpc.onRequest('dx/list', () => ['a.test.dx', 'z.test.dx'])
+      const uri = 'file:///project/price.dx'
+      await rpc.sendNotification('textDocument/didOpen',
+        {textDocument: {uri, version: 1, languageId: 'dx', text: '(export/fn ok [] bool/T true)'}})
+      const source = new CancellationTokenSource()
+      t.after(() => source.dispose())
+      const pending = rpc.sendRequest('dx/affectedTests', {uri, version: 1}, source.token)
+      await blocked.promise
+      if (cancel) source.cancel()
+      else await rpc.sendNotification('textDocument/didChange', {textDocument: {uri, version: 2},
+        contentChanges: [{text: '(export/fn ok [] bool/T false)'}]})
+      await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'missing'}), {code: -32602})
+      resume.resolve({content: '(test "other" true)'})
+      await assert.rejects(pending, {code: cancel ? -32800 : -32801})
+      const next = await rpc.sendRequest('dx/affectedTests', {uri, version: cancel ? 1 : 2})
+      assert.deepEqual(next.suites.map(s => s.uri), ['file:///project/a.test.dx'])
+    })
+}
+
 for (const event of ['late save', 'buffer edit', 'closed import change']) {
   test('compiling tests during a ' + event, {timeout: 10000}, async t => {
     const fixture = await archive(t)
@@ -730,6 +869,7 @@ test('a restricted workspace uses only the active buffer and bundled sources', {
     {textDocument: {uri, languageId: 'dx', version: 1, text}})
   await open(price, '(export/fn cost [] i32/T 0)')
   await open(main, '(import price)\n(fn f [] i32/T (price/cost))')
+  await assert.rejects(rpc.sendRequest('dx/affectedTests', {uri: price, version: 1}), /trusted workspace/)
   const query = () => rpc.sendRequest('textDocument/definition', {textDocument: {uri: main},
     position: {line: 1, character: 17}})
   assert.equal(await query(), null)

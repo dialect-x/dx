@@ -37,6 +37,41 @@
       (text/= (editor/test-list "(test \"same\" true) (test \"same\" false)") "[]")
       (text/= (editor/test-list "(fn main [] unit/T (trap))") "[]"))))
 
+(test "affected tests follow transitive overlays and drop stale reads after an edit"
+  (let/* [
+    (content "(import alias)\n(test \"🙂\" (alias/ok))")
+    (revision (loose (editor/session) content))
+    (listed (editor/test-list content))
+    (matches (lambda [(path text/T)]
+      (match (editor/affected-tests revision path) ((Ok rows) (text/= rows listed)) (_ false))))]
+    (and
+      (! (text/= listed "[]"))
+      (result/is-err (editor/affected-tests revision "value.dx"))
+      (text/= (editor/pending revision) "alias.dx")
+      (do
+        (editor/supply revision "alias.dx" true "(import value) (export/fn ok [] bool/T (value/ready))")
+        (editor/supply revision "value.dx" true "(export/fn ready [] bool/T true)")
+        (and (matches "value.dx") (matches "main.dx") (matches "alias.dx") (matches "lib.dx")))
+      (do
+        (editor/supply revision "alias.dx" true "(export/fn ok [] bool/T false)")
+        (and
+          (match (editor/affected-tests revision "value.dx") ((Ok "[]") true) (_ false))
+          (matches "alias.dx"))))))
+
+(test "affected tests respect a library resolver and its absent lock"
+  (let/* [
+    (suite "(import view/word)\n(test \"pin\" (word/ok))")
+    (revision (editor/begin (editor/session) "app/check.test.dx" suite))
+    (selected (lambda [(path text/T)] (match (editor/affected-tests revision path)
+      ((Ok rows) (text/= rows (editor/test-list suite))) (_ false))))]
+    (do
+      (editor/supply revision "app/lib.dx" true "(library \"app\" (depend view (path \"../words\")))")
+      (editor/supply revision "app/dx.lock" false "not found")
+      (editor/supply revision "words/lib.dx" true "(library \"words\" (expose word))")
+      (editor/supply revision "words/word.dx" true "(export/fn ok [] bool/T true)")
+      (and (selected "app/dx.lock") (selected "words/lib.dx") (selected "words/word.dx")
+        (match (editor/affected-tests revision "app/word.dx") ((Ok "[]") true) (_ false))))))
+
 (test "compiler locations count scalar columns while offsets count UTF-16 units"
   (let/* [
     (source "; 😀\r\n(fn foo [(x i32/T)] i32/T (do x x ))")

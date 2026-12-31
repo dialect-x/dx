@@ -14,7 +14,7 @@
   // Pause discovery in the real client so the cancellation or edit reaches a running server request.
   let scan
   function withProgress(options, task) {
-    if (!scan || options.title !== 'Checking dX workspace') return api.window.withProgress(options, task)
+    if (!scan || options.title !== scan.title) return api.window.withProgress(options, task)
     if (!options.cancellable) throw new Error('Workspace progress cannot be cancelled')
     scan.started = true
     return task({report() {}}, scan.cancel.token)
@@ -27,11 +27,12 @@
     }
     return api.workspace.findFiles(...args)
   }
-  async function interruptScan(change) {
-    scan = {cancel: new api.CancellationTokenSource(), change}
+  async function interruptScan(change, command = 'dx.checkWorkspace') {
+    const title = command === 'dx.checkWorkspace' ? 'Checking dX workspace' : 'Finding affected dX tests'
+    scan = {cancel: new api.CancellationTokenSource(), change, title}
     try {
-      const result = await api.commands.executeCommand('dx.checkWorkspace')
-      if (!scan.discovered || result !== undefined) throw new Error('Workspace check did not stop during discovery')
+      const result = await api.commands.executeCommand(command)
+      if (!scan.discovered || result !== undefined) throw new Error(command + ' did not stop during discovery')
     } finally {
       scan.cancel.dispose()
       scan = undefined
@@ -61,7 +62,27 @@
       pending = undefined
     }
   }
-  const window = replace(replace(api.window, 'showSaveDialog', showSaveDialog), 'withProgress', withProgress)
+  let picker
+  async function showQuickPick(items, options) {
+    if (!picker || !options.canPickMany || !options.matchOnDescription || !items.every(i => i.picked)) {
+      throw new Error('Unexpected test selection prompt')
+    }
+    const choose = picker
+    picker = undefined
+    return choose(items)
+  }
+  async function selectTests(choose) {
+    picker = choose
+    try {
+      const result = await api.commands.executeCommand('dx.selectAffectedTests')
+      if (picker) throw new Error('No affected test picker')
+      return result
+    } finally {
+      picker = undefined
+    }
+  }
+  const dialogs = replace(replace(api.window, 'showSaveDialog', showSaveDialog), 'withProgress', withProgress)
+  const window = replace(dialogs, 'showQuickPick', showQuickPick)
   const workspace = replace(replace(api.workspace, 'findFiles', findFiles), 'createFileSystemWatcher', createFileSystemWatcher)
   const editor = replace(replace(api, 'window', window), 'workspace', workspace)
   ;((require) => {
@@ -81,6 +102,6 @@
     await activate(context)
     const controller = context.subscriptions.find(value => value.id === 'dialect-x.dialect-x' && value.createTestRun)
     if (!controller) throw new Error('Missing dX test controller')
-    return {controller, interruptScan, runWithChange}
+    return {controller, interruptScan, runWithChange, selectTests}
   }}
 }

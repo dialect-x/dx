@@ -6,6 +6,7 @@
 (import pipeline)
 (import position)
 (import rename :as edit)
+(import signature)
 (import source)
 (import suite)
 (import test-case)
@@ -70,19 +71,26 @@
             (if (text/= (pending revision) "") (vector/push (get revision pending) file) ())
             (raise "source not supplied")))))))
 
-; Resolves imports through the same manifest, lock and module loaders as the command.
-; Retries share parsed documents and retain a checked baseline only for complete revisions.
-(export/fn prepare [(revision Revision)] (result/T pipeline/Prepared text/T)
+; Records only reads from the current resolution pass, including absent metadata.
+(struct Watch [(file text/T) (mut found bool/T)])
+
+(fn program [(revision Revision) (watch (option/T Watch) :optional)] (result/T source/Program text/T)
   (let/* [
     (_ (set revision pending (vector/create)))
     (_ (set revision graph (variant _ None)))
     (_ (set revision relative false))
     (entry (get revision entry))
     (session (get revision session))
-    (load (lambda [(file text/T)] (result/T text/T text/T) (read revision file)))
+    (fetch (lambda [(file text/T) (batch bool/T)] (result/T text/T text/T)
+      (do
+        (match watch
+          ((Some target) :when (text/= (get target file) file) (set target found true))
+          (_ ()))
+        (read revision file :batch batch))))
+    (load (lambda [(file text/T)] (fetch file false)))
     (graph (try/result (project/discover entry load)))
     (_ (if (text/= (pending revision) "") () (raise "waiting for project files")))
-    (probe (lambda [(file text/T)] (result/T text/T text/T) (read revision file true)))
+    (probe (lambda [(file text/T)] (fetch file true)))
     (loaded (project/program entry graph probe (get revision cache)))
     (_ (if (text/= (pending revision) "") () (raise "waiting for project imports")))
     (input (match loaded
@@ -94,7 +102,23 @@
     (do
       (set session cache (source/fork-cache (get revision cache)))
       (set revision graph (variant _ Some input))
-      (pipeline/prepare-edit (get session history) input "function" ""))))
+      (variant _ Ok input))))
+
+; Resolves imports through the same manifest, lock and module loaders as the command.
+; Retries share parsed documents and retain a checked baseline only for complete revisions.
+(export/fn prepare [(revision Revision)] (result/T pipeline/Prepared text/T)
+  (let input (try/result (program revision))
+    (pipeline/prepare-edit (get (get revision session) history) input "function" "")))
+
+; Lists named tests that read an edited project input without checking unrelated bodies.
+; Supply pending files as for prepare and discard replies while a read is pending.
+(export/fn affected-tests [(revision Revision) (file text/T)] (result/T text/T text/T)
+  (let/* [
+    (watch (new Watch (source/local-path file) (text/= file (get revision entry))))
+    (input (try/result (program revision :watch watch)))]
+    (if (get watch found)
+      (variant _ Ok (suite/listing (try/result (test-case/declarations input) :map-error signature/format-error)))
+      (variant _ Ok "[]"))))
 
 ; Reports the entry's role and the nested modules resolved by its complete import graph.
 (export/fn context [(revision Revision)] text/T

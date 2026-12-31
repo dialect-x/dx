@@ -809,6 +809,9 @@ Try the [installed rename walkthrough](../../releases/v0.41.0.md) and compare it
 Find and run the tests for a saved edit in the terminal or an unsaved edit in VS Code.
 Let a developer verify a change without guessing which test files depend on it.
 
+Try the [terminal preview](../guide/cli.md#test-a-change) and [Test Explorer](../../plugins/vscode/README.md#run-affected-tests) from a development build.
+The [package comparison](../../bench/tests.md#previewing-tests-after-a-change) follows a change to a shared list box through GUI and terminal callers.
+
 - Preview the selected tests, then run those same cases from an installed CLI outside any Git checkout.
   Match direct and transitive dependencies across loose files, libraries and pinned packages.
 - Explain which input selected each suite.

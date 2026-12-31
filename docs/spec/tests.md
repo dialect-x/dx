@@ -33,6 +33,25 @@ It accepts saved dX sources, including their marked examples.
 Use the ordinary test command for Markdown, unsaved sources, proposed dependency changes and resident sessions.
 See the [installed walkthrough](../guide/cli.md#test-a-change) for a small project and [checkout selection](#native-test-discovery) for comparing revisions with Git.
 
+### Selecting tests before saving
+
+[Run affected tests](../../plugins/vscode/README.md#run-affected-tests) from a trusted editor with one active dX input.
+The [editor compiler](../../compiler/editor.dx) follows the current import graph of each `*.test.dx` file in the innermost workspace folder.
+It records only paths read during the final resolution pass, including absent manifests and locks.
+The editor uses open buffers over disk sources and returns expression ranges without opening closed suites.
+A failed read or unresolved import stops the selection.
+Each suite follows the [project limits](../../plugins/vscode/README.md#navigate-code).
+A single scan also limits the saved sources, paths, error replies and entry overhead it retains to 16,777,216 UTF-16 units.
+
+The [language server](../../plugins/vscode/src/project.ts) holds one selection per connection.
+A new selection, a buffer change or a workspace change invalidates it.
+Before the first successful compile, the server checks the suite inventory and every saved input again.
+This includes suites that did not match because an edit can turn one into a caller before a file notification arrives.
+Later compiles recheck the selected suite’s saved inputs.
+Each suite gets a fresh Wasm instance of the same release compiler.
+The extension verifies the names and offsets in the compiled module before running the chosen tests in a separate worker.
+The [worker checks](../../plugins/vscode/tests/runtime.test.mjs) and [editor checks](../../plugins/vscode/tests/test-explorer.ts) cover cancellation and stale inputs.
+
 ## Native test discovery
 
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.
