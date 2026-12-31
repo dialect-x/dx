@@ -160,6 +160,8 @@ check_copied_hosts() (
   printf '%s\n' '(import price)' '(test "fee" (= (price/value) 43))' >amount.test.dx
   "$dx" test --stdin-import price.dx amount.test.dx <draft.dx >result
   grep -Fxq '1 passed, 0 failed, 0 file errors' result
+  "$dx" test --stdin-import price.dx . <draft.dx >from-directory
+  cmp result from-directory
   [[ ! -e price.dx ]] || exit 1
   cp draft.dx price.dx
   [[ $("$dx" test --list .) == 'amount.test.dx:2:13 fee' ]] || exit 1

@@ -186,6 +186,16 @@ run 0 '(export/fn base [] i32/T 41)' "${changed[@]}"
 grep -Fxq '2 passed, 0 failed, 0 file errors' out
 cmp annotated "$suite"
 
+# Directory discovery expands the same examples and keeps the physical line in a failure.
+directory=("${saved[@]}" --stdin-import "$module" shop)
+run 0 '(export/fn base [] i32/T 44)' "${directory[@]}" --list
+printf '%s\n' "${suite#./}:6:5 pay example" "${suite#./}:9:22 pay ordinary" | cmp - out
+run 1 '(export/fn base [] i32/T 44)' "${directory[@]}"
+printf '%s\n' "ok ${suite#./} · pay ordinary" '1 passed, 1 failed, 0 file errors' | cmp - out
+printf '%s\n' "${suite#./}:6:5: FAIL pay example (returned false)" '  (= (cost/total) 42)' \
+  '  expected: 42' '    actual: 45' | cmp - err
+cmp annotated "$suite"
+
 # The named source comes from the editor while the dependency comes from disk.
 input=$(sed 's/pay example/draft price/;s/(cost\/total) 42/(cost\/total) 43/' annotated)
 run 0 "$input" --workspace . --find-library --list --stdin-file "$suite"

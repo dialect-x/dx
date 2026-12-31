@@ -89,7 +89,7 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  test_roots=() test_grants=() test_selection=() test_affected=() test_explain=0 input_page=0 test_inputs0=
+  test_roots=() test_grants=() test_selection=() test_affected=() test_explain=0 input_page=0 test_inputs0= test_draft=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
@@ -126,8 +126,12 @@ test_request() {
             ( ${3-} == *.dx || ${3-} == *.[mM][dD] ) && $3 != -* ]] || test_usage
         unsaved=candidate; test_candidate=$2; label=$3; shift 2 ;;
       --stdin-import)
-        [[ -z $unsaved && ${2-} == *.dx && $2 != -* && ${3-} == *.dx && $3 != -* ]] || test_usage
-        unsaved=import; buffer_import=$2; label=$3; shift 2 ;;
+        [[ -z $unsaved && -z $test_draft && ${2-} == *.dx && $2 != -* && -n ${3-} && $3 != -* ]] || test_usage
+        if [[ -d $3 ]]; then test_draft=$2; test_roots+=("$3")
+        elif [[ $3 == *.dx ]]; then unsaved=import; buffer_import=$2; label=$3
+        else test_usage
+        fi
+        shift 2 ;;
       --stdin-file)
         [[ -z $unsaved ]] || test_usage
         case ${2-} in
@@ -143,6 +147,10 @@ test_request() {
     esac
     shift
   done
+  if [[ -n $test_draft ]]; then
+    [[ -z $changes0 && -z $test_inputs0 && ${#test_affected[@]} == 0 && ${#test_roots[@]} == 1 ]] || test_usage
+    test_affected=("$test_draft")
+  fi
   if (( ${#test_affected[@]} )) || [[ -n $changes0 ]]; then
     [[ -z $unsaved && $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
   elif (( test_explain )); then test_usage
@@ -433,7 +441,7 @@ run_input_test() {
 }
 # An unsaved input gets one source snapshot and no saved test record.
 run_input_snapshot() (
-  local session_image=$test_compiler work= root status=0
+  local session_image=$test_compiler work= root
   if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
   stdin_workspace "$workspace" || exit 2
   prepare_test_helpers "$session_image" || exit 2
@@ -445,16 +453,12 @@ run_input_snapshot() (
   else
     cat >"$work/stream/input" || exit 1
   fi
-  local snapshot=$work/stream/$suite_snapshot
-  expand_input_examples "$snapshot" "$session_image" || exit 1
-  prepare_stream_suite "$root" ${change[@]+"${change[@]}"} || status=$?
-  if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
-  mv -- "$snapshot" "$work/source" || exit 1
-  if [[ $status == 0 ]] && core_binary <"$work/suite.wasm"; then
+  if prepare_input_snapshot "$suite_snapshot" "$root" ${change[@]+"${change[@]}"}; then
     local -a report=("$label" "$filter" "$first_seed" "$cases")
     if report_tests "$work" "$work/suite.wasm" "$first_seed" "$cases"; then exit 0
     elif [[ $? != 2 ]]; then exit 1
     fi
+  elif [[ $? != 2 ]]; then exit 1
   fi
   # Older compilers and suites with host imports must receive the same test source.
   if [[ $suite_snapshot != suite ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
@@ -462,6 +466,16 @@ run_input_snapshot() (
   else exit 2
   fi
 )
+# Compile against one private stream and keep the suite alongside its table for the reporter.
+prepare_input_snapshot() {
+  local snapshot=$work/stream/$1 status=0
+  shift
+  expand_input_examples "$snapshot" "$session_image" || return 1
+  prepare_stream_suite "$@" || status=$?
+  if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; return 1; fi
+  mv -- "$snapshot" "$work/source" || return 1
+  [[ $status == 0 ]] && core_binary <"$work/suite.wasm" || return 2
+}
 # Only a checkout can verify installed helpers against their source inputs.
 test_helpers_stale() {
   [[ -f $repo/tools/bootstrap.sh ]] && ! "$repo/tools/test-host.sh" --check </dev/null 2>/dev/null
@@ -997,15 +1011,21 @@ list_suites() {
   local selection=$1
   shift
   local label=$1 dir entry heap=134217728 compiler=$session_image
-  local -a source=()
+  local -a source=() draft=()
   inspection_file "${discovery_workspace:-}" --saved-test || return 2
+  if [[ -n $test_draft ]]; then
+    # A loose suite cannot read a project import outside its own directory.
+    [[ $test_draft == "${dir%/}/"* ]] || return 0
+    draft=(--import-buffer "${test_draft#"${dir%/}/"}")
+  fi
   if [[ -n ${page_heap-} && ! $dir -ef $repo/compiler ]]; then
     plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$page_heap")
   elif (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
     plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$group_heap")
   fi
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${listing_grant[@]+"${listing_grant[@]}"} "$session_image" --std-preopen \
-    "${source[@]}" test-list -- ${test_affected[@]+"${test_affected[@]}"} "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" <"$selection"
+    "${source[@]}" test-list -- ${test_affected[@]+"${test_affected[@]}"} ${draft[@]+"${draft[@]}"} \
+    "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" <"$selection"
 }
 # Each worker sees only its own source directory and the standard library.
 list_test_file() (
@@ -1113,8 +1133,13 @@ discover_test_files() {
     walk_test_batches "$reader" "$maximum" >"$work/walk-parts" || return 2
     "${compiler_runner[@]}" "$reader" --merge "$PWD" "$filter" <"$work/walk-parts" >"$work/files" 2>/dev/null || return 2
   else
+    local input=/dev/null
+    if [[ -n $test_draft ]]; then input=$work/draft; test_selection=(--import-buffer); fi
     "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "$reader" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
-      >"$work/files" </dev/null 2>/dev/null || return 2
+      >"$work/files" <"$input" 2>/dev/null || {
+        if [[ $? == 3 && -n $test_draft ]]; then printf '<stdin>: invalid UTF-8\n' >&2; exit 1; fi
+        return 2
+      }
   fi
   read_test_records files <"$work/files" || return 2
   (( ${#files[@]} )) || return 2
@@ -1704,6 +1729,22 @@ prepare_siblings() {
     --dir "$shared::stage" "$session_image" --std-preopen "${source[@]}" tests -- --table \
     --siblings "$dir" "$repo" "$digest  ${checkout_identity:-$test_compiler}" "${labels[@]}" </dev/null
 }
+# Drafts never read or publish a saved suite table.
+prepare_selected() {
+  if [[ -z $test_draft ]]; then
+    run_focused_test "$1" "" "" "$digest" "$discovery_workspace" "$minimum_heap" "$prepared"
+    return
+  fi
+  (
+    local draft=$work/draft work=$1 workspace=$discovery_workspace buffer_import=$test_draft
+    local dir entry heap compiler=$session_image
+    local -a source=()
+    mkdir -p -- "$work/stream" || exit 2
+    import_layout "$label"
+    cat <"$entry" >"$work/stream/suite" && cp -- "$draft" "$work/stream/input" || exit 2
+    prepare_input_snapshot suite "$dir" --import-buffer "$buffer_import"
+  )
+}
 # Each worker publishes its slots independently and leaves errors in plan order.
 prepare_group() (
   local k offset=0 shared= prepared= status=0 label
@@ -1715,8 +1756,7 @@ prepare_group() (
   for k in "$@"; do
     label=${items[k]:1}
     if [[ -n $shared ]]; then prepared=$shared/$offset; fi
-    if run_focused_test "$stage/$k" "" "" "$digest" "$discovery_workspace" "$minimum_heap" "$prepared" \
-        >"$stage/$k.compile" 2>&1; then :
+    if prepare_selected "$stage/$k" >"$stage/$k.compile" 2>&1; then :
     elif [[ $? == 1 && -s $stage/$k.compile ]]; then
       mv -- "$stage/$k.compile" "$stage/$k/error" || exit 2
       status=3
@@ -1828,6 +1868,13 @@ write_test_inputs() {
       printf 'Expected a test input path with an existing parent: %s\n' "$input" >&2
       return 1
     fi
+    if [[ -n $test_draft ]]; then
+      if [[ -n $discovery_workspace ]] && ! { physical_directory "$discovery_workspace" && [[ $resolved == "${root%/}/"* ]]; }; then
+        printf 'Expected --stdin-import inside the workspace: %s\n' "$discovery_workspace" >&2
+        return 1
+      fi
+      test_draft=$resolved
+    fi
     printf '%s\0' "$resolved" || return 1
     if (( test_explain )); then printf '%s\0' "$input" || return 1; fi
   done
@@ -1845,6 +1892,10 @@ list_discovered() (
   if (( ${#test_affected[@]} )); then
     test_prefix=$work/changed-inputs
     write_test_inputs >"$test_prefix" || exit 1
+    if [[ -n $test_draft ]]; then
+      # Read once before starting workers and reuse the exact bytes for every selected suite.
+      cat >"$work/draft" && cat "$work/draft" >>"$test_prefix" || exit 1
+    fi
     if (( test_explain )); then test_affected=(--explain-inputs)
     else test_affected=(--inputs)
     fi
@@ -1854,7 +1905,7 @@ list_discovered() (
     session_image=$work/dx.wasm
   fi
   if (( portable_checkout )); then prepare_test_reader "$session_image" || exit 2; fi
-  if { [[ -n $checkout_identity ]] || { (( BASH_VERSINFO[0] >= 4 )) && can_cache_tool; }; } &&
+  if [[ -z $test_draft ]] && { [[ -n $checkout_identity ]] || { (( BASH_VERSINFO[0] >= 4 )) && can_cache_tool; }; } &&
       [[ $cache != *::* && $cache != */../* && ! -L $cache ]] &&
       { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
       digest=$(sha256sum <"$session_image"); then

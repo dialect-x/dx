@@ -806,7 +806,7 @@ Try the [installed rename walkthrough](../../releases/v0.41.0.md) and compare it
 ## v0.42.0 release milestone
 
 [Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51).
-Find and run the tests for a saved edit in the terminal or an unsaved edit in VS Code.
+Find and run the tests for a saved or unsaved edit from the terminal and VS Code.
 Let a developer verify a change without guessing which test files depend on it.
 
 Try the [terminal preview](../guide/cli.md#test-a-change) and [Test Explorer](../../plugins/vscode/README.md#run-affected-tests) from a development build.
@@ -821,6 +821,8 @@ The [package comparison](../../bench/tests.md#previewing-tests-after-a-change) f
 - Use the same dependency information on a first run and a repeat.
   Check edits, newly present manifests, missing inputs, lock changes, moved imports and a damaged cache.
   Keep a full test run independent of every partial run.
+- Use one [draft import](tests.md#selecting-tests-before-saving) for discovery and execution in the terminal.
+  Test a revision that repairs a broken or missing module and verify that saved listings and suite tables stay unchanged.
 - Select affected suites in VS Code, including closed callers of open files.
   Cover unsaved changes, cancellation and a stale selection in both desktop and web extension hosts.
 - Compare the names with unfiltered discovery on a real collection.

@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--explain] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]`.
+Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--explain] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
 The same checkout can list suites with `./dx test --list DIR` and run loose suites with `./dx test --filter TEXT FILE.test.dx DIR`.
 Directory listings and batch runs build the walker on demand and reuse it while its inputs match.
@@ -21,6 +21,8 @@ Preview tests for a saved edit with `./dx test --list --affected src/item.dx` an
 Repeat `--affected FILE` to match any of several inputs and add `--filter TEXT` to narrow the test names.
 Add `--explain` to show one matching input per suite on standard error while keeping the listing or test report on standard output.
 The [input selector](../../../../../docs/spec/tests.md#selecting-tests-by-input) follows current imports, manifests and lockfiles without Git.
+To find callers of a draft before saving, run `./dx test --list --stdin-import src/item.dx . < draft.dx`.
+Omit `--list` to run the selected suites with the same draft and add `--explain` to show the import for each suite.
 For unsaved input in a trusted folder, [select affected tests in VS Code](../../../../../plugins/vscode/README.md#run-affected-tests).
 Use a full run to check unrelated suites or to test Markdown pages.
 
@@ -54,7 +56,7 @@ Each Markdown fence keeps its own scope and line numbers.
 Use `-` for a proposal on stdin or add `--list` to check imports and list matching tests.
 The test skips saved results and leaves the installed lock untouched.
 
-To exercise a draft of an imported module, pass its project path and one saved dX suite to [`--stdin-import`](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module).
+To require a specific suite to use a draft, pass the import path and one saved dX suite to [`--stdin-import`](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module).
 The suite must import that module directly or through another module.
 Its [marked examples](#testing-source-examples) run alongside ordinary tests and can block a [checked write](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it).
 The runner reads the replacement from stdin, keeps both files intact and skips the saved test cache.

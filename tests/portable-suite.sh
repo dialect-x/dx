@@ -63,6 +63,12 @@ verify 0 $'run\nrun'
 # A failed test still runs again on the next invocation.
 change 43
 verify 1 $'build\nrun\nrun'
+# A passing draft must build its own suite, then the failing saved table should still be warm.
+: >| "$DX_TEST_STARTS"
+DX_TRACE_LIST=1 "$root/dx" test --stdin-import state.dx . <original >|out 2>|err
+printf '%s\n' list build run run | cmp - "$DX_TEST_STARTS"
+grep -Fxq first out
+grep -Fxq second err
 verify 1 $'run\nrun'
 change xx
 verify 1 build --filter second

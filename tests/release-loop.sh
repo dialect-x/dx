@@ -1588,6 +1588,7 @@ check_greet_example() (
   release_example "$guide" sh 1 'Start a command project' > start.sh
   release_example "$guide" sh 1 'Test a change' > affected.sh
   release_example "$guide" sh 2 'Test a change' > changed-paths.sh
+  release_example "$guide" sh 3 'Test a change' > draft-import.sh
   release_example "$guide" sh 1 'Check all callers before saving' > check.sh
   release_example "$guide" sh 1 'Preview the rename across callers' > references.sh
   release_example "$guide" sh 2 'Preview the rename across callers' > preview.sh
@@ -1610,6 +1611,12 @@ check_greet_example() (
   cmp expected affected.out
   grep -Fxq '1 passed, 0 failed, 0 file errors' affected.out
   cp greeting.dx original
+  expect_status 1 bash -euCo pipefail ../draft-import.sh > draft.out 2> draft.err
+  grep -Fxq '0 passed, 1 failed, 0 file errors' draft.out
+  grep -Fq 'greeting.test.dx:14:3: FAIL keep the name unchanged in a loud greeting' draft.err
+  cmp original greeting.dx
+  dx test --affected greeting.dx --filter loud > saved.out
+  grep -Fxq '1 passed, 0 failed, 0 file errors' saved.out
   expect_status 1 bash -euCo pipefail ../check.sh > callers.out 2> callers.err
   grep -Fxq '3 checked, 0 errors, 0 skipped' callers.out
   grep -Fq "greeting.test.dx:6:37: unbound name 'greeting/arguments'" callers.err

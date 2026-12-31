@@ -60,7 +60,19 @@ This compares tracked files with the last commit.
 Include untracked inputs explicitly with `--affected FILE` or supply a [saved list](../spec/tests.md#reading-test-paths).
 An empty change list reports no tests and exits with status 1.
 
-For unsaved changes, open `greeting.dx` in the [VS Code preview](../../plugins/vscode/README.md#run-affected-tests) and run **dX: Select Affected Tests...**.
+To try a draft in the terminal, pipe a [source preview](inspection.md#test-a-module-before-saving-it) into `--stdin-import`.
+The dot asks dX to find the callers in this directory.
+
+```sh
+dx select --source '(replace (exact "HELLO") "Hi" :expect 1)' greeting.dx |
+  dx test --stdin-import greeting.dx . --filter loud
+```
+
+This command exits with status 1 because the loud greeting still has to start with `HELLO`.
+Run `dx test --affected greeting.dx --filter loud` again to see the saved version pass.
+Both commands leave the parser and its tests unchanged.
+
+In the editor, open `greeting.dx` in the [VS Code preview](../../plugins/vscode/README.md#run-affected-tests) and run **dX: Select Affected Tests...**.
 You can choose the case containing `loud` even when `greeting.test.dx` is closed.
 
 ### Check all callers before saving

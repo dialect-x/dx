@@ -250,6 +250,8 @@ dx select --check --as-module --against "$suite" --source "$wrong" "$module" |
 
 The second test fails with an expected total of 40 and an actual total of 50.
 The files on disk still contain their original text.
+To [find the callers before saving](cli.md#test-a-change), pipe the same preview into `dx test --find-library --stdin-import "$module" shop`.
+The directory selects matching `*.test.dx` files and leaves the inline module tests to `--as-module`.
 To try several price rules, [keep a test session open](../../.claude/skills/dx/references/commands/tests.md#test-sessions) and send each draft with `test-import`.
 
 Now change the operator as well.

@@ -170,5 +170,11 @@
         (match (merge-batches cwd (require (cli/read-stdin-text)))
           ((Some names) (report filter names))
           (_ (cli/exit 2))))
+      ; Validate the shared draft once before any directory workers can repeat a decoding error.
+      ((:array "--import-buffer" :rest names)
+        (match (cli/read-stdin-text)
+          ((Ok _) (paths names false))
+          ((Err (InvalidUtf8 _)) (cli/exit 3))
+          (_ (cli/exit 2))))
       ((:array "--markdown" :rest names) (paths names true))
       (_ (paths args false)))))
