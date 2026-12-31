@@ -35,6 +35,8 @@ For editor builds, run the [packaged host checks](../../../../plugins/vscode/tes
 Set `DX_VSCODE_ARCHIVE` to the trusted toolchain being checked.
 Verify the exact caller ranges in the [greeting project](../../../../examples/greet/main.dx) and compare all four saved builds across both tools before and after the rename.
 For development runs, use the checkout compiler for the preview even when the editor build fixture still uses an older seed.
+Include `wasm-tools` when the [editor workflow](../../../../.github/workflows/vscode.yml) builds the checkout's test discovery helpers.
+Repeat the comparison with `DX_VSCODE_ARCHIVE` set at a release because the archive already contains those helpers.
 Shift just one CLI range in an unopened test file and require the editor check to name that file before it applies the edit.
 A count alone misses shifted locations and the editor process can exit successfully without saving a build.
 
