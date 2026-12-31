@@ -2532,9 +2532,9 @@
         (list-blocks input (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks"))))
     ((TestList) :when (match names
       ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
-      ((:array (:or "--discover" "--discover-workspace" "--selected" "--input" "--explain-input") :rest) true) (_ false))
-      (match (test-input/filter names)
-        ((Some request)
+      ((:array (:or "--discover" "--discover-workspace" "--selected" "--inputs" "--explain-inputs") :rest) true) (_ false))
+      (match (test-input/request names)
+        ((Some request) :when (text/= (get request records) "")
           (match (get request args)
             ((:array mode root repo compiler heap filter :rest labels) :when (and (> (array/length labels) 0)
               (match mode

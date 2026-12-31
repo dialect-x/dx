@@ -117,6 +117,10 @@ Try its own name through a linked directory as the output and check that the fil
 
 ## Batches and test isolation
 
+When a suite reader changes its arguments or stdin, run both `test-affected` and [mixed Markdown discovery](../../../../tests/markdown-discovery.sh).
+The mixed path can invoke the same reader outside ordinary dX discovery.
+Check the extracted package too because the checkout can fall back to a different reader.
+
 For [Markdown batches](../../../../tests/commands/checkout-markdown.sh), mix ordinary fences with a compile-time call and confirm that only its fence retries individually.
 When testing a page offset, put two fences on a page after the first full group and count compiler calls on a warm run.
 A single fence can reuse its own cache entry even when the group reader restores the wrong position.

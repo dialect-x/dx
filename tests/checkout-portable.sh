@@ -432,6 +432,8 @@ fi
 check_piped_listing() {
   printf 'guide.md\0greet.test.dx\0' | "$dx" test "$@" --list --files0-from - >| observed
   printf '%s\n' 'guide.md:4:13 doc' 'greet.test.dx:1:13 yes' | cmp - observed
+  printf 'greet.test.dx\0' | "$dx" test "$@" --list --affected0-from - >| observed
+  printf '%s\n' 'greet.test.dx:1:13 yes' | cmp - observed
 }
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   # Exercise the macOS launcher branch on Linux before waiting for a native runner.

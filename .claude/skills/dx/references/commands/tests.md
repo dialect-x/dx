@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--explain] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]`.
+Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--explain] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
 The same checkout can list suites with `./dx test --list DIR` and run loose suites with `./dx test --filter TEXT FILE.test.dx DIR`.
 Directory listings and batch runs build the walker on demand and reuse it while its inputs match.
@@ -24,8 +24,8 @@ The [input selector](../../../../../docs/spec/tests.md#selecting-tests-by-input)
 For unsaved input in a trusted folder, [select affected tests in VS Code](../../../../../plugins/vscode/README.md#run-affected-tests).
 Use a full run to check unrelated suites or to test Markdown pages.
 
-For a large selection, pass a [NUL-terminated path list](../../../../../docs/spec/tests.md#reading-test-paths) with `--files0-from FILE`.
-Use `--files0-from -` to read paths from stdin.
+For a [NUL-terminated path list](../../../../../docs/spec/tests.md#reading-test-paths), use `--affected0-from FILE` for changed inputs and `--files0-from FILE` for the suites to search.
+Supply either list on stdin with `-` and give a path for the other if you need both.
 An empty list selects no tests.
 For example, run `dx deps --registry --print0 . | dx test --workspace . --files0-from -` at the collection root.
 

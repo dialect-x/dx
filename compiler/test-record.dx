@@ -559,7 +559,9 @@
     ((:array mode cwd std compiler filter :rest names)
       (let/* [
         (roots ((map/create text/T Root)))
-        (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
+        (source (if (= (map/size (get inputs paths)) 0)
+          (match (cli/read-stdin-text) ((Ok data) data) (_ (trap)))
+          (get inputs records)))
         (files (text/split source "\u0000"))
         (workspace (match mode
           ((:or "--discover-workspace" "--selected-workspace") :when (> (array/length names) 0) (array/get names 0))
@@ -575,6 +577,6 @@
 
 ; Rejects partial input selectors before reading a discovery request.
 (fn main [] unit/T
-  (match (test-input/filter (cli/args))
+  (match (test-input/request (cli/args))
     ((Some inputs) (run inputs))
     (_ (cli/exit 2))))

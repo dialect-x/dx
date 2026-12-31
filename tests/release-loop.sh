@@ -1587,6 +1587,7 @@ check_greet_example() (
   cd "$work/first command"
   release_example "$guide" sh 1 'Start a command project' > start.sh
   release_example "$guide" sh 1 'Test a change' > affected.sh
+  release_example "$guide" sh 2 'Test a change' > changed-paths.sh
   release_example "$guide" sh 1 'Check all callers before saving' > check.sh
   release_example "$guide" sh 1 'Preview the rename across callers' > references.sh
   release_example "$guide" sh 2 'Preview the rename across callers' > preview.sh
@@ -1603,6 +1604,8 @@ check_greet_example() (
   bash -euCo pipefail ../affected.sh > affected.out 2> affected.err
   printf '%s\n' 'greeting.test.dx: input greeting.dx' | cmp - affected.err
   dx test --list > expected
+  bash -euCo pipefail ../changed-paths.sh > piped.out
+  cmp expected piped.out
   dx test --filter loud >> expected
   cmp expected affected.out
   grep -Fxq '1 passed, 0 failed, 0 file errors' affected.out

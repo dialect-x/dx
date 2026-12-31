@@ -7,9 +7,10 @@
 `dx test --list --affected FILE` finds the saved dX suites whose current input graph includes `FILE`.
 Omit `--list` to run the matching tests.
 Use a file or directory argument to narrow discovery or pass a [list of paths](#reading-test-paths) to control the order.
-Repeat `--affected` for a union of inputs and use `--filter TEXT` to keep matching names within the selected suites.
+Repeat `--affected FILE` or provide a [NUL-terminated list](#reading-test-paths) with `--affected0-from FILE` for a union of inputs.
+Use `--filter TEXT` to keep matching names within the selected suites.
 One suite can match several inputs and still runs once.
-Add `--explain` with `--affected` to report one matching input per selected suite on standard error.
+Add `--explain` to report one matching input per selected suite on standard error.
 Only suites with matching names receive a reason.
 The first match follows the suite's input order and uses the first spelling supplied for that path.
 For example, `dx test --list --affected greeting.dx --explain` can report `greeting.test.dx: input greeting.dx`.
@@ -211,7 +212,20 @@ Once execution starts, the [reporter](../../compiler/test-output.dx) combines re
 
 ## Reading test paths
 
-Use `dx test --files0-from FILE` to select files and directories written as UTF-8 paths, each ending in a NUL byte.
+Use `dx test --affected0-from FILE` to name the inputs that changed.
+Use `dx test --files0-from FILE` to select the suites and directories to search.
+Both lists contain UTF-8 paths, each ending in a NUL byte.
+Supply each option at most once and use `-` for at most one of the two lists.
+The [terminal example](../guide/cli.md#test-a-change) pipes changed inputs from a build job.
+
+The runner combines changed inputs with any `--affected FILE` arguments in command-line order.
+The first spelling of each path is used in explanations.
+Run `dx test --affected0-from changes --files0-from suites --list` to restrict discovery to a saved set of suites.
+The launcher validates the lists before running tests.
+It sends resolved changed inputs to fresh and cached readers on stdin so large sets need no extra process arguments.
+An empty union selects no tests even when a directory is given.
+
+Use `--files0-from FILE` for a saved suite list.
 Use `--files0-from -` to read the list from stdin.
 For example, pipe [registry directories](dependencies.md#passing-package-directories-to-another-command) straight into discovery.
 
@@ -222,7 +236,8 @@ dx deps --registry --print0 . | dx test --workspace . --list --files0-from -
 The runner resolves relative paths from its working directory, even when the list lives elsewhere.
 It treats every path literally, including a leading dash, spaces or newlines.
 The same options for filtering, Markdown discovery, workspace imports and parallel jobs apply.
-Choose a single list without positional inputs, unsaved sources or a test session.
+A suite list replaces positional files and directories.
+Both list options require saved inputs and one-shot discovery.
 
 A zero-byte list selects no tests and reports the usual empty selection with status 1.
 Omitting all inputs searches the working directory.
