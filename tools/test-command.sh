@@ -73,10 +73,14 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  test_roots=() test_grants=() test_selection=() input_page=0 test_inputs0=
+  test_roots=() test_grants=() test_selection=() test_affected=() input_page=0 test_inputs0=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
+      --affected)
+        [[ -n ${2-} && $2 != -* && $2 != */ ]] || test_usage
+        test_affected+=(--input "$2")
+        shift ;;
       --files0-from)
         [[ -z $test_inputs0 && -n ${2-} ]] || test_usage
         test_inputs0=$2
@@ -116,6 +120,10 @@ test_request() {
     esac
     shift
   done
+  if (( ${#test_affected[@]} )); then
+    [[ -z $unsaved && $resident == 0 && ${#test_selection[@]} == 0 ]] || test_usage
+    stream_arguments "${test_affected[@]}" || return 1
+  fi
   if [[ -n $test_inputs0 ]]; then
     [[ -z $unsaved && $resident == 0 && ${#test_roots[@]} == 0 ]] || test_usage
     # The macOS checkout relaunches with a private compiler, so only that process should read the list.
@@ -167,7 +175,7 @@ test_request() {
       if [[ -z $test_candidate ]]; then test_roots=("$label"); fi
       stream_arguments "${test_roots[@]}" || return 1
     fi
-  elif [[ ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && ! -d ${test_roots[0]} ]]; then
+  elif [[ ${#test_affected[@]} == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && ! -d ${test_roots[0]} ]]; then
     label=${test_roots[0]}
     stream_arguments "$label" || return 1
     if (( list )); then
@@ -230,6 +238,7 @@ test_request() {
     fi
   done
   if (( has_page )); then
+    (( ! ${#test_affected[@]} )) || test_usage
     label=${test_roots[0]} unsaved=page
     if (( list )); then listing=page; fi
     return 0
@@ -241,6 +250,10 @@ test_reference=(node --disable-warning=ExperimentalWarning "$repo/tools/test.mjs
 
 # A source checkout can retry with the general runner.
 test_fallback() {
+  if (( ${#test_affected[@]} )); then
+    echo 'Cannot select affected test suites. Check the source paths and the selected compiler.' >&2
+    exit 1
+  fi
   if [[ -n ${test_candidate-} ]]; then
     echo 'Cannot prepare tests for --candidate with the selected compiler and test host.' >&2
     exit 1
@@ -960,7 +973,7 @@ list_suites() {
     plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$group_heap")
   fi
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" ${listing_grant[@]+"${listing_grant[@]}"} "$session_image" --std-preopen \
-    "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
+    "${source[@]}" test-list -- ${test_affected[@]+"${test_affected[@]}"} "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
 }
 # Each worker sees only its own source directory and the standard library.
 list_test_file() (
@@ -1305,7 +1318,7 @@ cached_listings() {
   local end
   local -a starts=() readers=() chunk=() ready=() result=("${files[0]}")
   local -a reader=("${compiler_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}"
-    "$test_record" "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
+    "$test_record" ${test_affected[@]+"${test_affected[@]}"} "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
   if (( count < 32 || limit == 1 )); then
     if "${reader[@]}" <"$work/files" >"$work/plan"; then
       read_test_records files <"$work/plan"
@@ -1765,6 +1778,14 @@ list_discovered() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/$test_list_dir digest=
   local test_tables=${DX_CACHE_DIR:-$repo/_build}/$test_table_dir
   local -a listing_grant=()
+  local resolved input
+  for (( input=1; input<${#test_affected[@]}; input+=2 )); do
+    if ! physical_source "${test_affected[input]}" || [[ -d $resolved || -L $resolved ]]; then
+      printf 'Expected a test input path with an existing parent: %s\n' "${test_affected[input]}" >&2
+      exit 1
+    fi
+    test_affected[input]=$resolved
+  done
   stream_work || exit 2
   if [[ -z $local_seed ]]; then
     cp -- "$session_image" "$work/dx.wasm" || exit 2
@@ -1798,7 +1819,7 @@ list_discovered() (
     limit=1
     if [[ $action == --selected ]]; then test_limit; fi
     # Verify explicit library modules before walking and fall through on duplicates or misses.
-    if [[ $action == --selected && -n $discovery_workspace && ${#test_grants[@]} == 0 && ${#test_roots[@]} -gt 1 ]]; then
+    if [[ $action == --selected && ${#test_affected[@]} == 0 && -n $discovery_workspace && ${#test_grants[@]} == 0 && ${#test_roots[@]} -gt 1 ]]; then
       files=("" "${test_roots[@]}")
       if run_plan --verified-only; then exit 0
       elif [[ $? != 2 ]]; then exit 1
@@ -1807,7 +1828,7 @@ list_discovered() (
     discover_test_files || exit 2
     if [[ $action != --selected ]] && (( ${#files[@]} > 2 )); then test_limit; fi
     # Once the walker has resolved duplicates, a complete set of nonempty modules is a test plan.
-    if [[ $action == --selected && -z $discovery_workspace && ${#files[@]} -gt 2 ]] && try_suite_batch; then
+    if [[ $action == --selected && ${#test_affected[@]} == 0 && -z $discovery_workspace && ${#files[@]} -gt 2 ]] && try_suite_batch; then
       if run_plan --verified-only; then exit 0
       elif [[ $? != 2 ]]; then exit 1
       fi

@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Compares saved suite selection on fresh and verified input graphs.
+set -euCo pipefail
+[[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
+compiler=$2
+if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
+repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx affected.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cd -P "$work"
+export DX_COMPILER=$compiler DX_CACHE_DIR="$PWD/cache"
+mkdir -p 'two λ' app/view target
+
+# A transitive caller and a deliberately failing neighbor live under the same grant.
+cd 'two λ'
+printf '%s\n' '(export/fn value [] i32/T 8)' > value.dx
+printf '%s\n' '(import value)' '(export/fn ready [] bool/T (= (value/value) 8))' > helper.dx
+printf '%s\n' '(import helper)' '(test "first" (helper/ready))' > a.test.dx
+printf '%s\n' '(import value)' '(test "second" (= (value/value) 8))' > b.test.dx
+printf '%s\n' '(test "other" false)' > c.test.dx
+cd ..
+ln -s 'two λ' link
+run_selected() {
+  local expected=$1 status=0
+  shift
+  "$repo/dx" test "$@" >|out 2>|err || status=$?
+  if [[ $status != "$expected" ]]; then cat out err >&2; exit 1; fi
+  if [[ $expected == 0 && -s err ]]; then cat err >&2; exit 1; fi
+}
+affected=(--affected 'two λ/value.dx')
+printf '%s\n' 'ok two λ/a.test.dx · first' 'ok two λ/b.test.dx · second' \
+  '2 passed, 0 failed, 0 file errors' > expected
+for pass in cold warm; do
+  run_selected 0 "${affected[@]}" 'two λ'
+  cmp expected out
+  run_selected 0 --list --affected link/value.dx --filter first 'two λ'
+  printf '%s\n' 'two λ/a.test.dx:2:15 first' | cmp - out
+  run_selected 0 --jobs 1 --affected 'two λ/./helper.dx' "${affected[@]}" 'two λ'
+  cmp expected out
+  run_selected 1 'two λ'
+  grep -Fq 'FAIL other' err
+  grep -Fxq '2 passed, 1 failed, 0 file errors' out
+done
+printf '%s\0' 'two λ/c.test.dx' 'two λ/b.test.dx' 'two λ/a.test.dx' > paths
+run_selected 0 --files0-from - --list "${affected[@]}" <paths
+printf '%s\n' 'two λ/b.test.dx:2:16 second' 'two λ/a.test.dx:2:15 first' | cmp - out
+run_selected 0 --affected 'two λ/a.test.dx' 'two λ/a.test.dx'
+grep -Fxq '1 passed, 0 failed, 0 file errors' out
+run_selected 1 --affected 'two λ/value.dx' 'two λ/c.test.dx'
+[[ ! -s out ]]
+printf '%s\n' 'No tests found' | cmp - err
+run_selected 1 --affected 'two λ' --list
+grep -Fq 'Expected a test input path' err
+run_selected 2 --affected 'two λ/value.dx' --stdin-file 'two λ/a.test.dx' </dev/null
+grep -Fq 'Usage: dx test' err
+
+# An import edge can disappear without changing the entry or the requested input.
+cp 'two λ/helper.dx' original
+printf '%s\n' '(export/fn ready [] bool/T true)' >|'two λ/helper.dx'
+run_selected 0 "${affected[@]}" 'two λ'
+printf '%s\n' 'ok two λ/b.test.dx · second' '1 passed, 0 failed, 0 file errors' | cmp - out
+mv original 'two λ/helper.dx'
+run_selected 0 "${affected[@]}" 'two λ'
+cmp expected out
+
+# Adding just a manifest can turn an unrelated suite into a caller.
+printf '%s\n' '(library "target" (expose word))' > target/lib.dx
+printf '%s\n' '(export/fn value [] i32/T 8)' > target/word.dx
+printf '%s\n' '(export/fn value [] i32/T 7)' > app/view/word.dx
+printf '%s\n' '(import view/word)' '(test "shadowed" (= (word/value) 8))' > app/shadow.test.dx
+run_selected 0 --workspace . --list app
+run_selected 1 --workspace . --list --affected target/word.dx app
+[[ ! -s out ]]
+printf '%s\n' 'No tests found' | cmp - err
+printf '%s\n' '(library "changed" (depend view (path "../target")))' > app/lib.dx
+run_selected 0 --workspace . --affected target/word.dx app
+printf '%s\n' 'ok app/shadow.test.dx · shadowed' '1 passed, 0 failed, 0 file errors' | cmp - out
+run_selected 0 --workspace . --affected app/dx.lock --list app
+printf '%s\n' 'app/shadow.test.dx:2:18 shadowed' | cmp - out
+
+# A cold miss can skip checking a neighbor, but an ordinary run must still report its error.
+mkdir cold
+printf '%s\n' '(test "unrelated" (missing))' > cold/unrelated.test.dx
+printf '%s\n' '(test "chosen" true)' > cold/chosen.test.dx
+run_selected 0 --affected cold/chosen.test.dx cold
+printf '%s\n' 'ok cold/chosen.test.dx · chosen' '1 passed, 0 failed, 0 file errors' | cmp - out
+run_selected 1 --list cold
+grep -Fq "unbound name 'missing'" err
+
+# Recover names in order when only some records survive in a parallel listing.
+mkdir batch
+printf '%s\n' '(library "batch")' > batch/lib.dx
+cp 'two λ/value.dx' batch/value.dx
+for (( i=0; i<35; ++i )); do
+  number=$(printf '%02d' "$i")
+  if (( i % 17 == 0 )); then
+    printf '%s\n' '(import value)' "(test \"batch-$number\" (= (value/value) 8))" > "batch/$number.test.dx"
+  else
+    printf '%s\n' "(test \"else-$number\" false)" > "batch/$number.test.dx"
+  fi
+done
+run_selected 0 --jobs 2 --list --filter batch batch
+cp out names
+[[ $(wc -l < names) == 3 ]]
+for mode in --find-library --as-module; do
+  run_selected 0 --workspace . "$mode" --affected batch/value.dx --list batch/*.test.dx
+  cmp names out
+done
+if [[ -d $DX_CACHE_DIR/dx-tests-v4 ]]; then
+  i=0
+  for record in "$DX_CACHE_DIR"/dx-tests-v4/*.bin; do
+    [[ -f $record ]] || continue
+    if (( i % 2 == 0 )); then printf 'damaged\n' >| "$record"; fi
+    (( ++i ))
+  done
+  (( i >= 35 ))
+fi
+run_selected 0 --jobs 2 --list --affected batch/value.dx batch
+cmp names out
+run_selected 0 --jobs 2 --affected batch/value.dx batch
+grep -Fxq '3 passed, 0 failed, 0 file errors' out

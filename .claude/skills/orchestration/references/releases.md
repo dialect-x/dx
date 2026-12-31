@@ -142,6 +142,8 @@ A skipped matrix can appear as one unexpanded job, so count the individual suite
 When changing the [GitHub check](../../../../.github/checked-candidate.sh), run the [offline fixture](../../../../.github/test-checked-candidate.sh) with the workflow matrix.
 Reject a changed download even when its archive has a valid digest.
 For changes to the file list, exercise both sides of the version boundary and check the [saved digest columns](../../../../docs/spec/organization.md#publishing-a-milestone) used for installed upgrades.
+Read the recorded pairs in installer archive, compiler, language server and extension order, with each checksum file immediately after its asset.
+Sorting filenames produces a different order.
 
 For a cancelled job, [check the runner assignment and steps](../../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
 The general macOS capacity warning can appear on successful jobs too.

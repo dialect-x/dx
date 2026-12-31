@@ -216,6 +216,13 @@ PY
   rm "$cached/host/compact/provider.json"
   cp "$lib.offline/host/compact/provider.json" "$cached/host/compact/provider.json"
   check 0 check "$entry"
+  # The aliased package and its imported data are inputs even with Git offline.
+  check 0 test --list --affected "$cached/$settings" app.test.dx
+  cp ../out ../pinned-names
+  check 0 test --list --affected "$value" app.test.dx
+  cmp ../out ../pinned-names
+  check 0 test --affected dx.lock app.test.dx
+  grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
   # The loader must keep the locked snapshot even when a draft names its cache path.
   check 0 check --stdio "$entry" <<REQUESTS
 check-import "$value" "("
@@ -450,8 +457,15 @@ PY
   reject 'candidate lock' test --list --candidate "../candidate-$format" "$page"
   cmp /dev/null ../out
   reject 'stale Git dependency' check "$entry"
+  reject 'stale Git dependency' test --list --affected "$value" app.test.dx
   cmp ../original dx.lock
   check 0 fetch
+  # The suite now resolves through a different package directory.
+  check 1 test --list --affected "$value" app.test.dx
+  cmp /dev/null ../out
+  grep -Fxq 'No tests found' ../err
+  check 0 test --list --affected dx.lock app.test.dx
+  cmp ../out ../pinned-names
   check 0 check "$entry"
   reject 'candidate lock' check --candidate "../candidate-$format" "$entry"
   check 1 test app.test.dx

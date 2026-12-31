@@ -130,6 +130,10 @@ After changing Node arguments run `tests/commands.sh checkout-suite` to check th
 
 For a [suite cache change](../../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 
+For an [input selector](../../../../tests/commands/test-affected.sh), tell the reviewer which loader rule can redirect an import and which request saves the original graph.
+Prime the record with an ordinary listing before testing a miss, then add only the new manifest.
+A cold negative lookup can skip writing the very record a regression needs.
+
 To check isolation in [module tests](../../../../tests/run-wasm.sh) and [portable test batches](../../../../tools/test-portable.sh), deliberately reuse an instance across calls that mutate a global and confirm that the combined script fails.
 For WAST assertions, change an expected return value and a trap message separately and require both runs to fail.
 Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.

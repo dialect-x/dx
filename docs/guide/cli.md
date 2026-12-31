@@ -32,6 +32,21 @@ The [entry point](../../examples/greet/main.dx) handles the terminal.
 The [parser](../../examples/greet/greeting.dx) takes a flag and an optional name.
 Its [four tests](../../examples/greet/greeting.test.dx) supply arguments directly, so they can check the default greeting, the flag, a name starting with a dash and an unknown option.
 
+### Test a change
+
+With a development build after v0.41.0, stay in `demo` and check which tests depend on the parser.
+The first command lists the four tests and their source locations.
+The second runs just the case that passes a flag.
+
+```sh
+dx test --list --affected greeting.dx
+dx test --affected greeting.dx --filter loud
+```
+
+The [selector](../spec/tests.md#selecting-tests-by-input) follows imports through other modules.
+Repeat `--affected FILE` to try several changes together.
+The project can be outside a Git checkout.
+
 ### Check all callers before saving
 
 With dX v0.40.0 or later, use `dx check --all` to check every source and test in the folder.

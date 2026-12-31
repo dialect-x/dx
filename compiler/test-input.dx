@@ -1,0 +1,21 @@
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/text)
+
+; Separates the requested input paths from a discovery command without changing its directory grants.
+(export/struct Filter [(paths (map/T text/T unit/T)) (args (array/T text/T))])
+
+(fn read [(args (array/T text/T)) (paths (map/T text/T unit/T)) (i i32/T)] (option/T Filter)
+  (if (>= i (array/length args)) (variant _ None)
+    (if (! (text/= (array/get args i) "--input"))
+      (variant _ Some (new Filter paths (if (= i 0) args
+        (try/option (array/slice args i (array/length args))))))
+      (let path (try/option (array/maybe-get args (+ i 1)))
+        (if (text/starts-with path "/")
+          (do (map/put paths path ()) (read args paths (+ i 2)))
+          (variant _ None))))))
+
+; Reads the same absolute path prefix for cached and fresh test listings.
+(export/fn filter [(args (array/T text/T))] (option/T Filter)
+  (read args (map/create) 0))

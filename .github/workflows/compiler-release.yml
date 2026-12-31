@@ -124,7 +124,7 @@ jobs:
           set -o pipefail
           export PATH="/bin:$PATH"
           tests/commands.sh --jobs 3 --timings packed-view select-cache select-output select-typed \
-            search-reuse integer-options format-errors list-law directory git-graph test-buffer test-filter \
+            search-reuse integer-options format-errors list-law directory git-graph test-buffer test-filter test-affected \
             checkout-stdin checkout-suite checkout-workspace checkout-batch checkout-markdown checkout-session
           /bin/bash verify/effect.sh --list > "$RUNNER_TEMP/effect-models"
           for model in methodSpecializations methodFactories; do

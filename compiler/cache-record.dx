@@ -30,7 +30,9 @@
 
 ; Reads a complete v4 listing only after verifying its digest, compiler and current input report.
 ; The optional module payload participates in the digest even when only names are requested.
-(export/fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)]
+; An unrelated listing is empty only after the caller validates every recorded input.
+(export/fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)
+  (affected (option/T (map/T text/T unit/T)) :optional)]
   (option/T (array/T text/T))
   (let/* [
     (digest (try/option (byte-array/slice record 0 32)))
@@ -48,7 +50,12 @@
       ((None) :when (text/= workspace "") ())
       ((Some (String root)) :when (text/= root workspace) ())
       (_ (return (variant _ None)))))
-    (_ (if (validate (try/option (json/field value "inputs"))) () (return (variant _ None))))
+    (inputs (try/option (json/field value "inputs")))
+    (_ (if (validate inputs) () (return (variant _ None))))
+    (_ (match affected
+      ((Some paths) :when (and (> (map/size paths) 0) (option/is-none (first-change paths inputs)))
+        (return (variant _ Some (array/literal text/T))))
+      (_ ())))
     (rows (match (json/field value "tests")
       ((Some (Array items)) items)
       (_ (return (variant _ None)))))]

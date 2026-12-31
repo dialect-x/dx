@@ -22,6 +22,7 @@
 (import suite)
 (import test-output)
 (import cache-record)
+(import test-input)
 (import symbol)
 (import build)
 (import evaluation)
@@ -390,18 +391,18 @@
 
 ; A saved test listing carries a checked entry and its complete dependency table.
 (struct Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T)
-  (locate (-> text/T text/T)) (physical (option/T text/T))])
+  (locate (-> text/T text/T)) (physical (option/T text/T)) (affected (map/T text/T unit/T))])
 
 ; A listing verifies the saved file even when its tests come from an expanded document.
 ; Add the physical entry first so source-files keeps it alongside imports from the expansion.
-(fn listing-inputs [(record Listing) (graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
+(fn listing-files [(record Listing) (graph source/Program) (files (vector/T InputFile))] (array/T InputFile)
   (do
     (match (get record physical)
       ((Some code)
         (let path (get (get (array/get (get graph units) 0) source) path)
           (vector/push files (new InputFile path (variant _ Some (source/create path code))))))
       (_ ()))
-    (input-report (source-files graph files) :locate (get record locate))))
+    (source-files graph files)))
 
 ; Resolve the same manifest declaration for target plans and direct command checks.
 (fn resolve-target [(name text/T) (root text/T)] (result/T manifest/Target text/T)
@@ -566,7 +567,15 @@
     ; Compare the graph read under these grants before trusting cached names or skipping type checks.
     (inputs (match saved
       ((Some record)
-        (let report (try/result (listing-inputs record original files))
+        (let/* [
+          (read (listing-files record original files))
+          (affected (get record affected))
+          ; Read the resolved graph before excluding a suite, even on a cache miss.
+          (_ (if (or (= (map/size affected) 0) (array/any read (lambda [file]
+            (map/contains affected (apply (get record locate) (get file path))))))
+            () (return (variant _ Ok (variant _ Lines (array/literal text/T))))))
+          (report (if (text/= (get record compiler) "") ""
+            (try/result (input-report read :locate (get record locate)))))]
           (do
             (if (text/= (get record slot) "") ()
               (match (cli/read-file-bytes-at 5 (get record slot) 16777216 :follow false)
@@ -660,6 +669,7 @@
               (let lines (suite/display tests label test-filter)
                 (match saved
                   ((None) (variant _ Lines lines))
+                  ((Some record) :when (text/= (get record compiler) "") (variant _ Lines lines))
                   ((Some record)
                     (let bytes (suite/record tests (get record compiler) (get record heap) inputs :workspace (get record workspace))
                       (if (text/= (get record slot) "")
@@ -1626,7 +1636,7 @@
         (! (get entry library)) (match query ((TestList) true) (_ false)))
       (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
         :test-filter filter :saved (variant _ Some (new Listing "" (path/join standard "std") "" compiler heap
-          (locations root standard false) (variant _ None))))
+          (locations root standard false) (variant _ None) (map/create))))
         (match reply
           ((Err message)
             (match (session-request/test-error label message)
@@ -2054,7 +2064,8 @@
       (_ (do (cli/exit 2) (raise "cannot read test source")))))
     (request (with entry {entry (variant _ Some name) test-label (variant _ Some label)}))
     (marked (or (text/contains code "@example\n") (text/contains code "@example\r")))
-    (saved (if (text/= (get record compiler) "") (variant (option/T Listing) None)
+    (saved (if (text/= (get record compiler) "")
+      (if (= (map/size (get record affected)) 0) (variant (option/T Listing) None) (variant _ Some record))
       (variant _ Some (with record {
         slot (cache-record/slot (get record standard) (apply (get record locate) name))
         physical (if marked (variant _ Some code) (variant _ None))}))))]
@@ -2513,14 +2524,21 @@
         (list-blocks input (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks"))))
     ((TestList) :when (match names
       ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
-      ((:array (:or "--discover" "--discover-workspace" "--selected") _ _ _ _ _ _ :rest) true) (_ false))
-      (match names
-        ((:array mode root repo compiler heap filter :rest labels)
-          (discover mode
-            (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap
-              (locations root repo false) (variant _ None)) entry
-            (option/value-or (get entry entry) "") filter labels (source/cache) (suite/group) 0 0))
-        (_ (trap))))
+      ((:array (:or "--discover" "--discover-workspace" "--selected" "--input") :rest) true) (_ false))
+      (match (test-input/filter names)
+        ((Some request)
+          (match (get request args)
+            ((:array mode root repo compiler heap filter :rest labels) :when (and (> (array/length labels) 0)
+              (match mode
+                ((:or "--discover" "--discover-workspace" "--selected") true)
+                ("--list-file" (and (= (map/size (get request paths)) 0) (= (array/length labels) 1)))
+                (_ false)))
+              (discover mode
+                (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap
+                  (locations root repo false) (variant _ None) (get request paths)) entry
+                (option/value-or (get entry entry) "") filter labels (source/cache) (suite/group) 0 0))
+            (_ (cli/exit 2))))
+        (_ (cli/exit 2))))
     ((ModuleInputs) :when (and (match names ((:array "--stream") true) (_ false))
       (! (get entry block)) (match owner ((None) true) (_ false)))
       (match (get entry entry)

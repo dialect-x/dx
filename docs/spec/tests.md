@@ -2,6 +2,31 @@
 
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
+## Selecting tests by input
+
+`dx test --list --affected FILE` finds the saved dX suites whose current input graph includes `FILE`.
+Omit `--list` to run the matching tests.
+Use a file or directory argument to narrow discovery or pass a [list of paths](#reading-test-paths) to control the order.
+Repeat `--affected` for a union of inputs and use `--filter TEXT` to keep matching names within the selected suites.
+One suite can match several inputs and still runs once.
+An empty selection follows the ordinary no-tests diagnostic and exits with status 1.
+
+Resolve each input relative to the working directory and follow links to its parent.
+The parent must exist and the final name must be a file or an absent path.
+Naming an input grants no additional access.
+A suite matches its own entry, direct or transitive imports and the manifests and locks consulted during resolution.
+An absent `dx.lock` can be an input because adding it can change the result.
+A renamed or removed import with no callers in the current graph selects nothing.
+The command reports errors that prevent discovery or dependency resolution.
+It can skip type checking and execution after proving that the requested paths are absent from a suite's graph.
+
+The [command checks](../../tests/commands/test-affected.sh) compare fresh discovery with validated listing records.
+A stale or damaged record forces fresh resolution.
+The selector needs neither Git nor a previous test run.
+It accepts saved dX sources, including their marked examples.
+Use the ordinary test command for Markdown, unsaved sources, proposed dependency changes and resident sessions.
+See the [installed walkthrough](../guide/cli.md#test-a-change) for a small project and [checkout selection](#native-test-discovery) for comparing revisions with Git.
+
 ## Native test discovery
 
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.

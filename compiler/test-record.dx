@@ -1,5 +1,6 @@
 (import cache-record)
 (import test-output)
+(import test-input)
 (import std/array)
 (import std/comment)
 (import std/iter)
@@ -84,7 +85,7 @@
 (struct Request [(select bool/T) (cwd text/T) (std text/T) (compiler text/T) (filter text/T)
   (standard Root) (roots (map/T text/T Root)) (workspace text/T)])
 
-(struct Selection [(changes (map/T text/T unit/T)) (mut cause text/T)])
+(struct Selection [(changes (map/T text/T unit/T)) (mut cause text/T) (affected (map/T text/T unit/T))])
 
 (fn listing [(local Root) (standard Root) (entry text/T) (workspace text/T) (std text/T)
   (compiler text/T) (label text/T) (filter text/T) (selection Selection)] (option/T (array/T text/T))
@@ -93,7 +94,7 @@
       (let changes (get selection changes)
         (match (if (= (map/size changes) 0) (variant (option/T text/T) None) (cache-record/first-change changes inputs))
           ((Some file) (do (set selection cause file) false))
-          (_ (valid local standard entry workspace inputs))))) label filter)))
+          (_ (valid local standard entry workspace inputs))))) label filter :affected (get selection affected))))
 
 (fn lookup [(request Request) (label text/T) (selection Selection)] (option/T (array/T text/T))
   (let/* [
@@ -117,28 +118,28 @@
   (if (= (text/builder-length out) 0) () (do (field "") (field (text/of-builder out)))))
 
 ; Delay the diagnostic until the first miss so a complete listing can be copied verbatim.
-(fn plan [(request Request) (files (array/T text/T)) (i i32/T) (out text/Builder) (complete bool/T)] unit/T
+(fn plan [(request Request) (selection Selection) (files (array/T text/T)) (i i32/T) (out text/Builder) (complete bool/T)] unit/T
   (let label (if (= i (array/length files)) "" (array/get files i))
     (if (text/= label "")
       (if complete
         (if (= (text/builder-length out) 0) (field (array/get files 0))
           (do (cli/print (text/of-builder out)) (cli/exit 3)))
         (flush out))
-      (match (lookup request label (new Selection (map/create) ""))
+      (match (lookup request label selection)
         ((Some lines) :when (get request select)
           (do
             (if (= (array/length lines) 0) () (do (field "") (field label)))
-            (plan request files (+ i 1) out false)))
+            (plan request selection files (+ i 1) out false)))
         ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line "\u0000"))))
           (do
             (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n"))))
-            (plan request files (+ i 1) out complete)))
+            (plan request selection files (+ i 1) out complete)))
         (_
           (do
             (if complete (field (array/get files 0)) ())
             (flush out)
             (field label)
-            (plan request files (+ i 1) (text/builder) false)))))))
+            (plan request selection files (+ i 1) (text/builder) false)))))))
 
 (fn grants [(roots (map/T text/T Root)) (names (array/T text/T)) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
@@ -469,14 +470,14 @@
     (variant _ Some (cli/println (test-output/session file source first count tests results)))))
 
 ; Verifies discovery records, restores loose commands or stages compiled tests.
-(fn main [] unit/T
-  (match (cli/args)
+(fn run [(inputs test-input/Filter)] unit/T
+  (match (get inputs args)
     ((:array (:as (:or "--affected" "--explain-affected") mode) cwd std compiler :rest names)
       (let/* [
         (roots ((map/create text/T Root)))
         (request (new Request true cwd std compiler "" (root std 4) roots ""))
         (changes ((map/create text/T unit/T)))
-        (selection (new Selection changes ""))
+        (selection (new Selection changes "" (map/create)))
         (explain (text/= mode "--explain-affected"))
         (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
         (items (text/split source "\u0000"))
@@ -505,7 +506,7 @@
           (restore-suites (new Request false cwd std compiler filter (root std 4) roots "")
             (+ 5 (array/length names)) (text/split plan "\u0000") start step))))
     ((:array "--workspace" workspace std entry compiler label filter)
-      (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter (new Selection (map/create) ""))
+      (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter (new Selection (map/create) "" (map/create)))
         ((Some lines) :when (> (array/length lines) 0) (array/for-each lines cli/println))
         (_ (cli/exit 2))))
     ((:array (:as (:or "--load-library" "--load-test") option) workspace entry standard compiler filter)
@@ -559,5 +560,11 @@
             (grants roots names 0)
             (if select (field (array/get files 0)) ())
             (plan (new Request select cwd std compiler filter (root std 4) roots workspace)
-              files 1 (text/builder) (! select))))))
+              (new Selection (map/create) "" (get inputs paths)) files 1 (text/builder) (! select))))))
+    (_ (cli/exit 2))))
+
+; Rejects partial input selectors before reading a discovery request.
+(fn main [] unit/T
+  (match (test-input/filter (cli/args))
+    ((Some inputs) (run inputs))
     (_ (cli/exit 2))))

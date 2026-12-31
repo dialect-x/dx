@@ -1,0 +1,27 @@
+(import test-input)
+(import std/equal)
+(import std/map)
+(import std/option)
+
+(test "requested inputs keep their spelling and stop at the command"
+  (match (test-input/filter (array/literal _ "--input" "/a b/λ.dx" "--input" "/a b/λ.dx"
+    "--input" "/a\nb/other.dx" "--selected" "--input" "name.test.dx"))
+    ((Some request)
+      (and (= (map/size (get request paths)) 2)
+        (map/contains (get request paths) "/a b/λ.dx")
+        (map/contains (get request paths) "/a\nb/other.dx")
+        (equal/same (get request args) (array/literal _ "--selected" "--input" "name.test.dx"))))
+    (_ false)))
+
+(test "an ordinary listing keeps its arguments"
+  (let args (array/literal _ "--discover" "/entry" "--input")
+    (match (test-input/filter args)
+      ((Some request)
+        (and (= (map/size (get request paths)) 0) (equal/same (get request args) args)))
+      (_ false))))
+
+(test "malformed input prefixes cannot widen selection to every suite"
+  (and (option/is-none (test-input/filter (array/literal _ "--input")))
+    (option/is-none (test-input/filter (array/literal _ "--input" "/file.dx")))
+    (option/is-none (test-input/filter (array/literal _ "--input" "relative.dx" "--selected")))
+    (option/is-none (test-input/filter (array/literal _ "--input" "" "--selected")))))
