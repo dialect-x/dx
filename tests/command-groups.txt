@@ -162,6 +162,7 @@ all new-project script tests/commands/new-project.sh --compiler
 all eval-prompt script tests/commands/eval-prompt.sh --compiler
 all completion script tests/completion.bash
 all doctor script tests/commands/doctor.sh --compiler
+all engine-cache script tests/commands/engine-cache.sh --compiler
 all test-stdin script tests/commands/test-stdin.sh --compiler
 all test-buffer script tests/commands/test-buffer.sh --compiler
 all test-filter script tests/commands/test-filter.sh --compiler

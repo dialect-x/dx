@@ -694,6 +694,9 @@ The bundle uses its own `lib/dx.wasm`.
 It includes the standard library, source tools, parser and launcher.
 Keep the directory writable for caches and put your programs elsewhere.
 To store dX caches elsewhere, set `DX_CACHE_DIR` to an absolute directory that only you control.
+Wasmtime also keeps compiled code under `XDG_CACHE_HOME` or `HOME`.
+If it cannot create that directory, `dx` runs without the Wasmtime cache and starts more slowly.
+Set `DX_WASMTIME_CACHE=0` to skip this cache yourself.
 The command and Wasm test runners automatically use disposable caches under the system temporary directory.
 The launcher requires Bash and Wasmtime.
 See [Working without Node](#working-without-node) for portable commands and the native hosts.

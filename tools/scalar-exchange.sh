@@ -20,7 +20,7 @@ evaluate_scalar() {
     (
       cd "$work" || exit 125
       ulimit -c 0 && ulimit -f 4 || exit 125
-      exec env -i PATH="$PATH" "${scalar_deadline[@]}" wasmtime run "${options[@]}" \
+      exec env -i PATH="$PATH" "${scalar_deadline[@]}" wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} "${options[@]}" \
         --preload expr=expression.wasm --invoke value "$tools/scalar-$kind.wat"
     ) </dev/null >| "$work/value" 2>| "$work/failure" || status=$?
   } 2>/dev/null
