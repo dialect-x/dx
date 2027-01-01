@@ -170,20 +170,34 @@
     ((Some position) (variant _ Ok position))
     (_ (raise "invalid diagnostic position"))))
 
+(fn binding-range [(file document/Snapshot) (span binding/Span)] (result/T document/Range text/T)
+  (let/* [
+    (start (try/result (diagnostic-position file (get span start))))
+    (end (try/result (diagnostic-position file (get span end))))]
+    (variant _ Ok (new document/Range start end))))
+
 ; Checks binding facts against this exact document and reports unread names as unnecessary code.
 (export/fn unused-locals [(file document/Snapshot) (report text/T)] (result/T text/T text/T)
   (let/* [
     (facts (try/result (binding/try-parse (content file) report)))
     (warnings (try/result (array/try-map (lint/unused facts) (lambda [warning] (result/T issue/T text/T)
       (let/* [
-        (span (get warning span))
-        (start (try/result (diagnostic-position file (get span start))))
-        (end (try/result (diagnostic-position file (get span end))))
-        (value (issue/create (new document/Range start end) (get warning message)
+        (range (try/result (binding-range file (get warning span))))
+        (value (issue/create range (get warning message)
           :severity (variant _ Some 2) :source (variant _ Some "dX")))]
         (variant _ Ok (with value {code (variant _ Some (json/of (get warning rule)))
           tags (variant _ Some (array/literal i32/T 1))})))))))]
     (result/map-error (json/write warnings) (lambda [_] "cannot encode lint diagnostics"))))
+
+; Proposes replacing only the unread name of each direct let in this revision.
+; The host must recheck the selected edit before offering it to the client.
+(export/fn discard-edits [(file document/Snapshot) (report text/T)] (result/T text/T text/T)
+  (let/* [
+    (facts (try/result (binding/try-parse (content file) report)))
+    (edits (try/result (array/try-map (lint/discards facts) (lambda [span] (result/T edit/T text/T)
+      (let range (try/result (binding-range file span))
+        (variant _ Ok (new edit/T range "_" (variant _ None))))))))]
+    (result/map-error (json/write edits) (lambda [_] "cannot encode discard edits"))))
 
 ; Groups all findings or replaces the affected reports after an input changes.
 ; An empty removal string starts a new scan and a JSON array names invalidated entries.

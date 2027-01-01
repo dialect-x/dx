@@ -350,6 +350,76 @@ test('unread names are opt-in and update with the document and configuration', a
   assert.deepEqual(await next(4), [])
 })
 
+test('an unread let quick fix changes just its name in a checked, versioned document', async t => {
+  const file = 'main.dx'
+  const source = '; 📦\r\n(import std/cli)\r\n(fn main [] unit/T (let (spare unit/T) (cli/println "kept") ()))'
+  const caps = {workspace: {workspaceEdit: {documentChanges: true}}}
+  const {open, request, id, change, notify, diagnostics} = await server(t, {[file]: source}, caps, {lint: {unusedLocals: true}})
+  const actions = (warning, range = warning.range, only = ['quickfix']) => request('textDocument/codeAction',
+    {textDocument: id(file), range, context: {diagnostics: [warning], only}})
+  const next = async version => (await diagnostics(file, e => e.version === version)).diagnostics
+  await open(file)
+  const [before] = await next(1)
+  assert.equal(before.code, 'unused-local')
+  const changed = source.replace('spare', 'extra')
+  await change(file, 2, {text: changed})
+  const [current] = await next(2)
+  assert.deepEqual(before.range, current.range)
+  assert.deepEqual(await actions(before), [])
+  assert.deepEqual(await actions(current, current.range, ['refactor']), [])
+  assert.deepEqual(await actions(current, {start: {line: 0, character: 0}, end: {line: 1, character: 0}}), [])
+  const {range} = current
+  const [action] = await actions({...current, data: {newText: 'anything'}}, {start: range.start, end: range.start})
+  assert.deepEqual(action, {title: "Replace unread 'extra' with '_'", kind: 'quickfix', diagnostics: [current],
+    edit: {documentChanges: [{textDocument: {...id(file), version: 2}, edits: [{range, newText: '_'}]}]}})
+  const [edit] = action.edit.documentChanges[0].edits
+  const lines = changed.split('\r\n')
+  const body = lines[2]
+  assert.equal(range.start.line, 2)
+  lines[2] = body.slice(0, range.start.character) + edit.newText + body.slice(range.end.character)
+  const fixed = lines.join('\r\n')
+  assert.equal(fixed, source.replace('spare', '_'))
+  await change(file, 3, {text: fixed})
+  assert.deepEqual(await next(3), [])
+  assert.deepEqual(await actions(current), [])
+  await change(file, 4, {text: changed.replace('(cli/println', '(cli/missing')})
+  assert.equal((await next(4))[0].severity, 1)
+  assert.deepEqual(await actions(current), [])
+  await change(file, 5, {text: changed})
+  assert.deepEqual(await next(5), [current])
+  await notify('workspace/didChangeConfiguration', {settings: {dx: {lint: {unusedLocals: false}}}})
+  assert.deepEqual(await actions(current), [])
+})
+
+test('unread parameters and patterns never offer a discard even for a case called let', async t => {
+  const file = 'sample.dx'
+  const source = '(enum Shape (let i32/T i32/T i32/T))\n' +
+    '(fn f [(p i32/T) (s Shape)] i32/T (match s ((let left right last) 0)))'
+  const {open, id, request, diagnostics} = await server(t, {[file]: source},
+    {workspace: {workspaceEdit: {documentChanges: true}}}, {lint: {unusedLocals: true}})
+  await open(file)
+  const warnings = (await diagnostics(file, e => e.version === 1)).diagnostics
+  assert.equal(warnings.length, 4)
+  for (const warning of warnings) {
+    assert.equal(warning.code, 'unused-local')
+    assert.deepEqual(await request('textDocument/codeAction', {
+      textDocument: id(file), range: warning.range, context: {diagnostics: [warning]}
+    }), [])
+  }
+})
+
+test('a client without versioned edits only gets the warning', async t => {
+  const file = 'sample.dx'
+  const {open, id, request, diagnostics} = await server(t, {[file]: '(fn f [] i32/T (let spare 1 2))'},
+    {}, {lint: {unusedLocals: true}})
+  await open(file)
+  const [warning] = (await diagnostics(file, e => e.version === 1)).diagnostics
+  assert.equal(warning.code, 'unused-local')
+  assert.deepEqual(await request('textDocument/codeAction', {
+    textDocument: id(file), range: warning.range, context: {diagnostics: [warning]}
+  }), [])
+})
+
 test('workspace lint counts warnings separately and clears closed reports when disabled', async t => {
   const {open, request, notify, diagnostics, change} = await server(t, {
     'lib.dx': '(library "shop")',

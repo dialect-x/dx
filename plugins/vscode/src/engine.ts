@@ -1,4 +1,4 @@
-import type {Diagnostic} from 'vscode-languageserver'
+import type {Diagnostic, TextEdit} from 'vscode-languageserver'
 import {exchange, projectPath, type Ref} from './bridge'
 import {unpack} from './kit'
 import {protocol, type Buffer} from './document'
@@ -150,11 +150,25 @@ export function language(assets: Assets | Installed) {
       return report ? JSON.parse(report) : undefined
     }
 
-    function lint(file: Buffer): {error?: Problem, warnings: Diagnostic[]} {
-      const reply = api['binding-report'](revision, prepared)
-      const error = text(api.diagnostic(reply))
-      if (error) return {error: JSON.parse(error), warnings: []}
-      return {warnings: documents.unusedLocals(file, text(api.answer(reply)))}
+    // Keep binding reports only for the lifetime of a prepared revision.
+    // Workspace summaries retain just the diagnostics.
+    let report: string | undefined
+    let findings: {error?: Problem, warnings: Diagnostic[]} | undefined
+    let discards: TextEdit[] | undefined
+    function lint(file: Buffer) {
+      if (!findings) {
+        const reply = api['binding-report'](revision, prepared)
+        const error = text(api.diagnostic(reply))
+        if (error) return findings = {error: JSON.parse(error), warnings: []}
+        report = text(api.answer(reply))
+        findings = {warnings: documents.unusedLocals(file, report)}
+      }
+      return findings
+    }
+
+    function discardEdits(file: Buffer) {
+      if (lint(file).error || !report) return []
+      return discards ??= documents.discardEdits(file, report)
     }
 
     function details(at: number): Details {
@@ -167,7 +181,7 @@ export function language(assets: Assets | Installed) {
       return {type: info.type, definition: info.definition, target, symbol}
     }
     return {
-      input, files, problem, details, lint,
+      input, files, problem, details, lint, discardEdits,
       argumentLabels: (site: Ref) => documents.argumentLabels(text(api['argument-labels'](prepared, site))),
       signature: (site: Ref, offsets: boolean) => documents.signature(text(api['signature-help'](prepared, site)), offsets),
       context: (): {metadata: boolean, relative: boolean, modules: string[]} => JSON.parse(text(api.context(revision))),

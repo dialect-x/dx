@@ -76,6 +76,16 @@ It converts half-open UTF-16 spans to LSP ranges and marks each `unused-local` w
 The name `_` is exempt.
 A use of a different binding with the same name does not count as a read.
 
+A quick fix replaces the unread name in a direct `let` or `let/*` binding with `_`.
+The compiler supplies the [binding origin](bindings.md) so a pattern like `(let left right last)` in a match arm is never treated as a local declaration.
+The edit leaves the initializer, type annotation and surrounding whitespace unchanged.
+Parameters keep their names because callers can use argument labels.
+
+The server matches one requested warning to its current diagnostic and asks the [analysis library](../../support/vendor/analysis/lint.dx) for eligible ranges.
+It rechecks the edited buffer with current imports before returning a versioned document change.
+[Worker tests](../../plugins/vscode/tests/runtime.test.mjs) change an import without a file notification and change the open buffer while a read is in progress.
+Clients without versioned edits still receive diagnostics.
+
 Changing the option cancels an unfinished workspace check, clears cached reports for closed files and schedules live checks again.
 The next completed workspace check publishes the new reports together and counts warnings separately.
 The [worker tests](../../plugins/vscode/tests/runtime.test.mjs) suspend a dependency read across this change.

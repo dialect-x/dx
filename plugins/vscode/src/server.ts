@@ -1,7 +1,7 @@
 import {
   CodeActionKind, CompletionItemKind, ErrorCodes, FileChangeType, LSPErrorCodes, MarkupKind, ResponseError,
   SymbolKind, TextDocumentSyncKind, WorkDoneProgressReporter, type CancellationToken, type Connection, type Diagnostic,
-  type InitializeResult, type Position, type WorkspaceEdit
+  type InitializeResult, type Position, type Range, type WorkspaceEdit
 } from 'vscode-languageserver'
 import {URI} from 'vscode-uri'
 import type {Buffer} from './document'
@@ -37,6 +37,14 @@ function completion(symbol: SymbolInfo) {
 
 function whole(file: Buffer) {
   return range(file, 0, file.getText().length)
+}
+
+function compare(left: Position, right: Position) {
+  return left.line - right.line || left.character - right.character
+}
+
+function sameRange(left: Range, right: Range) {
+  return compare(left.start, right.start) === 0 && compare(left.end, right.end) === 0
 }
 
 function modified() {
@@ -323,9 +331,29 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       return []
     }
   }))
-  connection.onCodeAction(({textDocument, context}, token) => revision(textDocument.uri, token, file => {
+  connection.onCodeAction(({textDocument, context, range}, token) => revision(textDocument.uri, token, async file => {
+    if (context.only && !context.only.includes(CodeActionKind.QuickFix)) return []
     const diagnostics = context.diagnostics.filter(d => d.source === 'dX')
     if (!diagnostics.length) return []
+    const warnings = diagnostics.filter(d => d.code === 'unused-local' && d.severity === 2 &&
+      compare(d.range.start, range.end) <= 0 && compare(range.start, d.range.end) <= 0)
+    if (warnings.length) {
+      if (warnings.length !== 1 || !versionedEdits || !project.unusedLocals) return []
+      const compiler = await project.prepare(file)
+      const [requested] = warnings
+      const current = project.diagnostics(file, compiler).warnings.find(d =>
+        d.code === requested.code && d.message === requested.message && sameRange(d.range, requested.range))
+      if (!current || token.isCancellationRequested) return []
+      const edit = compiler.discardEdits(file).find(e => sameRange(e.range, current.range))
+      if (!edit) return []
+      const source = file.getText()
+      const proposed = source.slice(0, file.offsetAt(edit.range.start)) + edit.newText +
+        source.slice(file.offsetAt(edit.range.end))
+      if ((await project.prepare(file, proposed)).problem()) return []
+      const change = {textDocument: {uri: file.uri, version: file.version}, edits: [edit]}
+      return [{title: "Replace unread '" + file.getText(edit.range) + "' with '_'", kind: CodeActionKind.QuickFix,
+        diagnostics: [current], edit: {documentChanges: [change]}}]
+    }
     const fixed = project.engine.repair(file.getText())
     if (fixed === file.getText()) return []
     return [{title: 'Insert missing dX delimiters', kind: CodeActionKind.QuickFix, diagnostics,

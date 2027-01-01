@@ -138,10 +138,10 @@ export async function run() {
   console.log('dX checked', fileCount, 'files with unsaved edits and cleared both affected callers')
   const lint = () => vscode.workspace.getConfiguration('dx.lint')
   check(lint().get('unusedLocals') === false, 'Unread name warnings should start disabled')
-  const body = main.lineAt(at('(+ x x)')).range
+  const body = at('(+ x x)').line
   const editBody = async (text: string) => {
     const edit = new vscode.WorkspaceEdit()
-    edit.replace(main.uri, body, text)
+    edit.replace(main.uri, main.lineAt(body).range, text)
     check(await vscode.workspace.applyEdit(edit), 'Could not edit the unsaved function')
   }
   await editBody('(+ 1 1))')
@@ -155,14 +155,20 @@ export async function run() {
     warning.tags?.includes(vscode.DiagnosticTag.Unnecessary), 'Expected an unnecessary parameter warning')
   const linted = await scan()
   check(!linted.errors && linted.warnings === 1, 'Incorrect lint summary ' + JSON.stringify(linted))
-  await editBody('(+ x x))')
-  await until(() => !unused(), 'Reading the parameter did not clear the warning')
+  await editBody('(let spare 1 x))')
+  await until(() => !!unused() && main.getText(unused()!.range) === 'spare', 'Missing unread let warning')
+  const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, unused()!.range,
+    vscode.CodeActionKind.QuickFix.value)
+  const discard = actions.find(action => action.title === "Replace unread 'spare' with '_'")
+  check(discard?.edit && await vscode.workspace.applyEdit(discard.edit), 'Expected the unread let quick fix')
+  check(main.lineAt(body).text === '(let _ 1 x))', 'The discard changed more than the name')
+  await until(() => !unused(), 'Discarding the unread name did not clear the warning')
   await editBody('(+ 1 1))')
   await until(() => !!unused(), 'Expected the unread parameter to return')
   await lint().update('unusedLocals', false, vscode.ConfigurationTarget.Workspace)
   await until(() => !unused(), 'Disabling lint did not clear the warning')
   await editBody('(+ x x))')
-  console.log('dX checked unread names in an unsaved buffer and cleared the warnings after a setting change')
+  console.log('dX checked and fixed an unread name in a live buffer and cleared the warnings after a setting change')
   const preview = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri,
     cursor.translate(0, 3), 'charge')
   const receipt = uri('receipt.dx')

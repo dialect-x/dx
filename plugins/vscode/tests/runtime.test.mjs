@@ -466,6 +466,46 @@ test('the private runtime is opt-in, verified, reusable offline and retains the 
     assert.deepEqual(errors, [])
   })
 
+test('a discard rechecks current dependencies and rejects edits during the check', {timeout: 8000}, async t => {
+  const blocked = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const valid = {content: '(export/fn cost [] i32/T 42)'}
+  let price = valid
+  const rpc = await client(t, {capabilities: {workspace: {workspaceEdit: {documentChanges: true}}}, read({path}) {
+    if (path !== 'price.dx') return {error: 'not found'}
+    if (price) return price
+    blocked.resolve()
+    return resume.promise
+  }})
+  const uri = 'file:///project/main.dx'
+  const text = '(import price)\n(fn f [] i32/T (let (spare i32/T) (price/cost) 0))'
+  const published = Promise.withResolvers()
+  rpc.onNotification('textDocument/publishDiagnostics', event => {
+    if (event.uri === uri && event.version === 1) published.resolve(event.diagnostics)
+  })
+  await rpc.sendNotification('workspace/didChangeConfiguration', {settings: {dx: {lint: {unusedLocals: true}}}})
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, version: 1, languageId: 'dx', text}})
+  const [warning] = await published.promise
+  assert.equal(warning.code, 'unused-local')
+  const actions = () => rpc.sendRequest('textDocument/codeAction', {
+    textDocument: {uri}, range: warning.range, context: {diagnostics: [warning]}
+  })
+  price = {content: '(export/fn cost [] bool/T true)'}
+  assert.deepEqual(await actions(), [])
+  price = valid
+  assert.equal((await actions()).length, 1)
+  price = undefined
+  const pending = actions()
+  await blocked.promise
+  await rpc.sendNotification('textDocument/didChange', {
+    textDocument: {uri, version: 2}, contentChanges: [{text: text.replace('spare', 'newer')}]
+  })
+  await rpc.sendRequest('textDocument/documentSymbol', {textDocument: {uri}})
+  price = valid
+  resume.resolve(valid)
+  await assert.rejects(pending, {code: -32801})
+})
+
 async function pendingCall(t, labels) {
   const blocked = Promise.withResolvers()
   const resume = Promise.withResolvers()

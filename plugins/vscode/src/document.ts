@@ -21,6 +21,7 @@ interface Protocol {
   'signature-help'(input: Ref, offsets: boolean): Ref
   'argument-labels'(input: Ref): Ref
   'unused-locals'(file: Ref, report: Ref): Ref
+  'discard-edits'(file: Ref, report: Ref): Ref
   reports(input: Ref, removed: Ref): Ref
 }
 
@@ -110,9 +111,13 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return JSON.parse(answer(api['unused-locals'](file.snapshot, pack(report))))
   }
 
+  function discardEdits(file: Buffer, report: string): TextEdit[] {
+    return JSON.parse(answer(api['discard-edits'](file.snapshot, pack(report))))
+  }
+
   function reports(findings: Finding[], removed?: string[]): PublishDiagnosticsParams[] {
     if (!findings.length || removed?.length === 0) return []
     return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
   }
-  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, unusedLocals, reports}
+  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, unusedLocals, discardEdits, reports}
 }

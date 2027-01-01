@@ -19,6 +19,23 @@
         (_ false))
       (result/is-err (protocol/unused-locals stale report)))))
 
+(test "discard edits require checked let origins and the current source revision"
+  (let/* [
+    (source "; 📦\r\n(fn f [(x i32/T)] i32/T (let (a i32/T) 2 42))")
+    (header "(file \"sample.dx\" \"sha256:35f80a3f2587eb3848d3e3a60767de6366e8fc9a0447fbd2aa01da0157e8fb79\")")
+    (v1 (text/format "(bindings 1 " header " (bind 0 \"x\" 14 15) (bind 1 \"a\" 36 37))"))
+    (v2 (text/format "(bindings 2 " header " (bind 0 \"x\" 14 15 parameter) (bind 1 \"a\" 36 37 let))"))
+    (file (protocol/open "file:///sample.dx" "dx" 1 source))
+    (stale (protocol/open "file:///sample.dx" "dx" 2 (text/replace source "42" "41")))]
+    (and
+      (match (protocol/discard-edits file v2)
+        ((Ok value) (text/= value (text/format
+          "[{\"range\":{\"start\":{\"line\":1,\"character\":30},\"end\":{\"line\":1,\"character\":31}},"
+          "\"newText\":\"_\"}]")))
+        (_ false))
+      (match (protocol/discard-edits file v1) ((Ok "[]") true) (_ false))
+      (result/is-err (protocol/discard-edits stale v2)))))
+
 (test "argument label completions keep the selected parameter's type and note"
   (let input (text/format "{\"candidate\":{\"label\":\"(fn f [(id i32/T) (name text/T)] i32/T)\","
     "\"parameters\":[{\"start\":7,\"end\":17},{\"start\":18,\"end\":31}],"

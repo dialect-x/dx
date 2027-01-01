@@ -180,6 +180,11 @@ Try `(fn double [(x i32/T)] i32/T (+ 1 1))` in a new dX file.
 The editor marks `x` with an `unused-local` warning.
 Replace the body with `(+ x x)` and the warning disappears without saving.
 
+Try `(fn answer [] i32/T (let spare 1 42))` and open **Quick Fix** on `spare`.
+Choose **Replace unread 'spare' with '_'** to keep the initializer and discard its result.
+The editor checks the proposed change against the current imports before offering it.
+Parameters and names bound by patterns get warnings only.
+
 **dX: Check Workspace** also checks closed files and counts warnings separately from errors.
 Use `dx lint FILE.dx` for the same check on disk.
 With a development CLI that supports [unsaved input](https://github.com/dialect-x/dx/blob/main/.claude/skills/dx/references/commands/analysis.md#binding-snapshots), pipe the text to `dx lint --stdin-file FILE.dx`.
@@ -312,6 +317,7 @@ It sends `textDocument/publishDiagnostics` for affected files and returns a summ
 
 With server 0.7.0, set `initializationOptions` to `{"lint":{"unusedLocals":true}}` for [unread name warnings](#find-unread-names-before-saving).
 To change it later, send `workspace/didChangeConfiguration` with `{"settings":{"dx":{"lint":{"unusedLocals":false}}}}` or the corresponding `true` value.
+For a quick fix, advertise `workspace.workspaceEdit.documentChanges` and request `textDocument/codeAction` on a single unread local with the published diagnostic.
 With this option enabled the summary also includes a `warnings` count.
 
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.

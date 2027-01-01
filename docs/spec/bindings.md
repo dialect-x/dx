@@ -58,6 +58,9 @@ For example, a record field unpacked by `let` has origin `pattern`.
 Both `dx bindings FILE` and `dx calls --bindings FILE` keep the version 1 rows.
 The [analysis library](../../support/vendor/analysis/binding.dx) reads both versions and leaves the origin unknown for version 1.
 
+The [editor quick fix](editor-reuse.md#unread-names-in-editor-checks) requires the `let` origin, a direct initializer and no reads of this binding.
+It replaces only the name so an initializer with effects still runs.
+
 The resident checker serves binding and call snapshots from the same validated graph as cursor queries.
 [Session tests](../../tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.
 Changing just a declaration comment refreshes the imported revision even when the file length stays the same.
