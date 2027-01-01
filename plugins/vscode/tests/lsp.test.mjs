@@ -434,6 +434,16 @@ test('a requested source fix checks all direct discards together in the current 
   assert.deepEqual(one.edit.documentChanges, [{textDocument: {...id(file), version: 2}, edits: edits.slice(0, 1)}])
   await change(file, 3, {text: source.replace('((x i32/T)', '((_ i32/T)').replace('(τ 1)', '(_ 1)')})
   assert.deepEqual(await actions([kind], fixes), [])
+  const shadow = '(fn price [] i32/T (let cost 1 (do cost (let cost 2 (if (return 3) cost 4)))))'
+  await change(file, 4, {text: shadow})
+  assert.deepEqual(await actions([kind], fixes), [])
+  await change(file, 5, {text: shadow.replace('cost 4', '3 4')})
+  const [inner] = await actions([kind])
+  const start = shadow.indexOf('cost 2')
+  const range = {start: {line: 0, character: start}, end: {line: 0, character: start + 4}}
+  assert.deepEqual(inner.edit.documentChanges, [
+    {textDocument: {...id(file), version: 5}, edits: [{range, newText: '_'}]}
+  ])
 })
 
 test('unread parameters and patterns never offer a discard even for a case called let', async t => {

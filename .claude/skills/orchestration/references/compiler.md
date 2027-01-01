@@ -48,6 +48,9 @@ Include a generated trait function, an imported data getter and a lambda used at
 The [lint group](../../../../tests/commands/lint.sh) checks these cases with the reader that ships in the tool archive.
 Check that repeated visits to one source call produce one result and that pipeline stages sharing a start keep their distinct ends.
 When extending a reported callee range, preserve the checked name token for diagnostics and navigation.
+For discard previews, put the only read of a shadowing name after an early exit and check the exact edit.
+Rechecking a bad edit can succeed when the reference now resolves to an outer declaration.
+For a call through an alias in a skipped branch, check its direct target as well as the occurrence count.
 Compare explicit generic calls and native references with [position queries](../../../../compiler/position.test.dx) and [error locations](../../../../compiler/program.test.dx).
 
 ## Declaration visibility

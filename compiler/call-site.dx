@@ -150,7 +150,7 @@
       (let visit (lambda [(item body/Function)]
         (match (get item body)
           ((Some expr) :when (ref/same entry (get (get (get item signature) definition) source))
-            (demand/inspect expr walk))
+            (demand/inspect-source expr (get item omitted) walk))
           (_ ())))
         (do
           (array/for-each items visit)

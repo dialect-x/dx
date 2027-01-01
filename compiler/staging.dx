@@ -118,7 +118,7 @@
 ; The demand walk can visit operands backwards and constant records use field order.
 ; Visits all other nodes, including omitted subexpressions, for dependency checks.
 (export/fn collect-expressions [(out (vector/T body/Function)) (expr body/Expr) (visit (-> body/Expr unit/T))
-  (omitted (list/T body/Expr) :default (variant _ Empty))] unit/T
+  (omitted (list/T body/Fragment) :default (variant _ Empty))] unit/T
   (let/* [
     (local ((vector/create body/Function)))
     (record (lambda [(value body/Expr)]
@@ -127,7 +127,7 @@
         (_ (apply visit value)))))]
     (do
       (demand/inspect expr record)
-      (list/for-each omitted (lambda [value] (demand/inspect value record)))
+      (list/for-each omitted (lambda [part] (demand/inspect (get part operand) record)))
       (match (vector/length local)
         (0 ())
         (1 (vector/push out (vector/get local 0)))
@@ -137,7 +137,7 @@
 
 ; The checked tree includes dead branches, deferred closures and unevaluated arguments.
 (fn inspect [(walk Walk) (origin instance/T) (specialize (-> signature/Type signature/Type)) (expr body/Expr)
-  (omitted (list/T body/Expr) :default (variant _ Empty))] (result/T unit/T signature/Error)
+  (omitted (list/T body/Fragment) :default (variant _ Empty))] (result/T unit/T signature/Error)
   (let errors ((vector/create signature/Error))
     (do
       (collect-expressions (get walk required) expr (lambda [value]

@@ -996,6 +996,22 @@
 (export/struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T InputCheck))
   (capture (-> reader/Form body/Expr unit/T)) (eager (option/T Eager))])
 
+; Visits checked source across early exits while sharing the observer across all fragments.
+; Report a removed parent once without revisiting the initializer or arguments that caused the exit.
+(export/fn inspect-source [(expr body/Expr) (omitted (list/T body/Fragment)) (visit (-> body/Expr unit/T))] unit/T
+  (let walk (lambda [(node body/Expr)] unit/T
+    (do
+      (apply visit node)
+      (match (get node op)
+        ((Compile {body (Some inner) omitted parts}) (inspect-source inner parts visit))
+        (_ ()))))
+    (do
+      (inspect expr walk)
+      (list/for-each omitted (lambda [part]
+        (do
+          (match (get part parent) ((Some parent) (apply visit parent)) (_ ()))
+          (inspect (get part operand) walk)))))))
+
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
 ; Set until-exit only when collecting reachable returns through a checked sequence.

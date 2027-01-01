@@ -97,7 +97,7 @@
 ; Reports explicit local bindings and resolved reads in checked entry bodies.
 ; IDs belong to this snapshot and spans index UTF-16 code units in the original file.
 ; With origins enabled, version 2 labels each declaration by its checked role.
-; The optional observer follows `demand/inspect` order in checked entry bodies and tests.
+; The optional observer follows `demand/inspect-source` order in checked entry bodies and tests.
 ; The observer must leave checked bodies unchanged.
 ; The written token index reflects the document at the start of the walk.
 (export/fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
@@ -121,7 +121,7 @@
         (match (get item body)
           ((Some expr) :when (ref/same file (get (get sig definition) source))
             (do (parameters state (get sig parameters))
-              (demand/inspect expr walk)))
+              (demand/inspect-source expr (get item omitted) walk)))
           (_ ())))))]
     (do
       (array/for-each items visit)

@@ -12,6 +12,19 @@ mkdir "$work/rules"
 check_lint_example "$repo/releases/v0.5.0.md"
 check_lint_rules "$work/rules"
 
+# Rechecking the edited file alone cannot detect a read rebound to the outer cost.
+(
+  cd "$work"
+  echo '(fn price [] i32/T (let cost 1 (do cost (let cost 2 (if (return 3) cost 4)))))' > shadow.dx
+  echo '(fn make [] i32/T (compile (let amount 3 (+ amount 1))))' >> shadow.dx
+  echo '(test "exit" (let cost 1 (if (return true) (= cost 1) false)))' >> shadow.dx
+  dx lint --rule all --deny-warnings shadow.dx
+  echo '(fn other [] i32/T (let spare 5 0))' >> shadow.dx
+  sed 's/spare/_/' shadow.dx > shadow-expected
+  dx lint --preview-fix shadow.dx | cmp - shadow-expected
+  dx lint --workspace . --preview-fix --stdin-file shadow.dx < shadow.dx | cmp - shadow-expected
+)
+
 # Let an enclosing manifest supply the import root for every view of the same draft.
 (
   cd "$work"

@@ -87,6 +87,11 @@ For example, a record field unpacked by `let` has origin `pattern`.
 Both `dx bindings FILE` and `dx calls --bindings FILE` keep the version 1 rows.
 The [analysis library](../../support/vendor/analysis/binding.dx) reads both versions and leaves the origin unknown for version 1.
 
+Binding and call snapshots include checked source inside `compile` expressions and after an early exit.
+For example, in `(let cost 2 (if (return 3) cost 4))` the written read still resolves to the inner `cost`.
+Discarding the name could silently redirect that read to a shadowed declaration.
+A reported call can have an argument that returns before the callee runs.
+
 Use [`dx lint --preview-fix`](../../.claude/skills/dx/references/commands/analysis.md#binding-snapshots) on one file or one unsaved entry.
 The [preview](../../support/vendor/analysis/lint.dx) applies eligible spans in source order against the checked revision.
 When the preview matches the verified source byte for byte, the [binding query already checked it](../../bench/queries.md#unchanged-lint-previews).

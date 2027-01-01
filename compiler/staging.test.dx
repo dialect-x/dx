@@ -56,6 +56,13 @@
         (< right high) (< high low) (< low x) (< x y)))
     (_ false)))
 
+(test "source fragments keep each compile site once across an exiting initializer and call"
+  (match (positions (text/format
+    "(fn id [(x i32/T)] i32/T x) "
+    "(export/fn value [] i32/T (let (n i32/T) (id (return (compile 2))) (+ n (compile 3))))"))
+    ((Ok (:array (:array first second))) (< first second))
+    (_ false)))
+
 (test "a nested computation follows its inputs and precedes the next independent site"
   (match (positions (text/format
     "(export/global result i32/T (+ (compile (+ (compile 1) (compile 2))) (compile 3))) "

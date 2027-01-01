@@ -45,10 +45,14 @@
 ; Keeps its source form, inferred type and resolved operation together.
 (export/struct Expr [(form reader/Form) (type signature/Type) (op Op)])
 
+; Keeps a checked operand removed by an early exit and its optional enclosing operation.
+; Other children of that operation already occur in the executable tree.
+(export/struct Fragment [(operand Expr) (parent (option/T Expr))])
+
 ; Pairs a checked signature with the body that uses its binders.
 ; Host declarations have no executable body.
 ; Retains checked expressions removed by an early exit separately from executable code.
-(export/struct Function [(signature declaration/Function) (body (option/T Expr)) (omitted (list/T Expr))])
+(export/struct Function [(signature declaration/Function) (body (option/T Expr)) (omitted (list/T Fragment))])
 
 ; Initializes consecutive slots in a table at instantiation.
 (export/struct Elements [(target Table) (offset memory/Offset) (type signature/Type) (entries (array/T Expr))])
@@ -222,15 +226,15 @@
 (enum Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
 (struct Helper [(sig declaration/Function) (plan signature/Constructor)])
 (struct Request [(mut next (option/T Helper))])
-(struct Omitted [(mut items (list/T Expr))])
+(struct Omitted [(mut items (list/T Fragment))])
 (struct Scope [(caller declaration/Function) (omitted Omitted) (index symbol/T) (owner text/T)
   (source source/Source) (context signature/Context) (locals (list/T Local))
   (output (option/T signature/Type)) (in-lambda bool/T) (request (option/T Request)) (probe (option/T Probe)) (labels (list/T Control)) (in-table bool/T)])
 
 ; Share source-only operands across lexical scopes without changing the return structure seen by effect analysis.
-(fn omit [(scope Scope) (expr Expr)] unit/T
+(fn omit [(scope Scope) (expr Expr) (parent (option/T Expr) :optional)] unit/T
   (let log (get scope omitted)
-    (set log items (list/prepend expr (get log items)))))
+    (set log items (list/prepend (new Fragment expr parent) (get log items)))))
 
 (fn error [(scope Scope) (token reader/Form) (message text/T)] signature/Error
   (signature/problem (get scope source) token message))
@@ -745,8 +749,8 @@
   (let arm (new Arm (get binding pattern) (variant _ None) result (variant _ Source))
     (new Expr form (get result type) (variant Op Match value (array/literal Arm arm)))))
 
-; An annotation supplies a type for checking unreachable uses without making the value reachable.
-(fn declared-type [(value Expr)] signature/Type
+; Returns the declared type for checking unreachable uses of an annotated initializer.
+(export/fn declared-type [(value Expr)] signature/Type
   (match (get value op)
     ((Interrupted type _) type)
     (_ (get value type))))
@@ -945,8 +949,11 @@
   (let/* [
     (value (get item value))
     (binding (try/result (pattern/binding (get scope context) (get scope source) (declared-type value) (get item token) (set/create))))
-    (result (try/result (apply rest (enter scope (get binding parameters)))))]
-    (variant _ Ok (if (signature/exits (get value type)) (do (omit scope result) value) (projected form value binding result)))))
+    (result (try/result (apply rest (enter scope (get binding parameters)))))
+    (match-expr (projected form value binding result))]
+    (variant _ Ok (if (signature/exits (get value type))
+      (do (omit scope result :parent match-expr) value)
+      match-expr))))
 
 ; Map parameter names to the target's input types without reordering caller expressions.
 ; The ordinary body checker validates every use of a repeated parameter.
@@ -2129,11 +2136,12 @@
               (ref/null declaration/Parameter))))
         (let slot (array/get (get plan omitted) (- i (array/length written)))
           (new Argument slot true (ref/null reader/Form)
-            (default-value (array/get resolved slot) (get (array/get params slot) presence)) (ref/null declaration/Parameter)))))))]
+            (default-value (array/get resolved slot) (get (array/get params slot) presence)) (ref/null declaration/Parameter)))))))
+    (call (new Expr form (array/get resolved size) (variant Op Call callee args)))]
     (match (first-exit written 0)
-      ((non-null exit) (do (omit scope callee)
+      ((non-null exit) (do (omit scope callee :parent call)
         (new Expr form exit (variant Op Interrupted (array/get resolved size) written))))
-      (null (new Expr form (array/get resolved size) (variant Op Call callee args))))))
+      (null call))))
 
 (fn retry-operands [(out (array/T Expr)) (pending (list/T i32/T))
   (check (-> i32/T (result/T Expr signature/Error)))] (result/T (array/T Expr) signature/Error)
@@ -6269,8 +6277,12 @@
     (inner (bind scope (get entry token) (declared-type value)))
     (_ (if (ends-in-lambda value) (set (get scope caller) helpers true) ()))]
     (if (signature/exits (get value type))
-      (do (omit scope (try/result (binding-rest inner site i)))
-        (finish-values stack (variant _ Ok (if (= i 0) value (wrap-bindings site value)))))
+      (let/* [
+        (rest (try/result (binding-rest inner site i)))
+        (parent (new Expr (get site form) (get rest type) (variant Op Let (array/literal Binding entry) rest)))]
+        (do
+          (omit scope rest :parent parent)
+          (finish-values stack (variant _ Ok (if (= i 0) value (wrap-bindings site value))))))
       (do (vector/push (get site out) entry)
         (bindings inner site (if (= i 0) 0 (+ i 1)) stack)))))
 

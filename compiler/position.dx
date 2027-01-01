@@ -384,7 +384,7 @@
       (match target
         ((Some value) (map/put (get q aliases) (get token start) (new Alias token value)))
         (_ ()))
-      (if (hit q token) (do (set q binder (get token start)) (reference q (get q source) token (get value type) target)) ()))))
+      (if (hit q token) (do (set q binder (get token start)) (reference q (get q source) token (body/declared-type value) target)) ()))))
 
 (fn member [(q Query) (item symbol/Definition) (members trait/Members)
   (part reader/Form) (implementation bool/T)] (result/T unit/T signature/Error)
@@ -439,7 +439,13 @@
 (fn visit-body [(q Query) (item body/Function)] unit/T
   (do
     (match (get item body) ((Some expr) (visit q expr)) (_ ()))
-    (list/for-each (get item omitted) (lambda [expr] (visit q expr)))))
+    (list/for-each (get item omitted) (lambda [part]
+      (do
+        (match (get part parent)
+          ((Some {op (Let bindings _)}) (array/for-each bindings (lambda [entry] (binding q entry))))
+          ((Some {op (Match _ arms)}) (array/for-each arms (lambda [arm] (inspect-pattern q (get arm pattern)))))
+          (_ ()))
+        (visit q (get part operand)))))))
 
 (fn visit [(q Query) (expr body/Expr)] unit/T
   (let/* [

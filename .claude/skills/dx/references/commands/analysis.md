@@ -135,6 +135,7 @@ Use the [analysis package](https://github.com/dialect-x/pkg/blob/5962a342d75c675
 Keep the initializer and check the edit before applying it.
 
 The report covers explicit function and lambda parameters, let bindings and patterns in checked function and test bodies.
+Both snapshots include checked source inside `compile` expressions and operands that an early return skips.
 Record shorthand such as `{:count}` includes the colon in the local span.
 A disjunction uses the first alternative's binders.
 Generated temporaries, imports and erased compile-time aliases are outside this view.

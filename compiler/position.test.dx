@@ -21,6 +21,16 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "source positions keep the declared type and pattern when an initializer exits"
+  (let/* [
+    (direct "(fn run [] i32/T (let (amount i32/T) (return 2) amount))")
+    (pattern "(struct Box [(n i32/T)])\n(fn run [] i32/T (let {:n} (as Box (return 4)) n))")]
+    (and
+      (at direct 1 24 "i32/T" false)
+      (at direct 1 49 "sample.dx:1:24")
+      (at pattern 2 25 "i32/T" false)
+      (at pattern 2 48 "sample.dx:2:24"))))
+
 (test "a returned local reports both holes and its binding through nested sequences"
   (let code (text/format
     "(fn make [(flag bool/T)] (-> i32/T bool/T)\n"

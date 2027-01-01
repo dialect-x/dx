@@ -95,6 +95,56 @@
             (_ false))))
       (_ false))))
 
+(test "source after an early exit retains direct calls through nested aliases"
+  (let prepared (editor (text/format
+    "(fn target [] i32/T 7)\n"
+    "(fn run [] i32/T (if (return 1) (let f target (if (return 2) (f) 0)) 0))"))
+    (match (array/literal (result/T text/T text/T)
+      (pipeline/calls prepared false) (pipeline/calls prepared true) (pipeline/bindings prepared))
+      ((:array (Ok plain) (Ok combined) (Ok locals))
+        (let sites " (decl 0 0 0 22 4 10) (call 0 84 87 (direct 0))"
+          (and
+            (text/ends-with plain (text/format sites ")"))
+            (text/ends-with combined (text/format sites " " locals ")"))
+            (text/ends-with locals " (bind 0 \"f\" 60 61) (read 0 85 86))"))))
+      (_ false))))
+
+(test "source after an early exit retains the exiting binding and the rest of a sequence"
+  (let prepared (editor (text/format
+    "(fn run [] i32/T (let/* [(first 1) ((amount i32/T) (return 2)) "
+    "(third first)] (+ third amount)))"))
+    (match (pipeline/bindings prepared :origins true)
+      ((Ok rows)
+        (and
+          (text/contains rows " (bind 0 \"first\" 26 31 let) (bind 1 \"amount\" 37 43 let) (bind 2 \"third\" 64 69 let)")
+          (text/contains rows " (read 0 70 75)")
+          (text/contains rows " (read 1 87 93)")
+          (text/contains rows " (read 2 81 86)")))
+      (_ false))))
+
+(test "source after an early exit retains a destructured name and a call interrupted by its argument"
+  (let/* [
+    (pattern (editor "(struct Box [(n i32/T)])\n(fn run [] i32/T (let {:n} (as Box (return 4)) n))"))
+    (call (editor "(fn id [(x i32/T)] i32/T x)\n(fn run [] i32/T (id :x (return 3)))"))]
+    (and
+      (match (pipeline/bindings pattern :origins true)
+        ((Ok rows) (text/ends-with rows " (bind 0 \"n\" 48 50 pattern) (read 0 72 73))"))
+        (_ false))
+      (match (pipeline/calls call false)
+        ((Ok rows) (text/ends-with rows " (decl 0 0 0 27 4 6) (call 0 45 63 (direct 0) (arg 0 52 62)))"))
+        (_ false)))))
+
+(test "source snapshots include written calls and locals in a closed compile expression"
+  (let prepared (editor (text/format
+    "(fn target [(x i32/T)] i32/T x)\n"
+    "(fn make [] i32/T (compile (let amount 3 (target amount))))"))
+    (match (pipeline/calls prepared true)
+      ((Ok rows)
+        (and
+          (text/contains rows " (decl 0 0 0 31 4 10) (call 0 73 88 (direct 0) (arg 0 81 87)) (bindings 1 ")
+          (text/ends-with rows " (bind 1 \"amount\" 64 70) (read 1 81 87)))")))
+      (_ false))))
+
 (test "call snapshots keep written trait calls without inventing source for their forwarders"
   (let/* [
     (object (editor (text/format
