@@ -113,9 +113,11 @@
 
 ; Exposes marked examples for a test entry without changing offsets in the editor buffer.
 (export/fn test-source [(content text/T)] text/T
-  (if (text/contains content "@example")
-    (option/value-or (comment/maybe-example-source content :preserve-endings true) content)
-    content))
+  (option/value-or (comment/maybe-example-source content :preserve-endings true) content))
+
+; Exposes the entry for navigation only when the cursor is on a marked example line.
+(export/fn test-source-at [(content text/T) (at i32/T)] text/T
+  (option/value-or (comment/maybe-example-source content :preserve-endings true :offsets (array/literal i32/T at)) content))
 
 ; Detects a test head after test-source exposes any marked examples.
 ; Skips ordinary modules before looking up their imports.

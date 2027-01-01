@@ -289,6 +289,7 @@ cmp original-b "$b"
 marked_examples() {
   local -a dx=("$BASH" "$repo/dx" rename --workspace .)
   local path
+  local -a refs=("$BASH" "$repo/dx" references --workspace . --all)
   mkdir marked
   cd marked
   cat > rack.dx <<'DX'
@@ -307,9 +308,18 @@ DX
 (fn idle [] unit/T ())
 DX
   "$BASH" "$repo/dx" test rack.dx cart.dx | grep -Fx '2 passed, 0 failed, 0 file errors'
+  printf '%s\n' '(import rack :as bins)' '(fn item [] i32/T (bins/add-one 4))' > order.dx
   "${dx[@]}" --all rack.dx 5 12 increment > plan.json
+  "${refs[@]}" rack.dx 5 12 > refs.json
+  "${dx[@]}" --all order.dx 2 25 increment | cmp - plan.json
+  "${refs[@]}" order.dx 2 25 | cmp - refs.json
+  "${dx[@]}" --all cart.dx 4 20 increment | cmp - plan.json
+  "${refs[@]}" cart.dx --offset 68 | cmp - refs.json
+  "${dx[@]}" --all rack.dx --offset 38 increment | cmp - plan.json
+  "${refs[@]}" rack.dx 3 20 | cmp - refs.json
   "${dx[@]}" --review plan.json > reviewed
-  grep -Fxq '3 edits in 2 files' reviewed
+  grep -Fxq '4 edits in 3 files' reviewed
+  grep -Fxq '+ (fn item [] i32/T (bins/increment 4))' reviewed
   grep -Fxq '+ ; (test "pair" (= (bins/increment 4) 5))' reviewed
   grep -Fxq '+ ; (test "unit" (= (increment 2) 3))' reviewed
   cp rack.dx saved-rack
@@ -323,7 +333,7 @@ DX
     cmp saved-rack rack.dx
     cmp saved-cart cart.dx
   done
-  "${dx[@]}" --apply plan.json | grep -Fx 'Updated 2 files.'
+  "${dx[@]}" --apply plan.json | grep -Fx 'Updated 3 files.'
   "$BASH" "$repo/dx" test rack.dx cart.dx | grep -Fx '2 passed, 0 failed, 0 file errors'
 
   # A nested loose module can work as an import without a runnable standalone example.

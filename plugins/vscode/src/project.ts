@@ -224,6 +224,11 @@ export class Project {
     return pending
   }
 
+  /** Uses the suite's imports only for positions in marked code. */
+  prepareAt(file: Buffer, at: number) {
+    return this.prepare(file, this.engine.testSource(file.getText(), at))
+  }
+
   /** Guards a workspace query and its cached results across asynchronous reads. */
   checkpoint(token: CancellationToken) {
     const revision = this.revision
@@ -260,15 +265,53 @@ export class Project {
     }
   }
 
+  // Only the leading comment marker changes on an exposed line.
+  private mergeExamples<T extends {start: number}>(file: Buffer, expanded: string, ordinary: T[], extra: T[]) {
+    const source = file.getText()
+    for (const item of extra) {
+      const start = item.start - file.positionAt(item.start).character
+      if (source.slice(start, item.start) !== expanded.slice(start, item.start)) ordinary.push(item)
+    }
+    return ordinary
+  }
+
+  /** Preserves ordinary callers even while an example contains a syntax error. */
+  callSymbols(file: Buffer) {
+    const source = file.getText()
+    const ordinary = this.engine.symbols(source)
+    const expanded = this.engine.testSource(source)
+    return expanded === undefined ? ordinary : this.mergeExamples(file, expanded, ordinary, this.engine.symbols(expanded))
+  }
+
+  // Keep results from the ordinary graph even when an example is incomplete.
+  private async sites<T extends {start: number}>(file: Buffer, check: () => void, query: (entry: Prepared) => T[]) {
+    const compiler = await this.prepare(file)
+    check()
+    const sites = query(compiler)
+    const source = file.getText()
+    const expanded = this.engine.testSource(source)
+    if (expanded === undefined) return {sites, dependencies: compiler.dependencies}
+    try {
+      const suite = await this.prepare(file, expanded)
+      check()
+      const examples = query(suite)
+      const dependencies = new Set([...compiler.dependencies, ...suite.dependencies])
+      return {sites: this.mergeExamples(file, expanded, sites, examples), dependencies}
+    } catch {
+      check()
+      // Leave this partial result out of the cache so that the next request can retry the example.
+      return {sites}
+    }
+  }
+
   /** Checks occurrences against the definition path and position even when two libraries export the same name. */
   async occurrences(file: Buffer, name: string, definition: string, check: () => void) {
     check()
     const prior = this.saved(file)?.occurrences
     if (prior?.name === name && prior.definition === definition) return prior.hits
-    const compiler = await this.prepare(file)
-    check()
-    const hits = compiler.occurrences(name, definition)
-    this.remember(file, compiler.dependencies, {occurrences: {name, definition, hits}})
+    const {sites: hits, dependencies} = await this.sites(file, check, entry => entry.occurrences(name, definition))
+    hits.sort((a, b) => a.start - b.start)
+    if (dependencies) this.remember(file, dependencies, {occurrences: {name, definition, hits}})
     return hits
   }
 
@@ -277,10 +320,9 @@ export class Project {
     check()
     const prior = this.saved(file)?.calls
     if (prior) return prior
-    const compiler = await this.prepare(file)
-    check()
-    const calls = compiler.calls().sort((a, b) => a.start - b.start)
-    this.remember(file, compiler.dependencies, {calls})
+    const {sites: calls, dependencies} = await this.sites(file, check, entry => entry.calls())
+    calls.sort((a, b) => a.start - b.start)
+    if (dependencies) this.remember(file, dependencies, {calls})
     return calls
   }
 
@@ -509,7 +551,10 @@ export class Project {
     // A previous navigation request may predate an unwatched change to a closed file.
     const before = await this.prepare(document, document.getText(), inputs)
     check()
-    const plan = before.beginRename(at, name)
+    const example = this.engine.testSource(document.getText(), at)
+    const anchor = example === undefined ? before : await this.prepare(document, example, inputs)
+    check()
+    const plan = anchor.beginRename(at, name)
     await before.visitRename(plan)
     check()
     let last = Date.now()
@@ -651,7 +696,13 @@ export class Project {
       for (const file of batch) {
         check()
         if (!file || !file.getText().includes(name)) continue
-        if (this.engine.mentions(file.getText(), name, qualified && file.uri !== owner)) yield file
+        const source = file.getText()
+        const external = qualified && file.uri !== owner
+        if (this.engine.mentions(source, name, external)) yield file
+        else {
+          const examples = this.engine.testSource(source)
+          if (examples && this.engine.mentions(examples, name, external)) yield file
+        }
       }
     }
   }

@@ -192,7 +192,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   connection.onHover(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = cursor(file, position)
     try {
-      const info = (await project.prepare(file)).details(at)
+      const info = (await project.prepareAt(file, at)).details(at)
       if (!info.type && !info.symbol) return null
       const parts = [info.symbol && '(' + info.symbol.signature + ')', info.type, info.symbol?.docs]
       return {contents: {kind: MarkupKind.PlainText, value: parts.filter(Boolean).join('\n\n')},
@@ -203,7 +203,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   }))
   connection.onDefinition(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     try {
-      const {target, symbol} = (await project.prepare(file)).details(cursor(file, position))
+      const at = cursor(file, position)
+      const {target, symbol} = (await project.prepareAt(file, at)).details(at)
       return target ? location(project, file, target, symbol) : null
     } catch {
       return null
@@ -213,15 +214,16 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     references(project, file, cursor(file, position), context.includeDeclaration, token)))
   connection.languages.callHierarchy.onPrepare(({textDocument, position}, token) =>
     revision(textDocument.uri, token, async file => {
-      const current = await project.prepare(file)
-      return prepareCalls(project, file, current.details(cursor(file, position)))
+      const at = cursor(file, position)
+      const current = await project.prepareAt(file, at)
+      return prepareCalls(project, file, current.details(at))
     }))
   connection.languages.callHierarchy.onIncomingCalls(({item}, token) => hierarchy(project, item, true, token))
   connection.languages.callHierarchy.onOutgoingCalls(({item}, token) => hierarchy(project, item, false, token))
 
   connection.onPrepareRename(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = cursor(file, position)
-    const current = await project.prepare(file)
+    const current = await project.prepareAt(file, at)
     const end = word(file, at).end
     if (current.local(at)) return range(file, at, end)
     if (!versionedEdits || !project.root(file.uri)) return null
@@ -231,7 +233,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   connection.onRenameRequest(({textDocument, position, newName}, token, progress) => revision(textDocument.uri, token, async file => {
     try {
       const at = cursor(file, position)
-      const current = await project.prepare(file)
+      const current = await project.prepareAt(file, at)
       if (current.local(at)) {
         const result = current.rename(at, newName)
         const change = project.engine.documents.replacements(file, result.spans, result.replacement, true)
@@ -261,7 +263,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   }))
   connection.onCompletion(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = project.engine.documents.offset(file, position)
-    const source = file.getText()
+    const example = project.engine.testSource(file.getText(), at)
+    const source = example ?? file.getText()
     const {start, end} = word(file, at)
     const prefix = source.slice(start, at)
     const slash = prefix.indexOf('/')
@@ -269,7 +272,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const replace = range(file, start + slash + 1, end)
     const fixed = alias && project.engine.repair(source)
     const symbols = alias ?
-      (await project.prepare(file, fixed === source ? undefined : fixed)).members(alias) : project.engine.symbols(source)
+      (await project.prepare(file, fixed === source ? example : fixed)).members(alias) : project.engine.symbols(source)
     return symbols.filter(s => s.kind !== 'test' && s.kind !== 'library').map(s => ({
       label: s.name, kind: completion(s), detail: '(' + s.signature + ')', documentation: s.docs,
       textEdit: {range: replace, newText: s.name}

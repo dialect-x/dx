@@ -7,6 +7,11 @@ Local uses resolve to their lexical bindings, including captured parameters, seq
 Field labels and enum cases lead to declarations on the resolved type, including generic instances and imported aliases.
 Named type annotations lead to the written declaration, preserving aliases as separate steps and respecting type parameter shadowing.
 `dx definition FILE LINE COLUMN` and the resident checker's `definition LINE COLUMN` use the same one-based Unicode coordinates as type queries.
+A cursor on a code line inside a [marked example](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples) resolves in that file's test entry.
+This applies to type, definition and reference queries by coordinate or UTF-16 offset.
+An offset batch uses the test entry if any requested offset is on a marked code line.
+The checker preserves the original line endings and rereads any extra imports outside its validated snapshot before replying again.
+Structural selectors still see the ordinary source.
 
 Trait references lead to the named trait.
 Method and associated type labels lead to their declaring trait’s member, even through inheritance.
@@ -75,6 +80,7 @@ For a file with [marked examples](../../.claude/skills/dx/references/commands/te
 Only that entry exposes the examples, so their imports stay local to the test graph.
 The second pass must agree with the first on edits outside the examples.
 It can add written uses inside the marked fences.
+Start either project command on a marked call, including its import alias, to obtain the same report as from the declaration.
 The reference report, review digest and edits use the original source, including comment prefixes and line endings.
 An example that cannot be checked from its own entry blocks the preview even when another caller can import the file.
 The original and proposed graphs use separate [scan caches](sessions.md#project-checks).

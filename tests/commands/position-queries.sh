@@ -92,3 +92,28 @@ reject 2 'Usage: dx definition' definition calls.dx 0 1
 invoke 0 definition --help
 grep -Fq 'Usage: dx definition' actual
 stop_session
+
+# The ordinary source has no import to invalidate when this example's dependency moves.
+entry=$work/marked.dx
+printf '%s' '(export/fn value [] i32/T 2)' >|helper.dx
+check type type "$entry" 4 17
+check definition definition --stdin-file "$entry" --offset 63 <marked.dx
+check marked-refs references "$entry" 4 17
+check marked-definitions definition "$entry" --offsets 63 88 0
+check marked-both type --with-definition "$entry" --offsets 63 88 0
+reject 1 'splits a surrogate pair' definition "$entry" --offset 56
+start_checker
+ask definition import-target definition 4 17
+ask matches marked-refs references --offset 63
+ask definitions marked-definitions definition --offsets 63 88 0
+ask matches marked-both type --with-definition --offsets 63 88 0
+cat edited >|helper.dx
+ask definition moved-target definition 4 17
+printf '%s' '(export/fn wrong [] i32/T 2)' >|helper.dx
+ask_exact marked-error definition 4 17
+ask_exact marked-error references --offset 63
+ask_exact marked-error type --with-definition --offsets 63 88 0
+ask_exact marked-ok check
+cat edited >|helper.dx
+ask definition moved-target definition 4 17
+stop_session

@@ -1,0 +1,39 @@
+; @module
+; Resolves a marked example with the entry's imports while retaining original source coordinates.
+
+(import pipeline)
+(import source)
+(import symbol)
+(import std/array)
+(import std/comment)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Opens the test entry against the caller's loader without exposing examples in its dependencies.
+; @param offsets Restricts expansion to requests that visit a marked code line.
+; @param standard Allows the same standard library imports as the original entry.
+(export/fn prepare [(before pipeline/Prepared) (load source/Loader)
+  (offsets (option/T (array/T i32/T)) :optional)
+  (standard bool/T :default true)] (result/T (option/T pipeline/Prepared) text/T)
+  (let/* [
+    (input (get before graph))
+    (file (get (array/get (get input units) 0) source))
+    (path (get file path))
+    (code (get file text))
+    (view (match offsets
+      ((Some points) (comment/maybe-example-source code :preserve-endings true :offsets points))
+      (_ (comment/maybe-example-source code :preserve-endings true))))
+    (block (match view
+      ((Some text) text)
+      (_ (return (variant _ Ok (variant _ None))))))
+    (reuse (option/map (get input documents) (lambda [cache] (source/fork-cache cache))))
+    (entry (if (text/starts-with path "./") (text/slice-code-units path 2 (text/code-unit-length path)) path))
+    (reloaded (try/result (if (text/= path "<stdin>")
+      (if standard (source/single (source/create path block) :read load :reuse reuse)
+        (source/single (source/create path block) :reuse reuse))
+      (source/reload-entry input entry load standard reuse :overlay block)) :map-error source/format-error))
+    (prepared (try/result (pipeline/prepare reloaded "function" "")))]
+    (do
+      (symbol/set-evaluator (get prepared index) (symbol/evaluator (get before index)))
+      (variant _ Ok (variant _ Some (with prepared {locate (get before locate)}))))))

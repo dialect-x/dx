@@ -284,10 +284,16 @@
     (list (inventory true))
     (at (variant pipeline/Anchor Coordinates 9 12))
     (request (lambda [(name (option/T text/T))] (project-rename/query "cost.dx" at name list load)))
-    (preview (request (variant _ Some "invoice")))]
+    (rename (variant (option/T text/T) Some "invoice"))
+    (preview (request rename))]
     (match preview
       ((Ok plan)
         (and
+          (equal/same preview (project-rename/query "order.dx" (variant _ Coordinates 4 25) rename list load))
+          (equal/same preview (project-rename/query "cost.dx" (variant _ Coordinates 4 26) rename list load))
+          (result/is-err (project-rename/query "cost.dx" (variant _ Coordinates 4 11) rename list load))
+          (result/is-err (project-rename/query "cost.dx" (variant _ Coordinates 4 41) rename list load))
+          (result/is-err (project-rename/query "cost.dx" (variant _ Coordinates 7 4) rename list load))
           (match (project-rename/accept plan list load)
             ((Ok {revisions (:array a b c)})
               (and

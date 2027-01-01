@@ -100,6 +100,9 @@ An enclosing form starts at a delimiter, so select its name when you need a symb
 CRLF counts as two units and supplementary characters count as two units.
 Splitting a surrogate pair or exceeding the source length is an error.
 The end of the source is a valid cursor with no answer.
+A position on a [marked example](tests.md#testing-source-examples) code line uses the file's test imports for type, definition and reference queries.
+A batch that includes such a position uses the test entry for every answer.
+Selectors still match ordinary source.
 
 For multiple hits, use `./dx type FILE --offsets N ...` or `./dx definition FILE --offsets N ...` to check the graph once.
 Pass at least one offset.
@@ -198,6 +201,7 @@ When consuming spans in your own editor, verify every digest and apply the repla
 
 Use this preview for exported dX functions other than `main`.
 Both project commands check [marked examples](tests.md#testing-source-examples) with their own imports and return spans in the original source.
+You can start either command on the declaration, on the call in an example or at a reported span's start offset.
 Review the lines starting with `;` and run `./dx test --inline` after applying the plan.
 It refuses incomplete projects, edits outside the project and changes that would redirect a reference.
 Check external consumers separately.

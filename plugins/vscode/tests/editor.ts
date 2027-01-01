@@ -45,6 +45,8 @@ export async function run() {
     definition[0].range.start.line === 1 && definition[0].range.start.character === 11, 'Wrong definition')
   const references = await execute<vscode.Location[]>('vscode.executeReferenceProvider', main.uri, cursor)
   check(references.some(ref => ref.uri.path.endsWith('/order.dx')), 'Missing unopened workspace reference')
+  check(references.some(ref => ref.uri.path.endsWith('/receipt.dx') && ref.range.start.line === 3),
+    'Missing reference in an unopened marked example')
   check(!references.some(ref => ref.uri.path.endsWith('/other.dx')), 'Same-name declaration mixed into references')
   const found = await execute<vscode.SymbolInformation[]>('vscode.executeWorkspaceSymbolProvider', 'cost')
   const owners = found.filter(s => s.name === 'cost').map(s => s.location.uri.path)
@@ -53,8 +55,9 @@ export async function run() {
   const [cost] = await execute<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy', main.uri, cursor)
   check(cost?.name === 'cost', 'Missing call hierarchy root')
   const calls = await execute<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', cost)
-  check(calls.length === 2 && calls.some(call => call.from.name === 'amount' && call.fromRanges.length === 2) &&
-    calls.some(call => call.from.name === 'show'), 'Incorrect incoming call hierarchy')
+  check(calls.length === 3 && calls.some(call => call.from.name === 'amount' && call.fromRanges.length === 2) &&
+    calls.some(call => call.from.name === 'show') && calls.some(call => call.from.uri.path.endsWith('/receipt.dx') &&
+      call.fromRanges.length === 1 && call.fromRanges[0].start.line === 3), 'Incorrect incoming call hierarchy')
   const [amount] = await execute<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy', main.uri, at('amount'))
   const outgoing = await execute<vscode.CallHierarchyOutgoingCall[]>('vscode.provideOutgoingCalls', amount)
   check(outgoing.length === 1 && outgoing[0].to.name === 'cost' && outgoing[0].fromRanges.length === 2,
@@ -131,6 +134,15 @@ export async function run() {
   check(preview.get(main.uri).length === 2 && preview.get(main.uri).every(item =>
     item.newText === 'charge' && main.getText(item.range) === 'cost'), 'Rename should preserve the import alias')
   check(price.getText(preview.get(price.uri)[0].range) === 'cost', 'Rename changed the buffer before acceptance')
+  const sample = await vscode.workspace.openTextDocument(receipt)
+  const use = example.range.start.translate(0, 1)
+  const resultAtUse = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', sample.uri, use)
+  check(resultAtUse.length === 1 && resultAtUse[0].uri.toString() === price.uri.toString() &&
+    resultAtUse[0].range.start.isEqual(definition[0].range.start), 'Wrong definition from a marked example')
+  const fromUse = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', sample.uri, use, 'charge')
+  const changes = (edit: vscode.WorkspaceEdit) => edit.entries().flatMap(([file, edits]) =>
+    edits.map(item => JSON.stringify([file.toString(), item.range, item.newText]))).sort().join('\n')
+  check(fromUse && changes(fromUse) === changes(preview), 'Different rename preview from a marked example')
   const accepted = new vscode.WorkspaceEdit()
   for (const [file, edits] of preview.entries()) accepted.set(file, edits)
   check(await vscode.workspace.applyEdit(accepted), 'Could not apply the reviewed workspace edits')

@@ -222,7 +222,8 @@ Use `comment/examples` to locate runnable [documentation examples](../commands/t
 Each `Example` holds a half-open range of one-based source lines, excluding the marker and fences.
 `comment/maybe-example-source` returns the module with the example bodies exposed at their original columns and line endings normalized to LF.
 Pass `:preserve-endings true` when offsets must address the original buffer, including CRLF line breaks.
-It returns `None` when no example is marked.
+Pass `:offsets POINTS` to expose the whole suite only when at least one UTF-16 offset is on a marked code line.
+It returns `None` for an invalid UTF-16 boundary, an offset outside the examples or a source without marked examples.
 
 Use `comment/fields` with the opening delimiter's UTF-16 offset to inspect the direct children of a grouped form.
 Each field spans a single atom, quoted string or nested group.

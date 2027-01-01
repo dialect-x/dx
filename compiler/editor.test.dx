@@ -71,16 +71,18 @@
       (! (editor/has-test "(import unknown)\n(fn text [] text/T \"(test\")"))
       (editor/has-test "(import unknown)\n(export/* (test \"call\""))))
 
-(test "marked examples preserve editor offsets and add imports to test runs only"
+(test "marked examples preserve offsets and keep imports out of ordinary checks"
   (let/* [
     (code (text/format "; @module\r\n; A sample 🐾.\r\n; @example\r\n; ```dx\r\n; (import value)\r\n"
       "; (test \"proof 🐾\" (= (value/count) 42))\r\n; ```\r\n\r\n(test \"ordinary\" false)\r\n"))
     (session (editor/session))
     (original (loose session code))
-    (input (loose session (editor/test-source code)))
+    (input (loose session (editor/test-source-at code 93)))
     (listed (editor/test-list code))]
     (and
       (text/= listed "[[\"dx.test:proof 🐾\",85,105,6,19],[\"dx.test:ordinary\",134,139,9,18]]")
+      (text/= (editor/test-source-at code 134) code)
+      (text/= (editor/test-source-at code 93) (editor/test-source code))
       (result/is-ok (editor/prepare original))
       (result/is-err (editor/affected-tests input "value.dx"))
       (text/= (editor/pending input) "value.dx")

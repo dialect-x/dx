@@ -422,12 +422,8 @@
           (_ false))))
     ()))
 
-; Finds closed dX fences directly after an @example line in module or declaration documentation.
-; Returns source lines in order and excludes the marker and both fences.
-(export/fn examples [(source text/T)] (array/T Example)
-  (let/* [
-    (out ((vector/create Example)))
-    (cursor (line-index/create source))]
+(fn ranges [(source text/T) (cursor line-index/T)] (array/T Example)
+  (let out ((vector/create Example))
     (do
       (match (maybe-header source)
         ((Some header) (record (get header markdown) 1 out))
@@ -439,6 +435,11 @@
               (record (get block markdown) (get (line-index/utf16-position cursor (get block start)) line) out))
             (_ ()))))
       (array/of-vector out))))
+
+; Finds closed dX fences directly after an @example line in module or declaration documentation.
+; Returns source lines in order and excludes the marker and both fences.
+(export/fn examples [(source text/T)] (array/T Example)
+  (ranges source (line-index/create source)))
 
 (fn expose [(lines (array/T text/T)) (line i32/T) (end i32/T)] unit/T
   (if (= line end) ()
@@ -460,12 +461,23 @@
 ; Exposes runnable examples in module scope, preserving source lines and columns with LF separators.
 ; Returns None when the module has no marked examples.
 ; @param preserve-endings Keeps CR, LF and CRLF verbatim so every UTF-16 offset matches the input.
-(export/fn maybe-example-source [(source text/T) (preserve-endings bool/T :default false)] (option/T text/T)
-  (let ranges (examples source)
-    (if (= (array/length ranges) 0) (variant _ None)
+; @param offsets Requires at least one UTF-16 offset on a marked code line.
+(export/fn maybe-example-source [(source text/T) (preserve-endings bool/T :default false)
+  (offsets (option/T (array/T i32/T)) :optional)] (option/T text/T)
+  (let/* [
+    (_ (if (text/contains source "@example") () (return (variant _ None))))
+    (cursor (line-index/create source))
+    (spans (ranges source cursor))
+    (active (match offsets
+      ((Some points) (array/any points (lambda [pos]
+        (and (line-index/is-editor-boundary source pos)
+          (let row (+ 1 (get (line-index/utf16-position cursor pos) line))
+            (array/any spans (lambda [span] (and (<= (get span start) row) (< row (get span end))))))))))
+      (_ (> (array/length spans) 0))))]
+    (if (! active) (variant _ None)
       (let lines (if preserve-endings (terminated-lines source 0 (vector/create)) (text/lines source))
         (do
-          (array/for-each ranges (lambda [span] (expose lines (get span start) (get span end))))
+          (array/for-each spans (lambda [span] (expose lines (get span start) (get span end))))
           (variant _ Some (if preserve-endings (text/join lines "")
             (text/format (text/join lines "\n")
               (if (or (text/ends-with source "\n") (text/ends-with source "\r")) "\n" "")))))))))

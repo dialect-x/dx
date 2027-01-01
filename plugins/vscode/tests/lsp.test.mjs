@@ -636,6 +636,71 @@ test('a client without change annotations sees the automatic Wasm name and the m
   assert.equal(messages.length, 1)
 })
 
+test('a marked example is a checked caller for navigation and a starting point for rename', async t => {
+  const price = '(export/fn cost [] i32/T 4)'
+  const usage = '; (test "📦" (= (p/cost) 4))'
+  const source = '; @example\r\n; ```dx\r\n; (import price :as p)\r\n' + usage +
+    '\r\n; ```\r\n; ```dx\r\n' + usage + '\r\n; ```\r\n(fn idle [] unit/T ())'
+  const caller = '(import price)\n(fn amount [] i32/T (price/cost))'
+  const {open, request, at, uri, change} = await server(t,
+    {'price.dx': price, 'cart.dx': source, 'order.dx': caller}, renameClient)
+  await open('price.dx')
+  const definition = at('price.dx', 0, 12)
+  const search = point => request('textDocument/references', {...point, context: {includeDeclaration: false}})
+  const closed = await search(definition)
+  assert.deepEqual(closed.map(ref => [ref.uri, ref.range.start.line]).sort(), [[uri('cart.dx'), 3], [uri('order.dx'), 1]])
+  await open('cart.dx')
+  const offset = usage.indexOf('cost')
+  const call = at('cart.dx', 3, offset + 1)
+  const jump = await request('textDocument/definition', call)
+  assert.equal(jump.uri, uri('price.dx'))
+  assert.deepEqual(jump.range.start, {line: 0, character: 11})
+  assert.equal(await request('textDocument/definition', at('cart.dx', 6, offset + 1)), null)
+  assert.match((await request('textDocument/hover', call)).contents.value, /i32\/T/)
+  const completion = await request('textDocument/completion', at('cart.dx', 3, offset))
+  assert.ok(completion.some(item => item.label === 'cost'))
+  assert.deepEqual((await search(call)).map(ref => ref.uri).sort(), [uri('cart.dx'), uri('order.dx')])
+  const [callee] = await request('textDocument/prepareCallHierarchy', call)
+  const callers = await request('callHierarchy/incomingCalls', {item: callee})
+  assert.deepEqual(callers.map(item => [item.from.uri, item.fromRanges[0].start.line]).sort(),
+    [[uri('cart.dx'), 3], [uri('order.dx'), 1]])
+  const marked = callers.find(item => item.from.uri === uri('cart.dx'))
+  const outgoing = await request('callHierarchy/outgoingCalls', {item: marked.from})
+  assert.deepEqual(outgoing.map(item => item.to.name), ['cost'])
+  const rename = point => request('textDocument/rename', {...point, newName: 'charge'})
+  const range = await request('textDocument/prepareRename', call)
+  assert.deepEqual(range, {start: {line: 3, character: offset}, end: {line: 3, character: offset + 4}})
+  assert.deepEqual(await rename(call), await rename(definition))
+  await change('cart.dx', 2, {text: source.replace('import price', 'import missing')})
+  assert.deepEqual((await search(definition)).map(hit => hit.uri), [uri('order.dx')])
+  await change('cart.dx', 3, {text: source})
+  assert.equal((await search(definition)).length, 2)
+  await change('price.dx', 2, {text: '\n' + price})
+  assert.deepEqual((await request('textDocument/definition', call)).range.start, {line: 1, character: 11})
+  const [moved] = await request('textDocument/prepareCallHierarchy', call)
+  assert.equal((await request('callHierarchy/incomingCalls', {item: moved})).length, 2)
+})
+
+test('a broken example leaves ordinary source available for references', async t => {
+  const prefix = '; @example\n; ```dx\n; (test "ordinary" (= (cost) 4))\n; ```\n'
+  const source = prefix + '(export/fn cost [] i32/T 4)\n(fn other [] i32/T (cost))'
+  const {open, request, at, change} = await server(t, {'price.dx': source})
+  await open('price.dx')
+  const definition = at('price.dx', 4, 12)
+  const search = async () => (await request('textDocument/references',
+    {...definition, context: {includeDeclaration: false}})).map(hit => hit.range.start.line)
+  assert.deepEqual(await search(), [2, 5])
+  await change('price.dx', 2, {text: source.replace('(cost) 4', '(unknown) 4')})
+  assert.deepEqual(await search(), [5])
+  await change('price.dx', 3, {text: source.replace('(cost) 4', '((cost) 4')})
+  assert.deepEqual(await search(), [5])
+  const [callee] = await request('textDocument/prepareCallHierarchy', definition)
+  const callers = await request('callHierarchy/incomingCalls', {item: callee})
+  assert.deepEqual(callers.map(item => item.from.name), ['other'])
+  await change('price.dx', 4, {text: source})
+  assert.deepEqual(await search(), [2, 5])
+})
+
 test('rename includes marked example imports from a closed file and preserves the current draft', async t => {
   const source = '(export/fn cost [] i32/T 4)'
   const usage = '; (test "📦" (= (p/cost) 4))'

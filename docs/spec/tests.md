@@ -155,7 +155,8 @@ Changing the setting clears the preview.
 It records only paths read during the final resolution pass, including absent manifests and locks.
 The editor uses open buffers over disk sources and returns expression ranges without opening closed suites.
 For test discovery and execution, the editor exposes [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples) in the entry only.
-This lets an import in a marked example select a suite while leaving navigation and ordinary builds unchanged.
+An import in a marked example can select a suite and resolve [navigation inside the example](positions.md).
+Ordinary builds and checks ignore the example imports.
 Keeping each original line ending preserves UTF-16 offsets in both the example and later tests.
 A failed read or unresolved import stops the selection.
 Each suite follows the [project limits](../../plugins/vscode/README.md#navigate-code).

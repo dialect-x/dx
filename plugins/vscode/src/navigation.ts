@@ -34,7 +34,7 @@ export function location(project: Project, file: Buffer, target: Target, symbol?
 /** Searches every checked file for references to one resolved definition. */
 export async function references(project: Project, file: Buffer, at: number, include: boolean, token: CancellationToken) {
   const check = project.checkpoint(token)
-  const current = await project.prepare(file)
+  const current = await project.prepareAt(file, at)
   check()
   const {symbol, target, definition} = current.details(at)
   if (!target) return []
@@ -103,7 +103,7 @@ export async function hierarchy(project: Project, selected: CallHierarchyItem, i
   const owner = await project.file(selected.uri)
   check()
   if (!owner) return []
-  const target = project.engine.symbols(owner.getText()).find(symbol => symbol.name === selected.name &&
+  const target = project.callSymbols(owner).find(symbol => symbol.name === selected.name &&
     same(owner.positionAt(symbol.at), selected.selectionRange.start) && callable(symbol))
   if (!target) return []
   const sites: Site[] = []
@@ -116,7 +116,7 @@ export async function hierarchy(project: Project, selected: CallHierarchyItem, i
         check()
         continue
       }
-      const symbols = project.engine.symbols(candidate.getText()).filter(callable)
+      const symbols = project.callSymbols(candidate).filter(callable)
       for (const call of calls) {
         if (call.at !== target.at || project.target(candidate, call.path) !== owner.uri) continue
         const caller = symbols.find(symbol => symbol.start <= call.start && call.end <= symbol.end)
@@ -135,7 +135,7 @@ export async function hierarchy(project: Project, selected: CallHierarchyItem, i
       const document = await project.file(uri)
       check()
       if (!document) continue
-      source = {document, symbols: project.engine.symbols(document.getText())}
+      source = {document, symbols: project.callSymbols(document)}
       targets.set(uri, source)
     }
     const callee = source.symbols.find(symbol => symbol.at === call.at && callable(symbol))

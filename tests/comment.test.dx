@@ -1,4 +1,6 @@
+(import std/array)
 (import std/comment)
+(import std/option)
 (import std/text)
 
 (test "an incomplete export never exposes a private declaration while typing"
@@ -219,6 +221,40 @@
     (match (comment/maybe-example-source source :preserve-endings true)
       ((Some code) (text/= code (text/format before "  (f)\r  (g \";\")\r\n" after)))
       (_ false))))
+
+(test "a cursor inside either marked fence exposes the whole suite at its original offsets"
+  (let/* [
+    (prefix "; @module\r\n; 📦\r\n; @example\r\n; ~~~dx\r\n")
+    (first (text/code-unit-length prefix))
+    (body "; (a)\r; (b)\n; ~~~\n; @example\n; ~~~dx\n")
+    (last (+ first (text/code-unit-length body)))
+    (after "; ~~~\r\n\r\n(fn idle [] unit/T ())")
+    (code (text/format prefix body "; (c)\n" after))
+    (view (lambda [(pos i32/T)]
+      (match (comment/maybe-example-source code :preserve-endings true :offsets (array/literal i32/T pos))
+        ((Some source) (and (text/contains source "  (a)\r  (b)\n") (text/contains source "  (c)\n")))
+        (_ false))))]
+    (and
+      (view first)
+      (view (+ first 9))
+      (view (+ last 3))
+      (option/is-some (comment/maybe-example-source code :offsets (array/literal i32/T 0 last 1)))
+      (option/is-none (comment/maybe-example-source code :offsets (array/literal i32/T)))
+      (! (view -1))
+      (! (view (- first 2)))
+      (! (view (+ first 12)))
+      (! (view (+ last 7)))
+      (! (view (text/code-unit-length code)))
+      (! (view 10000)))))
+
+(test "a split surrogate or line ending cannot activate an example"
+  (let/* [
+    (head "; @example\r\n; ~~~dx\r\n; ")
+    (at (text/code-unit-length head))
+    (code (text/format head "📦\r\n; ~~~\r\n(fn idle [] unit/T ())"))]
+    (and
+      (option/is-some (comment/maybe-example-source code :offsets (array/literal i32/T at)))
+      (option/is-none (comment/maybe-example-source code :offsets (array/literal i32/T (+ at 1) (+ at 3)))))))
 
 (test "a quoted tag inside a longer fence leaves the ordinary test entry alone"
   (match (comment/maybe-example-source "; ````\n; @example\n; ```dx\n; (x)\n; ```\n; ````\n(fn f [] unit/T ())")

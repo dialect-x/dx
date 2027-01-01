@@ -3,6 +3,7 @@
 
 (import cache-record)
 (import caller)
+(import example-entry)
 (import module)
 (import pipeline)
 (import position)
@@ -265,24 +266,12 @@
       ((Some proposal) (verify plan proposal input all))
       (_ (variant _ Ok ())))))
 
-; Checks marked examples as a second entry while keeping imports in their ordinary form.
-; The caller supplies the same loader so example-only imports join the review snapshot.
+; Restricts additional rename checks to editable project entries.
 (export/fn prepare-examples [(before pipeline/Prepared) (load source/Loader)]
   (result/T (option/T pipeline/Prepared) text/T)
-  (let/* [
-    (input (get before graph))
-    (file (get (array/get (get input units) 0) source))
-    (path (get file path))
-    (code (get file text))
-    (_ (if (and (editable path) (text/contains code "@example")) () (return (variant _ Ok (variant _ None)))))
-    (block (match (comment/maybe-example-source code :preserve-endings true)
-      ((Some text) text)
-      (_ (return (variant _ Ok (variant _ None))))))
-    (reuse (option/map (get input documents) (lambda [cache] (source/fork-cache cache))))
-    (reloaded (try/result (source/reload-entry input (relative path) load true reuse :overlay block)
-      :map-error source/format-error))
-    (prepared (try/result (pipeline/prepare reloaded "function" "")))]
-    (variant _ Ok (variant _ Some prepared))))
+  (let file (get (array/get (get (get before graph) units) 0) source)
+    (if (editable (get file path)) (example-entry/prepare before load)
+      (variant _ Ok (variant _ None)))))
 
 (fn inspect-entry [(plan Plan) (before pipeline/Prepared) (examples (option/T pipeline/Prepared))] (result/T unit/T text/T)
   (do
@@ -441,8 +430,11 @@
     (start (lambda [(load source/Loader)] (result/T Plan text/T)
       (let/* [
         (context (try/result (project/discover entry load)))
-        (graph (try/result (project/program entry context load (source/cache)) :map-error source/format-error))]
-        (begin (try/result (pipeline/prepare graph "function" "" :editor true)) anchor name))))]
+        (graph (try/result (project/program entry context load (source/cache)) :map-error source/format-error))
+        (before (try/result (pipeline/prepare graph "function" "" :editor true)))
+        (at (try/result (pipeline/anchor-offset before anchor)))
+        (examples (try/result (example-entry/prepare before load :offsets (array/literal i32/T at))))]
+        (begin (option/value-or examples before) (variant _ Offset at) name))))]
     (result/map (check entry start list read edit standard) (lambda [item] (get item reply)))))
 
 ; Rebuilds the proposal from every caller and returns only the compiler's own replacements.

@@ -55,6 +55,23 @@
           (file/line "param-refs" (batch (array/literal text/T param last))))
         ()))))
 
+; A mixed request includes a marked call, an ordinary function and a miss.
+(fn marked [(root text/T) (location text/T)] unit/T
+  (let/* [
+    (target (json/quote location))
+    (idle (json/quote (text/format root "/marked.dx:6:5")))
+    (both (text/format "{" (fields "both" target) "},{\"type\":\"(-> unit/T)\",\"definition\":" idle "}"))]
+    (do
+      (file/save "marked.dx" (text/format
+        "; @example\r\n; ```dx\r\n; (import helper :as h)\r\n"
+        "; (test \"📦\" (= (h/value) 2))\r\n; ```\r\n(fn idle [] unit/T ())\r\n"))
+      (file/line "marked-definitions" (text/format "[" target "," idle ",null]"))
+      (file/line "marked-both" (text/format "[" both ",{" (fields "both" "null") "}]"))
+      (file/line "marked-refs" (text/format "[{\"start\":63,\"end\":70,\"definition\":" target "}]"))
+      (file/line "marked-error" (text/format "{\"ok\":false,\"diagnostic\":"
+        (json/quote (text/format root "/marked.dx:4:17: unbound name 'h/value'")) "}"))
+      (file/line "marked-ok" "{\"ok\":true}"))))
+
 ; Writes source bytes and independent expected answers for file, offset and selection queries.
 (export/fn main [] unit/T
   (match (cli/args)
@@ -65,6 +82,7 @@
         (b (text/format root "/helper.dx:1:12"))
         (c (text/format path ":4:14"))]
         (do
+          (marked root b)
           (file/save "calls.dx" (calls "value"))
           (file/save "preview" (calls "action"))
           (file/save "sample.dx" (file/sample))

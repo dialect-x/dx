@@ -19,6 +19,7 @@ interface Editor {
   context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
   'test-source'(content: Ref): Ref
+  'test-source-at'(content: Ref, at: number): Ref
   'test-list'(content: Ref): Ref
   'has-test'(source: Ref): number
   'affected-tests'(revision: Ref, file: Ref): Ref
@@ -67,10 +68,11 @@ export function language(assets: Assets | Installed) {
     return JSON.parse(text(api.symbols(pack(source), published)))
   }
 
-  // Keep ordinary source in the navigation cache and expand only the entry of a test run.
-  function testSource(source: string) {
+  // A position restricts the test view to a cursor inside a marked example.
+  function testSource(source: string, at?: number) {
     if (!source.includes('@example')) return
-    const expanded = text(api['test-source'](pack(source)))
+    const input = pack(source)
+    const expanded = text(at === undefined ? api['test-source'](input) : api['test-source-at'](input, at))
     return expanded === source ? undefined : expanded
   }
 
