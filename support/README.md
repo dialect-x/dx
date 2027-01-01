@@ -309,6 +309,7 @@ Use `./dx lint --rule flow FILE` to run both rules on one checked snapshot.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 Add `--explain` for a note showing where each incomplete trace stopped.
 For a workspace library, put `--workspace DIR` before `--rule`.
+Use [`--stdin-file FILE.dx`](../docs/spec/bindings.md) as the final argument pair to check unsaved source against the same project.
 The launcher obtains one call and binding snapshot and supplies the project and standard library roots to the checker.
 Use `--sexp` for a [versioned flow report](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics) or `--deny-warnings` to fail on warnings.
 An unknown input contributes to the summary but does not trigger a warning.

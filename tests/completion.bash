@@ -90,6 +90,7 @@ check_launcher 'catalog' example ca
 check_launcher 'json-csv json-patch' run --example j
 check_launcher '' run --example catalog --ex
 check_launcher 'wasm wat' build --format w
+check_launcher '--sexp --stdin-file' lint --s
 check_launcher 'unused-local unit' lint --rule un
 check_launcher 'unit' lint --rule uni
 check_launcher '--copilot' skill install --co

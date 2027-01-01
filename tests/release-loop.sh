@@ -1238,6 +1238,36 @@ DX
   printf '%s\n' '; @returns-unit ms' '(export/fn now [] i32/T 1000)' > clock/time.dx
   expect_status 3 dx lint --workspace . --rule unit --sexp --deny-warnings client/units.dx > units
   grep -Fq '(file 1 "clock/time.dx" ' units
+  # Compare a buffer to the same bytes on disk using both snapshot readers and a sibling library.
+  (
+    draft='client/proposed change.dx'
+    printf '; A clock 📦\r\n' > draft
+    cat client/units.dx >> draft
+    expect_status 3 dx lint --workspace . --rule all --deny-warnings --sexp --stdin-file "$draft" < draft > proposed
+    [[ ! -e $draft ]]
+    grep -Fq '(warning unused-local ' proposed
+    grep -Fq '(file 1 "clock/time.dx" ' proposed
+    grep -Fq 'unit-mismatch' proposed
+    cat draft > "$draft"
+    dx lint --workspace . --rule all --sexp "$draft" | cmp - proposed
+    dx lint --workspace . --sexp "$draft" > saved
+    printf '%s\n' '(fn clean [] i32/T 0)' > clean
+    cat clean >| "$draft"
+    expect_status 3 dx lint --workspace . --deny-warnings --sexp --stdin-file "$draft" < draft > unsaved
+    cmp saved unsaved
+    dx lint --workspace . --rule all --sexp --stdin-file "$draft" < draft | cmp - proposed
+    dx lint --workspace . --rule unit --deny-warnings --stdin-file client/units.dx < clean > corrected
+    grep -Fqx 'unit checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0' corrected
+    expect_status 1 dx lint --workspace . --rule all --sexp --stdin-file "$draft" \
+      < <(printf '%s\n' '(fn broken [] i32/T missing)') > failed-buffer 2> buffer-error
+    [[ ! -s failed-buffer ]]
+    grep -Fq "unbound name 'missing'" buffer-error
+    expect_status 1 dx lint --workspace client --stdin-file clock/time.dx < draft > denied 2> denied-error
+    grep -Fq 'Expected an entry inside the granted workspace' denied-error
+    expect_status 2 dx lint --stdin-file "$draft" client/units.dx < draft > rejected 2> rejected-error
+    grep -Fq -- '--stdin-file' rejected-error
+    cmp clean "$draft"
+  )
   # Source parents collapse before following links while a workspace follows the link first.
   mkdir -p sibling/inner sibling/client
   ln -s sibling/inner alias

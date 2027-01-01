@@ -85,6 +85,19 @@ Use `./dx lint --rule all FILE` to report unread names first and run both flow r
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
 Check the unknown and exhausted counts before treating an empty warning list as complete analysis.
 
+To lint an unsaved edit, pass one `.dx` path after `--stdin-file`.
+The parent directory must exist.
+The file can be new.
+
+```sh
+printf '%s\n' '(fn add-one [(value i32/T) (extra i32/T)] i32/T (+ value 1))' |
+  ./dx lint --stdin-file count.dx
+```
+
+The report names `extra` and leaves `count.dx` untouched.
+Use `--workspace DIR --rule all --sexp --stdin-file PATH.dx` to check a buffer against the project's saved imports.
+The entry digest and warning ranges describe the standard input.
+
 Run `./dx bindings FILE` to check the graph and inspect explicit local names in the entry file without executing it.
 The self-hosted compiler returns one S-expression and writes no snapshot if checking fails.
 For example, the expression `(fn f [(x i32/T)] i32/T x)` produces a declaration row `(bind 0 "x" 8 9)` and a use row `(read 0 24 25)`.

@@ -139,7 +139,7 @@ inspection_forms() {
   if [[ $1 != lint ]]; then head+=' [--find-library | --as-module]'; fi
   case $1 in
     calls) forms=("$head [--bindings] $entry") ;;
-    lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] PATH...") ;;
+    lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)") ;;
     bindings) forms=("$head $entry") ;;
     effects) forms=("$head $entry {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1795,6 +1795,12 @@ if [[ $mode == lint ]]; then
     esac
   done
   (( $# )) || inspection_usage 0
+  lint_stdin=
+  if [[ $1 == --stdin-file ]]; then
+    [[ $# == 2 && $2 == *.dx && $2 != -* ]] || inspection_usage 0
+    lint_stdin=1
+    shift
+  fi
   for file in "$@"; do
     [[ -n $file && $file != - && $file != --* && $file != -h ]] || inspection_usage 0
   done
@@ -1806,7 +1812,9 @@ if [[ $mode == lint ]]; then
   fi
   cd -P -- .
   lexical_source "$1"
-  if (( $# > 1 )) || [[ -d $resolved ]]; then
+  if [[ -n $lint_stdin ]]; then
+    [[ ! -d $resolved ]] || inspection_usage 0
+  elif (( $# > 1 )) || [[ -d $resolved ]]; then
     lint_batch=1
     lint_flags+=(--batch)
   fi
@@ -1821,11 +1829,12 @@ if [[ $mode == lint ]]; then
   reader=$repo/lib/$helper.wasm
   if [[ -f $repo/tools/bootstrap.sh ]]; then
     reader=$work/$helper.wasm
-    "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/support/$implementation.dx" -o "$reader"
+    "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/support/$implementation.dx" -o "$reader" </dev/null
   fi
   lint_file() {
     local label=$2 compiler=${lint_compiler[1]-} entry dir
-    local -a source=() grants=() inputs=()
+    local input=/dev/null leaf=--defer-heap
+    local -a source=() grants=() inputs=() query=()
     # Keep the written label in reports while checking the same physical file as the compiler.
     local root
     physical_directory "${label%/*}/" || { echo "Cannot resolve lint source: $1" >&2; return 1; }
@@ -1834,17 +1843,31 @@ if [[ $mode == lint ]]; then
       echo 'Expected an entry inside the granted workspace' >&2
       return 1
     fi
+    if [[ $helper == lint ]]; then query=(bindings); else query=(calls); fi
+    query+=(${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"})
+    if [[ $helper != lint ]]; then
+      query+=(--bindings)
+      if [[ -n $lint_stdin ]]; then leaf=--skip-size; fi
+      inspection_file "${lint_workspace[1]-}" "$leaf" || { echo "Cannot resolve lint source: $label" >&2; return 1; }
+    fi
+    # Feed the same bytes to the compiler and to the reader that verifies the snapshot digest.
+    if [[ -n $lint_stdin ]]; then
+      input=$work/source
+      cat > "$input" || return 1
+      query+=(--stdin-file)
+    fi
+    "$repo/dx" "${query[@]}" "$label" < "$input" >| "$work/snapshot" || return 1
     if [[ $helper == lint ]]; then
-      "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$label" >| "$work/snapshot" || return 1
-      # The reader checks this copy against the snapshot digest before reporting ranges.
-      cat < "$label" >| "$work/source" || return 1
+      if [[ -z $lint_stdin ]]; then cat < "$label" >| "$work/source" || return 1; fi
       grants=(--dir "$work::.")
       inputs=(-- source "$1")
     else
-      inspection_file "${lint_workspace[1]-}" --defer-heap || { echo "Cannot resolve lint source: $label" >&2; return 1; }
-      "$repo/dx" calls ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} --bindings "$label" >| "$work/snapshot" || return 1
       grants=(--dir "$dir::." --dir "$repo/std::std")
       inputs=(--project)
+      if [[ -n $lint_stdin ]]; then
+        grants+=(--dir "$work::buffer")
+        inputs+=(--entry-buffer)
+      fi
       if [[ $lint_rule != flow ]]; then inputs+=(--rule "$lint_rule"); fi
       if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
       inputs+=(-- "${source[1]}" "$1")

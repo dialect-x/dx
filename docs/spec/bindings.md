@@ -10,6 +10,14 @@ With `--deny-warnings`, a report containing warnings gives exit status 3 in eith
 Scripts can [parse the unread-name report](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-lint-reports) against caller-supplied source text.
 The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
 
+Use [`dx lint --stdin-file FILE.dx`](../../.claude/skills/dx/references/commands/analysis.md#binding-snapshots) to check one buffer at its logical path.
+It accepts the same rule selection and output flags as a single saved entry.
+The launcher reads the buffer once and supplies those bytes to both the compiler and the snapshot reader.
+For flow checks only file zero reads the buffer.
+Dependencies still use their [project and standard library grants](../../support/flow-source.dx).
+The entry may be new and its parent must exist inside the selected workspace.
+A failed check writes no partial report and the launcher never writes the buffer to the entry path.
+
 `dx lint PATH...` checks every listed entry in order, including repeated paths.
 The launcher collapses `.` and `..` in source paths before following directory links and preserves the supplied spelling in reports.
 For `--workspace` the filesystem follows each link before resolving the next component.

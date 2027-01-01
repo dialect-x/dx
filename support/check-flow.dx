@@ -79,30 +79,30 @@
       (cli/println (text/format (if multiple (text/format path ": ") "") (diagnostic/name rule) " checked " (get group checked) ", unknown inputs " (get group unknown)
         ", exhausted inputs " (get group exhausted) ", indirect calls " (get group indirect))))))
 
-(struct Output [(explain bool/T) (sexp bool/T) (project bool/T) (deny bool/T) (multiple bool/T)])
+(struct Output [(explain bool/T) (sexp bool/T) (project bool/T) (deny bool/T) (multiple bool/T) (buffer bool/T)])
 
-(fn project-source [(_ i32/T) (path text/T)] (result/T text/T text/T)
-  (let/* [
-    (item (try/result (flow-source/project-path path)))
-    (directory (if (text/= path (get item path)) 3 4))]
-    (match (cli/read-file-text-at directory (get item path) :follow false)
+(fn project-source [(id i32/T) (path text/T) (buffer bool/T)] (result/T text/T text/T)
+  (let item (try/result (flow-source/project-path id path buffer))
+    (match (cli/read-file-text-at (get item directory) (get item path) :follow false)
       ((Ok source) (variant _ Ok source))
       (_ (raise (text/format "cannot read " path))))))
 
-(fn read [(paths (array/T text/T)) (project bool/T)] (result/T call/T text/T)
+(fn read [(paths (array/T text/T)) (project bool/T) (buffer bool/T)] (result/T call/T text/T)
   (let/* [
+    (_ (if (and buffer (! project)) (raise "expected --project with --entry-buffer") ()))
     (sources ((map/create text/T text/T)))
     (_ (if project
       (if (= (array/length paths) 2) () (raise "expected a project entry and display path"))
       (let files (try/result (flow-source/try-parse paths))
         (try/result (array/try-for-each files (lambda [item] (load sources item)))))))
     (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))]
-    (if project (call/try-load input project-source) (call/try-parse sources input))))
+    (if project (call/try-load input (lambda [id path] (project-source id path buffer)))
+      (call/try-parse sources input))))
 
 (fn run [(paths (array/T text/T)) (budget i32/T) (output Output) (selection (option/T text/T))]
   (result/T unit/T text/T)
   (let/* [
-    (facts (try/result (read paths (get output project))))
+    (facts (try/result (read paths (get output project) (get output buffer))))
     (entry (get (get facts entry) path))
     (label (if (get output project)
       (if (text/= (array/get paths 0) entry) (array/get paths 1) (raise "unexpected project entry"))
@@ -140,15 +140,16 @@
     (command/combine4
       (command/rest "source" "Source PATH or NAME=PATH mapping from a snapshot name to a file under the granted directory." :required true)
       (command/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
-      (command/combine
+      (command/combine3
         (command/combine4
           (command/flag "explain" :help "Show why each incomplete check stopped.")
           (command/flag "sexp" :help "Write one versioned S-expression including all incomplete traces.")
           (command/flag "project" :help "Read a trusted snapshot under the project and standard library grants.")
           (command/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
-          (lambda [explain sexp project deny] (new Output explain sexp project deny false)))
+          (lambda [explain sexp project deny] (new Output explain sexp project deny false false)))
         (command/flag "batch" :help "Label each report with the supplied path.")
-        (lambda [out multiple] (with out {:multiple})))
+        (command/flag "entry-buffer" :help "Read file zero from the additional buffer grant.")
+        (lambda [out multiple buffer] (with out {:multiple :buffer})))
       (command/choice "rule" (array/literal text/T "unit" "encoding" "all") (lambda [name] name)
         :help "Select one flow rule or include unread names with both rules.")
       run))
