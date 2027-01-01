@@ -253,7 +253,7 @@ The `git` object maps nicknames to repositories, commits and any selected subdir
 The root plan includes the library `name` and an empty `dataFiles` array because only staged providers require data discovery.
 The command ignores standard input and leaves the lockfile and dependency cache untouched.
 
-In a development checkout, use `dx fetch --plan --summary [DIR]` to see direct dependencies by nickname and Git access by repository.
+With dX v0.50.0 or later, use `dx fetch --plan --summary [DIR]` to see direct dependencies by nickname and Git access by repository.
 The summary quotes paths, shows each selected package directory and prints full commit IDs.
 The Git section lists the distinct revisions available to transitive dependencies.
 A repository listed only by `allow-git` has no direct pin, so its first transitive request selects the revision.
@@ -390,7 +390,7 @@ Use `dx deps --candidate DIR` to see all proposed libraries, including editable 
 Add `--json` before `--candidate` for the same [graph format](#resolving-dependencies) as an ordinary request.
 Pass a lock file or `-` in place of the directory to keep the current manifest and preview only the new pins.
 
-In a development checkout, use [`dx eval --workspace . --candidate ../proposal`](evaluator.md#trying-a-proposed-package) to browse proposed modules with `:modules` and try them with `:import`.
+With dX v0.50.0 or later, use [`dx eval --workspace . --candidate ../proposal`](evaluator.md#trying-a-proposed-package) to browse proposed modules with `:modules` and try them with `:import`.
 To use a nested project, run `dx eval --workspace . --project shop --candidate review`.
 The evaluator accepts a directory so the input stream stays available for expressions.
 
@@ -462,7 +462,7 @@ Edit the copies in `DIR` and keep `base` unchanged.
 
 #### Adding dependencies without fetching
 
-In a development checkout, repeat `--add-path NAME PATH` or `--add-git NAME REPOSITORY COMMIT` after `--prepare-update DIR`.
+With dX v0.50.0 or later, repeat `--add-path NAME PATH` or `--add-git NAME REPOSITORY COMMIT` after `--prepare-update DIR`.
 A path or relative Git repository starts at the live project's directory.
 Use the same spelling you would put in `lib.dx`, even when the proposal lives elsewhere.
 For a package below a repository root, put `--directory DIR` immediately after its full commit ID.
@@ -874,7 +874,7 @@ For each change, a missing side is `null`.
   With direct pins, transitive requests must use one of those revisions even if `allowGit` is true.
   Removing the last direct pin while keeping the grant lets the first transitive request choose the revision.
 
-For a readable comparison in a development checkout, put `--summary` immediately after `--plan`.
+For a readable comparison with dX v0.50.0 or later, put `--summary` immediately after `--plan`.
 Use `dx fetch --plan --summary --candidate review` for a draft or `dx fetch --plan --summary --compare old.dx` for changes since an earlier manifest.
 A minus sign marks the earlier value and a plus sign marks its replacement.
 Unchanged sections say so explicitly.

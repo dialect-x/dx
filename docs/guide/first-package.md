@@ -7,8 +7,8 @@ Use one editable library beside the command and one Git package from a registry.
 Try the new code and both dependencies together while the saved command still prints plain text.
 Transfer the review to a clean directory and build the same Wasm without Git.
 
-Use a development checkout with `dx`, Wasmtime and Git on your path.
-From the checkout root, run `export PATH="$PWD:$PATH"` first.
+Use dX v0.50.0 or later, Wasmtime and Git on your path.
+If you use a source checkout, run `export PATH="$PWD:$PATH"` from its root first.
 Run the blocks in order in an empty directory in the same shell.
 
 ## Start with a plain greeting

@@ -272,7 +272,7 @@ Review the [two interfaces](../guide/library.md#review-a-proposed-update) and [a
 
 ### Trying an unsaved caller with a proposal
 
-In a development checkout, put `--candidate DIR` immediately before `--stdin-file FILE.dx` to change the source and its dependencies together.
+With dX v0.50.0 or later, put `--candidate DIR` immediately before `--stdin-file FILE.dx` to change the source and its dependencies together.
 Use a proposal directory for the manifest and any required lock.
 The single input stream carries the revised dX source.
 The compiler treats it as the named file for resolving imports and reporting locations.

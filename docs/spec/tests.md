@@ -463,7 +463,7 @@ Listing and running both skip saved test records.
 The suite can include marked `@example` tests and use the usual filter, seed and case count.
 Use `--workspace DIR` and `--find-library` or `--as-module` as for a [saved caller](commands.md#checking-a-caller-before-accepting-a-lock).
 
-In a development checkout, [try one revised suite](commands.md#trying-an-unsaved-caller-with-a-proposal) with `dx test --candidate ../proposal --stdin-file shop/quote.test.dx < revised.dx`.
+With dX v0.50.0 or later, [try one revised suite](commands.md#trying-an-unsaved-caller-with-a-proposal) with `dx test --candidate ../proposal --stdin-file shop/quote.test.dx < revised.dx`.
 Add `--list` before `--candidate` to check the proposed imports and see the tests without running them.
 Both commands use the bytes from stdin for source locations, including the excerpt for a failing test.
 This form takes a proposal directory and a single dX file.

@@ -447,7 +447,7 @@ A broken project can be repaired on disk while the session remains open.
 
 ### Trying a proposed package
 
-In a development checkout, add `--candidate DIR` after the workspace and optional project.
+With dX v0.50.0 or later, add `--candidate DIR` after the workspace and optional project.
 Use a [prepared directory](dependencies.md#checking-the-proposal-offline) with a `lib.dx` and the matching `dx.lock` if the proposal includes Git dependencies.
 The directory is relative to the caller and can live outside the workspace.
 Only the compiler receives the extra directory.

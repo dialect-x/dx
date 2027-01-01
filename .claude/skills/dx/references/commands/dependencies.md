@@ -111,7 +111,7 @@ Review the root manifest separately for repository grants and editable dependenc
 
 To [leave ordinary builds on the accepted graph](../../../../../docs/spec/dependencies.md#keeping-the-current-project-usable), put the new `lib.dx` in a separate directory.
 Compare requests and Git access offline with `dx fetch --plan --candidate DIR`.
-In a development checkout, put `--summary` after `--plan` to see one change per line and full commit IDs.
+With dX v0.50.0 or later, put `--summary` after `--plan` to see one change per line and full commit IDs.
 Check whether removing a direct pin leaves `allow-git` without a fixed revision.
 After reviewing the manifest, use `dx fetch --print-lock --candidate DIR` to resolve its requests relative to the project and redirect the output to a new `DIR/dx.lock`.
 
@@ -120,7 +120,7 @@ Use the live project as the command's root.
 Compare `dx deps --json` with `dx deps --json --candidate DIR` to see editable edges as well as pinned dependencies.
 A proposed library with no Git pins has no lock file.
 
-In a development checkout, [browse the proposal](evaluate.md#try-a-proposed-dependency) with `dx eval --workspace . --project shop --candidate review`.
+With dX v0.50.0 or later, [browse the proposal](evaluate.md#try-a-proposed-dependency) with `dx eval --workspace . --project shop --candidate review`.
 To [change the caller at the same time](../../../../../docs/spec/commands.md#trying-an-unsaved-caller-with-a-proposal), use `dx check --workspace . --candidate review --stdin-file shop/main.dx < next.dx`.
 Use the same arguments with `dx build` for a Wasm preview or `dx test` for a revised suite.
 Keep the proposed manifest and lock together in a directory so stdin can supply the source.

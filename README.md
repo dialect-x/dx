@@ -239,7 +239,7 @@ From that directory, run `dx run --target greet "Hello!"` or build it with `dx b
 Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands/dependencies.md) for a directory containing `lib.dx`.
 Use `--json` before the directory to pipe it into another tool.
 
-In a development checkout, [try your first packages](docs/guide/first-package.md) with `dx new` and a proposed dependency graph.
+With dX v0.50.0 or later, [try your first packages](docs/guide/first-package.md) with `dx new` and a proposed dependency graph.
 The walkthrough builds an HTML greeting, sends it to a clean project and compares the resulting Wasm offline.
 
 Use a [pinned Git dependency](.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) to share an exact revision.

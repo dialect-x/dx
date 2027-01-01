@@ -183,7 +183,7 @@ Both `:help spring/offer/today` and `:help offer/today` find the definition in `
 
 ## Try a proposed dependency
 
-In a development checkout, try an update without replacing `shop/lib.dx`.
+With dX v0.50.0 or later, try an update without replacing `shop/lib.dx`.
 Continue with the `shop` and `season` directories above.
 Give the new library a lower price and add it under the name `sale`.
 
