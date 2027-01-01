@@ -1845,9 +1845,19 @@ if [[ $mode == lint ]]; then
     "$repo/dx" "$verb" ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
       ${query[@]+"${query[@]}"} "$label" < "$input" >| "$work/snapshot"
   }
+  # Loose flow reports use the entry directory until a manifest or a missing import calls for a wider search.
+  lint_library() {
+    local probe=$1
+    while :; do
+      if [[ $helper == lint || -e $probe/lib.dx || -L $probe/lib.dx ]]; then return 0; fi
+      [[ $probe != "$2" && $probe != / ]] || return 1
+      probe=${probe%/*}
+      probe=${probe:-/}
+    done
+  }
   lint_file() {
     local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir verb=bindings prepared=${4-}
-    local input=/dev/null leaf=--defer-heap find_library=0 library_option=--find-library probe
+    local input=/dev/null leaf=--defer-heap find_library=0 library_option=--find-library
     local -a source=() grants=() inputs=() query=() context=()
     # Keep the written label in reports while checking the same physical file as the compiler.
     local root
@@ -1860,19 +1870,10 @@ if [[ $mode == lint ]]; then
     fi
     if [[ -n $scope ]]; then
       context=(--workspace "$scope")
-      # Keep loose flow snapshots relative to the same directory as an explicit file check.
-      # Let the compiler distinguish manifests from ordinary modules named lib.dx.
-      probe=$root
-      while :; do
-        if [[ $helper == lint || -e $probe/lib.dx || -L $probe/lib.dx ]]; then
-          find_library=1
-          context+=("$library_option")
-          break
-        fi
-        [[ $probe != "$scope" && $probe != / ]] || break
-        probe=${probe%/*}
-        probe=${probe:-/}
-      done
+      if lint_library "$root" "$scope"; then
+        find_library=1
+        context+=("$library_option")
+      fi
     fi
     if [[ -n $lint_preview ]]; then
       query+=(--origins)
@@ -1953,8 +1954,8 @@ if [[ $mode == lint ]]; then
   }
   # Share the compiler and parsed imports while keeping one checked result per directory entry.
   lint_group() {
-    local compiler=$repo/lib/dx.wasm child states i label
-    local -a entries=() library=(--library --find-library)
+    local compiler=$repo/lib/dx.wasm child states i label query=bindings
+    local -a entries=() library=()
     if (( $# == 1 )); then
       lint_entry "${file%/}/$1" "${lint_root%/}/$1" "$lint_scope"
       return
@@ -1963,17 +1964,19 @@ if [[ $mode == lint ]]; then
       if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_for_query; fi
       lint_image=$compiler
     fi
-    if [[ -n $group_standard ]]; then
-      library=()
-      for child in "$@"; do entries+=("std/${child##*/}"); done
-    else
-      for child in "$@"; do entries+=("$lint_prefix$child"); done
-    fi
+    if [[ $helper != lint ]]; then query=calls-with-bindings; fi
+    case $group_kind in
+      standard) for child in "$@"; do entries+=("std/${child##*/}"); done ;;
+      loose) for child in "$@"; do entries+=("${child##*/}"); done ;;
+      library)
+        library=(--library --find-library)
+        for child in "$@"; do entries+=("$lint_prefix$child"); done ;;
+    esac
     # Check both pipeline statuses and the reply count before publishing anything from this group.
     if ! states=$(
       set -o pipefail
-      "${plain_compiler[@]}" --dir "$lint_scope::." --dir "$repo/std::std" "$lint_image" \
-        --std-preopen --entry "${entries[0]}" ${library[@]+"${library[@]}"} bindings -- --batch "${entries[@]:1}" |
+      "${plain_compiler[@]}" --dir "$group_scope::." --dir "$repo/std::std" "$lint_image" \
+        --std-preopen --entry "${entries[0]}" ${library[@]+"${library[@]}"} "$query" -- --batch "${entries[@]:1}" |
         "${plain_compiler[@]}" --dir "$work::." "$walker" --split "$#"
     ) || [[ ${#states} != $# || $states == *[!+-]* ]]; then
       echo "$file: lint batch failed" >&2
@@ -1983,8 +1986,11 @@ if [[ $mode == lint ]]; then
     i=0
     for child in "$@"; do
       label=${file%/}/$child
-      if [[ ${states:i:1} == - ]]; then
-        source_error "$lint_scope" "${entries[i]}" 'Compiler failed' < "$work/part-$i"
+      if [[ ${states:i:1} == - && $group_kind == loose && $group_scope != "$lint_scope" ]]; then
+        # Let the single-file check decide whether this module needs an enclosing caller.
+        lint_entry "$label" "${lint_root%/}/$child" "$lint_scope"
+      elif [[ ${states:i:1} == - ]]; then
+        source_error "$group_scope" "${entries[i]}" 'Compiler failed' < "$work/part-$i"
         echo "$label: lint failed" >&2
         status=1
       else
@@ -2017,20 +2023,29 @@ if [[ $mode == lint ]]; then
     lint_root=$root
     lint_prefix=
     if [[ $lint_root != "$lint_scope" ]]; then lint_prefix=${lint_root#"${lint_scope%/}/"}/; fi
-    # Explicit compilers can predate framed binding reports.
+    # Explicit compilers can predate framed analysis reports.
     group=()
-    group_standard=
+    group_kind=
+    group_scope=
     while IFS= read -r -d '' child; do
-      if [[ $helper == lint && -z ${lint_compiler[1]-} && -z ${DX_COMPILER-} && $lint_prefix != /* ]]; then
+      if [[ -z ${lint_compiler[1]-} && -z ${DX_COMPILER-} && $lint_prefix != /* ]]; then
         written=${lint_root%/}/$child
-        standard=
-        if [[ ${written%/*} -ef $repo/std ]]; then standard=1; fi
-        # The standard preopen and a local directory called std are distinct compiler inputs.
-        if (( ${#group[@]} )) && [[ ${#group[@]} == 16 || $standard != "$group_standard" ]]; then
+        scope=$lint_scope
+        if [[ ${written%/*} -ef $repo/std ]]; then
+          kind=standard
+        elif lint_library "${written%/*}" "$scope"; then
+          kind=library
+        else
+          kind=loose
+          scope=${written%/*}
+        fi
+        # Only group entries that use the same compiler grant and path convention.
+        if (( ${#group[@]} )) && [[ ${#group[@]} == 16 || $kind != "$group_kind" || $scope != "$group_scope" ]]; then
           lint_group "${group[@]}" </dev/null
           group=()
         fi
-        group_standard=$standard
+        group_kind=$kind
+        group_scope=$scope
         group+=("$child")
       else
         lint_entry "${file%/}/$child" "${resolved%/}/$child" "$lint_scope" </dev/null

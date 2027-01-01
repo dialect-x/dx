@@ -73,6 +73,9 @@ check_lint_rules "$work/rules"
   dx lint --workspace . --rule all --sexp app/shared/price.dx > saved
   grep -Fq '"app/shared/cost.dx"' saved
   dx lint --workspace . --rule all --sexp --stdin-file app/shared/price.dx < app/shared/price.dx | cmp - saved
+  dx lint --workspace . --rule all --sexp app/bridge.dx app/main.dx app/shared/cost.dx app/shared/price.dx >entries
+  dx lint --workspace . --rule all --sexp app >directory
+  cmp entries directory
   mv app/shared/price.dx draft
   dx lint --workspace . --preview-fix --stdin-file app/shared/price.dx < draft | cmp - revised
   [[ ! -e app/shared/price.dx ]]
@@ -141,7 +144,7 @@ check_lint_rules "$work/rules"
 #!/usr/bin/env bash
 set -eu
 case " $* " in
-  *" bindings -- --batch "*)
+  *" bindings -- --batch "*|*" calls-with-bindings -- --batch "*)
     echo group >> "$trace"
     case ${fault-} in
       truncated) printf '3\nabc4\nx'; exit 0 ;;
@@ -177,6 +180,24 @@ SH
   cmp serial-err ordered-err
   grep -Fq 'group/17.dx' ordered
   grep -Fq 'group/16.dx: lint failed' ordered-err
+  # Flow checks must preserve both the snapshot paths and diagnostics of independent queries.
+  expect_status 1 dx lint --workspace . --rule all --deny-warnings --sexp "${files[@]}" >all 2>all-err
+  printf '%s\n' group group | cmp - "$trace"
+  expect_status 1 dx lint --workspace . --rule all --deny-warnings --sexp group/ >batched 2>batched-err
+  cmp all batched
+  cmp all-err batched-err
+  printf '%s\n' group group group group | cmp - "$trace"
+  # A project entry under std keeps its local path while using the library root for imports.
+  mkdir -p shop/std
+  printf '%s\n' '(library "clock")' > shop/lib.dx
+  printf '%s\n' '; @returns-unit ms' '(export/fn now [] i32/T 3)' > shop/time.dx
+  printf '%s\n' '(import time)' '; @param-unit delay s' '(fn wait [(delay i32/T)] i32/T delay)' \
+    '(fn run [] i32/T (wait (time/now)))' > shop/std/view.dx
+  expect_status 3 dx lint --workspace shop --rule unit --deny-warnings --sexp shop/lib.dx shop/std/view.dx shop/time.dx >units
+  expect_status 3 dx lint --workspace shop --rule unit --deny-warnings --sexp shop >grouped
+  cmp units grouped
+  grep -Fq 'warning unit-mismatch' grouped
+  grep -Fq '"./std/view.dx"' grouped
   # A complete-looking prefix must never escape when the producer or the decoder fails.
   cp group/00.dx pair/a.dx
   cp group/17.dx pair/b.dx
@@ -184,6 +205,9 @@ SH
     expect_status 1 env fault="$failure" dx lint --sexp pair >result-"$failure" 2>error-"$failure"
     [[ ! -s result-$failure ]]
     grep -Fq 'pair: lint batch failed' "error-$failure"
+    expect_status 1 env fault="$failure" dx lint --rule flow pair >flow-"$failure" 2>flow-error-"$failure"
+    [[ ! -s flow-$failure ]]
+    grep -Fq 'pair: lint batch failed' "flow-error-$failure"
   done
 )
 

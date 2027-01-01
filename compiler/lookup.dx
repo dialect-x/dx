@@ -2736,7 +2736,7 @@
       (match (get entry entry)
         ((Some first) (stream-modules entry first))
         ((None) (do (cli/eprintln "module-inputs --stream requires --entry") (cli/exit 1)))))
-    ((:or (Tests) (TestList) (Build) (Plain) (ModuleInputs) (Bindings)) :when (and (session-request/is-batch names)
+    ((:or (Tests) (TestList) (Build) (Plain) (ModuleInputs) (Bindings) (CallsWithBindings)) :when (and (session-request/is-batch names)
       (or (! (get entry block)) (match query ((:or (Tests) (TestList)) true) (_ false)))
       (match (get entry entry) ((Some _) true) (_ false))
       (match owner ((None) true) (_ false)))

@@ -93,6 +93,18 @@ Three measured pairs alternated which package ran first.
 Both packages produced byte-identical reports with status zero and empty standard error on every run.
 The [launcher test](../tests/commands/lint.sh) compares both streams when some entries fail and checks that incomplete batches cannot report success.
 
+### Directory lint with all rules
+
+Run `dx lint --workspace . --rule all --sexp app` from [the updated application checkout](https://github.com/dialect-x/app/tree/c717defb185d2d9eb0b3f8da48ec0e28f41fdc856555ec07daf32ba72c5f65b4).
+This includes the same 78 entries after regenerating six WIT projects with v0.47.0.
+Each entry needs both calls and bindings for the unit and encoding checks.
+The launcher now checks up to 16 entries with the same import root and path conventions in one compiler invocation.
+
+Using the same machine and warmup method, the median fell from 6.34 seconds with [v0.47.0](https://github.com/dialect-x/dx/releases/tag/v0.47.0) to 2.44 seconds with grouped queries.
+All three measured pairs returned status zero, identical 53,556-byte reports and empty standard error.
+The launcher still [checks files individually](../docs/spec/bindings.md) with an explicit compiler.
+A failed lookup in a nested loose directory can retry the entry with the enclosing workspace to find its caller.
+
 ## Flow rules
 
 Build [check-flow](../support/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.
