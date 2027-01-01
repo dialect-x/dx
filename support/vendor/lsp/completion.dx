@@ -1,0 +1,56 @@
+(import document)
+(import edit)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Identifies the source of a completion alongside its label.
+(export/struct LabelDetails [(description text/T)] :derive [json/Encode])
+
+; Describes a plain-text LSP completion with simultaneous edits in the same document.
+(export/struct Item [(label text/T) (labelDetails (option/T LabelDetails) :json/optional)
+  (detail (option/T text/T) :json/optional) (documentation (option/T text/T) :json/optional)
+  (textEdit edit/T) (additionalTextEdits (option/T (array/T edit/T)) :json/optional)] :derive [json/Encode])
+
+; Identifies a rejected completion or edit, numbering the main edit zero and additional edits from one.
+(export/enum Error (EmptyLabel) (InvalidCursor) (CursorOutside) (MultipleLines)
+  (InvalidRange i32/T) (Overlap i32/T) (Annotated i32/T))
+
+; Completion edits cannot share an insertion point, even when ordinary workspace edits can.
+(fn check [(spans (array/T edit/Span))] (result/T unit/T Error)
+  (let/* [
+    (seen ((set/create i32/T)))
+    (_ (try/result (array/try-fold spans 0 (lambda [i span] (result/T i32/T Error)
+      (if (option/is-some (get span annotation)) (raise (variant Error Annotated i))
+        (if (set/insert seen (get span start)) (variant _ Ok (+ i 1))
+          (raise (variant Error Overlap i))))))))]
+    (variant _ Ok ())))
+
+; Creates one completion item from offsets in the original UTF-16 snapshot.
+; The cursor may be at either end of a single-line replacement.
+; All edits must be unannotated, disjoint and have distinct starting positions.
+; @param description Distinguishes providers with the same label on clients that support label details.
+(export/fn item [(file document/Snapshot) (cursor i32/T) (label text/T) (main edit/Span)
+  (additional (array/T edit/Span) :default (array/literal _))
+  (description (option/T text/T) :optional) (detail (option/T text/T) :optional)
+  (documentation (option/T text/T) :optional)] (result/T Item Error)
+  (let/* [
+    (_ (if (text/= label "") (raise (variant Error EmptyLabel)) ()))
+    (_ (if (option/is-some (document/maybe-position file cursor)) () (raise (variant Error InvalidCursor))))
+    (spans (array/prepend main additional))
+    (_ (try/result (check spans)))
+    (changes (try/result (edit/changes file spans) :map-error (lambda [why]
+      (match why
+        ((InvalidRange i) (variant Error InvalidRange i))
+        ((Overlap i) (variant Error Overlap i))))))
+    (edits (get changes edits))
+    (primary (array/get edits 0))
+    (range (get primary range))
+    (_ (if (= (get (get range start) line) (get (get range end) line)) () (raise (variant Error MultipleLines))))
+    (_ (if (and (>= cursor (get main start)) (<= cursor (get main end))) () (raise (variant Error CursorOutside))))
+    (extra (if (= (array/length edits) 1) (variant _ None) (array/slice edits 1 (array/length edits))))
+    (provider (option/map description (lambda [name] (new LabelDetails name))))]
+    (variant _ Ok (new Item label provider detail documentation primary extra))))

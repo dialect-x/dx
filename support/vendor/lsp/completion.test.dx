@@ -1,0 +1,79 @@
+(import completion)
+(import document)
+(import edit)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn file [] document/Snapshot
+  (document/open (new document/Item "untitled:menu" "example" 7 "📦\r\n cost(1)")))
+
+(fn span [(start i32/T) (end i32/T)] edit/Span
+  (new edit/Span start end "price" (variant _ None)))
+
+(fn propose [(cursor i32/T) (start i32/T) (end i32/T) (extra (array/T edit/Span) :default (array/literal _))]
+  (result/T completion/Item completion/Error)
+  (completion/item (file) cursor "price" (span start end) :additional extra))
+
+(test "a completion replaces the whole word and adds its import on another line"
+  (let/* [
+    (add (new edit/Span 0 0 "use menu\r\n" (variant _ None)))
+    (other (span 10 11))
+    (extra (array/literal _ other add))]
+    (match (completion/item (file) 7 "price" (span 5 9) extra :description "menu" :detail "price(number)"
+      :documentation "Reads a price.")
+      ((Ok (:as {textEdit {range {start {line 1 character 1} end {line 1 character 5}} newText "price"}
+        additionalTextEdits (Some (:array {range {start {line 1 character 6}}}
+          {range {start {line 0 character 0} end {line 0 character 0}} newText "use menu\r\n"}))} item))
+        (match (json/write item)
+          ((Ok json)
+            (and
+              (text/contains json "\"labelDetails\":{\"description\":\"menu\"}")
+              (text/contains json "\"documentation\":\"Reads a price.\"")
+              (text/contains json "\"detail\":\"price(number)\"")
+              (! (text/contains json "annotationId"))))
+          (_ false)))
+      (_ false))))
+
+(test "an insertion omits absent fields and a replacement includes both cursor boundaries"
+  (and
+    (match (propose 12 12 12)
+      ((Ok item) (match (json/write item)
+        ((Ok value) (text/= value (text/format
+          "{\"label\":\"price\",\"textEdit\":{\"range\":{\"start\":{\"line\":1,\"character\":8},"
+          "\"end\":{\"line\":1,\"character\":8}},\"newText\":\"price\"}}")))
+        (_ false)))
+      (_ false))
+    (result/is-ok (propose 5 5 9))
+    (result/is-ok (propose 9 5 9))
+    (result/is-ok (propose 7 5 9 (array/literal _ (span 9 9) (span 4 5))))))
+
+(test "completion edits need a label and reject workspace annotations"
+  (let note (new edit/Span 0 0 "add" (variant _ Some "announce"))
+    (and
+      (match (completion/item (file) 5 "" (span 5 9)) ((Err (EmptyLabel)) true) (_ false))
+      (match (completion/item (file) 0 "add" note) ((Err (Annotated 0)) true) (_ false))
+      (match (propose 5 5 9 (array/literal _ note)) ((Err (Annotated 1)) true) (_ false))
+      (match (propose 5 7 5) ((Err (InvalidRange 0)) true) (_ false))
+      (match (propose 5 5 9 (array/literal _ (span 12 13))) ((Err (InvalidRange 1)) true) (_ false)))))
+
+(test "cursor boundaries"
+  (and
+    (match (propose 1 5 7) ((Err (InvalidCursor)) true) (_ false))
+    (match (propose 3 5 7) ((Err (InvalidCursor)) true) (_ false))
+    (match (propose 5 5 7 (array/literal _ (span 1 1))) ((Err (InvalidRange 1)) true) (_ false))))
+
+(test "cursor and range"
+  (and
+    (match (propose 4 5 7) ((Err (CursorOutside)) true) (_ false))
+    (match (propose 8 5 7) ((Err (CursorOutside)) true) (_ false))
+    (match (propose 5 0 7) ((Err (MultipleLines)) true) (_ false))))
+
+(test "edit collisions"
+  (and
+    (match (propose 6 5 7 (array/literal _ (span 6 6))) ((Err (Overlap 1)) true) (_ false))
+    (match (propose 5 5 5 (array/literal _ (span 5 5))) ((Err (Overlap 1)) true) (_ false))
+    (match (propose 6 5 7 (array/literal _ (span 0 0) (span 0 0))) ((Err (Overlap 2)) true) (_ false))
+    (match (propose 7 5 7 (array/literal _ (span 7 9) (span 8 8))) ((Err (Overlap 2)) true) (_ false))))

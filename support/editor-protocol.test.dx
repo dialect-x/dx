@@ -161,6 +161,24 @@
       (result/is-err (protocol/argument-labels (text/replace input "[1]" "[2]")))
       (result/is-err (protocol/argument-labels (text/replace input ":31" ":51"))))))
 
+(test "import completions keep both edits on the original document and reject overlapping or invalid ranges"
+  (let/* [
+    (file (protocol/open "file:///call.dx" "dx" 2 "; 🐾\r\n(cart/pr 1)"))
+    (input (text/format "{\"target\":\"cart\",\"at\":0,\"text\":\"(import cart)\\r\\n\\r\\n\","
+      "\"functions\":[{\"name\":\"price\",\"signature\":\"export/fn price\",\"docs\":\"Reads a price.\"}]}"))]
+    (and
+      (match (protocol/import-completions file 14 12 14 input)
+        ((Ok items)
+          (and (text/contains items "\"label\":\"price\"")
+            (text/contains items "\"start\":{\"line\":1,\"character\":6}")
+            (text/contains items "\"additionalTextEdits\":[{\"range\":{\"start\":{\"line\":0,\"character\":0}")
+            (text/contains items "\"newText\":\"(import cart)\\r\\n\\r\\n\"")))
+        (_ false))
+      (result/is-err (protocol/import-completions file 14 12 14 (text/replace input "\"at\":0" "\"at\":13")))
+      (result/is-err (protocol/import-completions file 14 12 14 (text/replace input "\"at\":0" "\"at\":3")))
+      (result/is-err (protocol/import-completions file 11 12 14 input))
+      (result/is-err (protocol/import-completions file 14 12 14 "{}")))))
+
 (test "signature labels preserve exact UTF-16 ranges only for clients that accept them"
   (let input (text/format "{\"candidate\":{\"label\":\"f(📦)\",\"parameters\":[{\"start\":2,\"end\":4}]},\"active\":0}")
     (and

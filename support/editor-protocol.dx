@@ -1,6 +1,7 @@
 (import analysis/call)
 (import doc/tag)
 (import editor-lint)
+(import lsp/completion)
 (import lsp/diagnostic :as issue)
 (import lsp/document)
 (import lsp/edit)
@@ -142,6 +143,29 @@
       (_ (signature/help items :offsets offsets))))
     (help (try/result reply :map-error (lambda [_] "invalid signature parameter")))]
     (result/map-error (json/write help) (lambda [_] "cannot encode signature help"))))
+
+(struct Member [(name text/T) (signature text/T) (docs text/T)] :derive [json/Decode])
+(struct Provider [(target text/T) (at i32/T) (text text/T) (functions (array/T Member))] :derive [json/Decode])
+
+; Completes an unbound call and adds its import in the same original document.
+; The detail also names the provider for clients that cannot display label details.
+(export/fn import-completions [(file document/Snapshot) (cursor i32/T) (start i32/T) (end i32/T) (input text/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (provider (try/result ((json/read-as Provider) input) :map-error (lambda [_] "invalid import choices")))
+    (target (get provider target))
+    (insert (get provider at))
+    (add (new edit/Span insert insert (get provider text) (variant _ None)))
+    (extra (array/literal _ add))
+    (items (try/result (array/try-map (get provider functions) (lambda [member]
+      (let/* [
+        (name (get member name))
+        (replace (new edit/Span start end name (variant _ None)))
+        (detail (text/format "(import " target ")  (" (get member signature) ")"))]
+        (completion/item file cursor name replace extra
+          :description target :detail detail :documentation (get member docs)))))
+      :map-error (lambda [_] "invalid import completion edit")))]
+    (result/map-error (json/write items) (lambda [_] "cannot encode import completions"))))
 
 ; Checks each label insertion against the original document before returning LSP inlay hints.
 (export/fn argument-hints [(file document/Snapshot) (input text/T)] (result/T text/T text/T)
