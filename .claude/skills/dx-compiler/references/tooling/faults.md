@@ -34,22 +34,29 @@ Sourced helpers see the launcher's arrays, while a script in its own process see
 On Linux with unprivileged user namespaces, mount a small filesystem that disappears with the process.
 
 ```sh
-unshare -rm bash -euc '
-  mkdir full
-  mount -t tmpfs -o size=64k tmpfs full
-  cp source.dx full/source.dx
-  cat /dev/zero > full/fill || :
-  status=0
-  ./dx fmt full/source.dx || status=$?
-  echo "status $status"
-  cmp source.dx full/source.dx
-'
+(
+  set -eu
+  full=$(mktemp -d "${TMPDIR:-/tmp}/dx-full.XXXXXXXX")
+  trap 'rmdir -- "$full"' EXIT
+  unshare -rm bash -euc '
+    mount -t tmpfs -o size=64k tmpfs "$1"
+    cp source.dx "$1/source.dx"
+    dd if=/dev/zero of="$1/fill" bs=4096 count=16 || :
+    status=0
+    ./dx fmt "$1/source.dx" || status=$?
+    test "$status" = 1
+    cmp source.dx "$1/source.dx"
+  ' bash "$full"
+)
 ```
 
 Choose a source whose revision needs at least one more page because a shorter addition can still fit in the last page of the file.
 Keep `TMPDIR` outside the small filesystem so staging succeeds and the final write fails.
 Repeat for each [write path](../../../../../docs/spec/formatting.md), including larger batches and the native build host, because each can publish files differently.
-Skip the case where `unshare -rm true` fails.
+If `unshare -rm true` fails, exercise the recovery path in a Bash subshell with `trap '' XFSZ` and a soft file size limit such as `ulimit -S -f 64`.
+Choose an input below the limit whose formatted output exceeds it and restore the original soft limit in a private Wasmtime wrapper so staging can finish.
+Require the destination write diagnostic and compare the original bytes.
+This checks a partial write with `EFBIG`, so retain the separate full filesystem check for `ENOSPC`.
 
 ## Preload a failing call
 
