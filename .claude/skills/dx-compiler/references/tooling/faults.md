@@ -14,6 +14,8 @@ Start here when a change touches the boundary with the operating system and use 
 | Does a listing stay quiet when its reader stops? | Close the reading end of a pipe before starting the command, as in the [search checks](../../../../../tests/commands/search.sh). |
 | Does a failed write preserve the original file? | Fill a private filesystem, as shown below. |
 | Does a command need a writable home? | Set `HOME` and `XDG_CACHE_HOME` to paths that cannot be created. |
+| Does a command wait on a special file? | Pass a named pipe as each output path and run the command under `timeout`, as in the [build checks](../../../../../tests/commands/checkout-build.sh). |
+| Can other users read the result? | Run under `umask 027` and compare the mode of each new file across every route that writes it. |
 | Does a host handle a rare system call error? | Preload a library that returns the error once and then calls the real function. |
 
 Try every command that shares the boundary before fixing the first failure.
@@ -21,6 +23,9 @@ A command that prints nothing for the chosen input passes the `/dev/full` check 
 
 On Wasmtime 48 a closed pipe reaches a guest as `EIO` (29) and a full device as `ENOSPC` (51).
 Treat only the closed pipe as an early reader because a command that ignores every write error reports success for lost output.
+
+Copying a private cached file with `cp` carries its mode to a new output, so a cached build and an uncached one can differ.
+Cover a new file separately from a replacement, which keeps the permissions of the existing file.
 
 ## Block a directory
 
