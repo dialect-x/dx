@@ -16,6 +16,7 @@ Start here when a change touches the boundary with the operating system and use 
 | Does a command need a writable home? | Set `HOME` and `XDG_CACHE_HOME` to paths that cannot be created. |
 | Does a command wait on a special file? | Pass a named pipe as each output path and run the command under `timeout`, as in the [build checks](../../../../../tests/commands/checkout-build.sh). |
 | Can other users read the result? | Run under `umask 027` and compare the mode of each new file across every route that writes it. |
+| Does a tool depend on how a path is spelled? | Run its existing tests in an [unusual directory](#rename-the-test-directory). |
 | Does a host handle a rare system call error? | Preload a library that returns the error once and then calls the real function. |
 
 Try every command that shares the boundary before fixing the first failure.
@@ -26,6 +27,23 @@ Treat only the closed pipe as an early reader because a command that ignores eve
 
 Copying a private cached file with `cp` carries its mode to a new output, so a cached build and an uncached one can differ.
 Cover a new file separately from a replacement, which keeps the permissions of the existing file.
+
+## Rename the test directory
+
+An existing suite becomes a path check when its temporary directory has an unusual name.
+
+```sh
+odd=$(mktemp -d)/"t [a-b]* \$x 'q' (1)@ é & ;"
+mkdir -- "$odd"
+TMPDIR=$odd tests/commands.sh new-project select launcher
+```
+
+The standalone language server passed every test in a folder named `dx lsp-` and failed 42 of 55 in `dx lsp@(1)-`.
+Clients may leave characters such as `@` unescaped in a file URI while a URI library escapes them, so compare both spellings whenever a path becomes a URI.
+
+Run the same groups in an ordinary directory first to separate existing failures.
+Leave double quotes and percent escapes such as `%20` out of the name.
+Some tests write the path into expected JSON or a module URL without escaping it and fail even when the command is correct.
 
 ## Block a directory
 
