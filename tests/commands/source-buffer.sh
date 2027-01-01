@@ -79,7 +79,8 @@ reject_unread() {
   cmp - numbers/math.dx <&6
   exec 6<&-
 }
-reject_unread 1 'Expected an entry inside the granted workspace' check --workspace numbers --stdin-file alias/main.dx
+ln -s ../app numbers/outside
+reject_unread 1 'Expected an entry inside the granted workspace' check --workspace numbers --stdin-file numbers/outside/main.dx
 outside='Expected --stdin-import inside the import root'
 reject_unread 1 "$outside" check --workspace app --stdin-import numbers/math.dx "$file"
 reject_unread 1 "$outside" build --workspace app --module --stdin-import numbers/math.dx "$file"

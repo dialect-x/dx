@@ -175,6 +175,11 @@ Run [the compile-time tests](../../../../tests/compile.test.dx) through the wrap
 For [guide timings](../../../../tests/commands/guide-examples.sh), block Node and use physical absolute input paths on both sides.
 A logical path through `/var` on macOS can select a different runner from its resolved path under `/private/var`.
 
+For a macOS failure on an absolute source path, reproduce it on Linux by passing that path through a linked parent.
+Use the same input and workspace for both spellings and compare the output bytes.
+Check [candidate builds](../../../../tests/commands/git-libraries.sh) and [unsaved files](../../../../tests/commands/source-buffer.sh) alongside [services](../../../../tests/commands/service.sh), which reject linked parents.
+Keep a case where the link leads outside the workspace and confirm that the rejected command leaves its input unread.
+
 ## Checking repeat transfers
 
 For [Git snapshot exports](../../../../docs/guide/package-updates.md#send-only-new-snapshots), move two pins but change the files of just one package.
