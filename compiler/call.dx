@@ -96,9 +96,10 @@
           (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
 
 ; Returns the label callers may write for a parameter token.
+; A name in square brackets belongs to a generated function and cannot be written in source.
 (export/fn label [(token reader/Form)] (option/T text/T)
   (match (get token value)
-    ((Symbol label) :when (! (text/= label "_")) (variant _ Some label))
+    ((Symbol label) :when (! (or (text/= label "_") (text/starts-with label "["))) (variant _ Some label))
     (_ (variant _ None))))
 
 (fn parameter-label [(parameter declaration/Parameter)] (option/T text/T)
