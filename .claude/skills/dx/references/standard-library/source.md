@@ -181,6 +181,7 @@ Formatting checks delimiter balance and quote termination but leaves escape vali
 Use [`import-edit/plan`](../../../../../std/import-edit.dx) to place a file-level import in the original source.
 Pass a module path and optionally a local name, as in `(import-edit/plan source "store/price" :alias "p")`.
 The result contains `Some` with one insertion, `None` if that binding already exists or an error for invalid input or a name conflict.
+Pass `:only-new true` for automatic suggestions to skip a module already imported under another name.
 Each insertion records a UTF-16 offset in `at` and the exact `text` to insert there.
 Apply it with `(import-edit/insert source edit)` to the same revision.
 The planner reads the direct import and namespace headers with `declaration/maybe-import`.

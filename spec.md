@@ -247,7 +247,8 @@ Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and 
 [Try a proposed dependency](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) before [accepting the change](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together).
 
 The [v0.52.0 milestone](docs/spec/milestones.md#v0520-release-milestone) covers finding a public function and adding its import.
-In the checkout, [preview a checked import](.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `./dx fix --import std/cli main.dx`.
+In the checkout, [find a missing import](docs/guide/inspection.md#find-a-missing-import) with `./dx fix --suggest-import main.dx`.
+[Preview the checked source](.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `./dx fix --import std/cli main.dx`.
 In [an editor built from these sources](plugins/vscode/README.md#add-a-missing-import), complete `cli/pri` or open **Quick Fix** on `cli/println`.
 Choose the module by its path and follow the call to its definition before saving.
 

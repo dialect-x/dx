@@ -1702,6 +1702,35 @@ check_rename_upgrade() (
   cmp original-test order.test.dx
 )
 
+# Find the right provider before committing a checked import to disk.
+check_import_example() (
+  local guide=$repo/docs/guide/inspection.md heading='Find a missing import'
+  mkdir "$work/missing import"
+  cd "$work/missing import"
+  release_example "$guide" sh 1 "$heading" > setup.sh
+  release_example "$guide" sh 2 "$heading" > preview.sh
+  release_example "$guide" sh 3 "$heading" > apply.sh
+  bash -euCo pipefail setup.sh > suggestions
+  grep -Fxq '(import greeting)' suggestions
+  grep -Fxq '(fn message [(name text/T)] text/T)' suggestions
+  grep -Fxq 'Greets one person by name.' suggestions
+  cd welcome
+  cp main.dx original
+  cp lib.dx manifest
+  bash -euCo pipefail ../preview.sh > before
+  grep -Fxq '(import greeting)' before
+  grep -Fq '/greeting.dx:4:12"' before
+  cmp original main.dx
+  dx fix --import greeting main.dx > expected
+  bash -euCo pipefail ../apply.sh > after
+  cmp expected main.dx
+  grep -Fxq 'Hello, Ada!' after
+  grep -Fxq '1 passed, 0 failed, 0 file errors' after
+  cmp manifest lib.dx
+  [[ ! -e dx.lock ]] || exit 1
+  expect '[]' dx fix --suggest-import --json main.dx
+)
+
 # Follow the named parameter guide and reject a caller changed after preview.
 check_argument_example() (
   local guide=$repo/docs/guide/inspection.md heading='Rename a named parameter' op

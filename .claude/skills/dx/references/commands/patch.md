@@ -66,6 +66,17 @@ See the [dX and JSON-RPC patch API](patch-api.md) to apply a patch in a script o
 
 ## Add a checked import
 
+Use `./dx fix --suggest-import main.dx` to [find a missing import](../../../../../docs/guide/inspection.md#find-a-missing-import) for a complete qualified call.
+For `cli/println` the compiler tries `cli` and `std/cli` separately, keeping only public functions that make the entire caller check.
+The command skips an existing alias and leaves all files unchanged.
+Choose the path by comparing the signatures and documentation.
+
+Use `--json` immediately after `--suggest-import` for an array of objects with `target`, `name`, `signature` and `documentation`.
+A file that already checks gives an empty array.
+If no single import fixes the first error, the command reports that error on stderr and exits with status 2.
+Use `--stdin-file` and the same workspace options as for a preview.
+For a nested path or a different alias, specify the import explicitly.
+
 When a call uses `cli/println` and its module is missing, preview `./dx fix --import std/cli main.dx`.
 The command prints the complete source only if the revised file passes type checking.
 Inspect the preview before running `./dx fix --import std/cli --write main.dx`.

@@ -45,6 +45,50 @@ A boolean parameter alone does not match.
 Run [`./dx effects examples/hello.dx main`](../../.claude/skills/dx/references/commands/grants.md#querying-host-access) to trace a function’s host imports without running it.
 Try `./dx effects examples/serve.dx main respond` to compare the server with its host-independent request handler in one check.
 
+## Find a missing import
+
+With a build from this checkout on your path, start in an empty directory.
+The new library supplies a greeting function, but the caller below only imports the standard command module.
+
+```sh
+dx new --lib welcome
+cd welcome
+cat > main.dx <<'DX'
+(import std/cli)
+
+(fn main [] unit/T
+  (cli/println (greeting/message "Ada")))
+DX
+dx fix --suggest-import main.dx
+```
+
+The suggestion shows `(import greeting)`, the signature of `message` and its documentation.
+The compiler checked that inserting this one import would fix the file.
+Preview the revised text and follow the call to its definition without saving.
+
+```sh
+dx fix --import greeting main.dx
+dx fix --import greeting main.dx |
+  dx definition --stdin-file main.dx --select '(atom greeting/message)'
+```
+
+The definition points to `greeting.dx`.
+Apply the import, run the caller and check the library test.
+
+```sh
+dx fix --import greeting --write main.dx
+dx run main.dx
+dx test
+```
+
+The command prints `Hello, Ada!` and the test passes.
+Neither step changes `lib.dx` or needs a download.
+
+If two modules supply the same function, compare both signatures and choose a path explicitly.
+For example, a local `cli.dx` and `std/cli` can both supply `cli/println`.
+In [the editor built from this checkout](../../plugins/vscode/README.md#add-a-missing-import), choose a module in **Quick Fix** or complete `cli/pri` to insert both the function name and its import.
+See [checked imports](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import) for aliases, JSON output and library workspaces.
+
 ## Look up a declaration
 
 Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository-path/files` in `tools/repository.dx`.
@@ -227,9 +271,7 @@ To run the session in dX with a single directory grant, use `./dx select --stdio
 The paths after `--` are relative to `std`.
 
 For a [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) that reuses the original argument, try `./dx select --check '(rewrite (form cli/println) (cli/eprintln (:use 1)) :expect 1)' examples/hello.dx`.
-If you wrote `cli/println` before importing its module, preview the [checked import](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `./dx fix --import std/cli main.dx`.
-Use `./dx fix --import std/cli --write main.dx` to apply it after checking the preview.
-In [the editor built from this checkout](../../plugins/vscode/README.md#add-a-missing-import), choose **Import std/cli** on the call or complete `cli/pri` to insert both the function name and its import.
+For an unbound call such as `cli/println`, [find a missing import](#find-a-missing-import) and preview the checked source.
 For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.
 
 ## Test a module before saving it

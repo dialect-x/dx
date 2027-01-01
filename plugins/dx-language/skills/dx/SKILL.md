@@ -90,6 +90,14 @@ After a successful edit, run `dx check --all` and the relevant tests.
 A true `implicitWasmExport` means the automatic Wasm name would change too.
 Keep quoted host labels stable and check callers outside this project separately.
 
+## Find a missing import
+
+If `dx fix --help` lists `--suggest-import`, use `dx fix --suggest-import --json main.dx` on a complete qualified call.
+Compare the module paths, signatures and documentation before choosing a provider.
+For `cli/println`, preview `dx fix --import std/cli main.dx` and inspect the checked source.
+Pipe that preview to `dx definition --stdin-file main.dx --select '(atom cli/println)'` to verify the target before writing.
+Apply the reviewed choice with `dx fix --import std/cli --write main.dx` and run the affected tests.
+
 ## Review unread names
 
 Use `dx lint FILE.dx` to find local names and parameters with no reads.

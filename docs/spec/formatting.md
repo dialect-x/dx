@@ -76,6 +76,14 @@ The full preview, the list and `--write` use the same scanner and original sourc
 An invalid proposal produces a diagnostic without a partial list.
 A readable source produces an empty list.
 
+[`dx fix --suggest-import`](../guide/inspection.md#find-a-missing-import) checks a complete caller without publishing edits.
+For a [qualified call](editor-reuse.md#missing-imports) at the first error in the entry, the compiler reads the token directly from the failed check.
+For each candidate module it checks a fresh revision and reports the selected public function with its written signature and documentation.
+The terminal escapes control characters in suggestions.
+The JSON form retains the documentation in a string.
+A valid file needs no import.
+An error in another file or an error that persists under every candidate keeps the original diagnostic.
+
 [`dx fix --import MODULE`](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import) plans a single file-level insertion with [`std/import-edit`](../../std/import-edit.dx).
 This mode requires a complete source and checks the entire revision with the compiler before printing or writing it.
 It checks an existing binding too, so an unrelated type error prevents even an unchanged preview.

@@ -210,6 +210,8 @@ Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
 The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
 The installed updater reads the new package from a local copy of the download route.
 The shipment and import examples run before and after the switch with Node blocked.
+The installed command [finds a missing import](../guide/inspection.md#find-a-missing-import), resolves the call in the checked preview and runs the revised caller.
+The preview leaves the file untouched and the installed example keeps its original manifest without fetching dependencies.
 The installed command follows the [named parameter walkthrough](../guide/inspection.md#rename-a-named-parameter).
 Review and application must reject a caller changed after preview even when its size and timestamp stay the same.
 A fresh rename must preserve the variable at the call site, the positional test and the program's output.
