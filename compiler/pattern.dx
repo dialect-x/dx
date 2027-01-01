@@ -334,7 +334,7 @@
     (rest (if named
       (match (get end value)
         ((Symbol "_") (variant declaration/Remainder Ignore))
-        ((Symbol name) :when (array-type/immutable (get base name))
+        ((Symbol _) :when (array-type/immutable (get base name))
           (raise (error scope end "cannot capture an immutable array suffix")))
         ; The copied suffix occupies an ordinary array local.
         ((Symbol name)

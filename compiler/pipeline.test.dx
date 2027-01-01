@@ -4461,7 +4461,7 @@
     (library (array/literal _ "(export/enum (Event A) (Empty) (Data A)) (export/struct Point [(x i32/T)])"))
     (reads (array/literal _ 0))
     (original (array/get library 0))
-    (load (lambda [(file text/T)] (result/T text/T text/T)
+    (load (lambda [(_ text/T)] (result/T text/T text/T)
       (do
         (array/set reads 0 (+ 1 (array/get reads 0)))
         (variant _ Ok (array/get library 0)))))
@@ -4523,7 +4523,7 @@
 
 (test "native record previews require a public non-null record with scalar storage and an installed helper"
   (let/* [
-    (load (lambda [(file text/T)] (result/T text/T text/T)
+    (load (lambda [(_ text/T)] (result/T text/T text/T)
       (variant _ Ok "(export/struct (Box A) [(mut value A)])")))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
@@ -4545,7 +4545,7 @@
 
 (test "array snapshots accept nullable public aggregates"
   (let/* [
-    (load (lambda [(file text/T)] (result/T text/T text/T)
+    (load (lambda [(_ text/T)] (result/T text/T text/T)
       (variant _ Ok "(export/struct (Box A) [(mut value A)]) (export/enum (Choice A) (Empty) (One A))")))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
@@ -4592,7 +4592,7 @@
 
 (test "record previews validate fields outside the slot budget"
   (let/* [
-    (load (lambda [(file text/T)] (result/T text/T text/T)
+    (load (lambda [(_ text/T)] (result/T text/T text/T)
       (variant _ Ok "(export/struct (Box A) [(value A)])")))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
@@ -4655,7 +4655,7 @@
 
 (test "enum previews specialize positional payloads and protect opaque constructors"
   (let/* [
-    (load (lambda [(file text/T)] (result/T text/T text/T)
+    (load (lambda [(_ text/T)] (result/T text/T text/T)
       (variant _ Ok (text/format
         "(export/enum/opaque Hidden (Secret i32/T)) (export/fn hidden [] Hidden (variant _ Secret 1)) "
         "(export/enum (Choice A) (Empty) (Two A A)) (export/enum Only (Single i32/T)) "

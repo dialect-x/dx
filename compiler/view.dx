@@ -386,7 +386,7 @@
           (try/result (array/try-for-each forms (lambda [form]
             (if (! (is-packed form)) (variant _ Ok (vector/push out form))
               (match (get form value)
-                ((Group 40 (:array {value (Symbol tag)} (:as {value (Symbol _)} bound)
+                ((Group 40 (:array {value (Symbol _)} (:as {value (Symbol _)} bound)
                   {value (Keyword "type")} (:as {value (Symbol _)} head) {value (Keyword "pack")}
                   (:as {value (Symbol _)} pack) _ :rest)) :when (is-object form)
                   (expand-one index target out imports (! (module/published body form)) head bound pack true))
@@ -395,7 +395,7 @@
                 ((Group 40 (:array (:as {value (Symbol tag)} token) :rest))
                   :when (! (view-tag tag))
                   (raise (signature/problem (get unit source) token (modifier-error tag))))
-                ((Group 40 (:array {value (Symbol tag)} head {value (Keyword "of")} bound {value (Keyword "pack")} (:as {value (Symbol _)} pack)))
+                ((Group 40 (:array {value (Symbol _)} head {value (Keyword "of")} bound {value (Keyword "pack")} (:as {value (Symbol _)} pack)))
                   (expand-one index target out imports (! (module/published body form)) head bound pack false))
                 (_ (raise (signature/problem (get unit source) form "expected a packed type, :of trait and :pack function"))))))))
           (variant _ Ok (with unit {body (with expanded {imports (array/of-vector imports) declarations (array/of-vector out)})})))))))

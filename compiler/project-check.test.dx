@@ -8,7 +8,7 @@
 (import std/vector)
 
 (fn files [(names (array/T text/T))] directory/Reader
-  (lambda [root]
+  (lambda [_]
     (variant _ Ok (array/map names (lambda [name] (new directory/Entry name (variant _ File)))))))
 
 (fn fixture [(path text/T)] (result/T text/T text/T)

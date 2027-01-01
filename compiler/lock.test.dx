@@ -176,7 +176,7 @@
             (new lock/Entry "../repo" (get pin commit) "8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee"
               (array/literal text/T "lib.dx") (map/create) (variant _ Some "pkg"))))))))
     (lockfile (match (json/write doc) ((Ok raw) raw) (_ (trap))))]
-    (match (lock/resolve "app" app (variant _ Some lockfile) (lambda [file] (trap)))
+    (match (lock/resolve "app" app (variant _ Some lockfile) (lambda [_] (trap)))
       ((Err why) (text/= why "app/dx.lock: multiple entries for Git package ../repo at pkg"))
       (_ false))))
 
@@ -266,7 +266,7 @@
     (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
     (root (match (manifest/read input) ((Ok data) data) (_ (trap))))
     (doc (text/replace (document false) "\"lib\"" (json/quote "price\n\"list\"")))]
-    (match (lock/resolve "." root (variant _ Some doc) (lambda [file] (raise "missing file")))
+    (match (lock/resolve "." root (variant _ Some doc) (lambda [_] (raise "missing file")))
       ((Err why) (text/ends-with why "/api.dx: missing file (locked library \"price\\n\\\"list\\\"\")"))
       (_ false))))
 
@@ -299,7 +299,7 @@
 
 (fn invalid [(files (array/T text/T)) (why text/T)] bool/T
   (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee" files (map/create) (variant _ None))
-    (match (lock/verify "provider" entry (lambda [file] (variant _ Ok "malformed (")))
+    (match (lock/verify "provider" entry (lambda [_] (variant _ Ok "malformed (")))
       ((Err error) (text/contains error why))
       (_ false))))
 
@@ -352,7 +352,7 @@
 ; Each digest covers a single lib.dx with no trailing newline.
 (fn rejects-grant [(input text/T) (digest text/T)] bool/T
   (let entry (new lock/Entry "../provider" "" digest (array/literal text/T "lib.dx") (map/create) (variant _ None))
-    (match (lock/verify "cache" entry (lambda [file] (variant _ Ok input)))
+    (match (lock/verify "cache" entry (lambda [_] (variant _ Ok input)))
       ((Err why) (or (text/contains why "pinned libraries cannot grant repository access")
         (text/contains why "leaves the Git tree")))
       (_ false))))
