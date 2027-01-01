@@ -4567,7 +4567,8 @@ check_destination() {
     # Leave possible aliases of a checkout compiler to the normal output check.
     if [[ $destination != /* ]]; then destination=$PWD/$destination; fi
     [[ ! -L $destination && ! ${destination%/*} -ef $cache ]] || return 1
-    if [[ -e $destination && ( -e $cache || -L $cache ) ]]; then
+    # Only a regular file can share storage with a compiler, and find would wait for a writer on a named pipe.
+    if [[ -f $destination && ( -e $cache || -L $cache ) ]]; then
       alias=$(find -L "$cache" -maxdepth 1 -samefile "$destination" -print -quit 2>/dev/null) && [[ -z $alias ]] || return 1
     fi
   fi
