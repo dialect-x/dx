@@ -587,18 +587,17 @@ static int paired_compiler(int general, const char *path, int *original) {
   return worker;
 }
 
-// Retry from offset zero after a partial write.
-static bool write_revision(const struct format_input *file) {
-  int fd = file->destination;
-  if (lseek(fd, 0, SEEK_SET) || ftruncate(fd, 0)) return false;
+// Start from offset zero on each attempt and trim the file only after every byte is written.
+// Keeping the old length until then leaves room to restore the source on a full disk.
+static bool write_contents(int fd, const char *bytes, size_t length) {
   size_t at = 0;
-  while (at < file->length) {
-    ssize_t n = write(fd, file->revision + at, file->length - at);
+  while (at < length) {
+    ssize_t n = pwrite(fd, bytes + at, length - at, at);
     if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) break;
+    if (n <= 0) return false;
     at += n;
   }
-  return at == file->length;
+  return !ftruncate(fd, length);
 }
 
 // This one-shot command owns all snapshots and descriptors until process exit.
@@ -676,7 +675,15 @@ static int format_files(char **runner, char **paths, int count) {
     int j = 0;
     while (j < i && strcmp(paths[j], paths[i])) j++;
     if (j < i) continue;
-    if ((!write_revision(files + i) && !write_revision(files + i)) || close(files[i].destination)) {
+    struct format_input *file = files + i;
+    if (!write_contents(file->destination, file->revision, file->length) &&
+        !write_contents(file->destination, file->revision, file->length)) {
+      bool restored = write_contents(file->destination, file->original, file->info.st_size);
+      fprintf(stderr, restored ? "Cannot write %s, restored its source\n" :
+                                 "Cannot write %s or restore its source\n", paths[i]);
+      return 1;
+    }
+    if (close(file->destination)) {
       fprintf(stderr, "Cannot write %s\n", paths[i]);
       return 1;
     }

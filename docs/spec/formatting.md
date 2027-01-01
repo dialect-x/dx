@@ -46,6 +46,7 @@ The native host holds open descriptors from capture through publication and reje
 It opens every changed destination through its original descriptor and writes each repeated spelling once.
 The check cannot prevent concurrent edits after validation or roll back earlier writes if a later write fails.
 A failed write retries the full revision through that descriptor.
+If the retry also fails, for example on a full disk, the formatter puts the source of that file back and exits with status 1.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
 `dx fmt` checks every input before writing changes.

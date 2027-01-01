@@ -164,3 +164,36 @@ for mode in write check; do
   tail -n +2 err | cmp - expected
   printf %s "$before" | cmp - valid.dx
 done
+
+# Fill a private filesystem so the longer revision cannot fit and the source must survive.
+if [[ $OSTYPE == linux* ]] && unshare -rm true 2>/dev/null; then
+  nested=$'(f'
+  for ((i = 0; i < 600; i++)); do nested+=$'\n(g'; done
+  for ((i = 0; i <= 600; i++)); do nested+=')'; done
+  printf %s "$nested" >nested.dx
+  # Seventeen paths select file staging and two select the in-memory batch.
+  for count in 1 2 17; do
+    # shellcheck disable=SC2016
+    unshare -rm bash -euc '
+      count=$1
+      shift
+      mkdir full
+      mount -t tmpfs -o size=256k tmpfs full
+      paths=()
+      for ((i = 0; i < count; i++)); do
+        cp nested.dx "full/$i.dx"
+        paths+=("full/$i.dx")
+      done
+      cat /dev/zero >full/fill 2>/dev/null || :
+      status=0
+      "$@" "${paths[@]}" 2>err || status=$?
+      [[ $status == 1 ]] || { echo "Expected a failed write for $count files, got $status" >&2; exit 1; }
+      grep -Fxq "Cannot write full/0.dx, restored its source" err || { cat err >&2; exit 1; }
+      for path in "${paths[@]}"; do
+        cmp nested.dx "$path" || { echo "Lost the source of $path" >&2; exit 1; }
+      done
+      umount full
+      rmdir full
+    ' bash "$count" "${fmt[@]}"
+  done
+fi
