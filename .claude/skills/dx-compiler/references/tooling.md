@@ -9,4 +9,5 @@
 - [Test runner and codecs](tooling/testing.md)
 - [Command integration tests](tooling/commands.md)
 - [Fault injection](tooling/faults.md)
+- [Comparison with a model](tooling/models.md)
 - [VS Code and standalone language server builds](../../../../plugins/vscode/README.md#build-from-source)

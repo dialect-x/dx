@@ -51,6 +51,7 @@ To inspect a heading and its subsections, pass its fragment to the [section read
 | Checking a local import graph, declaration, signature or body in dX | [dX compiler queries](references/lookup.md) |
 | Command integration and test isolation | [Command tests](references/tooling/commands.md) |
 | Write failures, full disks, closed pipes and missing directories | [Fault injection](references/tooling/faults.md) |
+| Generated programs compared with an independent implementation | [Comparison with a model](references/tooling/models.md) |
 | Reader, namespaces, imports, diagnostics, editor queries | [Front end](references/frontend.md) |
 | Traits, generic inference, patterns, closures | [Type checking](references/typing.md) |
 | WasmGC lowering, layout, reachability, binary recovery | [Backend](references/backend.md) |
