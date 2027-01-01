@@ -228,31 +228,24 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.47.0](releases/v0.47.0.md), check an unsaved file for [unread names](docs/spec/bindings.md) and preview a fix without running the program.
+With [v0.48.0](releases/v0.48.0.md), trace time units and repeated encoding across calls in the terminal and your editor.
 Run `dx upgrade` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
-When upgrading from v0.46.0, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
+When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
-Pipe a draft to `dx lint --stdin-file FILE.dx` to [check it with its usual imports](.claude/skills/dx/references/commands/analysis.md#binding-snapshots).
-Add `--preview-fix` before `--stdin-file` to print a checked copy without writing.
-Pass `--workspace DIR` before the lint options to include a nested module's enclosing manifest or a [loose caller](docs/spec/bindings.md).
-In [dialect-X 0.7.0](plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.
-Only unread direct `let` and `let/*` names become `_`.
-Initializers still run when you execute the program.
+Try the [job URL](releases/v0.48.0.md#trace-a-job-url) with `dx lint --rule flow --explain job.dx`.
+Follow the declared tags, intermediate reads and receiving call to see why a two-second delay arrives as 2,000 seconds.
+A [parameter unit](docs/spec/bindings.md#flow-analysis) also follows reads inside a function with no callers.
+The [URL example](docs/guide/cli.md#encode-a-url-component-once) follows a successful encoding through `try/result`, `match` or `if/let`.
+In [dialect-X 0.8.0](plugins/vscode/README.md#trace-units-and-repeated-encoding), enable `dx.lint.flow` and follow the same path in **Problems**.
 
-For [v0.48.0](docs/spec/milestones.md#v0480-release-milestone), try the [timeout example](plugins/vscode/README.md#trace-units-and-repeated-encoding) in the 0.8.0 editor preview.
-Enable `dx.lint.flow` to follow a value to a call expecting another unit or applying the same encoding twice.
-Check the same draft with `dx lint --rule flow --explain --stdin-file timeout.dx`.
-The development CLI and editor link the declared tags, intermediate reads and receiving call in the same order.
-A [parameter unit](docs/spec/bindings.md#flow-analysis) also follows reads inside the function that declares it, even when no other function calls it.
-Use the one-based line and column in `--explain` to follow a link from the terminal.
-The [workspace checks](docs/spec/editor-reuse.md#unit-and-encoding-warnings) can include closed files and group invalid annotations at the failing tag.
-The development command [groups directory checks](bench/queries.md#directory-lint-with-all-rules) for all rules.
-Try [a JSON timestamp](docs/guide/cli.md#check-a-json-timestamp) with standard annotations to see why a one-second delay can print as 1,000 seconds with extra quotes.
-Follow a [URL component](docs/guide/cli.md#encode-a-url-component-once) through `try/result`, `match` or `if/let` to find the call that escaped a percent sign twice.
-Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-working-tree) with `dx lint --workspace . --changed --list` and check them with `dx lint --workspace . --changed --rule all`.
-Add `--explain` to the preview to see which input selected each path.
-[Selection](bench/queries.md#lint-after-a-library-edit) shares parsed standard library imports within each batch.
-It reopens project sources and compares every byte before reusing text from the previous entry.
+Pipe a draft to [`dx lint --stdin-file FILE.dx`](.claude/skills/dx/references/commands/analysis.md#binding-snapshots) to check it with its usual imports.
+With [`--preview-fix`](docs/spec/bindings.md), print a checked copy with unread direct `let` and `let/*` names replaced by `_`.
+In VS Code, enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.
+Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-working-tree) with `dx lint --workspace . --changed --list --explain` and check them with `dx lint --workspace . --changed --rule all`.
+[Directory checks](bench/queries.md#directory-lint-with-all-rules) share parsed standard modules and verify project sources before reuse.
+
+The [v0.49.0 milestone](docs/spec/milestones.md#v0490-release-milestone) will bring project modules to the interactive prompt.
+The goal is to find a public function, try a call and see a saved edit on the next request.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

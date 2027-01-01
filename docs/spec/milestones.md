@@ -64,7 +64,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.45.0 | [Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.45.0) |
 | v0.46.0 | [Explore library calls at the prompt and in the editor](https://github.com/dialect-x/dx/milestone/55) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.46.0) |
 | v0.47.0 | [Find and fix unread names before saving](https://github.com/dialect-x/dx/milestone/56) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.47.0) |
-| v0.48.0 | [Trace unit mismatches and repeated encodings across calls](https://github.com/dialect-x/dx/milestone/57) | [Next release](#v0480-release-milestone) |
+| v0.48.0 | [Trace unit mismatches and repeated encodings across calls](https://github.com/dialect-x/dx/milestone/57) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.48.0) |
+| v0.49.0 | [Explore project APIs in a running prompt](https://github.com/dialect-x/dx/milestone/58) | [Next release](#v0490-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -980,6 +981,26 @@ Compare the same annotated calls in a terminal and an editor, then follow each w
   Compare diagnostics, output order and failures with single-file checks and measure the change on real projects.
 - Walk through an example with the packaged CLI, an external language client and both VS Code hosts.
   Verify the installed workflow on Linux amd64, Linux ARM64 and Apple Silicon.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/53150039353) passed on Linux amd64, Linux ARM64 and Apple Silicon.
+The [final tag](https://github.com/dialect-x/dx/actions/runs/53152543177) reproduced the candidate files and both public download routes served the same bytes.
+Try the [job URL example](../../releases/v0.48.0.md) in the terminal or with dialect-X 0.8.0.
+
+## v0.49.0 release milestone
+
+[Explore project APIs in a running prompt](https://github.com/dialect-x/dx/milestone/58).
+Try a function from a project, inspect its public API and see how a change affects the next call without restarting the session.
+
+- Let `dx eval` read modules from an explicit workspace in the terminal, in one-shot queries and over a pipe.
+  Support loose sources, library source roots and locked dependencies with the same visibility rules as a caller.
+- Choose a nested project inside the grant when a dependency lives beside it.
+  Keep standard imports separate and leave expressions without host access.
+- Find a public definition in the active imports and read its signature and documentation at the prompt.
+  Try a result with `:type` or collect a few iterator items with `:take`.
+- Recheck changed sources, manifests and locks between requests.
+  Preserve the active imports after an error and recover after a repair.
+  Measure repeated calls and edits on a real project.
+- Run the walkthrough with an installed compiler offline, with Node blocked, on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone
 
