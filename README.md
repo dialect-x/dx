@@ -35,7 +35,8 @@ code --install-extension dialect-x.dialect-x
 Use `code-insiders` for VS Code Insiders.
 You can also [install from a VSIX](docs/guide/installation.md#set-up-an-editor).
 Editing works offline.
-Your first Wasm build or [Test Explorer run](plugins/vscode/README.md#run-tests) offers a separate compiler download.
+In dialect-X 0.10.0, [start a project](plugins/vscode/README.md#start-a-project) and [run it](plugins/vscode/README.md#run-a-command) with unsaved edits.
+Your first Wasm build, command or [Test Explorer run](plugins/vscode/README.md#run-tests) offers a separate compiler download.
 Other editors can [start the same language server over stdio](plugins/vscode/README.md#use-another-lsp-client).
 
 ## Coding agents

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
-import {followTests, runExpression, runTests, selected} from '../src/test-run'
+import type {CommandResult} from '../src/command-program'
+import {followTests, runCommand, runExpression, runTests, selected} from '../src/test-run'
 import type {WorkspaceSummary} from '../src/protocol'
 
 interface TestProfile {
@@ -11,6 +12,7 @@ interface TestProfile {
   selectTests(choose: (items: vscode.QuickPickItem[]) =>
     Promise<vscode.QuickPickItem[]> | vscode.QuickPickItem[] | undefined): Promise<Counts | undefined>
   runWithChange(uri: vscode.Uri): Promise<Counts>
+  runFile(value?: string, beforeSubmit?: () => Thenable<void>): Promise<CommandResult | undefined>
   startProject(label?: string, name?: string, beforeSubmit?: () => Thenable<void>): Promise<string | undefined>
 }
 
@@ -115,20 +117,23 @@ async function checkGreeting(main: vscode.TextDocument) {
   console.log('dX applied the four CLI edits across the greeting project')
 }
 
-async function interruptExpression(when: 'during' | 'timeout') {
+async function interruptPreview(command: boolean, when: 'during' | 'timeout') {
   const source = new vscode.CancellationTokenSource()
   let stopped = 0
   let late: (() => void) | undefined
-  const result = runExpression({
+  const worker: import('../src/test-run').ProgramWorker = {
     start(_input, send) { late = () => send({type: 'value', display: 'late'}) },
     dispose() { stopped++ }
-  }, {wasm: '', shape: 'i32/T', type: 'i32/T', limit: 16}, source.token, 25)
+  }
+  const result = command ? runCommand(worker, {args: [], bytes: new Uint8Array()}, source.token, 25) :
+    runExpression(worker, {wasm: '', shape: 'i32/T', type: 'i32/T', limit: 16}, source.token, 25)
   if (when === 'during') source.cancel()
   const error = await result.then(() => undefined, reason => reason)
   source.dispose()
   late?.()
-  if (stopped !== 1 || (when === 'timeout' ? !error?.message.includes('expression timed out') :
-      !(error instanceof vscode.CancellationError))) throw new Error('Expression worker outlived ' + when)
+  const label = command ? 'command' : 'expression'
+  if (stopped !== 1 || (when === 'timeout' ? !error?.message.includes(label + ' timed out') :
+      !(error instanceof vscode.CancellationError))) throw new Error(label + ' worker outlived ' + when)
 }
 
 async function interrupt(when: 'before' | 'during' | 'timeout') {
@@ -210,13 +215,15 @@ export async function run() {
   await interrupt('before')
   await interrupt('during')
   await interrupt('timeout')
-  await interruptExpression('during')
-  await interruptExpression('timeout')
+  for (const command of [false, true]) {
+    await interruptPreview(command, 'during')
+    await interruptPreview(command, 'timeout')
+  }
   const root = vscode.workspace.workspaceFolders![0].uri
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests, startProject} =
+  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests, startProject, runFile} =
     await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
   const expect = async (passed: number, failed: number, command = 'dx.test') => {
     const counts = await vscode.commands.executeCommand<Counts>(command)
@@ -445,6 +452,29 @@ export async function run() {
     await vscode.window.showTextDocument(await open(name + '/greeting.test.dx'))
     await expect(1, 0)
   }
+  const postcard = await open('postcard/main.dx')
+  await vscode.window.showTextDocument(postcard)
+  if (await runFile() !== undefined) throw new Error('Ran a command after dismissing its prompt')
+  const greeting = async (args: string, expected: string) => {
+    const reply = await runFile(args)
+    if (!reply || reply.status || reply.stderr || reply.stdout !== expected + '\n') {
+      throw new Error('Unexpected command result ' + JSON.stringify(reply))
+    }
+  }
+  await greeting('', 'Hello, world!')
+  await greeting('Ada & Lin 🐾', 'Hello, Ada & Lin 🐾!')
+  const bad = await runFile('--unknown')
+  if (bad?.status !== 2 || bad.stdout || !bad.stderr.includes("unknown option '--unknown'")) {
+    throw new Error('Missing command diagnostic or exit status ' + JSON.stringify(bad))
+  }
+  const local = await open('postcard/greeting.dx')
+  await change(local, 'Hello, ', 'Welcome, ')
+  await greeting('["café 🐾"]', 'Welcome, café 🐾!')
+  if (!local.isDirty) throw new Error('Running a command saved its dependency')
+  const outdated = await runFile('', () => change(postcard, 'world', 'earth')).then(() => '', error => error.message)
+  if (!outdated.includes('active file changed')) throw new Error('The runner accepted a stale entry')
+  await greeting('', 'Welcome, earth!')
+  console.log('dX ran literal and JSON arguments, kept a failure status and followed two unsaved edits')
   if ((await entries()).includes('.dx-new-')) throw new Error('A staged project was left behind')
   console.log('dX created and tested a command and a library and preserved an intervening folder')
   console.log('dX Test Explorer reported a failure, an unsaved fix and a changed dependency')

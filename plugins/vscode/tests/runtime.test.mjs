@@ -11,7 +11,7 @@ import {build} from 'esbuild'
 import {CancellationTokenSource, createMessageConnection, PortMessageReader, PortMessageWriter, ProgressType} from 'vscode-jsonrpc/node'
 import {URI, Utils} from 'vscode-uri'
 
-async function archive(t) {
+async function archive(t, standard = false) {
   if (process.env.DX_VSCODE_ARCHIVE && process.env.DX_VSCODE_METADATA) {
     return {
       bytes: await readFile(process.env.DX_VSCODE_ARCHIVE),
@@ -23,7 +23,8 @@ async function archive(t) {
   const kit = join(dir, 'dx-tools')
   for (const name of ['lib', 'std', 'tools']) await mkdir(join(kit, name), {recursive: true})
   await copyFile('../../lib/dx.wasm', join(kit, 'lib/dx.wasm'))
-  await copyFile('../../std/text.dx', join(kit, 'std/text.dx'))
+  if (standard) execFileSync('tar', ['-xf', 'dist/std.tar', '-C', kit])
+  else await copyFile('../../std/text.dx', join(kit, 'std/text.dx'))
   await writeFile(join(kit, 'tools/version.txt'), 'v1.2.3\n', {flag: 'wx'})
   const bytes = execFileSync('tar', ['--format=ustar', '-czf', '-', '-C', dir, 'dx-tools'],
     {maxBuffer: 16 * 1024 * 1024, env: {...process.env, COPYFILE_DISABLE: '1'}})
@@ -68,7 +69,7 @@ async function runProgram(program) {
       worker.once('exit', code => reject(new Error('Early test worker exit ' + code)))
       worker.on('message', event => {
         events.push(event)
-        if (event.type === 'done' || event.type === 'error' || event.type === 'value') resolve(events)
+        if (event.type === 'done' || event.type === 'error' || event.type === 'value' || event.type === 'exit') resolve(events)
       })
       worker.postMessage(program)
     })
@@ -138,6 +139,33 @@ test('a disposable worker renders checked expressions from the bundled editor', 
   assert.equal(failure.type, 'error')
   assert.match(failure.message, /unreachable|trap/)
   await show('42', '42 : i32/T')
+})
+
+test('commands preserve UTF-8 arguments, bound both streams and refuse other imports', {timeout: 15000}, async t => {
+  const rpc = await client(t)
+  const fixture = await archive(t, true)
+  const compile = async (name, text) => {
+    const uri = 'file:///project/caf%C3%A9/' + name + '.dx'
+    await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, version: 1, languageId: 'dx', text}})
+    return rpc.sendRequest('dx/build', {uri, version: fixture.release.tag_name, archive: fixture.bytes, asModule: false})
+  }
+  const bytes = await compile('show', `(import std/cli)
+(import std/text)
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array name value) (do (cli/println name) (cli/eprintln value) (cli/exit 7)))
+    (_ (let chunk (text/repeat "x" 524288) (do (cli/println chunk) (cli/eprintln chunk))))))`)
+  const [printed] = await runProgram({bytes, args: ['show', 'Olá 🐾', '東京']})
+  assert.deepEqual(printed, {type: 'exit', result: {status: 7, stdout: 'Olá 🐾\n', stderr: '東京\n'}})
+  const [flood] = await runProgram({bytes, args: ['show']})
+  assert.equal(flood.type, 'error')
+  assert.match(flood.message, /1 MiB/)
+  for (const [namespace, name] of [['wasi_snapshot_preview1', 'path_open'], ['other', 'fd_write']]) {
+    const source = '(import/fn read "' + namespace + '" "' + name + '" [] unit/T) (fn main [] unit/T (read))'
+    const [blocked] = await runProgram({bytes: await compile(namespace, source), args: ['read']})
+    assert.equal(blocked.type, 'error')
+    assert.ok(blocked.message.includes(namespace + '.' + name), blocked.message)
+  }
 })
 
 test('the released compiler runs only selected pure cases and reports the first failing seed', {timeout: 10000}, async t => {
@@ -421,14 +449,15 @@ async function host(t, rpc, fixture) {
   const output = URI.parse('file:///project/result.wasm')
   const api = {choice: undefined, release: fixture.release, bytes: fixture.bytes, failWrite: false,
     offline: false, select: false, save: true}
-  const progress = {onCancellationRequested: () => ({dispose() {}})}
+  const progress = new CancellationTokenSource()
+  t.after(() => progress.dispose())
   const document = {uri: source, languageId: 'dx', version: 1}
   const storage = URI.parse('file:///storage')
   const vscode = {
     Uri: {joinPath: Utils.joinPath, parse: URI.parse}, CancellationError: class extends Error {},
     ProgressLocation: {Notification: 1}, commands: {registerCommand: (name, fn) => commands.set(name, fn)},
     window: {
-      activeTextEditor: {document}, withProgress: (_, task) => task({}, progress),
+      activeTextEditor: {document}, withProgress: (_, task) => task({}, progress.token),
       showInformationMessage: async (_, options) => options?.modal ? api.choice : undefined,
       showWarningMessage: async () => api.select ? 'Choose Archive' : undefined,
       showOpenDialog: async () => [URI.parse('file:///manual.tar.gz')],

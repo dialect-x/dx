@@ -1,5 +1,6 @@
-import {ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, WASI, type Inode} from '@bjorn3/browser_wasi_shim'
+import {ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, type Inode} from '@bjorn3/browser_wasi_shim'
 import {bounded, bridge, projectPath, type Ref} from './bridge'
+import {start} from './wasi'
 
 type Bytes = Uint8Array<ArrayBuffer>
 
@@ -49,13 +50,11 @@ function run(module: WebAssembly.Module, args: string[], directories: PreopenDir
   const output = new File([])
   const error = new TextDecoder()
   let message = ''
-  const wasi = new WASI(['dx', ...args], [], [
+  const exit = start(module, ['dx', ...args], [
     new OpenFile(new File([])), new OpenFile(output),
     new ConsoleStdout(bytes => { message += error.decode(bytes, {stream: true}) }),
     ...directories
-  ], {debug: false})
-  const instance = new WebAssembly.Instance(module, {wasi_snapshot_preview1: wasi.wasiImport})
-  const exit = wasi.start(instance as Parameters<WASI['start']>[0])
+  ])
   if (exit !== 0) throw new Error((message + error.decode()).trim() || 'dX command failed')
   return Uint8Array.from(output.data)
 }

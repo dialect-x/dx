@@ -1,9 +1,10 @@
 import * as vscode from 'vscode'
+import type {CommandProgram, CommandResult} from './command-program'
 import type {Program, ProgramEvent} from './program'
 import type {ExpressionProgram} from './protocol'
 import type {TestEvent, TestProgram} from './test-program'
 
-/** Owns one worker for a single invocation with no filesystem or WASI imports. */
+/** Owns one worker for a single invocation with no filesystem access. */
 export interface ProgramWorker extends vscode.Disposable {
   /** Starts one module and reports progress until the worker finishes or is terminated. */
   start(program: Program, send: (event: ProgramEvent) => void, fail: (error: Error) => void): void
@@ -59,8 +60,16 @@ export async function runTests(worker: ProgramWorker, program: TestProgram, toke
 export async function runExpression(worker: ProgramWorker, program: ExpressionProgram, token: vscode.CancellationToken,
     limit = 10000) {
   const value = await run(worker, program, token, limit)
-  if (value === undefined) throw new Error('The dX worker returned no value.')
+  if (typeof value !== 'string') throw new Error('The dX worker returned no value.')
   return value
+}
+
+/** Captures both text streams and the status before terminating the command worker. */
+export async function runCommand(worker: ProgramWorker, program: CommandProgram, token: vscode.CancellationToken,
+    limit = 10000) {
+  const result = await run(worker, program, token, limit)
+  if (!result || typeof result === 'string') throw new Error('The dX worker returned no command result.')
+  return result
 }
 
 // Always terminate the worker, including on cancellation before startup.
@@ -70,10 +79,10 @@ async function run(worker: ProgramWorker, program: Program, token: vscode.Cancel
   let listener: vscode.Disposable | undefined
   let closed = false
   try {
-    return await new Promise<string | undefined>((resolve, reject) => {
+    return await new Promise<string | CommandResult | undefined>((resolve, reject) => {
       const watch = () => {
         clearTimeout(timer)
-        const label = progress ? 'test' : 'expression'
+        const label = progress ? 'test' : 'args' in program ? 'command' : 'expression'
         timer = setTimeout(() => reject(new Error('dX ' + label + ' timed out.')), limit)
       }
       if (token.isCancellationRequested) throw new vscode.CancellationError()
@@ -83,6 +92,7 @@ async function run(worker: ProgramWorker, program: Program, token: vscode.Cancel
         if (closed || token.isCancellationRequested) return
         if (event.type === 'done') return resolve(undefined)
         if (event.type === 'value') return resolve(event.display)
+        if (event.type === 'exit') return resolve(event.result)
         if (event.type === 'error') return reject(new Error(event.message))
         watch()
         try {

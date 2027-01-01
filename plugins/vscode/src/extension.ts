@@ -3,6 +3,7 @@ import {
   LSPErrorCodes, ResponseError, WorkDoneProgress, type BaseLanguageClient, type LanguageClientOptions
 } from 'vscode-languageclient'
 import {watchSources, workspaceAccess} from './client'
+import {commandRunner} from './command'
 import {expressionCommand} from './expression'
 import {buildCommands} from './install'
 import {newProjectCommand} from './starter'
@@ -80,6 +81,6 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
     ...workspaceAccess(client), ...runtime.commands)
   await client.start()
   const start = () => worker(dist)
-  context.subscriptions.push(expressionCommand(client, start),
+  context.subscriptions.push(commandRunner(runtime, start), expressionCommand(client, start),
     ...testCommands(client, runtime.acquire, start, watch, delivered.event))
 }

@@ -113,6 +113,10 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     return previous ? read(previous).catch(() => update()) : update()
   }
 
+  function compile(document: vscode.TextDocument, input: ReleaseInput, asModule: boolean, token: vscode.CancellationToken) {
+    return client.sendRequest<Uint8Array<ArrayBuffer>>('dx/build', {...input, uri: document.uri.toString(), asModule}, token)
+  }
+
   async function build(asModule: boolean) {
     const document = window.activeTextEditor?.document
     if (!document || document.languageId !== 'dx' || document.uri.scheme === 'dx-std') {
@@ -122,9 +126,7 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     if (document.isClosed) return
     const version = document.version
     const bytes = await window.withProgress({location: vscode.ProgressLocation.Notification,
-      title: 'Building with dX ' + input.version}, () => client.sendRequest<Uint8Array>('dx/build', {
-        ...input, uri: document.uri.toString(), asModule
-      }))
+      title: 'Building with dX ' + input.version}, (_, token) => compile(document, input, asModule, token))
     if (document.isClosed || document.version !== version) throw new Error('Source changed during the build')
     const file = await window.showSaveDialog({
       title: 'Save dX WebAssembly',
@@ -153,5 +155,5 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     register('dx.build', () => build(false)),
     register('dx.buildModule', () => build(true))
   ]
-  return {commands, acquire}
+  return {commands, acquire, compile}
 }

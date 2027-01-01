@@ -15,7 +15,7 @@
     "WebAssembly",
     "WasmGC"
   ],
-  "description": "Navigate dX code, run tests and build WebAssembly on desktop or the web.",
+  "description": "Create dX projects, navigate code, run commands and tests and build WebAssembly on desktop or the web.",
   "license": "CC0-1.0",
   "repository": {
     "type": "git",
@@ -38,7 +38,7 @@
     "virtualWorkspaces": true,
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Checks the current buffer and bundled standard library only. Creating projects, running tests, building and downloading a compiler require trust."
+      "description": "Checks the current buffer and bundled standard library only. Creating projects, running code, building and downloading a compiler require trust."
     }
   },
   "contributes": {
@@ -120,6 +120,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "dx.run",
+        "category": "dX",
+        "title": "Run Active File...",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+      },
+      {
         "command": "dx.tryExpression",
         "category": "dX",
         "title": "Try Expression",
@@ -164,6 +170,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "dx.run",
+          "when": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+        },
         {
           "command": "dx.tryExpression",
           "when": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"

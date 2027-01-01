@@ -1,6 +1,6 @@
 # dX for VS Code
 
-Open a `.dx` file to get syntax highlighting, snippets and compiler diagnostics.
+[Create a command or a library](#start-a-project) or open a `.dx` file to get syntax highlighting, snippets and compiler diagnostics.
 The extension runs its own dX language server in a worker on desktop and on the web.
 It includes the editor compiler, standard library and [Copilot skill](https://github.com/dialect-x/dx/blob/main/plugins/dx-language/skills/dx/SKILL.md).
 Editing requires no download, shell command or local Wasmtime installation.
@@ -45,12 +45,41 @@ Choose a name starting with a lowercase letter and use lowercase letters, digits
 An existing file or folder with that name stops creation.
 
 The bundled [`dx new` generator](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#create-a-named-project) runs offline on desktop and the web.
-A command opens `main.dx`.
+A command opens `main.dx`, ready to [run](#run-a-command).
 Press **F12** on `greeting/message` to open the function.
 A library opens `greeting.dx` directly.
 In either project, open `greeting.test.dx` and [run the test](#run-tests) or use `dx test` from the new directory.
 The first Test Explorer run offers a separate compiler download.
 For the next step, [try a local library and a Git package](https://github.com/dialect-x/dx/blob/main/docs/guide/first-package.md) from the parent folder.
+
+## Run a command
+
+Open `hello/main.dx` from [Start a project](#start-a-project) and choose **dX: Run Active File...**.
+The first run offers to install the [release compiler](#build-webassembly) in the extension's private storage.
+Your edits stay in memory.
+The **dX Commands** output channel shows standard output, any standard error and the exit status.
+
+| Enter | Result |
+| --- | --- |
+| Leave the input blank | `Hello, world!` |
+| `Ada & Lin 🐾` | `Hello, Ada & Lin 🐾!` |
+| `--help` | Usage and options for `hello` |
+| `--unknown` | An unknown option on standard error and exit status 2 |
+
+One argument is literal, including spaces and shell characters.
+For multiple arguments, enter a JSON array of strings such as `["--loud", "Ada Lovelace"]` for a command that accepts that option.
+An array also lets you pass an empty string or an argument starting with `[`.
+The input limit is 8192 UTF-16 units.
+No shell interprets the input.
+
+Change `Hello` to `Welcome` in `greeting.dx`, leave it unsaved and run `main.dx` again.
+With no arguments, expect `Welcome, world!`.
+Running a command leaves the project files and build outputs alone.
+
+Each run starts a disposable Wasm worker with arguments, UTF-8 text output and an exit status.
+Use the progress notification to cancel it.
+Execution stops after ten seconds or one MiB of combined output.
+For programs that need standard input, files, environment variables, clocks, sockets or other host imports, use [`dx run` in a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md).
 
 ## Navigate code
 
@@ -413,7 +442,7 @@ Run **dX: Build Active File as a WebAssembly Module** on `order.dx`.
 For a command with `(fn main [] unit/T ...)`, use **dX: Build Active File to WebAssembly**.
 Choose a `.wasm` destination after the build succeeds.
 
-The first build or test run asks to download the latest stable dX release from GitHub.
+The first build, command or test run asks to download the latest stable dX release from GitHub.
 You can decline and continue editing.
 If a browser blocks the download, save `dx-tools.tar.gz` from the [latest release](https://github.com/dialect-x/dx/releases/latest) and use **Choose Archive**.
 Both options read GitHub release metadata, verify the size and SHA-256 digest and run a trial build before switching versions.
@@ -532,5 +561,5 @@ The VSIX packager normalizes a temporary copy of its inputs.
 Use the same Node.js version and locked dependencies to compare both outputs from clean checkouts.
 For the real editor tests, set `CODE_BIN` to the VS Code executable inside the application, set `DX_VSIX` to the absolute path to the package and run `bash tests/editor.sh` and `bash tests/editor.sh web` with a display.
 Each test uses a temporary profile.
-For Test Explorer also run `bash tests/editor.sh desktop --testing` and `bash tests/editor.sh web --testing`.
+For project creation, command execution and Test Explorer also run `bash tests/editor.sh desktop --testing` and `bash tests/editor.sh web --testing`.
 These runs preload a compiler in a disposable copy using the checkout seed or the release archive named by `DX_VSCODE_ARCHIVE`.

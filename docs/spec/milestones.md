@@ -1017,6 +1017,8 @@ Start with an empty directory, build a command and try a dependency change again
 
 - Create a named command or library with a small module and a runnable test.
   Show the command in help and shell completion and leave existing directories untouched.
+- Create the same project in VS Code on desktop and the web.
+  Run a command with literal arguments, follow unsaved edits and verify the status and both text streams.
 - Add a local dependency and a Git package to an offline proposal without editing the manifest by hand.
   Support nested package directories and updates to existing pins in the same proposal.
   Keep comments and reject conflicting aliases before publishing the draft.

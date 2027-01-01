@@ -203,6 +203,7 @@ if [[ $entry == tests/test-explorer.ts ]]; then
   wasmtime run "$job/workspace/greet/main.wasm" -l Ada | cmp - <(printf 'HELLO, Ada!\n')
   echo "dX $host builds matched the CLI before and after the project rename"
   grep -Fq 'dX created and tested a command and a library and preserved an intervening folder' "$job/output"
+  grep -Fq 'dX ran literal and JSON arguments, kept a failure status and followed two unsaved edits' "$job/output"
   ../../dx new "$job/postcard"
   ../../dx new --lib "$job/labels"
   for name in postcard labels; do

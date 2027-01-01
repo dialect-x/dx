@@ -74,7 +74,30 @@
       project = undefined
     }
   }
+  let command
+  async function runFile(value, beforeSubmit) {
+    command = {value, beforeSubmit}
+    try {
+      const result = await api.commands.executeCommand('dx.run')
+      if (!command.prompted) throw new Error('Missing argument prompt')
+      if (command.error) throw new Error(command.error)
+      return result
+    } finally {
+      command = undefined
+    }
+  }
   async function showInputBox(options) {
+    if (command) {
+      command.prompted = true
+      for (const invalid of ['[12]', '["open"', 'x\0y', '["\\u0000"]', 'a'.repeat(8193)]) {
+        if (!await options.validateInput(invalid)) throw new Error('Accepted invalid command arguments')
+      }
+      if (command.value !== undefined && await options.validateInput(command.value)) {
+        throw new Error('Rejected valid command arguments')
+      }
+      await command.beforeSubmit?.()
+      return command.value
+    }
     if (!project || !options.validateInput) throw new Error('Missing project name validation')
     project.prompted = true
     for (const invalid of ['', '../escape', 'a/b', 'x\\y', 'foo\0bar', 'std', 'true', 'greet']) {
@@ -85,7 +108,8 @@
     return project.name
   }
   async function showErrorMessage(message, ...args) {
-    if (project) project.error = message
+    if (command) command.error = message
+    else if (project) project.error = message
     else return api.window.showErrorMessage(message, ...args)
   }
   let picker
@@ -177,6 +201,6 @@
           args[0].changes.some(change => change.uri === expectedChange)) expectedChange = undefined
     }
     context.subscriptions.push(completed)
-    return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests, startProject}
+    return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests, startProject, runFile}
   }}
 }
