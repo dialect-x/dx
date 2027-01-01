@@ -37,6 +37,7 @@
 ; Diagnoses source loading.
 ; Distinguishes file access, parsing and namespace failures.
 (export/enum Error (Read Source reader/Error) (Module Source module/Error) (Content Source content/Error)
+  (ByteOrderMark Source)
   (Manifest text/T) (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
 
 ; Creates a source snapshot without scanning its text for line boundaries.
@@ -72,6 +73,8 @@
 (export/fn format-error [(error Error)] text/T
   (match error
     ((Read s e) (reader/format-error (get s path) (get s text) e))
+    ((ByteOrderMark s) (reader/diagnostic (get s path) (get s text) 0
+      "unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM."))
     ((Content s {at at message message}) (reader/diagnostic (get s path) (get s text) at message))
     ((Module s e) (module/format-error (get s path) (get s text) e))
     ((Manifest why) why)
@@ -183,6 +186,8 @@
                 ((non-null _) (with input {rows (get settings rows)}))
                 (_ input)))]
               (collect resolver owner source (get settings document) (variant _ None))))))
+      ; Keep offsets and original text intact for the reader, formatter and editor.
+      (_ :when (text/starts-with text "\ufeff") (raise (variant Error ByteOrderMark input)))
       ((Some {cache cache})
         (let/* [
           (prior (prior-snapshot cache input saved))

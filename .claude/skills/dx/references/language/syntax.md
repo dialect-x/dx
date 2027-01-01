@@ -4,6 +4,9 @@
 
 Use the [live spec](../../../../../spec.md) for the current milestone.
 dX source uses S-expressions and the `.dx` extension.
+Save it as UTF-8 without a byte order mark.
+If the compiler reports `U+FEFF` at the start of a file, save that file as UTF-8 without a BOM in your editor.
+Formatting and delimiter repair preserve the mark.
 Check a file with `./dx check FILE` or run a command with `./dx run FILE`.
 See [local libraries](namespaces.md#local-libraries) for resolving imports across projects.
 

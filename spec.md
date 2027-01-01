@@ -3,6 +3,7 @@
 ## Current bootstrap
 
 dX is a statically typed language that compiles S-expressions to WasmGC.
+Save [dX source](.claude/skills/dx/references/language/syntax.md) as UTF-8 without a byte order mark.
 The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone command and an [in-memory compiler](docs/guide/embedding.md).
 The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
 

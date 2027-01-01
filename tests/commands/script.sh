@@ -78,6 +78,9 @@ with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
         reject(mode, 'reserved.dx', "reserved.dx:2:6: 'if' is reserved for a built-in form")
     write('mixed.dx', '(fn main [] unit/T ()) 42')
     reject('check', 'mixed.dx', 'mixed.dx:1:24: expected a declaration')
+    write('marked.dx', '\ufeff(fn main [] unit/T ())')
+    for mode in ('check', 'build', 'run'):
+        reject(mode, 'marked.dx', 'marked.dx:1:1: unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM.')
     silent('check', 'main.dx')
     silent('build', 'main.dx')
     validate('main')

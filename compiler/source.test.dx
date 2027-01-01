@@ -20,6 +20,30 @@
       ((Ok {document {roots (:array _)} units (:array {body {declarations (:array) imports (:array)}})}) true)
       (_ false))))
 
+(test "an initial byte order mark has a specific diagnostic before and after a cached edit"
+  (let/* [
+    (cache (source/cache))
+    (parse (lambda [code] (source/single (source/create "entry.dx" code) :reuse (variant _ Some cache))))
+    (code "(fn f [] text/T \"\\ufeff\")")
+    (marked (text/format "\ufeff" code))]
+    (and
+      (result/is-ok (parse code))
+      (match (parse marked)
+        ((Err error) (text/= (source/format-error error) "entry.dx:1:1: unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM."))
+        (_ false))
+      (result/is-ok (parse code))
+      (result/is-ok (parse "(fn f [] text/T \"\ufeff\")")))))
+
+(test "an imported byte order mark identifies the dependency"
+  (let load (lambda [path]
+    (match path
+      ("main.dx" (variant (result/T text/T text/T) Ok "(import dep)"))
+      ("dep.dx" (variant _ Ok "\ufeff(export/fn f [] i32/T 7)"))
+      (_ (trap))))
+    (match (source/load "main.dx" load)
+      ((Err error) (text/= (source/format-error error) "dep.dx:1:1: unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM."))
+      (_ false))))
+
 (test "the same lib.dx snapshot can switch between metadata and code"
   (let/* [
     (cache (source/cache))

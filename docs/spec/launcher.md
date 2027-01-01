@@ -647,6 +647,9 @@ If the compiler declines the native protocol, the ordinary driver reads the same
 
 The self-hosted launcher runs executable scripts beginning with `#!/usr/bin/env dx`.
 The launcher and formatter recognize `#!` only as the first two bytes, with no leading byte order mark or intervening NUL.
+When loading [dX source](../../.claude/skills/dx/references/language/syntax.md), the compiler reports a leading `U+FEFF` at line one, column one of the affected module.
+This check leaves imported data files to their own readers.
+Formatting and delimiter repair leave the mark in place.
 The reader ignores a leading `#!` line at offset zero and preserves source offsets.
 [Shared cases](../../tests/reader-boundary.test.dx) check the reader and [Tree-sitter](../../tree-sitter-dx/test/boundary.mjs) against the same written forms and UTF-16 ranges.
 An extensionless script can import a sibling `.dx` module of the same name.
