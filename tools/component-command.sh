@@ -1361,7 +1361,7 @@ component_compose_files() (
 # Invokes a staged component without granting access to its source directory.
 invoke_component() {
   local status=0
-  wasmtime run "--invoke=$2" "$1" || status=$?
+  wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} "--invoke=$2" "$1" || status=$?
   if (( status )); then echo 'Guest invocation failed.' >&2; fi
   return "$status"
 }

@@ -367,7 +367,33 @@ if [[ ${1-} == upgrade || ${1-} == update ]]; then
     exit 2
   fi
 fi
-wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
+# Wasmtime exits before running a module when it cannot create its default cache directory.
+# Look for the nearest existing parent because Wasmtime creates the missing directories itself.
+wasmtime_cache_usable() {
+  local dir=${XDG_CACHE_HOME-}
+  if [[ $OSTYPE == darwin* || $dir != /* ]]; then
+    dir=${HOME-}
+    # Without HOME, Wasmtime also uses the account's home directory.
+    [[ -n $dir ]] || dir=$(unset HOME; printf '%s' ~)
+    [[ $dir == /* ]] || return 1
+    if [[ $OSTYPE == darwin* ]]; then dir+=/Library/Caches/BytecodeAlliance.wasmtime
+    else dir+=/.cache/wasmtime
+    fi
+  else
+    dir=${dir%/}/wasmtime
+  fi
+  # An existing directory can be read-only.
+  [[ ! -d $dir ]] || return 0
+  while [[ ! -e $dir && $dir == */* ]]; do dir=${dir%/*}; done
+  [[ -d ${dir:-/} && -w ${dir:-/} && -x ${dir:-/} ]]
+}
+# Scripts started by this launcher follow the same choice.
+wasmtime_cache=()
+if [[ ${DX_WASMTIME_CACHE-} == 0 ]] || ! wasmtime_cache_usable; then
+  export DX_WASMTIME_CACHE=0
+  wasmtime_cache=(-C cache=n)
+fi
+wasm_runner=(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W gc=y,function-references=y,tail-call=y,exceptions=y)
 # macOS spends much of a short compiler run unregistering native unwind records.
 compiler_runner=("${wasm_runner[@]}")
 if [[ $OSTYPE == darwin* ]]; then compiler_runner+=(-C native-unwind-info=n); fi
@@ -539,7 +565,7 @@ validate_private_core() {
   validate_core "$1" && return 0
   core_binary < "$1" || { echo 'Invalid standalone Wasm output' >&2; return 1; }
   runtime_features
-  wasmtime compile -O opt-level=0 -W "$features,exceptions=y" -o "$work/validated.cwasm" "$1" </dev/null
+  wasmtime compile ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -O opt-level=0 -W "$features,exceptions=y" -o "$work/validated.cwasm" "$1" </dev/null
 }
 # Check feature support on a minimal module before building a query cache entry.
 query_validator() {
@@ -5136,7 +5162,7 @@ run_embedded() {
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   runtime_features
   # Start plain scripts with an 8 MiB GC heap to avoid repeated growth while processing input.
-  runtime=(wasmtime run -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
+  runtime=(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
   if (( needs_clock )); then
     runtime+=(--preload "wasi:clocks/monotonic-clock@0.2.0=$repo/tools/monotonic-clock.wat")
   fi

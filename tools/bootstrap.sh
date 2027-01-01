@@ -126,6 +126,8 @@ cp -- "$repo"/std/*.dx std/
 features=gc=y,function-references=y,tail-call=y,exceptions=y
 run=(wasmtime run -W "$features" -O gc-heap-initial-size=536870912 --dir .)
 if [[ $OSTYPE == darwin* ]]; then run+=(-C native-unwind-info=n); fi
+wasmtime_cache=()
+if [[ ${DX_WASMTIME_CACHE-} == 0 ]]; then wasmtime_cache=(-C cache=n); run+=("${wasmtime_cache[@]}"); fi
 command_build() {
   "${run[@]}" "$1" --std --entry "$2" "$3" </dev/null > "$4"
 }
@@ -167,8 +169,8 @@ if [[ -n $mode ]]; then
     mkdir tools
     cp -- "$repo/tools/bootstrap-interface.dx" tools/
     command_build ../seed.wasm tools/bootstrap-interface.dx build ../reader.wasm
-    kind=$(wasmtime run -W "$features" ../reader.wasm < ../artifact.wasm)
-    wasmtime compile -O opt-level=0 -W "$features" -o ../checked.cwasm ../artifact.wasm </dev/null
+    kind=$(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W "$features" ../reader.wasm < ../artifact.wasm)
+    wasmtime compile ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -O opt-level=0 -W "$features" -o ../checked.cwasm ../artifact.wasm </dev/null
   fi
   if [[ $kind != "${mode#--}" ]]; then
     if [[ $mode == --command ]]; then echo 'Expected a WASI compiler command' >&2

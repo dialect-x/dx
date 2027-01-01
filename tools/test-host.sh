@@ -22,7 +22,7 @@ build_helper() (
   cd -- "$root"
   export LC_ALL=C
   local dir=$1 name=$2 file actual
-  local -a proof paths args=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y
+  local -a proof paths args=(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W gc=y,function-references=y,tail-call=y,exceptions=y
     --dir "$root/$1::." --dir "$root/std::std" "$lib/dx.wasm" --std-preopen --entry "$2.dx")
   if [[ -z $before ]]; then
     "${args[@]}" build </dev/null >"$work/$name.wasm"
@@ -62,7 +62,7 @@ build_displays() (
     modules+=("eval-$name.wasm")
   done <tools/eval-helpers.txt
   [[ -z $name && -n $previous ]] || { echo 'Invalid evaluation helper list' >&2; exit 1; }
-  local -a engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=33554432)
+  local -a engine=(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=33554432)
   local -a build=("${engine[@]}" --dir "$root/tools::." --dir "$root/std::std" lib/dx.wasm --std-preopen)
   mkdir "$work/displays"
   "${build[@]}" --entry unpack-builds.dx build </dev/null >"$work/unpack.wasm"
@@ -88,7 +88,7 @@ eval_identity() {
 eval_probe() {
   local reply
   # Use the evaluation worker's initial heap so Wasmtime can reuse the compiled command.
-  reply=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+  reply=$(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W gc=y,function-references=y,tail-call=y,exceptions=y \
     -O gc-heap-initial-size=33554432 "$1" eval-once -- --lines <<<'' 2>/dev/null) &&
     [[ $reply == skip ]]
 }
