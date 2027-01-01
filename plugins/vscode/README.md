@@ -79,7 +79,7 @@ Changing an import, adding a missing manifest or closing an unsaved dependency r
 
 ## Try an expression
 
-In the [editor preview](#install), open `order.dx` from [Navigate code](#navigate-code) in a trusted folder.
+In [dialect-X 0.9.0 or later](#install), open `order.dx` from [Navigate code](#navigate-code) in a trusted folder.
 With no text selected, run **dX: Try Expression** from the Command Palette or the editor context menu.
 Press Enter to list the public API with `:help`.
 Results appear in **Output → dX Expressions**.
@@ -450,7 +450,7 @@ Changing one flag through `workspace/didChangeConfiguration` preserves the other
 When a referenced function has an invalid annotation, `flow-annotation` selects the invalid tag during a workspace check.
 For duplicate tags, it selects the later one.
 
-To [try an expression](#try-an-expression) with the preview server, send `dx/prepareExpression` for an open source in a workspace folder.
+To [try an expression](#try-an-expression) with server 0.9.0 or later, send `dx/prepareExpression` for an open source in a workspace folder.
 For example, send `{"uri":"file:///project/order.dx","version":1,"expression":":type (order/total)"}` to receive `{"type":"i32/T"}`.
 Help and search return a `help` string.
 A value request returns a [compiled preview](https://github.com/dialect-x/dx/blob/main/docs/spec/evaluator.md#expressions-in-the-editor) for the client to run.

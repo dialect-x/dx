@@ -79,7 +79,7 @@ Use [command options](#compiler-selection-and-type-queries) for pipes and JSON c
 
 ## Try a project module
 
-In a development checkout, save this module as `offer.dx` in an empty directory.
+With dX v0.49.0 or later, save this module as `offer.dx` in an empty directory.
 
 ```dx
 (import std/iter)
@@ -129,7 +129,7 @@ Use `:help offer` to list the module's public names.
 `:search` looks for a phrase in public names and documentation in your project imports.
 If none match, it searches the standard library.
 
-For an unsaved preview, open `offer.dx` in the [VS Code preview](../../../../../plugins/vscode/README.md#try-an-expression) and run **dX: Try Expression**.
+For an unsaved preview, open `offer.dx` in [dialect-X 0.9.0 or later](../../../../../plugins/vscode/README.md#try-an-expression) and run **dX: Try Expression**.
 Type `(offer/today)` or `:take 3 (offer/quantities)`.
 The editor imports the open module for you.
 
