@@ -534,7 +534,8 @@
             (set history headers (new HeaderCache (variant _ None)))
             (variant _ Ok prepared)))))))
 
-(fn entry-bodies [(prepared Prepared)] (result/T position/Reports text/T)
+; Returns the checked entry functions and tests with the current index for reused callees.
+(export/fn entry-bodies [(prepared Prepared)] (result/T position/Reports text/T)
   (match (option/and-then (get prepared positions) (lambda [state]
     (position/entry-bodies (get prepared graph) (get prepared index) state)))
     ((Some items) (variant _ Ok items))

@@ -95,10 +95,14 @@
           (vector/push (get call inputs) input)
           (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
 
-(fn parameter-label [(parameter declaration/Parameter)] (option/T text/T)
-  (match (get (get parameter token) value)
+; Returns the label callers may write for a parameter token.
+(export/fn label [(token reader/Form)] (option/T text/T)
+  (match (get token value)
     ((Symbol label) :when (! (text/= label "_")) (variant _ Some label))
     (_ (variant _ None))))
+
+(fn parameter-label [(parameter declaration/Parameter)] (option/T text/T)
+  (label (get parameter token)))
 
 (fn scan-inputs [(source source/Source) (name text/T) (params (array/T declaration/Parameter))
   (items (array/T reader/Form)) (indices (array/T i32/T))] (result/T Call signature/Error)

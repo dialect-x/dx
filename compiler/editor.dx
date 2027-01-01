@@ -2,6 +2,7 @@
 (import caller)
 (import editor-call)
 (import editor-expression)
+(import editor-hint)
 (import editor-symbol)
 (import loose-module)
 (import project)
@@ -248,6 +249,12 @@
         (and (! (text/= answer "")) (text/= (apply (get prepared locate) answer) definition))))))
     (rows (array/map hits (lambda [form] (text/format "{\"start\":" (get form start) ",\"end\":" (get form end) "}"))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+
+; Lists insertable parameter hints for the checked arguments in the requested range.
+(export/fn argument-hints [(input (result/T pipeline/Prepared text/T)) (start i32/T) (end i32/T) (literals bool/T)] text/T
+  (match (result/and-then input (lambda [prepared] (editor-hint/hints prepared start end literals)))
+    ((Ok reply) reply)
+    (_ "[]")))
 
 ; Lists checked call sites in the entry, including calls through immutable function aliases.
 (export/fn calls [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)

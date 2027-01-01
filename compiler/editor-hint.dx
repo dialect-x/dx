@@ -1,0 +1,91 @@
+; @module
+; Describes labels that can be inserted before checked positional arguments.
+
+(import body)
+(import call)
+(import call-site)
+(import pipeline)
+(import symbol)
+(import std/array)
+(import std/character)
+(import std/json)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(struct Hint [(at i32/T) (label text/T)])
+(struct Query [(start i32/T) (end i32/T) (literals bool/T) (refresh (option/T symbol/T))
+  (seen (set/T i32/T)) (out (vector/T Hint))])
+
+(fn literal [(form reader/Form)] bool/T
+  (match (get form value)
+    ((:or (Number _ _) (Boolean _) (Text _) (Null)) true)
+    (_ false)))
+
+; Parameter vectors include the reader's list head.
+(fn parameter [(params (array/T reader/Form)) (slot i32/T)] (option/T text/T)
+  (if (>= (+ slot 1) (array/length params)) (variant _ None)
+    (match (get (array/get params (+ slot 1)) value)
+      ((Group 40 (:array token _ :rest)) (call/label token))
+      (_ (variant _ None)))))
+
+; The checked arguments keep evaluation order and the slot chosen by the call planner.
+; Take the insertion point from the written expression even if checking changed its shape.
+(fn collect [(q Query) (head reader/Form) (params (array/T reader/Form))
+  (terms (array/T reader/Form)) (args (array/T body/Argument)) (i i32/T) (at i32/T)] unit/T
+  (if (or (>= i (array/length args)) (>= at (array/length terms))) ()
+    (let/* [
+      (arg (array/get args i))
+      (value (array/get terms at))
+      (start (get value start))]
+      (match (get arg label)
+        ((non-null _) (collect q head params terms args (+ i 1) (+ at 2)))
+        (null
+          (do
+            ; The receiver supplied by a pipeline precedes the stage's callee.
+            (if (and (! (get arg omitted)) (>= start (get head end))
+              (>= start (get q start)) (< start (get q end)) (or (! (get q literals)) (literal value)))
+              (match (parameter params (get arg slot))
+                ((Some name) :when (set/insert (get q seen) start)
+                  (vector/push (get q out) (new Hint start (text/format ":" name))))
+                (_ ())) ())
+            (collect q head params terms args (+ i 1) (+ at 1))))))))
+
+; Only a directly written function name or its explicit specialization accepts labels.
+(fn inspect [(q Query) (expr body/Expr)] unit/T
+  (match (get expr op)
+    ((Call {op (Function item _) form token} args)
+      :when (and (< (get (get expr form) start) (get q end)) (> (get (get expr form) end) (get q start)))
+      (match (get (call-site/invocation (get expr form)) value)
+        ((Group 40 (:as (:array head _ :rest) terms))
+          :when (or (ref/same token head)
+            (match (get head value) ((Group 40 (:array name _ :rest)) (ref/same token name)) (_ false)))
+          (match (call-site/current item (get q refresh))
+            ((Ok {form {value (Group 40 (:array {value (Symbol "fn")} _ {value (Group _ params)} :rest))}})
+              (collect q head params terms args 0 1))
+            (_ ())))
+        (_ ())))
+    (_ ())))
+
+(fn describe [(source text/T) (hint Hint)] text/T
+  (let/* [
+    (at (get hint at))
+    (previous (text/code-unit-at source (- at 1)))
+    (space (if (or (= previous 44) (character/is-whitespace previous)) "" " "))
+    (label (get hint label))]
+    (text/format "{\"start\":" at ",\"label\":" (json/quote label)
+      ",\"insert\":" (json/quote (text/format space label " ")) "}")))
+
+; Lists labels and their insertions in a half-open UTF-16 range of the entry.
+(export/fn hints [(prepared pipeline/Prepared) (start i32/T) (end i32/T) (literals bool/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (pass (try/result (pipeline/entry-bodies prepared)))
+    (entry (get (array/get (get (get prepared graph) units) 0) source))
+    (q (new Query start end literals (get pass refresh) (set/create) (vector/create)))
+    (_ (call-site/for-each-entry entry (get pass functions) (get pass tests) (lambda [expr] (inspect q expr))))
+    (ordered (array/sorted-by (array/of-vector (get q out)) (lambda [hint] (get hint at))))]
+    (variant _ Ok (text/format "[" (text/join (array/map ordered (lambda [hint] (describe (get entry text) hint))) ",") "]"))))

@@ -51,17 +51,19 @@
             (vector/push (get state declarations) item)
             id))))))
 
-; A verified edit preserves each target's owner and name, but can move it or change its file digest.
+; A verified edit preserves each target's owner and name, but can move its declaration.
+(export/fn current [(item symbol/Definition) (refresh (option/T symbol/T))] (result/T symbol/Definition text/T)
+  (match refresh
+    ((None) (variant _ Ok item))
+    ((Some index)
+      (let [owner name] (symbol/result-key item)
+        (match (symbol/lookup index owner (variant _ Function) name)
+          ((Ok target) :when (text/= owner (get target owner)) (variant _ Ok target))
+          (_ (raise "call target no longer available")))))))
+
 (fn row [(state State) (id i32/T) (refresh (option/T symbol/T))] (result/T text/T text/T)
   (let/* [
-    (item (vector/get (get state declarations) id))
-    (target (match refresh
-      ((None) item)
-      ((Some index)
-        (let [owner name] (symbol/result-key item)
-          (match (symbol/lookup index owner (variant _ Function) name)
-            ((Ok current) :when (text/= owner (get current owner)) current)
-            (_ (raise "call target no longer available")))))))
+    (target (try/result (current (vector/get (get state declarations) id) refresh)))
     (file (file-id state (get target source)))]
     (variant _ Ok (text/format " (decl " id " " file " " (span (get target form)) " " (span (get target token)) ")"))))
 
@@ -100,19 +102,23 @@
         (map/put table at (list/prepend (new Alias token item) bucket))))
     (_ ())))
 
+; Recovers the direct call inside result annotations and the last stage of a pipeline.
+(export/fn invocation [(form reader/Form)] reader/Form
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol (:or "call/frequency" "call/targets" "as"))} _ _ :rest) parts))
+      (invocation (array/get parts (- (array/length parts) 1))))
+    ((Group 40 (:as (:array {value (Symbol "|>")} input _ :rest) parts))
+      (match (get (array/get parts (- (array/length parts) 1)) value)
+        ((Group 40 (:as (:array _ :rest) terms))
+          (invocation (with form {value (variant _ Group 40 (call/stage terms input))})))
+        (_ form)))
+    (_ form)))
+
 ; A named native or explicitly specialized call keeps the resolved token in the checked target.
 ; Report the complete written callee when a generated function has no declaration row.
 (fn callee-form [(form reader/Form) (target body/Expr)] reader/Form
   (let token (get target form)
-    (match (get form value)
-      ; Hints keep their outer result range even when the callee belongs to a pipeline inside.
-      ((Group 40 (:as (:array {value (Symbol (:or "call/frequency" "call/targets" "as"))} _ _ :rest) parts))
-        (callee-form (array/get parts (- (array/length parts) 1)) target))
-      ((Group 40 (:as (:array {value (Symbol "|>")} input _ :rest) parts))
-        (match (get (array/get parts (- (array/length parts) 1)) value)
-          ((Group 40 (:as (:array _ :rest) terms))
-            (callee-form (with form {value (variant _ Group 40 (call/stage terms input))}) target))
-          (_ token)))
+    (match (get (invocation form) value)
       ((Group 40 (:array {value (Symbol "apply")}
         (:as {value (Group 40 (:array {value (Symbol (:or "ref/func" "ref/values"))} name))} head) :rest))
         :when (ref/same token name) head)
@@ -135,6 +141,18 @@
           callee (text/join (array/map args argument) "") ")"))))
     (_ ())))
 
+; Visits checked expressions in the entry, including tests and calls interrupted by an early exit.
+(export/fn for-each-entry [(entry source/Source) (items (array/T body/Function)) (tests (array/T body/Function))
+  (walk (-> body/Expr unit/T))] unit/T
+  (let visit (lambda [(item body/Function)]
+    (match (get item body)
+      ((Some expr) :when (ref/same entry (get (get (get item signature) definition) source))
+        (demand/inspect-source expr (get item omitted) walk))
+      (_ ())))
+    (do
+      (array/for-each items visit)
+      (array/for-each tests visit))))
+
 ; Reports one result span per checked invocation and one declaration per resolved target.
 ; File zero is the entry and every referenced file has its own UTF-8 source digest.
 ; @param refresh Supplies the current index after verified body edits outside an unchanged entry.
@@ -149,15 +167,7 @@
     (walk (lambda [(node body/Expr)] (inspect state node)))
     (extra (if locals
       (text/format " " (try/result (binding/snapshot input items tests :observe walk :origins origins)))
-      (let visit (lambda [(item body/Function)]
-        (match (get item body)
-          ((Some expr) :when (ref/same entry (get (get (get item signature) definition) source))
-            (demand/inspect-source expr (get item omitted) walk))
-          (_ ())))
-        (do
-          (array/for-each items visit)
-          (array/for-each tests visit)
-          ""))))
+      (do (for-each-entry entry items tests walk) "")))
     (declarations (try/result (array/try-init (vector/length (get state declarations)) (lambda [i] (row state i refresh)))))
     (files (array/of-vector (get state files)))
     (headers (try/result (array/try-init (array/length files) (lambda [(id i32/T)] (result/T text/T text/T)

@@ -486,6 +486,51 @@
         ((Ok hits) (text/= hits "[{\"start\":59,\"end\":63}]"))
         (_ false)))))
 
+(fn hints [(source text/T) (literals bool/T :default false) (start i32/T :default 0)
+  (end i32/T :default 2147483647)] text/T
+  (editor/argument-hints (editor/prepare (loose (editor/session) source)) start end literals))
+
+(test "an argument after :c receives :d even though :b also type-checks"
+  (let code (text/format
+    "(fn f [(a i32/T :default 0) (b i32/T :default 0) (c i32/T :default 0) (d i32/T :default 0)] i32/T d)\n"
+    "(test \"slot\" (= (f :c 1 2) 2))")
+    (and
+      (text/= (hints code) "[{\"start\":125,\"label\":\":d\",\"insert\":\":d \"}]")
+      (text/= (hints code :start 125 :end 126) (hints code))
+      (text/= (hints code :end 125) "[]")
+      (text/= (hints code :start 126) "[]"))))
+
+(test "parameter hints skip pipeline receivers and keep written nested values in source order"
+  (let code "(fn add [(a i32/T) (b i32/T)] i32/T (+ a b))\n(fn g [] i32/T (|> 1 (add 2) (add (add 3 4))))"
+    (and
+      (text/= (hints code :literals true)
+        (text/format "[{\"start\":71,\"label\":\":b\",\"insert\":\":b \"},"
+          "{\"start\":84,\"label\":\":a\",\"insert\":\":a \"},"
+          "{\"start\":86,\"label\":\":b\",\"insert\":\":b \"}]"))
+      (text/= (hints code :start 79 :end 84) "[{\"start\":79,\"label\":\":b\",\"insert\":\":b \"}]")
+      (text/= (hints "(fn (add A) [(x A) (b A)] A x)\n(fn g [] i32/T (|> 1 ((add i32/T) 2)))") "[{\"start\":65,\"label\":\":b\",\"insert\":\":b \"}]"))))
+
+(test "hint insertions separate adjacent forms and survive specialization and early returns"
+  (and
+    (text/= (hints "(fn (copy T) [(value T)] T value)\n(fn g [] text/T ((copy text/T)(copy\"👋\")))")
+      "[{\"start\":64,\"label\":\":value\",\"insert\":\" :value \"},{\"start\":69,\"label\":\":value\",\"insert\":\" :value \"}]")
+    (text/= (hints "(fn add [(a i32/T) (b i32/T)] i32/T (+ a b))\n(fn g [] i32/T (add (return 0) 1))" :literals true)
+      "[{\"start\":76,\"label\":\":b\",\"insert\":\":b \"}]")
+    (text/= (hints "(fn inc [(n i32/T)] i32/T (+ n 1))\n(fn g [] i32/T (as i32/T (inc 1)))") "[{\"start\":65,\"label\":\":n\",\"insert\":\":n \"}]")))
+
+(test "a destructured slot leaves the next parameter available by name"
+  (let code (text/format
+    "(struct Row [(id i32/T)]) (fn get-id [({:id} Row) (off i32/T)] i32/T (+ id off))\n"
+    "(fn use [] i32/T (get-id (new Row 10) 2))")
+    (text/= (hints code) "[{\"start\":119,\"label\":\":off\",\"insert\":\":off \"}]")))
+
+(test "only named slots of direct dX calls offer label insertions"
+  (and
+    (text/= (hints "(fn a [(_ i32/T) (x i32/T)] i32/T x)\n(fn g [] i32/T (a 1 2))") "[{\"start\":57,\"label\":\":x\",\"insert\":\":x \"}]")
+    (text/= (hints "(import/fn inc \"lib\" \"inc\" [i32/T] i32/T)\n(fn g [] i32/T (inc 1))") "[]")
+    (text/= (hints "(fn one [(a i32/T)] i32/T a)\n(fn g [] i32/T (let value one (+ (value 2) (apply one 3))))") "[]")
+    (text/= (hints "(fn a [(b bool/T)] bool/T b)\n(fn g [] i32/T (a 1))") "[]")))
+
 (test "workspace candidates compare written names before resolving imports"
   (and
     (editor/may-reference "(fn f [] i32/T (let x p/cost (x)))" "cost" true)
