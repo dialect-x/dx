@@ -77,6 +77,11 @@ Repeat the comparison with `DX_VSCODE_ARCHIVE` set at a release because the arch
 Shift just one CLI range in an unopened test file and require the editor check to name that file before it applies the edit.
 A count alone misses shifted locations and the editor process can exit successfully without saving a build.
 
+Between successive Quick Fixes, wait for a diagnostic change that distinguishes the new buffer from the old one.
+Replacing a single letter with `_` leaves later ranges unchanged.
+Check that the first warning disappeared and the next one remains before requesting its edit.
+Compare the final unsaved text with the CLI preview and test delayed change delivery on the web host.
+
 For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), open the extracted server with [a second client](../../../../plugins/vscode/README.md#connect-neovim) outside VS Code.
 Jump from a project call into the bundled standard library and find the original caller from there.
 Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.
