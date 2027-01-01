@@ -41,12 +41,14 @@ package_dir=stable/web/html
 dx fetch --workspace . --prepare-update review \
   --add-path labels ../labels \
   --add-git page "$repository" "$revision" --directory "$package_dir" hello
-dx fetch --workspace . --plan --candidate review hello
+dx fetch --workspace . --plan --summary --candidate review hello
 ```
 
-The plan shows two additions.
+The [plan](../spec/dependencies.md#comparing-root-fetch-plans) marks additions with `+` and removals with `-`.
 Check that `labels` points to `../labels` relative to `hello` and that `page` selects the expected repository, revision and directory.
+Under **Git access**, look for `direct pins only` and the same commit ID.
 The plan is offline.
+Omit `--summary` for JSON.
 The new `review/lib.dx` contains both declarations and `review/base` records what you started from.
 Neither command edits `hello/lib.dx`.
 

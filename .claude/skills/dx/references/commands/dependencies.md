@@ -111,6 +111,8 @@ Review the root manifest separately for repository grants and editable dependenc
 
 To [leave ordinary builds on the accepted graph](../../../../../docs/spec/dependencies.md#keeping-the-current-project-usable), put the new `lib.dx` in a separate directory.
 Compare requests and Git access offline with `dx fetch --plan --candidate DIR`.
+In a development checkout, put `--summary` after `--plan` to see one change per line and full commit IDs.
+Check whether removing a direct pin leaves `allow-git` without a fixed revision.
 After reviewing the manifest, use `dx fetch --print-lock --candidate DIR` to resolve its requests relative to the project and redirect the output to a new `DIR/dx.lock`.
 
 For an [offline review](../../../../../docs/spec/dependencies.md#checking-the-proposal-offline), pass that directory after `--candidate` in the lock comparison, library help, WIT inspection, source check and test commands.

@@ -28,7 +28,7 @@
       "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "eval\tDevelop\tTry.\tdx eval [--compiler FILE] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]\n"
-      "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\n"
+      "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\n")))
     (menu (new command-completion/Menu (array/literal _ "json-csv" "json-patch") manifest))]
@@ -111,6 +111,17 @@
       (text/= (apply suggest "fetch --prepare-update draft --add-git a repo rev --directory stable --add-git b repo rev --dir") "--directory")
       (text/= (apply suggest "fetch --prepare-update draft --add-git a repo rev --add-path b path --dir") "")
       (text/= (apply suggest "fetch --prepare-update draft --add-git a repo rev --add-path b path --") "--pin --add-path --add-git"))))
+
+(test "a fetch summary precedes a baseline or candidate and excludes snapshot plans"
+  (and
+    (text/= (choices (array/literal _ "fetch" "--su")) "")
+    (text/= (choices (array/literal _ "fetch" "--ca")) "")
+    (text/= (choices (array/literal _ "fetch" "--plan" "project" "--su")) "")
+    (text/= (choices (array/literal _ "fetch" "--plan" "--su")) "--summary")
+    (text/= (choices (array/literal _ "fetch" "--locked" "--plan" "--su")) "")
+    (text/= (choices (array/literal _ "fetch" "--plan" "--summary" "--c")) "--compare --candidate")
+    (text/= (choices (array/literal _ "fetch" "--plan" "--compare" "-" "--su")) "")
+    (text/= (choices (array/literal _ "fetch" "--plan" "--candidate" "proposal" "--su")) "")))
 
 (test "inspection modifiers follow the compiler and workspace before the entry"
   (and

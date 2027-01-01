@@ -9,11 +9,64 @@
 (fn library [(fields text/T)] text/T
   (text/format "(library \"app\" " fields ")"))
 
-(fn changes [(before text/T) (after text/T)] text/T
+(fn changes [(before text/T) (after text/T) (plain bool/T :default false)] text/T
   (match (manifest/read after)
     ((Ok data)
-      (match (fetch-change/report before data ".") ((Ok output) output) (_ "")))
+      (match (fetch-change/report before data "." :summary plain) ((Ok output) output) (_ "")))
     (_ "")))
+
+(fn summary [(input text/T)] text/T
+  (match (manifest/read input)
+    ((Ok data) (fetch-change/summary data))
+    (_ "")))
+
+(test "a summary separates direct requests from first-use Git access"
+  (let/* [
+    (commit (text/repeat "a" 64))
+    (input (library (text/format (pin "page" commit "stable/./html")
+      "(allow-git \"vendor\") (depend label (path \"./shared labels\"))")))]
+    (text/= (summary input) (text/format "Fetch plan for \"app\"\nDirect dependencies\n"
+      "  label  path \"shared labels\"\n"
+      "  page  git \"../repos/shop\"  directory \"stable/html\"\n      commit " commit "\n"
+      "Git access\n  \"../repos/shop\"  direct pins only\n      " commit "\n"
+      "  \"vendor\"  allow-git without a pin\n      The first transitive request selects the revision."))))
+
+(test "removing a last pin can widen the remaining explicit grant"
+  (let/* [
+    (revision (text/repeat "b" 40))
+    (grant "(allow-git \"../repos/shop\")")
+    (before (library (text/format grant (pin "item" revision))))
+    (after (library grant))]
+    (text/= (changes before after true) (text/format "Fetch changes for \"app\"\nDirect dependencies\n"
+      "  - item  git \"../repos/shop\"  directory \".\"\n      commit " revision "\n"
+      "Git access\n  - \"../repos/shop\"  allow-git restricted to direct pins\n      " revision "\n"
+      "  + \"../repos/shop\"  allow-git without a pin\n      The first transitive request selects the revision."))))
+
+(test "the summary preserves renames and shows both sides of an edited path"
+  (let/* [
+    (before (library "(depend x (path \"a\"))"))
+    (after "(library \"copy\" (depend x (path \"shared/λ\\\"1\")))")]
+    (text/= (changes before after true) (text/format "Fetch changes from \"app\" to \"copy\"\n"
+      "Direct dependencies\n  - x  path \"a\"\n  + x  path \"shared/λ\\\"1\"\nGit access unchanged."))))
+
+(test "the summary distinguishes identical manifests from a project without any packages"
+  (let/* [
+    (empty (library ""))
+    (full (library (pin "x" (text/repeat "a" 40))))]
+    (and
+      (text/= (summary empty) "Fetch plan for \"app\"\nNo direct dependencies.\nNo Git access.")
+      (text/= (changes full full true) "Fetch changes for \"app\"\nDirect dependencies unchanged.\nGit access unchanged."))))
+
+(test "the summary lists each eligible revision only once in the Git permissions"
+  (let/* [
+    (a (text/repeat "a" 40))
+    (b (text/repeat "b" 40))
+    (before (library (text/format (pin "box" b "box") (pin "item" a "item") (pin "alias" b "box"))))
+    (after (library (text/format (pin "alias" b "box") (pin "item" a "item") (pin "box" b "box")
+      "(allow-git \"../repos/shop\")")))]
+    (text/= (changes before after true) (text/format "Fetch changes for \"app\"\nDirect dependencies unchanged.\n"
+      "Git access\n  - \"../repos/shop\"  direct pins only\n      " a "\n      " b "\n"
+      "  + \"../repos/shop\"  allow-git restricted to direct pins\n      " a "\n      " b))))
 
 (test "a fetch comparison ignores equivalent spellings, declaration order and unrelated fields"
   (let/* [

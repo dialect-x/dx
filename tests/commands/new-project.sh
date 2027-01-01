@@ -150,8 +150,13 @@ cmp hello/dx.lock review/dx.lock
   grep -Fxq 'Hello, Ada & Lin!' start.out
   cp hello/main.dx original.dx
   source ./prepare.sh > plan
-  grep -Fq '"directory":"extras/display"' plan
-  grep -Fq "$revision" plan
+  grep -Fxq '  + labels  path "../labels"' plan
+  grep -Fxq '  + page  git "../../registry"  directory "extras/display"' plan
+  grep -Fxq '  + "../../registry"  direct pins only' plan
+  grep -Fxq "      commit $revision" plan
+  grep -Fxq "      $revision" plan
+  "$dx" fetch --workspace . --plan --summary hello > current-plan
+  printf '%s\n' 'Fetch plan for "hello"' 'No direct dependencies.' 'No Git access.' | cmp - current-plan
   [[ ! -e review/dx.lock && ! -e hello/dx.lock ]] || exit 1
   (export PATH=$online; source ./resolve.sh)
   source ./call.sh > call.out

@@ -3015,9 +3015,11 @@ dependencies() {
       --plan)
         query=fetch-plan
         shift
+        if [[ ${1-} == --summary ]]; then report_options=(-- --summary); shift; fi
         if [[ ${1-} == --compare ]]; then
           input_flag=$1
-          report_options=(-- --compare)
+          if (( ! ${#report_options[@]} )); then report_options=(--); fi
+          report_options+=(--compare)
           shift
         fi ;;
     esac
@@ -3354,7 +3356,10 @@ dependencies() {
       mkdir "$work/proposal"
       if [[ $query == fetch-plan || $query == fetch-print-lock ]]; then
         cat <"$candidate/lib.dx" >"$work/proposal/lib.dx"
-        if [[ $query == fetch-plan ]]; then report_options=(-- --candidate); fi
+        if [[ $query == fetch-plan ]]; then
+          if (( ! ${#report_options[@]} )); then report_options=(--); fi
+          report_options+=(--candidate)
+        fi
       elif [[ $candidate != - && -d $candidate ]]; then
         stage_proposal "$candidate" "$work/proposal" || exit 1
         dx_review_directory=$work/proposal

@@ -524,7 +524,6 @@
   (manifest-root text/T :default ".")
   (registry-filter registry/Filter :default (variant _ All))
   (review-options (array/T text/T) :default (array/literal _))
-  (compare-plan bool/T :default false)
   (fetch-manifest (option/T text/T) :default (variant _ None))
   (fetch-options (array/T text/T) :default (array/literal _))
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
@@ -572,6 +571,8 @@
           (return (variant _ Ok (variant _ Lines output)))))
       ((:or (FetchPlan) (CheckLock) (PublishLock))
         (let/* [
+          (compare-plan (or (option/is-some fetch-manifest)
+            (array/any fetch-options (lambda [name] (text/= name "--compare")))))
           (dir (option/value-or (get request entry) "."))
           (input (try/result (cli/read-stdin-text) :map-error (lambda [why]
             (if compare-plan (text/format "baseline lib.dx: " (library-input/read-error why)) "cannot read fetch input"))))
@@ -579,16 +580,18 @@
             ((FetchPlan)
               (let/* [
                 (file (path/resolve dir "lib.dx"))
-                (root (or compare-plan (text/= input "")))
+                (summary (match fetch-options ((:array "--summary" :rest) true) (_ false)))
+                (root (or compare-plan summary (text/= input "")))
                 (current (try/result (read false file)))
                 (data (try/result (manifest/read (option/value-or fetch-manifest current) (if root "." input) :directory dir)
                   :map-error (lambda [why] (manifest/diagnostic
                     (if (option/is-some fetch-manifest) "candidate lib.dx" file) why))))
                 (files (if root (array/literal text/T)
                   (library/data-files data (lambda [path] (read false (path/resolve dir path))))))]
-                (array/literal text/T (if compare-plan
-                  (try/result (fetch-change/report (if (option/is-some fetch-manifest) current input) data dir))
-                  (manifest-plan/fetch-plan data files)))))
+                (array/literal text/T (match compare-plan
+                  (true (try/result (fetch-change/report (if (option/is-some fetch-manifest) current input) data dir :summary summary)))
+                  (_ :when summary (fetch-change/summary data))
+                  (_ (manifest-plan/fetch-plan data files))))))
             (_ (do
               (try/result (fetch/validate dir input (match query ((PublishLock) true) (_ false))))
               (array/literal text/T)))))]
@@ -1894,11 +1897,13 @@
     ((:as (:array (:or "--plan" "--candidate" "--proposal" "--since-lock" "--projects" "--workspace" "--unpack" "--unpack-tree") :rest _) options)
       :when (match query ((FetchExport) true) (_ false))
       (batch entry owner query (array/literal text/T) :fetch-options options))
-    ((:array "--candidate") :when (match query ((:or (FetchPlan) (FetchPrintLock)) true) (_ false))
+    ((:or (:array "--candidate") (:array "--summary" "--candidate"))
+      :when (match query ((FetchPlan) true) ((FetchPrintLock) (= (array/length names) 1)) (_ false))
       (let input (try/result (library-input/candidate-manifest 4))
-        (batch entry owner query (array/literal text/T) :fetch-manifest (variant _ Some input) :compare-plan true)))
-    ((:array "--compare") :when (match query ((FetchPlan) true) (_ false))
-      (batch entry owner query (array/literal text/T) :compare-plan true))
+        (batch entry owner query (array/literal text/T) :fetch-manifest (variant _ Some input) :fetch-options names)))
+    ((:or (:array "--compare") (:array "--summary") (:array "--summary" "--compare"))
+      :when (match query ((FetchPlan) true) (_ false))
+      (batch entry owner query (array/literal text/T) :fetch-options names))
     ((:array "--manifest-root" root :rest options)
       :when (match query
         ((:or (CompareLock) (CompareLockJson)) true)

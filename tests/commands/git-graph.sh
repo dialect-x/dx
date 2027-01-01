@@ -118,6 +118,23 @@ cp ../unknown dx.lock
   cp ../out ../changes
   check 0 fetch --workspace .. --plan --compare - . < '../accepted lib.dx'
   cmp ../changes ../out
+  check 0 fetch --plan --summary --compare '../accepted lib.dx' <<< ignored
+  cat > ../summary <<'TEXT'
+Fetch changes for "app"
+Direct dependencies unchanged.
+Git access
+  + "../repos/common"  allow-git without a pin
+      The first transitive request selects the revision.
+TEXT
+  cmp ../summary ../out
+  check 0 fetch --workspace .. --plan --summary --compare - . < '../accepted lib.dx'
+  cmp ../summary ../out
+  check 1 fetch --plan --summary --compare - </dev/null
+  [[ ! -s ../out ]] || exit 1
+  grep -Fq 'baseline lib.dx: expected' ../err
+  check 2 fetch --plan --summary --summary
+  check 2 fetch --locked --plan --summary
+  check 2 fetch --summary
   check 1 fetch --plan --compare - </dev/null
   [[ ! -s ../out ]]
   grep -Fq 'baseline lib.dx: expected' ../err

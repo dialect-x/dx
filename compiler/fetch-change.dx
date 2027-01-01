@@ -9,6 +9,7 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/vector)
 
 (struct Source [(kind text/T) (directory text/T)
   (repository (option/T text/T) :json/optional) (commit (option/T text/T) :json/optional)]
@@ -46,15 +47,82 @@
         (map/put entries repo (new Grant (set/contains explicit repo) (set/values commits)))))
       entries)))
 
+(fn changes [(previous (option/T manifest/T)) (current manifest/T)] Report
+  (let/* [
+    (old-sources (match previous ((Some data) (sources data)) (_ ((map/create text/T Source)))))
+    (old-grants (match previous ((Some data) (grants data)) (_ ((map/create text/T Grant)))))
+    (declarations (array/map (map/changes old-sources (sources current))
+      (lambda [{:key :before :after}] (new Dependency key before after))))
+    (access (array/map (map/changes old-grants (grants current))
+      (lambda [{:key :before :after}] (new Repository key before after))))
+    (name (get current name))
+    (before (match previous ((Some data) (get data name)) (_ name)))]
+    (new Report "dx-fetch-plan-changes-v1" before name declarations access)))
+
+(fn dependency-line [(nickname text/T) (source Source)] text/T
+  (let directory (json/quote (get source directory))
+    (match (get source repository)
+      ((Some repo)
+        (text/format nickname "  git " (json/quote repo) "  directory " directory
+          "\n      commit " (option/value-or (get source commit) "")))
+      (_ (text/format nickname "  path " directory)))))
+
+(fn access-line [(repository text/T) (grant Grant)] text/T
+  (let/* [
+    (repo (json/quote repository))
+    (pins (get grant commits))]
+    (if (= (array/length pins) 0)
+      (text/format repo "  allow-git without a pin\n      The first transitive request selects the revision.")
+      (text/format repo (if (get grant allowGit) "  allow-git restricted to direct pins" "  direct pins only")
+        "\n      " (text/join pins "\n      ")))))
+
+(fn (add-lines A) [(out (vector/T text/T)) (compare bool/T) (key text/T)
+  (before (option/T A)) (after (option/T A)) (format (-> text/T A text/T))] unit/T
+  (do
+    (match before
+      ((Some item) (vector/push out (text/format "  - " (apply format key item))))
+      (_ ()))
+    (match after
+      ((Some item) (vector/push out (text/format (if compare "  + " "  ") (apply format key item))))
+      (_ ()))))
+
+; Keep full revisions visible and quote values that can contain spaces or control characters.
+(fn render [(data Report) (compare bool/T)] text/T
+  (let/* [
+    (out ((vector/create text/T)))
+    (name (json/quote (get data after)))
+    (title (if (! compare) (text/format "Fetch plan for " name)
+      (if (text/= (get data before) (get data after)) (text/format "Fetch changes for " name)
+        (text/format "Fetch changes from " (json/quote (get data before)) " to " name))))
+    (edges (get data dependencies))
+    (access (get data repositories))]
+    (do
+      (vector/push out title)
+      (if (= (array/length edges) 0)
+        (vector/push out (if compare "Direct dependencies unchanged." "No direct dependencies."))
+        (do
+          (vector/push out "Direct dependencies")
+          (array/for-each edges (lambda [{:nickname :before :after}]
+            (add-lines out compare nickname before after dependency-line)))))
+      (if (= (array/length access) 0)
+        (vector/push out (if compare "Git access unchanged." "No Git access."))
+        (do
+          (vector/push out "Git access")
+          (array/for-each access (lambda [{:repository :before :after}]
+            (add-lines out compare repository before after access-line)))))
+      (text/join (array/of-vector out) "\n"))))
+
+; Shows the root's direct dependencies and repository permissions in name order.
+(export/fn summary [(current manifest/T)] text/T
+  (render (changes (variant _ None) current) false))
+
 ; Compares the two root fetch plans without opening any dependency or lockfile.
 ; Resolves relative declarations as if the baseline occupied the current manifest's location.
-(export/fn report [(baseline text/T) (current manifest/T) (directory text/T)] (result/T text/T text/T)
+(export/fn report [(baseline text/T) (current manifest/T) (directory text/T)
+  (summary bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (previous (try/result (manifest/read baseline :directory directory)
       :map-error (lambda [why] (text/format "baseline lib.dx: " why))))
-    (declarations (array/map (map/changes (sources previous) (sources current))
-      (lambda [{:key :before :after}] (new Dependency key before after))))
-    (access (array/map (map/changes (grants previous) (grants current))
-      (lambda [{:key :before :after}] (new Repository key before after))))
-    (report (new Report "dx-fetch-plan-changes-v1" (get previous name) (get current name) declarations access))]
-    (result/map-error (json/write report) (lambda [_] "Cannot encode fetch plan comparison"))))
+    (report (changes (variant _ Some previous) current))]
+    (if summary (variant _ Ok (render report true))
+      (result/map-error (json/write report) (lambda [_] "Cannot encode fetch plan comparison")))))

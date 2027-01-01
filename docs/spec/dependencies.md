@@ -253,6 +253,11 @@ The `git` object maps nicknames to repositories, commits and any selected subdir
 The root plan includes the library `name` and an empty `dataFiles` array because only staged providers require data discovery.
 The command ignores standard input and leaves the lockfile and dependency cache untouched.
 
+In a development checkout, use `dx fetch --plan --summary [DIR]` to see direct dependencies by nickname and Git access by repository.
+The summary quotes paths, shows each selected package directory and prints full commit IDs.
+The Git section lists the distinct revisions available to transitive dependencies.
+A repository listed only by `allow-git` has no direct pin, so its first transitive request selects the revision.
+
 [`dx fetch`](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
 Use `(git REPOSITORY COMMIT DIRECTORY)` to select a package below the repository root.
 Directory names are normalized inside the Git tree and the selected directory must contain a `lib.dx`.
@@ -868,6 +873,14 @@ For each change, a missing side is `null`.
   Each side records an explicit `allow-git` as `allowGit` and the sorted distinct direct revisions as `commits`.
   With direct pins, transitive requests must use one of those revisions even if `allowGit` is true.
   Removing the last direct pin while keeping the grant lets the first transitive request choose the revision.
+
+For a readable comparison in a development checkout, put `--summary` immediately after `--plan`.
+Use `dx fetch --plan --summary --candidate review` for a draft or `dx fetch --plan --summary --compare old.dx` for changes since an earlier manifest.
+A minus sign marks the earlier value and a plus sign marks its replacement.
+Unchanged sections say so explicitly.
+Review **Git access** even when removing a dependency.
+If an explicit `allow-git` outlives the last pin, a transitive request can select a different revision.
+The summary and JSON compare the same normalized declarations without opening a lock, dependency or repository.
 
 The [shipping example](../guide/package-updates.md#check-what-a-lock-leaves-out) shows changes that leave the lock unchanged.
 Review other manifest fields and source edits separately.

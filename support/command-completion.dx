@@ -107,6 +107,34 @@
     ((:or "--forms" "--spans" "--source") :when (text/= name "select") "--json")
     (_ key)))
 
+; A locked transfer, a root plan and a manifest update each have their own option order.
+(fn fetch-flag [(key text/T) (seen (set/T text/T))] bool/T
+  (match key
+    (_ :when (set/contains seen "--prepare-update")
+      (match key
+        ("--directory" (set/contains seen "--add-git"))
+        ((:or "--add-git" "--add-path" "--pin") true)
+        (_ false)))
+    (_ :when (set/contains seen "--accept-update")
+      (if (set/contains seen "--as-of") (text/= key "--observations")
+        (if (set/contains seen "--min-age") (text/= key "--as-of") (text/= key "--min-age"))))
+    (_ :when (or (set/contains seen "--resolve-update") (set/contains seen "--accept-lock")) false)
+    (_ :when (set/contains seen "--print-lock") (text/= key "--candidate"))
+    (_ :when (set/contains seen "--locked")
+      (match key
+        (_ :when (or (set/contains seen "--plan") (set/contains seen "--export"))
+          (or (text/= key "--candidate") (text/= key "--since-lock")))
+        (_ :when (set/contains seen "--from")
+          (and (! (set/contains seen "--candidate")) (or (text/= key "--from") (text/= key "--candidate"))))
+        (_ :when (or (set/contains seen "--unpack") (set/contains seen "--unpack-tree")) (text/= key "--candidate"))
+        ((:or "--plan" "--export" "--from" "--unpack" "--unpack-tree") true)
+        (_ false)))
+    (_ :when (set/contains seen "--plan")
+      (and (! (set/contains seen "--candidate")) (! (set/contains seen "--compare"))
+        (match key ((:or "--candidate" "--compare" "--summary") true) (_ false))))
+    ((:or "--locked" "--plan" "--print-lock" "--accept-lock" "--prepare-update" "--accept-update" "--resolve-update") true)
+    (_ false)))
+
 ; Keep the compiler and workspace ahead of the command-specific options.
 (fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
   (match name
@@ -120,11 +148,7 @@
               (and (set/contains seen "--workspace") (! (set/contains seen "--candidate"))
                 (! (set/contains seen "--import")) (! (set/contains seen "--type"))))
             (_ true)))
-        (_ :when (text/= name "fetch")
-          (match key
-            ("--directory" (set/contains seen "--add-git"))
-            ((:or "--add-git" "--add-path" "--pin") (set/contains seen "--prepare-update"))
-            (_ (! (set/contains seen "--prepare-update")))))
+        (_ :when (text/= name "fetch") (fetch-flag key seen))
         (_ :when (text/= name "bindings") (or (! (set/contains seen "--origins")) (text/= key "--stdin-file")))
         (_ :when (set/contains seen "--preview-fix") (match key ((:or "--rule" "--stdin-file") true) (_ false)))
         ("--base" (set/contains seen "--changed"))
@@ -200,7 +224,7 @@
         (match name
           ("help" :when (and (text/= word "std") (= (+ i 1) last))
             (matching (get menu names) prefix))
-          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings") (array/literal _))
+          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings" "fetch") (array/literal _))
           ("skill" :when (! (and (= i 1) (text/= word "install"))) (array/literal _))
           (_ (arguments topic names keys words menu seen (+ i 1))))))))
 

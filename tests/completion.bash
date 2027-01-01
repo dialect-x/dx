@@ -81,6 +81,22 @@ check_launcher 'std/byte-array' eval --workspace . --project shop --import std/b
 check_launcher '' select --source --js
 check_launcher '--source-map' build --module --sour
 check_launcher '--select-provider --select' deps --select triple profile --sel
+check_launcher '' fetch --su
+check_launcher '' fetch --ca
+check_launcher '' fetch --plan hello --su
+check_launcher '--candidate' fetch --print-lock --ca
+check_launcher '--candidate' fetch --locked --from snapshots --from extras --ca
+check_launcher '' fetch --locked --from snapshots --candidate review --fr
+check_launcher '--since-lock' fetch --locked --export snapshots --candidate review --si
+check_launcher '' fetch --locked --unpack-tree name target --si
+check_launcher '--min-age' fetch --accept-update review --m
+check_launcher '--as-of' fetch --accept-update review --min-age 1d --a
+check_launcher '--observations' fetch --accept-update review --min-age 1d --as-of now --o
+check_launcher '' fetch --resolve-update review --mi
+check_launcher '--summary' fetch --plan --su
+check_launcher '' fetch --locked --plan --su
+check_launcher '--compare --candidate' fetch --plan --summary --c
+check_launcher '' fetch --plan --candidate proposal --su
 check_launcher '' fetch --add
 check_launcher '--add-path --add-git' fetch --prepare-update proposal --add
 check_launcher '' fetch --prepare-update proposal --add-path ui ../ui --dir
