@@ -96,6 +96,34 @@ The updated worker shares [independent checks](../docs/spec/sessions.md#project-
 The largest saving came from the initial 146-file check.
 The dependency edit was slower in the fresh sessions and slightly faster when repeated six times in the same process.
 
+### Checking a workspace with unread name warnings
+
+With `dx.lint.unusedLocals` enabled, the [editor](../docs/spec/editor-reuse.md#unread-names-in-editor-checks) can share successful checks of independent imported functions.
+Each entry still supplies its own binding report, including its parameters, local reads and tests.
+
+Use [the 163 compiler files at 8f47be008](https://github.com/dialect-x/dx/tree/8f47be0082635d9013add54b0d3d2703be34d46554be237cc999eb63cb44524c/compiler) as the workspace for both servers.
+Pass `{"lint":{"unusedLocals":true}}` as `initializationOptions` and run `dx.checkWorkspace` twice.
+Open `session-request.dx` with all three occurrences of `clock-import` replaced by `clock-role` in memory.
+Check twice and close the draft before checking again.
+The two checks with the unsaved name report one error at the call in `lookup.dx`.
+The other checks report no errors or warnings.
+All five requests check 163 entries and skip none.
+
+These are median request times in milliseconds across five fresh processes per build on the same two Linux amd64 cores with Node.js 26.
+The first check includes workspace discovery and excludes starting the server.
+
+| Request | Check every body | Share import checks |
+| --- | ---: | ---: |
+| First check | 13,337 | 9,113 |
+| Repeat | 49 | 53 |
+| Rename exported function | 615 | 690 |
+| Repeat rename | 50 | 48 |
+| Restore saved project | 588 | 476 |
+
+The first check took 32% less time.
+Reporting the broken call took longer and restoring the saved project took less time.
+In a separate pair of processes, seven consecutive cycles of the last three requests took a median of 1,270 ms per cycle before sharing and 1,172 ms after sharing.
+
 ### Rechecking in a terminal
 
 Run the development checkout's [project session](../docs/spec/commands.md#rechecking-a-project) against the same 146 files.

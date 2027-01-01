@@ -389,6 +389,12 @@
   (result/map-error (result/and-then input (lambda [prepared] (pipeline/bindings prepared :origins true)))
     (lambda [message] (describe-problem revision message))))
 
+; Reports checked entry bindings or a located problem with the import checks shared by this scan.
+(export/fn check-bindings [(history caller/Cache) (revision Revision) (input (result/T pipeline/Prepared text/T))]
+  (result/T text/T text/T)
+  (result/map-error (result/and-then input (lambda [prepared] (pipeline/caller-bindings history prepared)))
+    (lambda [message] (describe-problem revision message))))
+
 ; Checks a revision and reports its first problem at a verified UTF-16 range in a supplied input.
 ; Returns empty text on success and preserves an unrecognized diagnostic in full.
 (export/fn problem [(revision Revision) (input (result/T pipeline/Prepared text/T))] text/T

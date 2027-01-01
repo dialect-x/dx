@@ -2,6 +2,7 @@
 (import caller)
 (import editor)
 (import editor-symbol)
+(import std/equal)
 (import std/text)
 (import std/result)
 
@@ -185,16 +186,19 @@
         ((Ok "{\"spans\":[[16,17],[36,37],[38,39]],\"replacement\":\"item\"}") true)
         (_ false)))))
 
+(fn price-client [(session editor/Session) (source text/T)] (-> text/T text/T editor/Revision)
+  (lambda [(name text/T) (price text/T)]
+    (let revision (editor/begin session name source)
+      (do
+        (editor/supply revision "lib.dx" false "not found")
+        (editor/supply revision "price.dx" true price)
+        revision))))
+
 (test "workspace body checks are local to one scan and do not replace document queries"
   (let/* [
     (session (editor/session))
     (scan (editor/check-begin))
-    (entry (lambda [(name text/T) (content text/T)]
-      (let revision (editor/begin session name "(import price)\n(fn total [] i32/T (price/cost))")
-        (do
-          (editor/supply revision "lib.dx" false "not found")
-          (editor/supply revision "price.dx" true content)
-          revision))))
+    (entry (price-client session "(import price)\n(fn total [] i32/T (price/cost))"))
     (cost "(export/fn cost [] i32/T 4)")
     (first (entry "a.dx" cost))
     (warm (editor/check-problem scan first (editor/prepare first)))
@@ -217,6 +221,42 @@
       (text/contains message "expects i32/T, got bool/T")
       (text/contains message "\"path\":\"price.dx\"")
       (text/= message (editor/problem changed bad)))))
+
+(test "workspace lint reuses imported bodies and preserves checked reads, warnings and failures"
+  (let/* [
+    (session (editor/session))
+    (scan (editor/check-begin))
+    (entry (price-client session
+      "(import price)\n(fn total [(n i32/T)] i32/T (let spare (price/cost) n))\n(test \"cost\" (let a (total 3) (= a 3)))"))
+    (cost "(export/fn cost [] i32/T (let tax 1 4))")
+    (first (entry "a.dx" cost))
+    (initial (editor/check-bindings scan first (editor/prepare first)))
+    (second (entry "b.dx" cost))
+    (input (editor/prepare second))
+    (merged (editor/check-bindings scan second input))
+    (single (editor/binding-report second input))
+    (price (editor/begin session "price.dx" cost))
+    (_ (editor/supply price "lib.dx" false "not found"))
+    (own (editor/check-bindings scan price (editor/prepare price)))
+    (changed (entry "c.dx" "(export/fn cost [] i32/T false)"))
+    (bad (editor/prepare changed))]
+    (and
+      (result/is-ok initial)
+      (= (caller/reused scan) 1)
+      (match merged
+        ((Ok report)
+          (and (equal/same merged single)
+            (! (text/contains report "tax"))
+            (text/contains report "(bind 1 \"spare\"")
+            (text/contains report "(read 0 ")
+            (text/contains report "(read 2 ")))
+        (_ false))
+      (match own
+        ((Ok report) (text/contains report "(bind 0 \"tax\""))
+        (_ false))
+      (match (editor/check-bindings scan changed bad)
+        ((Err message) (and (text/= message (editor/problem changed bad)) (text/contains message "price.dx")))
+        (_ false)))))
 
 (test "editor diagnostics locate complete forms in the verified import and preserve ambiguous messages"
   (let/* [

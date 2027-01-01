@@ -405,7 +405,7 @@ export class Project {
 
   /** Chooses one compiler pass for both live and workspace diagnostics. */
   diagnostics(file: Buffer, compiler: Prepared, scan?: Ref, metadata?: boolean) {
-    if (this.unusedLocals && !(metadata ?? compiler.context().metadata)) return compiler.lint(file)
+    if (this.unusedLocals && !(metadata ?? compiler.context().metadata)) return compiler.lint(file, scan)
     return {error: compiler.problem(scan), warnings: []}
   }
 

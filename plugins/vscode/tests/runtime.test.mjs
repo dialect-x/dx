@@ -739,6 +739,7 @@ test('a repeat workspace check prepares only callers of changed inputs', {timeou
   const {Project, engine} = await projectHost()
   const prepared = []
   const scans = []
+  const lintScans = []
   const prepare = engine.prepare
   engine.prepare = async (input, read) => {
     prepared.push(input.entry)
@@ -747,12 +748,16 @@ test('a repeat workspace check prepares only callers of changed inputs', {timeou
       assert.ok(scan)
       scans.push(scan)
       return document.problem(scan)
+    }, lint(file, scan) {
+      assert.ok(scan)
+      lintScans.push(scan)
+      return document.lint(file, scan)
     }}
   }
   const files = new Map([
-    ['price.dx', '(export/fn cost [] i32/T 1)'],
     ['order.dx', '(import price)\n(export/fn total [] i32/T (price/cost))'],
     ['order.test.dx', '(import order)\n(test "one" (= (order/total) 1))'],
+    ['price.dx', '(export/fn cost [] i32/T 1)'],
     ['other.dx', '(fn other [] i32/T 2)']
   ])
   const folder = URI.parse('file:///project')
@@ -800,6 +805,18 @@ test('a repeat workspace check prepares only callers of changed inputs', {timeou
   assert.equal(entries.filter(e => e.error).length, 4)
   assert.equal(new Set(scans).size, 2)
   assert.ok(scans.every(scan => !previous.has(scan)))
+
+  // A file already checked as an import still reports its own unread name in each folder.
+  project.unusedLocals = true
+  project.invalidate()
+  files.set('price.dx', '(export/fn cost [] i32/T (let spare 1 1))')
+  const linted = await Array.fromAsync(project.checks(() => {}))
+  assert.equal(lintScans.length, 8)
+  assert.equal(new Set(lintScans).size, 2)
+  assert.ok(lintScans.every(scan => !scans.includes(scan) && !previous.has(scan)))
+  assert.deepEqual(linted.filter(e => e.warnings?.length).map(e => e.uri).sort(),
+    [uri('price.dx'), Utils.joinPath(sibling, 'price.dx').toString()])
+  assert.ok(linted.every(e => !e.error && !e.skipped))
 })
 
 test('a workspace check reports shared errors once and identifies unreadable sources', {timeout: 8000}, async t => {

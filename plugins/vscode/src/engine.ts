@@ -18,6 +18,7 @@ interface Editor {
   'binding-report'(revision: Ref, input: Ref): Ref
   'check-begin'(): Ref
   'check-problem'(scan: Ref, revision: Ref, input: Ref): Ref
+  'check-bindings'(scan: Ref, revision: Ref, input: Ref): Ref
   context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
   'test-source'(content: Ref): Ref
@@ -161,9 +162,9 @@ export function language(assets: Assets | Installed) {
     let report: string | undefined
     let findings: {error?: Problem, warnings: Diagnostic[]} | undefined
     let discards: TextEdit[] | undefined
-    function lint(file: Buffer) {
+    function lint(file: Buffer, scan?: Ref) {
       if (!findings) {
-        const reply = api['binding-report'](revision, prepared)
+        const reply = scan ? api['check-bindings'](scan, revision, prepared) : api['binding-report'](revision, prepared)
         const error = text(api.diagnostic(reply))
         if (error) return findings = {error: JSON.parse(error), warnings: []}
         report = text(api.answer(reply))

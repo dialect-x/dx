@@ -546,6 +546,20 @@
   (let pass (try/result (entry-bodies prepared))
     (binding/snapshot (get prepared graph) (get pass functions) (get pass tests) :origins origins)))
 
+; Reports the entry's binding origins while sharing independent import checks within a workspace scan.
+; Always checks the entry and publishes reusable function names only after a complete report.
+(export/fn caller-bindings [(history caller/Cache) (prepared Prepared)] (result/T text/T text/T)
+  (let/* [
+    (input (get prepared graph))
+    (scan (match (caller/begin history input (get prepared index) (array/literal _))
+      ((Some active) active)
+      (_ (return (bindings prepared :origins true)))))
+    (pass (try/result (check-program input (symbol/for-pass (get prepared index)) (variant _ Some scan))))
+    (report (try/result (binding/snapshot input (get pass functions) (get pass tests) :origins true)))]
+    (do
+      (caller/commit scan (get pass functions))
+      (variant _ Ok report))))
+
 ; Collects call sites in checked entry bodies without running or lowering them.
 (export/fn calls [(prepared Prepared) (locals bool/T)] (result/T text/T text/T)
   (let pass (try/result (entry-bodies prepared))
