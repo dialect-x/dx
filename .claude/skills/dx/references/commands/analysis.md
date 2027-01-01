@@ -87,9 +87,9 @@ Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete in
 Follow the printed locations back to the source and receiving tags before deciding which conversion or label to change.
 For an [encoder that can fail](../../../../../docs/guide/cli.md#encode-a-url-component-once), follow the `Ok` pattern and read through `match` or `if/let`.
 An error payload or an intact result does not establish that the successful value reached the second encoder.
-In the development command, a [declared parameter unit](../../../../../docs/spec/bindings.md#flow-analysis) follows reads inside the same function, including captures.
+With dX v0.48.0 or later, a [declared parameter unit](../../../../../docs/spec/bindings.md#flow-analysis) follows reads inside the same function, including captures.
 For a warning at a typed binder, follow the first read to find the use that reaches the call.
-The development command and the editor number parameters from one in explanations.
+The command and the editor number parameters from one in explanations.
 Use the default or `--sexp` report for zero-based slots and UTF-16 offsets.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.

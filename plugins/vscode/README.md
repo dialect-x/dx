@@ -207,7 +207,7 @@ An initializer can still have effects and callers can use a parameter name as an
 
 ### Trace units and repeated encoding
 
-In the 0.8.0 preview, enable `dx.lint.flow` in Settings to check annotated calls.
+In dialect-X 0.8.0 or later, enable `dx.lint.flow` in Settings to check annotated calls.
 This option starts off and works independently of `dx.lint.unusedLocals`.
 Try this in `timeout.dx`.
 
@@ -256,7 +256,7 @@ Remove one call to clear `double-encoding`.
 
 Run **dX: Check Workspace** to include closed files.
 On the command line, run `dx lint --rule flow --explain timeout.dx` for the warnings and any inputs the rules could not trace.
-For example, the development CLI shows the same path as **Problems**.
+For example, dX v0.48.0 shows the same path as **Problems**.
 
 ```text
 timeout.dx:13:17 warning [unit-mismatch] Result in ms reaches parameter 1 expecting s.
@@ -413,7 +413,7 @@ For a single name, include the published diagnostic and its range.
 For the whole buffer, use `"context":{"only":["source.fixAll.dx"],"diagnostics":[]}`.
 Apply the returned document change only if the open buffer still has the indicated version.
 
-With the 0.8.0 preview, set `initializationOptions` to `{"lint":{"flow":true}}` for [unit and encoding checks](#trace-units-and-repeated-encoding).
+With dialect-X 0.8.0 or later, set `initializationOptions` to `{"lint":{"flow":true}}` for [unit and encoding checks](#trace-units-and-repeated-encoding).
 Advertise `textDocument.publishDiagnostics.relatedInformation` for clickable locations from the result annotation through the receiving call to its parameter annotation.
 Set both `flow` and `unusedLocals` to `true` to run them together.
 Changing one flag through `workspace/didChangeConfiguration` preserves the other.

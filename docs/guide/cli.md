@@ -268,7 +268,7 @@ The old `--loud` spelling now reports an unknown option and exits with status 2.
 
 ## Check a JSON timestamp
 
-The development build of dX can [trace unit mismatches and repeated encoding](../spec/bindings.md#flow-analysis) through standard library calls.
+With dX v0.48.0 or later, [trace unit mismatches and repeated encoding](../spec/bindings.md#flow-analysis) through standard library calls.
 In a fresh directory, save this command as `stamp.dx`.
 It should print one JSON string for the instant one second after the Unix epoch.
 
@@ -304,7 +304,7 @@ The `double-encoding` warning follows `label` to the second call.
 Both calls share the same [encoder annotation](../../std/json.dx).
 The extra notes describe values with no known source unit or encoding, including the literal `1000`.
 These notes leave the exit status unchanged.
-In the [editor preview](../../plugins/vscode/README.md#trace-units-and-repeated-encoding), enable `dx.lint.flow` to follow the same warnings before saving.
+In [dialect-X 0.8.0](../../plugins/vscode/README.md#trace-units-and-repeated-encoding), enable `dx.lint.flow` to follow the same warnings before saving.
 
 Read whole seconds with `duration/seconds` and return the first quoted value directly.
 To try both edits without changing the original, save this [structural patch](../../.claude/skills/dx/references/commands/rewrite.md) as `stamp.sexp`.
@@ -354,7 +354,7 @@ The command prints `x%252Fy`.
 The first call escapes the slash as `%2F` and the second escapes the percent sign as `%25`.
 The server would read the identifier as `x%2Fy`.
 
-The development checker follows the [encoder](../../std/url.dx) through the read of `escaped` to the successful payload of `try/result`.
+The checker follows the [encoder](../../std/url.dx) through the read of `escaped` to the successful payload of `try/result`.
 If encoding fails, the error returns immediately and the second call never runs.
 Using `(if/let (Ok value) escaped (url/encode-component value) escaped)` also encodes the successful value twice.
 In that case `--explain` points to the `Ok` pattern and the use of `value` at the second call.
