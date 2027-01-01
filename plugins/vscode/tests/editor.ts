@@ -160,19 +160,26 @@ export async function run() {
   const expected = await fixture('preview.txt')
   const unreadLet = (name: string) => problems().find(d => d.code === 'unused-local' &&
     d.range.start.line === body && main.getText(d.range) === name)
-  await editBody(draft)
-  for (const name of ['x', 'τ']) {
-    await until(() => !!unreadLet(name), 'Missing unread let warning for ' + name)
-    const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, unreadLet(name)!.range,
+  const both = () => !!unreadLet('x') && !!unreadLet('τ')
+  const replaceUnread = async (name: string) => {
+    const warning = unreadLet(name)
+    check(warning, 'Missing unread let warning for ' + name)
+    const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, warning.range,
       vscode.CodeActionKind.QuickFix.value)
     const discard = actions.find(action => action.title === "Replace unread '" + name + "' with '_'")
-    check(discard?.edit && await vscode.workspace.applyEdit(discard.edit), 'Expected the unread let quick fix for ' + name)
+    check(discard?.edit, 'Missing the unread let quick fix for ' + name + ' at version ' + main.version)
+    check(await vscode.workspace.applyEdit(discard.edit), 'Could not apply the unread let quick fix for ' + name)
   }
+  await editBody(draft)
+  await until(both, 'Expected both warnings before requesting the first quick fix')
+  await replaceUnread('x')
+  // Replacing x with _ leaves the old warning for τ at exactly the same range.
+  await until(() => problems().length === 1 && !!unreadLet('τ'), 'Expected only the unread τ warning after replacing x')
+  await replaceUnread('τ')
   check(main.getText() === expected, 'The editor and dx lint --preview-fix disagree')
   await until(() => !unused(), 'Discarding the unread name did not clear the warning')
   console.log('dX quick fixes matched dx lint --preview-fix on a shadowed name and a Unicode name')
   await editBody(draft)
-  const both = () => !!unreadLet('x') && !!unreadLet('τ')
   await until(both, 'Expected both warnings before requesting the source action')
   check(vscode.window.activeTextEditor?.document === main, 'The draft should still be active')
   const beforeAll = main.getText()
