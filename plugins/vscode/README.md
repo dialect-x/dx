@@ -125,7 +125,7 @@ Changing an import, adding a missing manifest or closing an unsaved dependency r
 
 ## Add a missing import
 
-In a build from this checkout, open a folder and save a public function in `price.dx`.
+With dialect-X 0.12.0 or later, open a folder and save a public function in `price.dx`.
 
 ```dx
 ; Returns the price in cents.
@@ -536,11 +536,11 @@ tar -xzf dx-lsp.tar.gz
 node /path/to/dx-lsp/dist/server.js --stdio
 ```
 
-The server built from this checkout supports [missing imports](#add-a-missing-import) through `textDocument/completion` and `textDocument/codeAction`.
+The server in v0.52.0 supports [missing imports](#add-a-missing-import) through `textDocument/completion` and `textDocument/codeAction`.
 Enable `workspace.workspaceEdit.documentChanges` for versioned Quick Fixes.
-The preview supports [signature help](#check-a-call-as-you-type) through `textDocument/signatureHelp`.
+The server supports [signature help](#check-a-call-as-you-type) through `textDocument/signatureHelp`.
 It accepts clients with either text labels or UTF-16 label offsets.
-A development server returns [argument labels](#insert-an-argument-label) through `textDocument/inlayHint`.
+The server returns [argument labels](#insert-an-argument-label) through `textDocument/inlayHint`.
 Use `initializationOptions.inlayHints.parameterNames` at startup or `settings.dx.inlayHints.parameterNames` in `workspace/didChangeConfiguration`.
 Clients with versioned document edits can request `refactor.rewrite.dx.argumentLabels` through `textDocument/codeAction` even with hints disabled.
 Clients can apply the hint's `textEdits` while the source and its imports are current.
@@ -609,7 +609,7 @@ Open `order.dx` from the example and move the cursor to `p/cost`.
 Use `:lua vim.lsp.buf.definition()` to jump to the declaration.
 Use `:lua vim.lsp.buf.references()` to find both calls and the declaration.
 Use `:lua vim.lsp.buf.incoming_calls()` to see the two call sites in `total`.
-To see [positional argument names](#insert-an-argument-label) in this buffer with a development server, use `:lua vim.lsp.inlay_hint.enable(true, { bufnr = 0 })`.
+To see [positional argument names](#insert-an-argument-label) in this buffer, use `:lua vim.lsp.inlay_hint.enable(true, { bufnr = 0 })`.
 The `documentChanges` setting tells the server that Neovim can apply versioned edits.
 With a [project rename preview](#rename-an-exported-function), try `:lua vim.lsp.buf.rename("charge")` on `p/cost`.
 Review both changed buffers before saving.

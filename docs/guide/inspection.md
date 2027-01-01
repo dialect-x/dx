@@ -47,7 +47,7 @@ Try `./dx effects examples/serve.dx main respond` to compare the server with its
 
 ## Find a missing import
 
-With a build from this checkout on your path, start in an empty directory.
+With dX v0.52.0 or later on your path, start in an empty directory.
 The new library supplies a greeting function, but the caller below only imports the standard command module.
 
 ```sh
@@ -87,7 +87,7 @@ Neither step changes `lib.dx` or needs a download.
 If two modules supply the same function, compare both signatures and choose a path explicitly.
 For example, a local `cli.dx` and `std/cli` can both supply `cli/println`.
 In a library, suggestions can also come from an exposed module of a [direct dependency](first-package.md) that you already have locally.
-In [the editor built from this checkout](../../plugins/vscode/README.md#add-a-missing-import), choose a module in **Quick Fix** or complete `cli/pri` to insert both the function name and its import.
+In [dialect-X 0.12.0 or later](../../plugins/vscode/README.md#add-a-missing-import), choose a module in **Quick Fix** or complete `cli/pri` to insert both the function name and its import.
 See [checked imports](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import) for aliases, JSON output and library workspaces.
 
 ## Look up a declaration
