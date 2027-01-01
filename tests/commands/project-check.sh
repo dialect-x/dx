@@ -34,6 +34,18 @@ expect_failure() {
 }
 "$dx" check --all | grep -Fx '4 checked, 0 errors, 0 skipped'
 "$dx" check "${project[@]}" 'my shop/src' | grep -Fx '3 checked, 0 errors, 0 skipped'
+# Report failed writes both for the project summary and a compiler inspection.
+if [[ -c /dev/full ]]; then
+  for kind in project bindings; do
+    if [[ $kind == project ]]; then report=(check --all)
+    else report=(bindings common/price.dx)
+    fi
+    status=0
+    "$dx" "${report[@]}" >/dev/full 2>|err || status=$?
+    [[ $status == 1 ]]
+    printf 'stdout error 51\n' | cmp - err
+  done
+fi
 # Preview the same rename from its declaration and from a caller in the sibling library.
 "$dx" rename --all common/price.dx 1 12 charge >plan
 "$dx" rename "${project[@]}" 'my shop/src/main.dx' --select '(atom price/cost)' charge | cmp - plan

@@ -100,6 +100,7 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
 Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to report invalid combinations before running a command.
+If a [text report](.claude/skills/dx/references/commands/targets.md) cannot finish writing, `cli/print` and `cli/println` report the WASI error on stderr and exit with status 1.
 Typed fields now use a single decoder and [report validation errors](bench/size.md#typed-command-decoders) at the command or subcommand boundary.
 The [CSV column filter](examples/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
 The [decimal filter](tests/fixtures/cli/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](https://github.com/dialect-x/app/blob/main/app/format-json.dx) selects one mode before scanning files.

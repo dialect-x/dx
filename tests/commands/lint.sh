@@ -20,6 +20,14 @@ mkdir "$work/rules"
 check_lint_example "$repo/releases/v0.5.0.md"
 check_lint_rules "$work/rules"
 
+if [[ -c /dev/full ]]; then
+  printf '(fn count [] i32/T (let unused 3 4))\n' > "$work/report.dx"
+  status=0
+  ./dx lint "$work/report.dx" >/dev/full 2> "$work/report.err" || status=$?
+  [[ $status == 1 ]]
+  printf 'stdout error 51\n' | cmp - "$work/report.err"
+fi
+
 # Keep one compiler instance alive while a host swaps files between selection replies.
 if [[ ${1-} == --native ]]; then
   (

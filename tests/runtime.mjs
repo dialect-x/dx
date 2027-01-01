@@ -3944,6 +3944,8 @@ ${types}
   let memory
   let mode = 'partial'
   const output = []
+  const diagnostics = []
+  let diagnosticWrites = 0
   const calls = []
   const host = {
     path_open() { throw new Error("unexpected file open") },
@@ -3976,14 +3978,27 @@ ${types}
       return 0
     },
     fd_write(fd, iov, count, nwritten) {
-      assert.equal(fd, 1)
       assert.equal(count, 1)
-      if (mode === 'error') return 29
       const view = new DataView(memory.buffer)
       const at = view.getUint32(iov, true), length = view.getUint32(iov + 4, true)
-      calls.push(length)
-      const take = mode === 'empty' ? 0 : Math.min(2, length)
-      output.push(...new Uint8Array(memory.buffer, at, take))
+      const take = Math.min(2, length)
+      if (fd === 2) {
+        diagnosticWrites++
+        if (mode === 'both') {
+          assert.equal(diagnosticWrites, 1, 'Retried a failed diagnostic')
+          return 29
+        }
+        diagnostics.push(...new Uint8Array(memory.buffer, at, take))
+      } else {
+        assert.equal(fd, 1)
+        calls.push(length)
+        if (mode === 'both' || (mode === 'error' && length < 6)) return 51
+        if (mode === 'empty' || mode === 'excess') {
+          view.setUint32(nwritten, mode === 'empty' ? 0 : length + 1, true)
+          return 0
+        }
+        output.push(...new Uint8Array(memory.buffer, at, take))
+      }
       view.setUint32(nwritten, take, true)
       return 0
     },
@@ -3993,7 +4008,14 @@ ${types}
   api.send()
   assert.deepEqual(calls, [6, 4, 2])
   assert.deepEqual(output, [...new TextEncoder().encode('a🙂b')])
-  for (mode of ['error', 'empty']) assert.throws(() => api.send(), /guest exit 1/)
+  for (mode of ['error', 'empty', 'excess', 'both']) {
+    diagnosticWrites = diagnostics.length = output.length = 0
+    assert.throws(() => api.send(), /guest exit 1/)
+    assert.deepEqual(output, mode === 'error' ? [97, 0xf0] : [])
+    if (mode === 'both') assert.equal(diagnosticWrites, 1)
+    const expected = mode === 'both' ? '' : mode === 'error' ? 'stdout error 51\n' : 'stdout error 29\n'
+    assert.equal(new TextDecoder().decode(Uint8Array.from(diagnostics)), expected)
+  }
   mode = 'short'
   const saved = api.read()
   assert.equal(api['read-status'](), 2)

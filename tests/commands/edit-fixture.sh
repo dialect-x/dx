@@ -12,6 +12,16 @@ invoke() {
   fi
 }
 
+# Distinguish a full output device from a pipeline whose reader already has enough data.
+full_output() {
+  local code=$1 stdin=$2 status=0
+  shift 2
+  [[ -c /dev/full ]] || return 0
+  "$repo/dx" "$@" <"$stdin" >/dev/full 2>|full || status=$?
+  [[ $status == "$code" ]] || { echo "Expected status $code from a full device, got $status" >&2; exit 1; }
+  printf 'stdout error 51\n' | cmp - full
+}
+
 # Opens the writer before closing the only reader without a race with a background process.
 closed_output() (
   local code=$1 stdin=$2 status=0

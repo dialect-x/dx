@@ -23,7 +23,7 @@
     (_ (formatter/try-format source)))
     ((Ok result) :when (text/= mode "check") (if (text/= result source) "" label))
     ((Ok result) :when (text/= mode "stage") (do (stage source result) ""))
-    ((Ok result) (do (cli/print result) ""))
+    ((Ok result) (do (revision/send (cli/stdout) result) ""))
     ((Err error) (reader/diagnostic label source (get error offset) (get error message)))))
 
 ; Keeps diagnostics separate from revisions until every file has been checked.

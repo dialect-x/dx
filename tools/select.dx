@@ -73,18 +73,6 @@
             ((Some value) (text/format " => " value))
             (_ ""))))))))
 
-; A listing may stop when the consumer closes the pipe.
-; A complete source preview uses cli/print so a failed write exits with an error.
-(fn flush [(out cli/Writer) (text text/T)] unit/T
-  (match (utf8/encode text)
-    ((Err _) (fail "Invalid UTF-16 output"))
-    ((Ok bytes)
-      (match (cli/write-chunk out bytes)
-        ((Ok _) ())
-        ; Wasmtime reports a closed pipe as EIO and other hosts use EPIPE.
-        ((Err (:or 29 64)) (cli/exit 0))
-        ((Err code) (fail (text/format "stdout error " code)))))))
-
 (fn (send-rows Item) [(items (array/T Item)) (row (-> Item text/T)) (send (-> text/T unit/T))] unit/T
   (let last (array/fold items (text/builder) (lambda [batch item]
     (do
@@ -96,7 +84,7 @@
 
 (fn (print-rows Item) [(items (array/T Item)) (row (-> Item text/T))] unit/T
   (let out (cli/stdout)
-    (send-rows items row (lambda [s] (flush out s)))))
+    (send-rows items row (lambda [s] (revision/send out s :listing true)))))
 
 ; Count each row with its newline before sending the listing in bounded chunks.
 (fn stage [(source text/T) (batch selector/Batch) (row (-> selector/Edit text/T))] unit/T
@@ -115,7 +103,7 @@
   (match (input/try-replace-many doc rules)
     ((Err message) (do (fail message) false))
     ((Ok {edits (:array)}) false)
-    ((Ok batch) :when (text/= mode "source") (do (cli/print (get batch source)) true))
+    ((Ok batch) :when (text/= mode "source") (do (revision/send (cli/stdout) (get batch source)) true))
     ((Ok batch)
       (let/* [
         (render (writer mode doc))
@@ -160,7 +148,7 @@
     ("forms" (json/quote label))
     ("json" (text/format "{\"path\":" (json/quote label) "}"))
     (_ label))
-    (flush (cli/stdout) (text/format row "\n"))))
+    (revision/send (cli/stdout) (text/format row "\n") :listing true)))
 
 (fn invalid [] text/T
   (do (fail "The encoded data was not valid for encoding utf-8") ""))

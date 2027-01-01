@@ -128,30 +128,38 @@
 (fn write-stream [(fd i32/T) (bytes byte-array/T) (line bool/T :default false)] unit/T
   (if (= (chunks fd bytes 0 line) 0) () (exit 1)))
 
-(fn write [(fd i32/T) (s text/T) (line bool/T :default false)] unit/T
+(fn output-bytes [(s text/T)] byte-array/T
   (match (utf8/encode s)
-    ((Ok bytes) (write-stream fd bytes line))
-    ((Err _) (exit 1))))
+    ((Ok bytes) bytes)
+    ((Err _) (do (exit 1) (trap)))))
+
+; Diagnostics use the raw stream path so a failure on stderr cannot start another report.
+(fn output [(s text/T) (line bool/T :default false)] unit/T
+  (let code (chunks 1 (output-bytes s) 0 line)
+    (if (= code 0) ()
+      (do (eprintln (text/format "stdout error " code)) (exit 1)))))
 
 ; Writes a value to standard output without a line break.
 ; Formats the value through Display and writes its UTF-8 bytes.
+; Reports a stdout write error on stderr and exits with status 1.
 (export/fn (print (Item text/Display)) [(value Item)] unit/T
-  (write 1 (text/of value)))
+  (output (text/of value)))
 
 ; Prints one line of normal command output.
 ; Writes the formatted value followed by a newline.
+; Reports a stdout write error on stderr and exits with status 1.
 (export/fn (println (Item text/Display)) [(value Item)] unit/T
-  (write 1 (text/of value) :line true))
+  (output (text/of value) :line true))
 
 ; Writes a diagnostic in several parts.
 ; Sends a formatted value to standard error without adding a newline.
 (export/fn (eprint (Item text/Display)) [(value Item)] unit/T
-  (write 2 (text/of value)))
+  (write-stream 2 (output-bytes (text/of value))))
 
 ; Prints one line of diagnostic output.
 ; Writes the formatted value and a newline to standard error.
 (export/fn (eprintln (Item text/Display)) [(value Item)] unit/T
-  (write 2 (text/of value) :line true))
+  (write-stream 2 (output-bytes (text/of value)) :line true))
 
 ; Returns a successful command result or prints the error to stderr and exits with status 1.
 ; Call this at the command boundary after releasing any open resources.

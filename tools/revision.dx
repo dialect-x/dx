@@ -15,6 +15,19 @@
     (matches part bytes 0)
     (or (!= (byte-array/length part) (byte-array/length source)) (! (matches part source 0)))))
 
+; Writes a complete source document or one part of a listing.
+; Only a listing can succeed after a downstream reader closes its end of the pipe.
+(export/fn send [(out cli/Writer) (value text/T) (listing bool/T :default false)] unit/T
+  (let status (if listing 2 1)
+    (match (utf8/encode value)
+      ((Err _) (do (cli/eprintln "Invalid UTF-16 output") (cli/exit status)))
+      ((Ok bytes)
+        (match (cli/write-chunk out bytes)
+          ((Ok _) ())
+          ; Wasmtime reports a closed pipe as EIO and other hosts use EPIPE.
+          ((Err (:or 29 64)) (cli/exit (if listing 0 1)))
+          ((Err code) (do (cli/eprintln (text/format "stdout error " code)) (cli/exit status))))))))
+
 ; Reports the byte count separately so the host can reject a partial revision.
 (export/fn stage [(source text/T) (result text/T)] unit/T
   (if (text/= result source) (cli/eprintln "unchanged")

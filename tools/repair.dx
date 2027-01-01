@@ -16,7 +16,7 @@
       (match (if (text/= mode "edits")
         (formatter/try-repair-report label source)
         (formatter/try-repair source))
-        ((Ok result) (if (text/= mode "stage-fix") (revision/stage source result) (cli/print result)))
+        ((Ok result) (if (text/= mode "stage-fix") (revision/stage source result) (revision/send (cli/stdout) result)))
         ((Err error) (fail mode (reader/diagnostic label source (get error offset) (get error message))))))))
 
 ; Runs delimiter repair independently when the checkout preview command cannot build.

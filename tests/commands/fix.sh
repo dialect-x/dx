@@ -19,6 +19,7 @@ printf %s "$broken" | cmp - code.dx
 
 for mode in fix fmt; do
   closed_output 1 repaired "$mode" --compiler "$compiler" -
+  full_output 1 repaired "$mode" --compiler "$compiler" -
 done
 
 invoke 1 '' code.dx "${fix[@]}" --write -

@@ -45,6 +45,9 @@ The line functions append one LF.
 For example, `(cli/println 42)` writes the digits followed by a newline.
 A normal return exits successfully.
 Output uses synchronous WASI Preview 1 writes and retries short writes.
+If `cli/print` or `cli/println` cannot finish writing, it reports `stdout error N` on stderr with the WASI error number and exits with status 1.
+A failed diagnostic also exits with status 1 without attempting another report.
+Use [a borrowed stdout writer](streams.md) with `cli/write-chunk` or `cli/write-line` to handle the error yourself.
 WASI receives UTF-8 bytes in the library’s exported linear memory.
 The runner forwards arguments and the three standard streams, with no directory preopens or inherited environment variables by default.
 Command arguments must be valid UTF-8.
