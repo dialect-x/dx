@@ -9,7 +9,7 @@
   (depend html
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/web/html"))
   (depend lsp
-    (git "https://github.com/dialect-x/pkg.git" "786946444533fcf6db3e6eb5ee7798aea7241c26ad1fe88835a88be3c72a38a5" "incubator/protocol/lsp"))
+    (git "https://github.com/dialect-x/pkg.git" "653cd46c0e4a4d210b0dcbeb15d5748143c60b349655a67f045338cf0015914b" "incubator/protocol/lsp"))
   (depend physics
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/simulation/physics"))
   (depend tar

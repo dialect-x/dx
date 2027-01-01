@@ -4,6 +4,7 @@
 (import lsp/diagnostic :as issue)
 (import lsp/document)
 (import lsp/edit)
+(import lsp/inlay-hint)
 (import lsp/navigation)
 (import lsp/signature)
 (import std/array)
@@ -141,6 +142,14 @@
       (_ (signature/help items :offsets offsets))))
     (help (try/result reply :map-error (lambda [_] "invalid signature parameter")))]
     (result/map-error (json/write help) (lambda [_] "cannot encode signature help"))))
+
+; Checks each label insertion against the original document before returning LSP inlay hints.
+(export/fn argument-hints [(file document/Snapshot) (input text/T)] (result/T text/T text/T)
+  (let/* [
+    (items (try/result ((json/read-as (array/T inlay-hint/Parameter)) input)
+      :map-error (lambda [_] "invalid argument labels")))
+    (hints (try/result (inlay-hint/parameters file items) :map-error (lambda [_] "invalid argument insertion")))]
+    (result/map-error (json/write hints) (lambda [_] "cannot encode argument hints"))))
 
 (struct Slots [(candidate signature/Candidate) (available (array/T i32/T))] :derive [json/Decode])
 

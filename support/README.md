@@ -31,7 +31,7 @@ Run `./dx test support` from the checkout root.
 - [Documentation](vendor/documentation) reads signatures, Markdown and links.
 - [Frame](vendor/frame) encodes rectangles for a scene.
 - [HTML](vendor/html) renders escaped views.
-- [LSP](vendor/lsp) tracks document revisions, [prepares simultaneous edits](vendor/lsp/edit.dx), [checks signature labels](vendor/lsp/signature.dx), groups call sites and removes diagnostics when their last reporting entry changes.
+- [LSP](vendor/lsp) tracks document revisions, [prepares simultaneous edits](vendor/lsp/edit.dx), [checks signature labels](vendor/lsp/signature.dx), [prepares argument hints](vendor/lsp/inlay-hint.dx), groups call sites and removes diagnostics when their last reporting entry changes.
 - [Physics](vendor/physics) advances points under gravity.
 - [Tar](vendor/tar) indexes releases and writes deterministic archives of regular files.
 - [Technical analysis](vendor/technical-analysis) groups market data and computes indicators.

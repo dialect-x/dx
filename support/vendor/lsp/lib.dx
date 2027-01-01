@@ -1,2 +1,2 @@
-; Provides transport-independent LSP document synchronization, diagnostics, edits, navigation and signature help.
-(library "lsp" (expose diagnostic document edit navigation signature))
+; Provides transport-independent LSP document synchronization, diagnostics, edits, inlay hints, navigation and signature help.
+(library "lsp" (expose diagnostic document edit inlay-hint navigation signature))

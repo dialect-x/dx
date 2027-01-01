@@ -89,8 +89,8 @@
     },
     "lsp": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "786946444533fcf6db3e6eb5ee7798aea7241c26ad1fe88835a88be3c72a38a5",
-      "digest": "b51eba2a47c9a2f35f7bd13b410e2133c9350a0855a2dc6d13fd131a56dc7d06",
+      "commit": "653cd46c0e4a4d210b0dcbeb15d5748143c60b349655a67f045338cf0015914b",
+      "digest": "20b9dbccb1013b301e5e7d14953fa7637aee1fee9cfb066f60cb9b54ff62f494",
       "files": [
         "diagnostic.dx",
         "diagnostic.test.dx",
@@ -98,6 +98,8 @@
         "document.test.dx",
         "edit.dx",
         "edit.test.dx",
+        "inlay-hint.dx",
+        "inlay-hint.test.dx",
         "lib.dx",
         "navigation.dx",
         "navigation.test.dx",

@@ -134,6 +134,21 @@
         (protocol/put files "timer.dx" (text/replace (timer) "ms" "ns"))
         (result/is-err (protocol/flow-lint file "main.dx" files report true true))))))
 
+(test "inlay hints insert text at checked UTF-16 boundaries"
+  (let/* [
+    (file (protocol/open "file:///main.dx" "dx" 4 "(f \"💡\" 3)"))
+    (input "[{\"start\":8,\"label\":\":size\",\"insert\":\":size \"}]")]
+    (and
+      (match (protocol/argument-hints file input)
+        ((Ok value) (text/= value (text/format
+          "[{\"position\":{\"line\":0,\"character\":8},\"label\":\":size\",\"kind\":2,\"paddingRight\":true,"
+          "\"textEdits\":[{\"range\":{\"start\":{\"line\":0,\"character\":8},\"end\":{\"line\":0,\"character\":8}},"
+          "\"newText\":\":size \"}]}]")))
+        (_ false))
+      (result/is-err (protocol/argument-hints file (text/replace input ":8" ":5")))
+      (result/is-err (protocol/argument-hints file (text/replace input ":8" ":22")))
+      (result/is-err (protocol/argument-hints file "[{}]")))))
+
 (test "argument label completions keep the selected parameter's type and note"
   (let input (text/format "{\"candidate\":{\"label\":\"(fn f [(id i32/T) (name text/T)] i32/T)\","
     "\"parameters\":[{\"start\":7,\"end\":17},{\"start\":18,\"end\":31}],"

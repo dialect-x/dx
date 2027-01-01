@@ -1,0 +1,57 @@
+(import document)
+(import inlay-hint)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn file [] document/Snapshot
+  (document/open (new document/Item "untitled:call" "sample" 7 "📦\r\ncall(\"🙂\",12)")))
+
+(fn plain [(start i32/T)] inlay-hint/Parameter
+  (new inlay-hint/Parameter start "title:" (variant _ None)))
+
+(test "display labels and insertions keep their own punctuation at a UTF-16 boundary"
+  (let last (new inlay-hint/Parameter 14 "count:" (variant _ Some "count = "))
+    (match (inlay-hint/parameters (file) (array/literal _ last (plain 9)))
+      ((Ok (:array
+        {position {line 1 character 10} label "count:" kind 2 paddingRight true
+          textEdits (Some (:array {range {start {line 1 character 10} end {line 1 character 10}}
+            newText "count = " annotationId (None)}))}
+        {position {line 1 character 5} label "title:" textEdits (None)})) true)
+      (_ false))))
+
+(test "a display-only hint leaves edits out of the JSON reply"
+  (match (inlay-hint/parameters (file) (array/literal _ (plain 9)))
+    ((Ok hints) (match (json/write hints)
+      ((Ok encoded)
+        (and
+          (text/contains encoded "\"paddingRight\":true")
+          (text/contains encoded "\"kind\":2")
+          (! (text/contains encoded "textEdits"))))
+      (_ false)))
+    (_ false)))
+
+(test "invalid UTF-16 positions reject every hint and identify the offending input"
+  (array/all (array/literal _ -1 1 3 11 18)
+    (lambda [start]
+      (match (inlay-hint/parameters (file) (array/literal _ (plain 9) (plain start)))
+        ((Err (InvalidPosition 1)) true)
+        (_ false)))))
+
+(test "empty labels and empty edits are not display-only hints"
+  (and
+    (match (inlay-hint/parameters (file) (array/literal _ (with (plain 9) {label ""})))
+      ((Err (EmptyLabel 0)) true)
+      (_ false))
+    (match (inlay-hint/parameters (file) (array/literal _ (with (plain 9) {insert (variant _ Some "")})))
+      ((Err (EmptyInsertion 0)) true)
+      (_ false))))
+
+(test "empty hint sets and insertions at the document boundaries are valid"
+  (and
+    (match (inlay-hint/parameters (file) (array/literal _)) ((Ok (:array)) true) (_ false))
+    (match (inlay-hint/parameters (file) (array/literal _ (plain 0) (plain 17)))
+      ((Ok (:array {position {line 0 character 0}} {position {line 1 character 13}})) true)
+      (_ false))))

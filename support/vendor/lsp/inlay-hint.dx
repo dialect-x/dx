@@ -1,0 +1,36 @@
+(import document)
+(import edit)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Describes a parameter label before an argument at an absolute UTF-16 offset.
+; The optional insertion includes any punctuation and spacing required by the language.
+(export/struct Parameter [(start i32/T) (label text/T) (insert (option/T text/T) :json/optional)] :derive [json/Decode])
+
+; Represents a parameter inlay hint with optional edits for accepting it.
+(export/struct T [(position document/Position) (label text/T) (kind i32/T) (paddingRight bool/T)
+  (textEdits (option/T (array/T edit/T)) :json/optional)] :derive [json/Encode])
+
+; Identifies the first invalid offset, label or insertion by its zero-based input index.
+(export/enum Error (InvalidPosition i32/T) (EmptyLabel i32/T) (EmptyInsertion i32/T))
+
+(fn convert [(file document/Snapshot) (i i32/T) (item Parameter)] (result/T T Error)
+  (let/* [
+    (at (match (document/maybe-position file (get item start))
+      ((Some p) p)
+      (_ (raise (variant _ InvalidPosition i)))))
+    (_ (if (text/= (get item label) "") (raise (variant _ EmptyLabel i)) ()))
+    (edits (match (get item insert)
+      ((Some "") (raise (variant _ EmptyInsertion i)))
+      ((Some value) (variant (option/T (array/T edit/T)) Some
+        (array/literal _ (new edit/T (new document/Range at at) value (variant _ None)))))
+      (_ (variant _ None))))]
+    (variant _ Ok (new T at (get item label) 2 true edits))))
+
+; Creates LSP parameter hints in input order against one document revision.
+; Rejects the whole set if a label is empty or a position splits a surrogate pair or CRLF.
+(export/fn parameters [(file document/Snapshot) (items (array/T Parameter))] (result/T (array/T T) Error)
+  (array/try-init (array/length items) (lambda [i] (convert file i (array/get items i)))))
