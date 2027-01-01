@@ -247,8 +247,8 @@ Run `dx check --all` and your tests after applying the change.
 
 ### Check Markdown pages after a rename
 
-`dx rename --all` and `dx references --all` read `.dx` files only.
-They update marked examples in source comments and skip code blocks in Markdown without a warning.
+`dx references --all` finds uses in `.dx` files, including marked examples in source comments.
+Applying a `dx rename --all` preview updates those uses and leaves Markdown pages unchanged.
 Search for the old name after applying the rename, then run the [named tests](tests.md) on those pages.
 
 ```sh
