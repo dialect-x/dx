@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the native test engine and its dX reporter for the current installation.
+# Builds the native test engine, test reporters and checkout display helpers.
 set -euCo pipefail
 [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo 'The test host requires Linux amd64.' >&2; exit 2; }
 host_inputs() {
@@ -49,6 +49,26 @@ build_helper() (
   # Drop only the output and seed lines from the verified source list.
   tail -n +3 "$work/$name.sums" >>"$work/sources"
 )
+# A checkout supplies the display sources, while a distribution already ships their matched binaries.
+build_displays() (
+  cd -- "$root"
+  export LC_ALL=C
+  local name previous=
+  local -a entries=() modules=()
+  while IFS= read -r name; do
+    [[ $name =~ ^[a-z][a-z0-9-]*$ && $previous < $name ]] || { echo 'Invalid evaluation helper list' >&2; exit 1; }
+    previous=$name
+    entries+=("eval-$name.dx")
+    modules+=("eval-$name.wasm")
+  done <tools/eval-helpers.txt
+  [[ -z $name && -n $previous ]] || { echo 'Invalid evaluation helper list' >&2; exit 1; }
+  local -a engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=33554432)
+  local -a build=("${engine[@]}" --dir "$root/tools::." --dir "$root/std::std" lib/dx.wasm --std-preopen)
+  mkdir "$work/displays"
+  "${build[@]}" --entry unpack-builds.dx build </dev/null >"$work/unpack.wasm"
+  "${build[@]}" --entry "${entries[0]}" build -- --batch "${entries[@]:1}" </dev/null |
+    "${engine[@]}" --dir "$work/displays" "$work/unpack.wasm" "${modules[@]}"
+)
 outputs() (
   cd -- "$root" || exit 1
   export LC_ALL=C
@@ -75,16 +95,19 @@ eval_probe() {
 if [[ ${1-} == --check-eval ]]; then
   # Evaluation uses the native executable without the test reporters.
   [[ -f $stamp && ! -L $stamp ]]
+  (
+    cd -- "$root"
+    export LC_ALL=C
+    sources=$(host_inputs)
+    identity=$(host_identity)
+    [[ $(<"$stamp") == "$sources"$'\n'*$'\n'"$identity" ]]
+  )
   if [[ -n ${2-} ]]; then
     if [[ ! -f $protocol || -L $protocol ]] || ! key=$(eval_identity "$2") || [[ $(<"$protocol") != "$key" ]]; then
-      eval_probe "$2"
+      # Distinguish an incompatible compiler from an outdated executable so the caller probes only once.
+      eval_probe "$2" || exit 3
     fi
   fi
-  cd -- "$root"
-  export LC_ALL=C
-  sources=$(host_inputs)
-  identity=$(host_identity)
-  [[ $(<"$stamp") == "$sources"$'\n'*$'\n'"$identity" ]]
   exit
 fi
 if [[ ${1-} == --check ]]; then
@@ -125,6 +148,9 @@ if [[ -n $before ]]; then
   else
     : >"$work/eval"
   fi
+  for module in "$work"/displays/eval-*.wasm; do
+    mv -T -- "$module" "$lib/${module##*/}"
+  done
   mv -T -- "$work/eval" "$protocol"
   mv -T -- "$work/inputs" "$stamp"
 fi

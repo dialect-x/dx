@@ -537,7 +537,13 @@ Without it, the compiler accumulates unfinished expressions, accepts `:cancel` a
 It reports errors on stderr and resumes at the next line.
 Unfinished input at EOF produces a diagnostic and exit status 1.
 For `--compiler` and `DX_COMPILER`, the launcher accepts the packaged compiler or a byte-identical copy without an extra process.
-For native checkout value streams, [the host build](../../tools/test-host.sh) records a successful compatibility check in `lib/test-host.eval`.
+On Linux amd64, [the host build](../../tools/test-host.sh) compiles the checkout's display helpers together while linking the executable.
+The [batch reader](../../tools/unpack-builds.dx) validates all the frames before the build replaces any installed helper.
+A packaged installation keeps the display helpers shipped with its compiler.
+In a checkout, run `tools/test-host.sh --refresh` after changing the display sources.
+If the checkout executable is stale, the launcher uses the portable Wasmtime session and builds the display helpers it needs from source before printing the values.
+
+For native checkout value streams, the host build records a successful compatibility check in `lib/test-host.eval`.
 It records the seed's SHA-256 digest and Wasmtime's device, inode, size and change time only if both identities remain stable during the check.
 A byte-identical compiler can reuse that result with the same engine.
 Missing or mismatched records and other unverified selections require a private blank line sent to `eval-once -- --lines` without imports or grants.

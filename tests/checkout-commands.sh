@@ -14,6 +14,38 @@ unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
 bash "$work/tools/test-host.sh" --install
 bash "$work/tools/test-host.sh" --check
+# A fresh checkout must display project values before the first complete bootstrap.
+while IFS= read -r name; do [[ -s $work/lib/eval-$name.wasm ]]; done < "$work/tools/eval-helpers.txt"
+mkdir "$work/offers"
+printf '%s\n' '(export/struct Quote [(price i32/T)])' \
+  '(export/fn today [] Quote (new Quote 42))' > "$work/offers/offer.dx"
+check_previews() {
+  printf '%s\n' '"Hi"' '(offer/today)' '42' |
+    dx eval --compiler "$work/lib/dx.wasm" --workspace "$work/offers" --import offer --stdio |
+    cmp - "$work/previews"
+}
+cat > "$work/previews" <<'JSON'
+{"ok":true,"type":"text/T","value":"\"Hi\""}
+{"ok":true,"type":"offer/Quote","truncated":false,"value":"{:price 42}"}
+{"ok":true,"type":"i32/T","value":"42"}
+JSON
+check_previews
+# A stale host must select the portable readers before consuming the first request.
+mv "$work/lib/test-host.inputs" "$work/previous"
+mv "$work/lib/eval-text.wasm" "$work/display"
+check_previews
+mv "$work/display" "$work/lib/eval-text.wasm"
+mv "$work/previous" "$work/lib/test-host.inputs"
+# A failed batch cannot replace an earlier helper or leave staging files behind.
+sha256sum "$work/lib"/eval-*.wasm "$work/lib/test-host" > "$work/before"
+mv "$work/tools/eval-text.dx" "$work/original-text"
+printf '(\n' > "$work/tools/eval-text.dx"
+if CC=false bash "$work/tools/test-host.sh" --refresh 2>"$work/bad-display"; then exit 1; fi
+grep -Fq 'eval-text.dx' "$work/bad-display"
+mv "$work/original-text" "$work/tools/eval-text.dx"
+sha256sum --check --status "$work/before"
+[[ -z $(find "$work/lib" -name '.dx-test-host-*' -print -quit) ]]
+check_previews
 # Removing one path cannot silently narrow the recorded dependency set.
 cp "$work/lib/test-host.inputs" "$work/stamp"
 sed -i 's| ./std/command.dx | |' "$work/lib/test-host.inputs"

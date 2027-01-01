@@ -7,7 +7,17 @@ if [[ $host == script-host ]]; then
   mkdir -p "$lib"
 fi
 work=$(mktemp -d "$lib/.dx-$host-XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+displays=
+cleanup_build() {
+  if [[ -n $displays ]]; then wait "$displays" || :; fi
+  rm -rf -- "$work"
+}
+trap cleanup_build EXIT
+if [[ $host == test-host && -n ${before-} ]]; then
+  # Compile the display modules while the native engine links.
+  build_displays &
+  displays=$!
+fi
 if [[ $host != test-host || ${1-} != --helpers ]]; then
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   if [[ ! -f $sdk/lib/libwasmtime.a ]]; then
@@ -37,6 +47,10 @@ if [[ $host == test-host ]]; then
   build_helper compiler test-output
   build_helper tools test-files
   build_helper compiler test-record
+  if [[ -n $displays ]]; then
+    wait "$displays"
+    displays=
+  fi
   mv -T -- "$work/test-record.wasm" "$lib/test-record.wasm"
   mv -T -- "$work/test-files.wasm" "$lib/test-files.wasm"
   mv -T -- "$work/test-output.wasm" "$lib/test-output.wasm"

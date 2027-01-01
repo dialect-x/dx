@@ -160,6 +160,8 @@ Both `:help spring/offer/today` and `:help offer/today` find the definition in `
 
 A single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node, with or without a deadline.
 Packaged installations and checkouts built with `tools/bootstrap.sh` include the display helpers.
+In a checkout with only the seed, `tools/test-host.sh` builds the helpers alongside the native host.
+After changing a display helper, run `tools/test-host.sh --refresh` to rebuild it.
 The native host uses them for single expressions and piped input with or without `--stdio`.
 
 - [Scalars](previews.md#scalars-and-references) include signed 31-bit references, floating-point values, text and SIMD vectors.
