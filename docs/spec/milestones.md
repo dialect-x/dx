@@ -67,7 +67,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.48.0 | [Trace unit mismatches and repeated encodings across calls](https://github.com/dialect-x/dx/milestone/57) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.48.0) |
 | v0.49.0 | [Explore project APIs in a running prompt](https://github.com/dialect-x/dx/milestone/58) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.49.0) |
 | v0.50.0 | [Start a project and try its first packages before accepting them](https://github.com/dialect-x/dx/milestone/59) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.50.0) |
-| v0.51.0 | [Inspect and refactor function arguments across a project](https://github.com/dialect-x/dx/milestone/60) | [Next release](#v0510-release-milestone) |
+| v0.51.0 | [Inspect and refactor function arguments across a project](https://github.com/dialect-x/dx/milestone/60) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.51.0) |
+| v0.52.0 | [Find an exported function and add its import](https://github.com/dialect-x/dx/milestone/61) | [Next release](#v0520-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1053,6 +1054,28 @@ See which parameter receives a value, add a label to make a call clearer and ren
   Exercise unsaved imports, changing declarations and versioned edits in a real editor.
 - Run the revised callers and compare their results with the originals.
   Exercise an installed toolchain, a real multi-file project and the rejection cases on the native release runners.
+
+The [second candidate](https://github.com/dialect-x/dx/actions/runs/53205090237) passed on Linux amd64, Linux ARM64 and Apple Silicon.
+The [final tag](https://github.com/dialect-x/dx/actions/runs/53207685440) reproduced all eight files and both public download routes served the same bytes.
+[Rename a parameter](../../releases/v0.51.0.md) across declarations, documentation and calls or [insert argument labels](../../plugins/vscode/README.md#insert-an-argument-label) in VS Code.
+
+## v0.52.0 release milestone
+
+[Find an exported function and add its import](https://github.com/dialect-x/dx/milestone/61).
+Start with a qualified call, find a module that provides it and check the import before editing the file.
+
+- Find public functions in the standard library and in local source.
+  Show the module path, signature and documentation and keep private functions out of the results.
+- Preview a single import from the command line and apply it only after the revised entry passes type checking.
+  Support an explicit alias, a library workspace and an unsaved buffer with its own file name.
+- Offer a Quick Fix for a missing import in the editor.
+  Complete a qualified name with its import in one edit and show which module supplies each choice.
+  Keep distinct choices for a local module and a standard module with the same name.
+- Share the insertion rules across the terminal, VS Code on desktop and the web and a standalone language server.
+  Preserve script headers, documentation, comments and line endings.
+  Check unsaved revisions and refuse conflicting names, stale edits and duplicate imports.
+- Exercise a small project from an installed toolchain.
+  Follow the imported call to its definition and run it without fetching a dependency or changing a manifest.
 
 ## v0.5.1 release milestone
 

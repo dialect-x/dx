@@ -28,7 +28,7 @@ Send [`results`](.claude/skills/dx/references/commands/tests.md#test-sessions) t
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 Both commands include marked `@example` tests in the dX source.
 Use [definition, references or project rename](docs/spec/positions.md) directly on a call inside a marked example.
-On this checkout, [rename a named parameter](docs/guide/inspection.md#rename-a-named-parameter) from its declaration, a body read or a call label.
+With [v0.51.0](releases/v0.51.0.md), [rename a named parameter](docs/guide/inspection.md#rename-a-named-parameter) from its declaration, a body read or a call label.
 Review the labels, checked examples and parameter tags with `dx rename --review` before applying the changes.
 On Linux amd64, a checkout can [run these examples](docs/spec/tests.md#unsaved-native-tests) and [start test sessions](docs/spec/tests.md#resident-test-execution) through Wasmtime while its native tools are out of date.
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
@@ -232,26 +232,23 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.50.0](releases/v0.50.0.md), run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
+With [v0.51.0](releases/v0.51.0.md), follow a call label to its parameter and [rename it across a project](docs/guide/inspection.md#rename-a-named-parameter).
+Review declarations, calls, checked examples and parameter documentation with `dx rename --review`.
 Run `dx upgrade` or `dx update` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
 When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
+In dialect-X 0.11.0, [insert a label](plugins/vscode/README.md#insert-an-argument-label) at a positional input or use **Add argument labels** for a whole call.
+[Rename a named parameter](plugins/vscode/README.md#rename-a-named-parameter) from the declaration, a body read or a call label.
+Review the edits before applying them.
+The caller's values, positional arguments and explicit host names stay unchanged.
+
+Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.
-Add dependencies to a [draft](docs/spec/dependencies.md#adding-dependencies-without-fetching) with `dx fetch --prepare-update`.
-Check [which Git revisions the draft allows](docs/spec/dependencies.md#comparing-root-fetch-plans) with `dx fetch --plan --summary --candidate review shop`.
-[Try the draft](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) with `dx eval --workspace . --project shop --candidate review`.
-Use [`--candidate review --stdin-file shop/main.dx`](docs/spec/commands.md#trying-an-unsaved-caller-with-a-proposal) with `dx check`, `dx test` or `dx build` before [accepting the change](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together).
+[Try a proposed dependency](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) before [accepting the change](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together).
 
-In dialect-X 0.10.0, [create a project](plugins/vscode/README.md#start-a-project) and [run its command](plugins/vscode/README.md#run-a-command) with unsaved changes on desktop or the web.
-Use [**dX: Try Expression**](plugins/vscode/README.md#try-an-expression) to call one function in the active module.
-Check [unread names](docs/spec/bindings.md) with `dx lint` or enable `dx.lint.unusedLocals` for checked fixes in the editor.
-Use [`dx lint --rule flow --explain job.dx`](releases/v0.48.0.md#trace-a-job-url) or enable `dx.lint.flow` to trace time units and repeated encoding.
-
-The [v0.51.0 milestone](docs/spec/milestones.md#v0510-release-milestone) covers [named arguments](.claude/skills/dx/references/language/arguments.md) across a project.
-With dialect-X 0.11.0, [insert a label](plugins/vscode/README.md#insert-an-argument-label) at a positional input and follow it to the declaration.
-Use **Add argument labels** to name the positional inputs of one checked call.
-Review all callers before renaming a parameter.
-Keep the caller's argument values and the function's host names unchanged.
+The [v0.52.0 milestone](docs/spec/milestones.md#v0520-release-milestone) covers finding a public function and adding its import.
+Start with a qualified call in an unsaved file.
+Choose a module, check the revised caller and follow the call to its definition without fetching a dependency.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.
