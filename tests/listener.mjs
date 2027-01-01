@@ -196,6 +196,38 @@ try {
   assert.deepEqual(JSON.parse(await exchange(port, query)), spans)
   await resumed.finish(0, 'peer timed out\n')
 
+  if (process.platform === 'linux') {
+    // Linux rarely reports a client that left the queue, so abort the first connection at the system call.
+    const source = join(work, 'aborted.c')
+    const library = join(work, 'aborted.so')
+    writeFileSync(source, `#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <unistd.h>
+int accept4(int fd, struct sockaddr *address, socklen_t *size, int flags) {
+  static int calls;
+  int (*next)(int, struct sockaddr *, socklen_t *, int) = dlsym(RTLD_NEXT, "accept4");
+  int peer = next(fd, address, size, flags);
+  if (peer < 0 || calls++) return peer;
+  close(peer);
+  errno = ECONNABORTED;
+  return -1;
+}
+`, {flag: 'wx'})
+    await check(process.env.CC || 'cc', ['-shared', '-fPIC', source, '-o', library, '-ldl'])
+    // The loader splits LD_PRELOAD at spaces, so name the library relative to the working directory.
+    const aborted = start('env', ['-C', work, 'LD_PRELOAD=./aborted.so', service, port, '--count', '1', '--timeout', '5000'])
+    await aborted.ready(ready)
+    const reply = await exchange(port, query).catch(error => {
+      assert.equal(error.code, 'ECONNRESET')
+      return ''
+    })
+    assert.equal(reply.length, 0, 'the first connection was not aborted')
+    assert.deepEqual(JSON.parse(await exchange(port, query)), spans)
+    await aborted.finish()
+  }
+
   // Replay identical bytes without a socket grant before starting the listener's accept timer.
   function rpcPost(message) {
     const bytes = Buffer.from(message)

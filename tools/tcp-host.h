@@ -188,7 +188,8 @@ static int tcp_accept(tcp_server_t *server) {
     int error = tcp_wait(server->listener, POLLIN, start + server->timeout);
     if (error) return error;
     int peer = tcp_socket(server->listener);
-    if (peer < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+    // A client can leave between the poll and the accept without affecting the listener.
+    if (peer < 0 && (errno == EINTR || errno == EAGAIN || errno == ECONNABORTED)) continue;
     if (peer < 0) return -256 - errno;
     server->peer = peer;
     server->remaining--;
