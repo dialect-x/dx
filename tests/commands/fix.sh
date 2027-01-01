@@ -29,6 +29,32 @@ invoke 0 '' /dev/null "${fix[@]}" --write code.dx
 cmp repaired code.dx
 invoke 0 "$fixed" /dev/null "${fix[@]}" code.dx
 
+# Interrupt the process removing the repair directory after replacement.
+(
+  set -C
+  mkdir bin
+  export remove_tool
+  remove_tool=$(type -P rm)
+  cat >bin/rm <<'SH'
+#!/usr/bin/env bash
+set -euC
+for file do
+  case ${file##*/} in
+    .dx-repair-*)
+      printf '%s\n' "$file" > removed
+      for pulse in HUP INT TERM; do kill -s "$pulse" "$$" || exit 1; done ;;
+  esac
+done
+exec "$remove_tool" "$@"
+SH
+  chmod +x bin/rm
+  printf %s "$broken" > interrupted.dx
+  PATH="$work/bin:$PATH" invoke 0 '' /dev/null "${fix[@]}" --write interrupted.dx
+  cmp repaired interrupted.dx
+  IFS= read -r path < removed
+  [[ ! -e $path && ! -s err ]]
+)
+
 # Check both declarations after repair and preserve the CRLF boundaries during a write.
 invoke 0 '{"path":"code.dx","line":4,"column":1,"start":40,"end":63,"text":"(fn g [] text/T \"🙂;)\")","head":"fn","name":"g"}'$'\n' \
   /dev/null select --compiler "$compiler" --json '(form fn g)' code.dx

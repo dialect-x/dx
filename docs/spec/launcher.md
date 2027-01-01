@@ -330,6 +330,18 @@ For two to five paths the launcher can also run the dX search or selection comma
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.
 The [launcher tests](../../tests/launcher.mjs) cover repeated files and an error after an earlier match.
 
+## Terminal hangups
+
+During preparation the launcher registers its private directories for removal on exit.
+A terminal hangup during a command substitution goes through the same cleanup.
+The [repair check](../../tests/commands/fix.sh) sends `SIGHUP`, `SIGINT` and `SIGTERM` while the removal command is running.
+Only the removal process ignores these signals, so it can finish deleting the staged files.
+
+Before starting a guest, `dx run` restores the launcher's normal hangup handling.
+A hangup sent only to the launcher lets it exit while the guest is still running.
+Closing a terminal can signal the entire foreground process group.
+Killing a process before it registers a new directory or sending `SIGKILL` can still leave files behind.
+
 ## Single-file publication
 
 On Linux amd64 the [native publisher](../../tools/build-host.c) can build local and workspace library commands and modules as core Wasm in one invocation.

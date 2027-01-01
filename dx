@@ -13,11 +13,14 @@ shopt -u nocasematch
 # Bash 3.2 can unwind function locals before a subshell runs its exit trap.
 # Keep the exact paths allocated by this process, independent of the caller's variables.
 cleanup_directories() {
-  rm -rf -- "${dx_cleanup_directories[@]}" </dev/null
+  # Shield only the removal process if the group is interrupted during the exit trap.
+  (trap '' HUP INT TERM; exec rm -rf -- "${dx_cleanup_directories[@]}" </dev/null)
 }
 cleanup_on_exit() {
   dx_cleanup_directories=("$@")
   trap cleanup_directories EXIT
+  # Route a hangup during preparation through EXIT even inside a command substitution.
+  trap 'exit 129' HUP
 }
 # Keep relative temporary roots anchored to the caller when a command changes directories.
 dx_temp_root=${TMPDIR:-/tmp}
@@ -131,7 +134,7 @@ publish_directory_export() {
     rmdir -- "$export_target" 2>/dev/null || :
     exit 1
   fi
-  trap - EXIT
+  trap - EXIT HUP
 }
 # Keep help and invalid requests on the same inspection syntax.
 inspection_forms() {
@@ -1331,7 +1334,7 @@ prepare_stream_tool() {
 release_stream_tool() {
   if [[ -n $work ]]; then
     rm -rf -- "$work"
-    trap - EXIT
+    trap - EXIT HUP
   fi
 }
 # Stream individual files without granting access to their parent directories.
@@ -4222,7 +4225,7 @@ prepare_stdin() {
     elif [[ $? == 1 ]]; then exit 1
     else
       rm -rf -- "$work"
-      trap - EXIT
+      trap - EXIT HUP
       return 1
     fi
     standalone=$work/dx.wasm
@@ -5152,6 +5155,8 @@ write_grants() {
 # Keep the guest streams separate from the private module and optional trap offsets.
 run_embedded() {
   local executable=$1 status=0
+  # A trap on the launcher would wait for a blocked guest when only the launcher is signalled.
+  trap - HUP
   shift
   if (( ${#map_flags[@]} )); then
     "$executable" "$@" 3< "$work/command.wasm" 4> "$work/frames" || status=$?
@@ -5162,6 +5167,8 @@ run_embedded() {
 }
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   runtime_features
+  # Give a standalone guest the same hangup behavior as the embedded runner.
+  trap - HUP
   # Start plain scripts with an 8 MiB GC heap to avoid repeated growth while processing input.
   runtime=(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
   if (( needs_clock )); then
