@@ -58,3 +58,34 @@ printf '(fn f [] i32/T\n 1' >code.dx
 invoke 1 '' /dev/null "${fix[@]}" --write code.dx
 grep -Fq 'code.dx:2:2: ambiguous indentation' err
 printf '(fn f [] i32/T\n 1' | cmp - code.dx
+
+# Name the failed step when a full disk prevents staging beside the source.
+if [[ $OSTYPE == linux* ]] && unshare -rm true 2>/dev/null; then
+  printf '; %0200d\n' {1..60} >padding
+  { cat padding; printf '(fn main [] unit/T\n  (let x 1\n    ())\n'; } >broken.dx
+  { cat padding; printf '(fn main [] unit/T\n  (let x 1\n    ()))\n'; } >complete.dx
+  unshare -rm bash -euc '
+    dx=$1 compiler=$2
+    mkdir full
+    mount -t tmpfs -o size=256k tmpfs full
+    cp broken.dx complete.dx full
+    cat /dev/zero >full/fill 2>/dev/null || :
+    refuse() {
+      local code=$1 message=$2 status=0
+      shift 2
+      "$dx" "$@" >/dev/null 2>full-error || status=$?
+      [[ $status == "$code" ]] && grep -Fxq "$message" full-error || {
+        echo "Expected status $code and \"$message\", got $status:" >&2
+        cat full-error >&2
+        exit 1
+      }
+    }
+    refuse 1 "Cannot stage repair: full/broken.dx" fix --compiler "$compiler" --write full/broken.dx
+    refuse 2 "Cannot stage source: full/complete.dx" \
+      select --compiler "$compiler" --write "(replace (atom x) longer-name)" full/complete.dx
+    cmp broken.dx full/broken.dx
+    cmp complete.dx full/complete.dx
+    [[ -z $(find full -name ".dx-*" -print -quit) ]]
+    umount full
+  ' bash "$repo/dx" "$compiler"
+fi

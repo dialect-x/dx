@@ -696,7 +696,7 @@ repair_file() {
     adjacent=0
     stream_work || { echo "Cannot stage repair: $path" >&2; exit 1; }
   fi
-  prepare_formatter "$selected" repair || exit 1
+  prepare_formatter "$selected" repair || { echo "Cannot stage repair: $path" >&2; exit 1; }
   exec 3< "$target" || exit 1
   stage_edit "$path"
   echo "Cannot publish repair: $path" >&2
@@ -798,7 +798,8 @@ stage_edit() {
   local bytes status=0 request=stage count actual
   if ! cat <&3 3<&- 2>/dev/null > "$work/source"; then
     if [[ $1 == - || ${action-} == check-buffer ]]; then echo 'Cannot read source' >&2; exit 2; fi
-    return 0
+    echo "Cannot stage source: $1" >&2
+    exit "${failure:-1}"
   fi
   if [[ $mode == select ]]; then
     if [[ -n $checked ]]; then request=stage-check; else request=write; fi
