@@ -135,7 +135,8 @@ fetch_connected() {
 # Keep the project grant first and the review directory separate from the live workspace.
 fetch_update() (
   local export_stage export_target project=$root
-  umask 077
+  # An accepted update stages the live files, which follow the caller's umask.
+  if [[ $update_action != --accept-update ]]; then umask 077; fi
   if [[ $update_action == --prepare-update ]]; then
     prepare_directory_export "$update_dir" update
     update_dir=$export_stage
