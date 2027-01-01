@@ -1702,6 +1702,45 @@ check_rename_upgrade() (
   cmp original-test order.test.dx
 )
 
+# Follow the named parameter guide and reject a caller changed after preview.
+check_argument_example() (
+  local guide=$repo/docs/guide/inspection.md heading='Rename a named parameter' op
+  mkdir "$work/argument labels"
+  cd "$work/argument labels"
+  release_example "$guide" sh 1 "$heading" > setup.sh
+  release_example "$guide" sh 2 "$heading" > rename.sh
+  bash -euCo pipefail setup.sh > before
+  grep -Fxq 'Hello, Lin!' before
+  grep -Fq '/greeting.dx:4:22"' before
+  grep -Fq '"parameterOf":"message","name":"name"' before
+  cd labels
+  cp greeting.dx declaration
+  cp greeting.test.dx positional
+  dx rename --all main.dx --select '(atom :name)' person > preview.json
+  cp -p main.dx original
+  sed 's/"Lin"/"Ada"/' original > changed
+  cat changed >|main.dx
+  touch -r original main.dx
+  for op in review apply; do
+    expect_status 1 dx rename "--$op" preview.json > "$op.out" 2> "$op.err"
+    [[ ! -s $op.out ]] || exit 1
+    grep -Fxq 'project or proposal changed, review a new rename preview' "$op.err"
+    cmp changed main.dx
+    cmp declaration greeting.dx
+    cmp positional greeting.test.dx
+  done
+
+  mv -f original main.dx
+  bash -euCo pipefail ../rename.sh > after
+  grep -Fxq 'Rename parameter name of message to person' after
+  grep -Fxq '3 edits in 2 files' after
+  grep -Fxq 'Updated 2 files.' after
+  grep -Fq '(greeting/message :person name)' main.dx
+  cmp positional greeting.test.dx
+  grep -Fxq 'Hello, Lin!' after
+  grep -Fxq '1 passed, 0 failed, 0 file errors' after
+)
+
 # Follow the first command guide with the checkout or upgraded launcher and check both edit outcomes.
 check_greet_example() (
   local guide=$repo/docs/guide/cli.md

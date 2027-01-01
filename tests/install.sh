@@ -560,6 +560,7 @@ if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
   check_portable_install() (
     source "$repo/tests/release-loop.sh"
     if [[ -z $previous ]]; then check_greet_example; fi
+    check_argument_example
     check_portable_example
     work=$work/standalone
     mkdir "$work"

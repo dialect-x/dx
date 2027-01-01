@@ -210,6 +210,9 @@ Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
 The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
 The installed updater reads the new package from a local copy of the download route.
 The shipment and import examples run before and after the switch with Node blocked.
+The installed command follows the [named parameter walkthrough](../guide/inspection.md#rename-a-named-parameter).
+Review and application must reject a caller changed after preview even when its size and timestamp stay the same.
+A fresh rename must preserve the variable at the call site, the positional test and the program's output.
 Both the unpacked archive and the upgraded launcher [copy the extension project](../guide/installation.md#copy-an-example-to-edit), run its tests and build its Wasm.
 All three release hosts pass `--native` to compile the copied host and verify a successful edit after invalid input.
 The [project check](../../tests/release-loop.sh) starts a native HTTP server and waits for that process to report its bound loopback port.
