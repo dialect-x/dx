@@ -6,6 +6,11 @@ When a [watch check](../../../../tests/commands/test-watch.sh) expects one edit,
 An in-place copy can expose an empty file for one scan and trigger another run after the copy finishes.
 Keep the quiet check after an identical replacement and verify a same-length edit with its timestamp restored.
 
+For an extra cycle after a deletion, remove an imported data file between the directory listing and its read.
+On Linux, watch for the importing source to open during the scan and make it large enough to finish removing the data file before the reader checks it.
+Expect `changed` once and then `same` from the [watch reader](../../../../tools/test-files.dx).
+Repeat for a subdirectory removed before descent and check that restoring the input still triggers a run.
+
 ## Overlapping editor requests
 
 When an editor caches a document across asynchronous reads, give a reviewer the read, invalidation and response paths together.
@@ -25,7 +30,11 @@ Repeat with a real buffer edit and with a closed import in the same change batch
 Only the first request should complete.
 Exercise the [Test Explorer listener](../../../../plugins/vscode/tests/test-explorer.ts) separately because the client can cancel the run before the server sees it.
 
-For a [Test Explorer](../../../../plugins/vscode/tests/editor.sh) setting change, put a temporary `.code-workspace` file outside the watched folder and wait for the configuration event.
+For a Boolean setting synchronized by the [language client](../../../../plugins/vscode/src/extension.ts), subscribe to its containing section.
+The client skips false values when a subscription names just the leaf.
+Toggle the setting both ways in the [desktop and web hosts](../../../../plugins/vscode/tests/editor.ts) because a direct protocol test bypasses that conversion.
+
+For an [editor](../../../../plugins/vscode/tests/editor.sh) setting change, put a temporary `.code-workspace` file outside the watched folder and wait for the configuration event.
 A folder setting can write `.vscode/settings.json` and deliver a second event during the next scan.
 Check that toggling the setting removes a closed test item and that a real dependency change still cancels the run.
 
