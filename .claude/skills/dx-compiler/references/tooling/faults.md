@@ -22,6 +22,13 @@ A command that prints nothing for the chosen input passes the `/dev/full` check 
 On Wasmtime 48 a closed pipe reaches a guest as `EIO` (29) and a full device as `ENOSPC` (51).
 Treat only the closed pipe as an early reader because a command that ignores every write error reports success for lost output.
 
+## Block a directory
+
+Cover a missing parent, a regular file in the path, an existing read-only directory and a dangling symbolic link.
+In Bash `-e` is false for a dangling link, so test `-L` as well before concluding that a path is free.
+When the launcher passes a choice to another script, export it and start that script directly in the test.
+Sourced helpers see the launcher's arrays, while a script in its own process sees only the environment.
+
 ## Fill a private filesystem
 
 On Linux with unprivileged user namespaces, mount a small filesystem that disappears with the process.
@@ -54,4 +61,5 @@ Assert that the fault occurred, for example by checking that the peer saw its co
 
 Run the new case on the original implementation and read its failure message.
 A setup error can produce the expected failing status for the wrong reason.
+For example, under `set -C` a second redirection to an existing log fails before the command starts.
 Then run the unchanged case with the fix.
