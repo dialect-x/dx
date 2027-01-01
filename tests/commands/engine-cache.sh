@@ -58,6 +58,16 @@ expect_cache off cache-file HOME="$work/home" XDG_CACHE_HOME="$work/blocked/cach
 expect_cache off relative-home HOME=relative
 [[ ! -e relative ]] || exit 1
 expect_cache off opt-out HOME="$work/home" DX_WASMTIME_CACHE=0
+# Stop the helper build at its first engine process, before it can publish anything.
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  rm -f -- "$ENGINE_LOG"
+  if ENGINE=$(type -P false) DX_WASMTIME_CACHE=0 "$repo/tools/test-host.sh" 2>|err; then exit 1; fi
+  [[ -s $ENGINE_LOG && -z $(grep -Fvx off "$ENGINE_LOG") ]] || {
+    echo 'The test host build must follow the engine cache choice' >&2
+    cat err >&2
+    exit 1
+  }
+fi
 if [[ $OSTYPE == linux* ]]; then
   ln -s missing "$work/home/dangling"
   expect_cache off dangling-parent HOME="$work/home" XDG_CACHE_HOME="$work/home/dangling/cache"
