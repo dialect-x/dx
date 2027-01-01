@@ -1766,6 +1766,30 @@
           ((Ok cached) :when (text/= cached fresh) cached)
           (_ (trap)))))))
 
+(test "definitions and references include traits in a derive clause"
+  (let/* [
+    (code (text/format
+      "(import std/equal :as e)\n"
+      "(struct Point [(x i32/T)] :derive [e/Eq])\n"
+      "(export/struct/opaque (Box A) [(value A)] :derive [e/Eq])\n"
+      "(enum Side (Left) (Right) :derive [e/Eq])\n"
+      "(fn use [(p Point)] bool/T (e/same p p))"))
+    (input (match (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok code))
+        ("std/equal.dx" (variant _ Ok (text/format
+          "(export/trait Eq (equal [Self Self] bool/T))\n"
+          "(export/fn (same (A Eq)) [(x A) (y A)] bool/T (method Eq equal x y))\n"
+          "(fn equal-i32 [(x i32/T) (y i32/T)] bool/T (= x y))\n(impl Eq i32/T (equal equal-i32))")))
+        (_ (variant _ Err path)))) :standard true) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
+    (sites (array/literal i32/T 60 118 160))]
+    (array/all sites (lambda [at]
+      (match (position/references-at input index at)
+        ((Ok {definition "std/equal.dx:1:15" :forms})
+          (equal/same (array/map forms (lambda [form] (get form start))) sites))
+        (_ false))))))
+
 (test "fixed result permissions are displayed on the selected callback"
   (let query (wrapper-query (text/format
     "(import std/result :as r)\n"

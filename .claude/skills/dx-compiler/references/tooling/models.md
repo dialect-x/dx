@@ -119,6 +119,25 @@ Save it outside the checkout with an `.mjs` extension and run it from the checko
 Look at the skipped count first.
 Fixtures that need another entry are skipped, but a whole folder should never be.
 
+## List the queries that answer nothing
+
+A query that finds no definition returns an empty answer, so a missing case looks like ordinary input.
+Ask for the definition of every written name in the checkout and group the empty answers by the surrounding form.
+Built-in forms and types account for most groups.
+The rest showed that definitions and reference searches skipped trait names after `:derive`.
+
+Compare features that should agree as well.
+Wherever a parameter hint appears, label completion should offer the same name.
+This showed that labels were ignored on calls to functions with an inferred result.
+Count the answers first, because a sweep that never gets one also reports no disagreement.
+
+Check that references agree with themselves.
+Ask for references at a name, then ask again at each place in the answer and at the definition.
+Every place should report the same definition, and the list should include the declaration when it uses the same spelling.
+This found pair bindings split from their uses and property seeds that could not be renamed.
+A label in record shorthand such as `{:x}` leads to the field, so its binding is an expected difference.
+Write one small program for each language form as well, because rare forms seldom appear in a random sample of the checkout.
+
 ## Trust a difference only after checking the model
 
 Count each outcome because a generator that never produces an accepted program cannot find a wrong rejection.

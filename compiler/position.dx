@@ -2,6 +2,7 @@
 (import declaration)
 (import body)
 (import demand)
+(import derive)
 (import effect)
 (import std/line-index)
 (import std/list)
@@ -645,6 +646,8 @@
         (type (get shape type))]
         (do
           (type-parameters q (get shape variables))
+          (if (or (text/starts-with tag "enum") (text/starts-with tag "struct"))
+            (array/for-each (try/result (derive/requested item)) (lambda [trait] (follow q trait (variant _ Trait)))) ())
           (if (text/starts-with tag "enum")
             (array/for-each (try/result (variant/cases ctx type (get q source) token))
               (lambda [item] (constructor q (get item token) item type)))
