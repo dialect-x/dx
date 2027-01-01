@@ -259,4 +259,13 @@ tail -n 1 'shared labels/greeting.dx' | grep -Fxq '; local edit'
 ln -s absent linked
 reject 1 linked
 [[ -L linked && ! -e absent ]]
+# Name the actual problem with a destination instead of a shell error or an unrelated rule.
+grep -Fxq 'Expected a new project directory but linked already exists.' err
+reject 1 --name tool 'shared labels'
+grep -Fxq 'Expected a new project directory but shared labels already exists.' err
+reject 1 missing/tool
+grep -Fxq 'Cannot open the parent directory of missing/tool.' err
+reject 1 --name tool 'two::parts'
+grep -Fxq 'Expected a new project directory without :: in its path: two::parts' err
+[[ ! -e missing && ! -e 'two::parts' ]]
 [[ -z $(find . -name '.dx-export-*' -print -quit) && ! -e $HOME/calls ]]
