@@ -244,6 +244,9 @@ Include a delayed cleanup marker to catch premature termination.
 If a synchronous [fixture tool](../../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.
 When migrating to file input, reject stdin in a test wrapper and compare the command, input bytes and result with the original run.
 
+If a Node check times out only on a busy Linux host, run `chrt -p PID` on Node and its Wasmtime child before changing the limit.
+A process manager such as `ananicy-cpp` can put Node in the idle scheduling class, which its children inherit, so any other busy process can stall the check.
+
 If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../../tests/test-host.mjs).
 When counting [compiler warmups](../../../../tests/local-compiler.mjs), give each invocation the same available memory and check the heap arguments.
 Cross the worker memory threshold in a separate assertion because changing heaps can legitimately add a probe.
