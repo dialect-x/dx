@@ -11,15 +11,18 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
 (struct Target [(token reader/Form) (id i32/T)])
 (struct Alias [(token reader/Form) (item symbol/Definition)])
 (struct State [(aliases (map/T i32/T (list/T Alias))) (files (vector/T source/Source)) (paths (map/T text/T i32/T))
-  (targets (map/T i32/T (list/T Target))) (declarations (vector/T symbol/Definition)) (calls (vector/T text/T))])
+  (targets (map/T i32/T (list/T Target))) (declarations (vector/T symbol/Definition))
+  (sites (set/T (pair/T i32/T i32/T))) (calls (vector/T text/T))])
 
 (fn file-id [(state State) (file source/Source)] i32/T
   (match (map/get (get state paths) (get file path))
@@ -111,7 +114,9 @@
 (fn inspect [(state State) (expr body/Expr)] unit/T
   (match (get expr op)
     ((Let entries _) (array/for-each entries (lambda [entry] (learn state entry))))
-    ((Call target args) :when (encloses (get expr form) (get target form))
+    ; Specializations share a source call, but consecutive pipeline stages can share just the start.
+    ((Call target args) :when (and (encloses (get expr form) (get target form))
+      (set/insert (get state sites) (pair/make (get (get expr form) start) (get (get expr form) end))))
       (let/* [
         (rows (get state calls))
         (callee (match (resolve state target)
@@ -128,7 +133,7 @@
   (locals bool/T) (refresh (option/T symbol/T) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (entry (get (array/get (get input units) 0) source))
-    (state (new State (map/create) (vector/create) (map/create) (map/create) (vector/create) (vector/create)))
+    (state (new State (map/create) (vector/create) (map/create) (map/create) (vector/create) (set/create) (vector/create)))
     (_ (file-id state entry))
     (walk (lambda [(node body/Expr)] (inspect state node)))
     (extra (if locals

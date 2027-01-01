@@ -153,6 +153,32 @@
           (text/ends-with rows " (call 0 118 129 (indirect 119 128)) (call 1 83 93 (indirect 84 92)))")))
       (_ false))))
 
+(test "independent lambda specializations share source occurrences and keep distinct pipeline results"
+  (let/* [
+    (prepared (editor (text/format
+      "(fn (id A) [(x A)] A x)\n"
+      "(fn run [] bool/T\n"
+      "  (let keep (lambda [x] (id x))\n"
+      "    (and (= (keep 4) 4) (keep true))))\n"
+      "(fn stages [(n i32/T)] i32/T (|> n id id id))\n")))
+    (sites (text/format
+      " (call 0 98 109 (indirect 99 103) (arg 0 104 108))"
+      " (call 1 86 94 (indirect 87 91) (arg 0 92 93))"
+      " (call 2 66 72 (direct 0) (arg 0 70 71))"
+      " (call 3 142 157 (direct 0) (arg 0 146 153))"
+      " (call 4 146 153 (direct 0) (arg 0 146 150))"
+      " (call 5 146 150 (direct 0) (arg 0 146 147))"))]
+    (match (array/literal (result/T text/T text/T)
+      (pipeline/bindings prepared) (pipeline/bindings prepared :origins true)
+      (pipeline/calls prepared false) (pipeline/calls prepared true))
+      ((:array (Ok plain) (Ok origins) (Ok calls) (Ok combined))
+        (and
+          (text/contains plain " (bind 1 \"x\" 63 64) (read 1 70 71) (bind 2 ")
+          (text/contains origins " (bind 1 \"x\" 63 64 parameter) (read 1 70 71) (bind 2 ")
+          (text/ends-with calls (text/format sites ")"))
+          (text/ends-with combined (text/format sites " " plain ")"))))
+      (_ false))))
+
 (fn saved [(prepared pipeline/Prepared)] (option/T position/Checked)
   (match (get prepared positions)
     ((Some cache) (position/saved cache))

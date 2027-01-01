@@ -125,6 +125,8 @@ Omitted slots have no caller span.
 A call to a generated trait constructor, forwarding method or data getter keeps its written arguments and reports the callee as indirect.
 These functions have no written dX declaration to reference.
 The report omits calls inside the generated implementation and never asks a reader to parse JSON or CSV as dX.
+A forwarding lambda can be checked at several types.
+Each written read and each call still appears once, while separate pipeline stages retain their own result ranges.
 The binding query stays independent of call extraction.
 
 The [analysis package](https://github.com/dialect-x/pkg/tree/main/incubator/tooling/analysis) validates binding snapshots and reports unread names in source order.

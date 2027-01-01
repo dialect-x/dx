@@ -8,12 +8,13 @@
 (import std/option)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
 (struct Entry [(token reader/Form) (id i32/T)])
 (struct State [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T))
-  (locals (map/T i32/T Entry)) (rows (vector/T text/T)) (origins bool/T)])
+  (locals (map/T i32/T Entry)) (reads (set/T i32/T)) (rows (vector/T text/T)) (origins bool/T)])
 
 ; Prepend tokens in document order so the last occurrence at each start wins.
 ; The token count marks the end of each chain.
@@ -86,7 +87,9 @@
     ((Local token)
       (let site (get expr form)
         (match (map/get (get state locals) (get token start))
-          ((Some entry) :when (and (ref/same token (get entry token)) (! (ref/same site token)) (written state site))
+          ; A forwarding lambda can be checked once for each concrete type at its uses.
+          ((Some entry) :when (and (ref/same token (get entry token)) (! (ref/same site token))
+            (written state site) (set/insert (get state reads) (get site start)))
             (vector/push (get state rows) (text/format " (read " (get entry id) " " (get site start) " " (get site end) ")")))
           (_ ()))))
     (_ ())))
@@ -109,7 +112,7 @@
     (heads (array/repeat n (+ 1 (i32/>>> n 1))))
     (next (array/repeat n n))
     (_ (index tokens heads next 0))
-    (state (new State tokens heads next (map/create) (vector/create) origins))
+    (state (new State tokens heads next (map/create) (set/create) (vector/create) origins))
     (walk (match observe
       ((Some extra) (lambda [(node body/Expr)] (do (apply extra node) (inspect state node))))
       (_ (lambda [(node body/Expr)] (inspect state node)))))

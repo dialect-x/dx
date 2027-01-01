@@ -208,6 +208,7 @@ support/vendor/frame/lib.dx dusk frame-page packaging vendor
 support/vendor/frame/rectangle.dx dusk frame-page packaging vendor
 support/vendor/frame/rectangle.test.dx packaging vendor
 support/vendor/frame/wit/lib.wit dusk packaging vendor
+tests/array-defaults.test.dx lint
 tests/calendar-zone.dx calendar
 tests/clock-check.dx clock
 tests/clock-imports.dx clock
@@ -271,6 +272,7 @@ tests/fixtures/environment/empty.wast environment
 tests/fixtures/environment/wasi.wast environment
 tests/fixtures/extension-interrupt.c extension
 tests/fixtures/extension-state.wat extension
+tests/fixtures/float-settings.json lint
 tests/fixtures/function-imports.dx library-effects script component-imports component-boolean
 tests/fixtures/imported-definitions.dx local-definitions
 tests/fixtures/label/check.dx component-string
@@ -344,6 +346,7 @@ tests/fixtures/select-view.dx select-session
 tests/fixtures/selector-child.dx select-session
 tests/fixtures/selector-reply.dx select-data select-resident
 tests/fixtures/service-client.py service
+tests/fixtures/settings.json lint
 tests/fixtures/snapshot/bindings.dx snapshots
 tests/fixtures/snapshot/calls.dx snapshots
 tests/fixtures/snapshot/lib.dx snapshots
@@ -383,6 +386,7 @@ tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
 tests/release-loop.sh checkout-portable guide-examples lint packed-view
 tests/select.mjs select
+tests/settings.test.dx lint
 tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json extension formats http libraries local-definitions packed-view paste position-queries project-check repository-queries search select-data select-directory select-resident select-session snapshots type-query type-reports
 tests/step-inference.test.dx local-inference
 tests/terminal.py eval-prompt

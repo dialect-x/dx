@@ -40,6 +40,14 @@ For a structural query, check the original spelling separately from [record fiel
 If an upgrade changes a [recorded composition plan](../../../../docs/spec/providers.md#verifying-a-recorded-composition-plan), run `dx deps --compare-plan` before changing the expectation.
 Import columns are part of the plan, so a separate source export can preserve both the plan and the guest when the imports should stay private.
 
+## Reviewing source reports
+
+For [binding and call snapshots](../../../../docs/spec/bindings.md), verify the compiler output with `dx lint --rule all` on the same sources.
+Default lint only reads bindings.
+Include a generated trait function, an imported data getter and a lambda used at two types.
+The [lint group](../../../../tests/commands/lint.sh) checks these cases with the reader that ships in the tool archive.
+Check that repeated visits to one source call produce one result and that pipeline stages sharing a start keep their distinct ends.
+
 ## Declaration visibility
 
 For a change to [visibility](../../../../compiler/program.test.dx), compare the public signatures in `dx help --sexp --library DIR` and run the library’s internal tests.
