@@ -53,6 +53,7 @@
 ; Sends one request to a granted port on `127.0.0.1` and reads the reply through EOF.
 ; Closes the write side after sending and limits each direction to 65,536 bytes.
 ; @param timeout-ms Total time for connecting, sending and receiving in milliseconds from 1 through 30,000.
+; @param-unit timeout-ms ms
 (export/fn exchange-loopback [(port i32/T) (request byte-array/T) (timeout-ms i32/T :default 1000)]
   (result/T byte-array/T Error)
   (let size (byte-array/length request)
@@ -141,6 +142,7 @@
 ; Return Some to reply immediately or None to read again.
 ; An empty chunk signals EOF and requires a reply or a handler error.
 ; @param on-peer-error Resumes after Timeout or Disconnected and receives the error and remaining count before the next accept.
+; @param-unit timeout-ms ms
 (export/fn (serve-chunks-loopback S E) [(port i32/T) (init (-> S)) (step (Step S E))
   (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)
   (on-peer-error (option/T (-> Error i32/T unit/T)) :optional)]
@@ -172,6 +174,7 @@
 ; @param timeout-ms Budget for each accept and separately for each exchange from 1 through 30,000 milliseconds.
 ; @param ready Runs once after the bind succeeds and before waiting for the first client.
 ; @param on-peer-error Resumes after Timeout or Disconnected and receives the error and remaining count before the next accept.
+; @param-unit timeout-ms ms
 (export/fn (serve-loopback E) [(port i32/T) (handle (-> byte-array/T (result/T byte-array/T E)))
   (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)
   (on-peer-error (option/T (-> Error i32/T unit/T)) :optional)]

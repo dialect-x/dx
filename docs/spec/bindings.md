@@ -197,6 +197,10 @@ The option works with saved files and excludes `--stdin-file` and `--preview-fix
 
 ## Flow analysis
 
+The [JSON timestamp walkthrough](../guide/cli.md#check-a-json-timestamp) exercises both rules with standard library functions.
+The [unit fixtures](../../tests/fixtures/lint-time.dx) also check time zone offsets, reordered clock fields and host timeouts.
+The checker reads the declarations without running any host function.
+
 The [analysis library](../../support/vendor/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.
 The [call tests](../../support/vendor/analysis/call.test.dx) distinguish a return inside a nested lambda from one in the helper and cover a bare propagation stage in a pipeline.
 

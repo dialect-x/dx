@@ -35,7 +35,8 @@ fi
 if [[ ${1-} == desktop ]]; then shift; fi
 if [[ ${1-} != --testing ]]; then
   # Compare the editor's successive quick fixes with a single CLI preview of the same draft.
-  cli=$(cd ../.. && pwd)/dx
+  checkout=$(cd ../.. && pwd)
+  cli=$checkout/dx
   if [[ -n ${DX_VSCODE_ARCHIVE-} ]]; then
     tar -xzf "$DX_VSCODE_ARCHIVE" -C "$job" dx-tools
     cli="$job/dx-tools/dx"
@@ -61,6 +62,17 @@ if [[ ${1-} != --testing ]]; then
 DX
     "$cli" lint --rule all --stdin-file main.dx < flow.txt > flow-warnings.txt
     "$cli" lint --rule all --explain --stdin-file main.dx < flow.txt > flow-explained.txt
+    # Exercise the guide and its structural fix using the tools shipped with this extension.
+    (
+      work=$job
+      export PATH="${cli%/*}:$PATH"
+      source "$checkout/tests/release-loop.sh"
+      mkdir "$job/timestamp"
+      cd "$job/timestamp"
+      timestamp_sources
+      cp stamp.dx "$job/workspace/stamp.txt"
+      cp corrected.dx "$job/workspace/corrected.txt"
+    )
     mkdir -p shop/sub
     printf '%s\n' '(import sub/total)' > shop/run.dx
     printf '%s\n' '(export/fn one [] i32/T 1)' > shop/sub/units.dx

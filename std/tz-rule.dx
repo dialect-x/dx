@@ -127,6 +127,8 @@
 
 ; Returns seconds east of UTC at a Unix second, applying a change at its exact instant.
 ; Folds the full signed 64-bit time range into one 400-year Gregorian cycle.
+; @param-unit unix-seconds s
+; @returns-unit s
 (export/fn offset-seconds [(rule T) (unix-seconds i64/T)] i32/T
   (let standard (get rule standard)
     (match (get rule season)

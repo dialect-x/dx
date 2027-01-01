@@ -239,6 +239,11 @@ These comments have no effect on compilation.
 The [duration library](../.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) uses these tags for raw counts.
 For example, the unit checker reports a mismatch when `duration/milliseconds` supplies the count for `duration/of-nanoseconds`.
 
+The [calendar clock](../std/datetime.dx) uses `h`, `min`, `s` and `ns` on the individual time fields.
+The [UTC timestamp](../std/timestamp.dx) and [time zone](../std/tzif.dx) APIs use `s` for whole seconds and offsets.
+The [process](../std/process.dx) and [TCP](../std/tcp.dx) APIs expect `ms` for raw timeouts.
+Unit checks cannot distinguish two reference points or time zones measured in the same unit.
+
 Run this example from the repository root.
 
 ```sh
@@ -270,6 +275,11 @@ encoding checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0
 `@decode CODEC` marks a result as decoded for that codec.
 These annotations describe the author’s intent.
 They do not prove that a codec is correct or grant any permissions.
+
+The standard [JSON encoder](../std/json.dx) marks `json/quote` with `@encode value json`.
+See [the timestamp example](../docs/guide/cli.md#check-a-json-timestamp) for the effect of quoting an already quoted string.
+Inspect the receiving format before removing a second call.
+A protocol can intentionally carry a JSON string inside another JSON string.
 
 This example uses identity functions as stand-ins for a codec.
 The checker never executes the program.

@@ -266,6 +266,65 @@ The command prints `HELLO, Mira!` in a directory without dX source files.
 Run `wasmtime run greet.wasm --help` to see the same options.
 The old `--loud` spelling now reports an unknown option and exits with status 2.
 
+## Check a JSON timestamp
+
+The development build of dX can [trace unit mismatches and repeated encoding](../spec/bindings.md#flow-analysis) through standard library calls.
+In a fresh directory, save this command as `stamp.dx`.
+It should print one JSON string for the instant one second after the Unix epoch.
+
+```dx
+(import std/cli)
+(import std/duration)
+(import std/json)
+(import std/timestamp)
+
+(fn date-label [(elapsed duration/T)] text/T
+  (match (timestamp/maybe-of-unix-seconds (duration/milliseconds elapsed))
+    ((Some instant)
+      (let label (json/quote (timestamp/format instant))
+        (json/quote label)))
+    ((None) "null")))
+
+(fn main [] unit/T
+  (cli/println (date-label (duration/of-milliseconds 1000))))
+```
+
+```sh
+dx run stamp.dx
+dx lint --rule all --explain stamp.dx
+```
+
+The program type-checks and prints `"\"1970-01-01T00:16:40Z\""`.
+The [timestamp constructor](../../std/timestamp.dx) expects seconds.
+It reads 1,000 milliseconds as 1,000 seconds.
+Then `json/quote` escapes the quotes that the first call already added.
+
+The `unit-mismatch` warning links the millisecond result to the seconds parameter.
+The `double-encoding` warning follows `label` to the second call.
+Both calls share the same [encoder annotation](../../std/json.dx).
+The extra notes describe values with no known source unit or encoding, including the literal `1000`.
+These notes leave the exit status unchanged.
+In the [editor preview](../../plugins/vscode/README.md#trace-units-and-repeated-encoding), enable `dx.lint.flow` to follow the same warnings before saving.
+
+Read whole seconds with `duration/seconds` and return the first quoted value directly.
+To try both edits without changing the original, save this [structural patch](../../.claude/skills/dx/references/commands/rewrite.md) as `stamp.sexp`.
+
+```sexp
+(patch
+  (replace (atom duration/milliseconds) duration/seconds :expect 1)
+  (rewrite (form let label) (:use 2) :expect 1))
+```
+
+```sh
+dx select --check --source "$(cat stamp.sexp)" stamp.dx > corrected.dx
+dx lint --rule all --deny-warnings corrected.dx
+dx run corrected.dx
+```
+
+The patch keeps the second argument of the `let`, which is the first call to `json/quote`.
+Each edit expects one match.
+The corrected command prints `"1970-01-01T00:00:01Z"`.
+
 ## Keep a stable Wasm export
 
 A module can give the host a permanent name while its dX callers adopt a new one.

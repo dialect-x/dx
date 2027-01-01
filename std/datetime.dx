@@ -25,12 +25,16 @@
 (impl text/Display Error (display display-error))
 
 ; Counts whole seconds from local midnight on 1970-01-01 with 86400 seconds per calendar day.
+; @returns-unit s
 (export/fn local-seconds [(t T)] i64/T (timestamp/unix-seconds (get t fields)))
 
 ; Returns the nonnegative fraction of the current second in nanoseconds.
+; @returns-unit ns
 (export/fn nanosecond [(t T)] i32/T (timestamp/nanosecond (get t fields)))
 
 ; Constructs a local date and time from whole local seconds and a nanosecond fraction.
+; @param-unit seconds s
+; @param-unit nanosecond ns
 (export/fn maybe-of-local-seconds [(seconds i64/T) (nanosecond i32/T :default 0)] (option/T T)
   (option/map (timestamp/maybe-of-unix-seconds seconds :nanosecond nanosecond)
     (lambda [fields] (new T fields))))
@@ -39,6 +43,10 @@
   (i64/* (i64/from-i32 days) (i64/from-i32 86400)))
 
 ; Combines a calendar day and clock fields, rejecting out-of-range values.
+; @param-unit hour h
+; @param-unit minute min
+; @param-unit second s
+; @param-unit nanosecond ns
 (export/fn maybe-create [(day calendar/T) (hour i32/T) (minute i32/T) (second i32/T) (nanosecond i32/T :default 0)]
   (option/T T)
   (if (or (< hour 0) (> hour 23) (< minute 0) (> minute 59) (< second 0) (> second 59))
@@ -64,12 +72,15 @@
       ((None) (trap)))))
 
 ; Returns the hour from 0 through 23.
+; @returns-unit h
 (export/fn hour [(t T)] i32/T (i32// (time-of-day t) 3600))
 
 ; Returns the minute from 0 through 59.
+; @returns-unit min
 (export/fn minute [(t T)] i32/T (i32/% (i32// (time-of-day t) 60) 60))
 
 ; Returns the second from 0 through 59.
+; @returns-unit s
 (export/fn second [(t T)] i32/T (i32/% (time-of-day t) 60))
 
 ; Parses YYYY-MM-DDTHH:MM:SS with up to nine optional fractional digits.

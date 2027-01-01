@@ -294,5 +294,34 @@ export async function run() {
   await lint().update('flow', false, vscode.ConfigurationTarget.Workspace)
   await until(() => problems().length === 1 && !!unused(), 'Disabling flow should keep the unread name warning')
   console.log('dX matched the CLI warnings and related locations on the unsaved draft')
+
+  // Open the same timestamp example that the packaged CLI checks during installation.
+  const replaceDraft = async (name: string) => {
+    const change = new vscode.WorkspaceEdit()
+    change.replace(main.uri, new vscode.Range(main.positionAt(0), main.positionAt(main.getText().length)), await fixture(name))
+    check(await vscode.workspace.applyEdit(change), 'Could not apply ' + name)
+  }
+  await replaceDraft('stamp.txt')
+  await lint().update('flow', true, vscode.ConfigurationTarget.Workspace)
+  await until(() => problems().length === 2 && problems().some(issue =>
+    issue.code === 'double-encoding' && main.getText(issue.range) === '(json/quote (timestamp/format instant))'),
+    'Missing standard library warnings on the timestamp')
+  const targets = [
+    ['unit-mismatch', 'duration.dx', '@returns-unit ms'],
+    ['unit-mismatch', 'timestamp.dx', '@param-unit seconds s'],
+    ['double-encoding', 'json.dx', '@encode value json']
+  ]
+  for (const [code, file, tag] of targets) {
+    const links = problems().find(issue => issue.code === code)?.relatedInformation ?? []
+    const sites = links.filter(({location}) =>
+      location.uri.scheme === 'dx-std' && location.uri.path.endsWith('/' + file))
+    check(sites.length === 1, 'Expected a single link to ' + file)
+    const {uri, range} = sites[0].location
+    const library = await vscode.workspace.openTextDocument(uri)
+    check(library.getText(range) === tag, 'Wrong annotation selected in ' + file)
+  }
+  await replaceDraft('corrected.txt')
+  await until(() => !problems().length, 'The checked correction should clear both warnings')
+  console.log('dX followed the timestamp through standard library annotations and checked its correction')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

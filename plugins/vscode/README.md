@@ -258,6 +258,11 @@ The checker cannot infer an encoding from a string literal.
 An incomplete trace alone produces no warning.
 Use `--rule all` to include unread names.
 
+For a runnable example with no custom annotations, open the [JSON timestamp command](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#check-a-json-timestamp).
+Follow the warning from `duration/milliseconds` to the seconds parameter in `std/timestamp`.
+The second warning points into `std/json`, where `json/quote` marks its input and result.
+The guide includes a checked edit for both problems.
+
 ## Run tests
 
 In a trusted folder, open `order.dx` from the navigation example and add a test.

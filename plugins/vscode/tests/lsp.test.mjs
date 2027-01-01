@@ -589,8 +589,8 @@ test('flow links cross aliases, a lambda, a returned parameter and a branch only
 test('flow links use the bundled standard library and keep a same-named project source distinct', async t => {
   const file = 'clock.dx'
   const source = '(import std/duration)\n(fn run [(d duration/T)] duration/T (duration/of-nanoseconds (duration/milliseconds d)))'
-  const {open, diagnostics, request, uri} = await server(t, {
-    [file]: source, 'std/duration.dx': '(fn fake [] i32/T 0)'
+  const {open, change, diagnostics, request, uri} = await server(t, {
+    [file]: source, 'std/duration.dx': '(fn fake [] i32/T 0)', 'std/json.dx': '(fn fake [] i32/T 1)'
   }, {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
   await open(file)
   const [warning] = (await diagnostics(file, e => e.version === 1)).diagnostics
@@ -606,6 +606,21 @@ test('flow links use the bundled standard library and keep a same-named project 
   assert.deepEqual(producer.location, site('@returns-unit ms'))
   assert.equal(call.location.uri, uri(file))
   assert.deepEqual(consumer.location, site('@param-unit n ns'))
+
+  const prefix = '(import std/json)\n(fn print [(s text/T)] text/T '
+  await change(file, 2, {text: prefix + '(json/quote (json/quote s)))'})
+  const {diagnostics: issues} = await diagnostics(file, e => e.version === 2)
+  assert.deepEqual(issues.map(issue => issue.code), ['double-encoding'])
+  const tag = '; @encode value json'
+  const quote = await request('dx/standard', {path: 'std/json.dx'})
+  const row = quote.split(/\r?\n/).indexOf(tag)
+  assert.ok(row >= 0)
+  const links = issues[0].relatedInformation.map(link => link.location)
+  assert.deepEqual(links.filter(link => link.uri === standard('json.dx')), [
+    {uri: standard('json.dx'), range: point(row, 2, tag.length)}
+  ])
+  await change(file, 3, {text: prefix + '(json/quote s))'})
+  assert.deepEqual((await diagnostics(file, e => e.version === 3)).diagnostics, [])
 })
 
 test('a shared encoder tag appears once and unsaved parser errors select only the failing line', async t => {

@@ -1,0 +1,47 @@
+(import std/datetime)
+(import std/duration)
+(import std/option)
+(import std/process)
+(import std/result)
+(import std/tcp)
+(import std/timestamp)
+(import std/tz-rule)
+(import std/tzif)
+(import std/zoned)
+
+(fn swapped [(time datetime/T)] unit/T
+  (do
+    (datetime/maybe-create (datetime/date time)
+      :second (datetime/minute time)
+      :minute (datetime/second time)
+      :hour (datetime/hour time)
+      :nanosecond (datetime/nanosecond time))
+    ()))
+
+(fn time-zones [(instant timestamp/T) (wall datetime/T) (table tzif/T) (rule tz-rule/T) (zone zoned/T)] unit/T
+  (do
+    (timestamp/maybe-format-offset instant (zoned/offset-seconds zone))
+    (timestamp/maybe-format-offset instant (tzif/offset-seconds table (timestamp/unix-seconds instant)))
+    (timestamp/maybe-format-offset instant (tz-rule/offset-seconds rule (timestamp/unix-seconds instant)))
+    (tzif/resolve table (datetime/local-seconds wall))
+    (datetime/maybe-of-local-seconds (timestamp/unix-seconds instant) (timestamp/nanosecond instant))
+    (timestamp/maybe-of-unix-seconds (datetime/local-seconds wall) (datetime/nanosecond wall))
+    ()))
+
+(fn after [(_ process/Child)] (result/T unit/T process/Error) (variant _ Ok ()))
+
+(fn reply [(request byte-array/T)] (result/T byte-array/T text/T) (variant _ Ok request))
+
+(fn next [(_ i32/T) (bytes byte-array/T)] (result/T (option/T byte-array/T) text/T)
+  (variant _ Ok (variant _ Some bytes)))
+
+(fn timeouts [(time timestamp/T) (child process/Child)] unit/T
+  (do
+    (duration/of-milliseconds (timestamp/nanosecond time))
+    (process/read child (timestamp/nanosecond time))
+    (process/capture-with-timeout "" (array/literal text/T) (byte-array/literal) 0 0 (timestamp/nanosecond time))
+    (process/with-child "" (array/literal text/T) 0 (timestamp/nanosecond time) after)
+    (tcp/serve-loopback 1 reply :timeout-ms (timestamp/nanosecond time))
+    (tcp/serve-chunks-loopback 1 (lambda [] 0) next :timeout-ms (timestamp/nanosecond time))
+    (tcp/exchange-loopback 1 (byte-array/literal) :timeout-ms (timestamp/nanosecond time))
+    ()))

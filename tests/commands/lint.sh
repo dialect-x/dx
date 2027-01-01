@@ -20,6 +20,15 @@ mkdir "$work/rules"
 check_lint_example "$repo/releases/v0.5.0.md"
 check_lint_rules "$work/rules"
 
+# Check reordered clock fields and host timeouts without starting a host operation.
+expect_status 3 dx lint --rule unit --explain --deny-warnings tests/fixtures/lint-time.dx > "$work/time"
+grep -Fq 'Result in min reaches parameter 4 expecting s.' "$work/time"
+grep -Fq 'Result in s reaches parameter 3 expecting min.' "$work/time"
+[[ $(grep -c 'Result in ns reaches parameter .* expecting ms\.' "$work/time") == 7 ]]
+[[ $(grep -c '^  std/tcp.dx:.*@param-unit timeout-ms ms$' "$work/time") == 3 ]]
+[[ $(grep -c '^  std/process.dx:.*@param-unit .*ms ms$' "$work/time") == 3 ]]
+grep -Fxq 'unit checked 21, unknown inputs 0, exhausted inputs 0, indirect calls 0' "$work/time"
+
 # Rechecking the edited file alone cannot detect a read rebound to the outer cost.
 (
   cd "$work"

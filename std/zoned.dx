@@ -37,6 +37,7 @@
 (export/fn local [(value T)] datetime/T (get value local))
 
 ; Returns the offset east of UTC at this instant.
+; @returns-unit s
 (export/fn offset-seconds [(value T)] i32/T (get value offset))
 
 ; Projects an instant into a named zone when the local calendar and offset are representable.

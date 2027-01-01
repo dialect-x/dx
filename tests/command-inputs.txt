@@ -1,6 +1,6 @@
 .claude-plugin/marketplace.json guide-examples
 .claude/skills/dx/references/commands/evaluate.md eval-prompt
-docs/guide/cli.md guide-examples
+docs/guide/cli.md guide-examples lint
 docs/guide/component.md component-guide
 docs/guide/installation.md checkout-portable
 docs/guide/library.md component-contract
@@ -284,6 +284,7 @@ tests/fixtures/function-imports.dx library-effects script component-imports comp
 tests/fixtures/imported-definitions.dx local-definitions
 tests/fixtures/label/check.dx component-string
 tests/fixtures/label/page.wast component-string
+tests/fixtures/lint-time.dx lint
 tests/fixtures/local-definitions.dx local-definitions
 tests/fixtures/markers/bridge.dx command-markers
 tests/fixtures/markers/collision.dx command-markers

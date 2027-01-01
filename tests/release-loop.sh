@@ -1233,9 +1233,34 @@ DX
   grep -Fxq '1 passed, 0 failed, 0 file errors' result
 )
 
+# Use the same saved example and proposed revision in the CLI and both editor hosts.
+timestamp_sources() {
+  local page=${BASH_SOURCE[0]%/*}/../docs/guide/cli.md heading='Check a JSON timestamp'
+  release_example "$page" dx 1 "$heading" > stamp.dx
+  release_example "$page" sexp 1 "$heading" > stamp.sexp
+  dx select --check --source "$(cat stamp.sexp)" stamp.dx > corrected.dx
+}
+
+check_timestamp_example() (
+  mkdir "$1"
+  cd "$1"
+  timestamp_sources
+  expect '"\"1970-01-01T00:16:40Z\""' dx run stamp.dx
+  expect_status 3 dx lint --rule all --explain --deny-warnings stamp.dx > problems
+  grep -Fq 'warning [unit-mismatch] Result in ms reaches parameter 1 expecting s.' problems
+  grep -Fq 'Parameter unit declared here. @param-unit seconds s' problems
+  grep -Fq 'warning [double-encoding] Result encoded with json reaches parameter 1 of another json encoder.' problems
+  grep -Fq 'Both calls use this encoder. @encode value json' problems
+  [[ $(grep -c 'warning \[' problems) == 2 ]]
+  dx lint --rule all --deny-warnings corrected.dx > clean
+  grep -Fq 'unit checked 1,' clean
+  expect '"1970-01-01T00:00:01Z"' dx run corrected.dx
+)
+
 # Exercise annotation changes across libraries without changing the consumer.
 check_lint_rules() (
   cd "$1"
+  check_timestamp_example "$1/timestamp"
   cat > duration.dx <<'DX'
 (import std/duration)
 (fn incorrect [(d duration/T)] duration/T

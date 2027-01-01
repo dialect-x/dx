@@ -25,12 +25,16 @@
 (impl text/Display Error (display display-error))
 
 ; Returns whole seconds since 1970-01-01T00:00:00Z rounded down.
+; @returns-unit s
 (export/fn unix-seconds [(instant T)] i64/T (get instant seconds))
 
 ; Returns the nonnegative fraction of the current second in nanoseconds.
+; @returns-unit ns
 (export/fn nanosecond [(instant T)] i32/T (get instant nanos))
 
 ; Constructs a UTC instant from whole Unix seconds and a fraction in 0 through 999999999.
+; @param-unit seconds s
+; @param-unit nanosecond ns
 (export/fn maybe-of-unix-seconds [(seconds i64/T) (nanosecond i32/T :default 0)] (option/T T)
   (if (or (< nanosecond 0) (>= nanosecond 1000000000)
     (i64/< seconds (i64/literal "-62167219200")) (i64/> seconds (i64/literal "253402300799")))
@@ -143,6 +147,7 @@
 ; Displays local time with a signed HH:MM offset and includes offset seconds when needed.
 ; @param offset-seconds Seconds east of UTC from -93599 through 93599.
 ; @returns None for an invalid offset or a local year outside 0000 through 9999.
+; @param-unit offset-seconds s
 (export/fn maybe-format-offset [(instant T) (offset-seconds i32/T)] (option/T text/T)
   (if (or (< offset-seconds -93599) (> offset-seconds 93599)) (variant _ None)
     (let/* [

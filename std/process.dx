@@ -208,6 +208,7 @@
 ; Captures both streams using the same inclusive limits as `capture-streams`.
 ; Starts a new process group and stops it on timeout or output overflow without returning partial streams.
 ; @param timeout-ms Positive time budget in milliseconds from launch through draining and waiting for the child.
+; @param-unit timeout-ms ms
 (export/fn capture-with-timeout [(program text/T) (args (array/T text/T)) (input byte-array/T)
   (stdout-limit i32/T) (stderr-limit i32/T) (timeout-ms i32/T)] (result/T Streams Error)
   (if (<= timeout-ms 0) (raise (variant Error InvalidArgument))
@@ -254,6 +255,7 @@
 ; On macOS the host reports `Host` with `ENOTSUP` without calling the callback.
 ; @param output-limit Inclusive combined byte limit for stdout and stderr.
 ; @param timeout-ms Positive child lifetime limit in milliseconds.
+; @param-unit timeout-ms ms
 (export/fn (with-child A) [(program text/T) (args (array/T text/T)) (output-limit i32/T)
   (timeout-ms i32/T) (callback (-> Child (result/T A Error)))] (result/T A Error)
   (if (or (< output-limit 0) (<= timeout-ms 0)) (raise (variant Error InvalidArgument))
@@ -300,6 +302,7 @@
 
 ; Reads one event from the child, waiting up to the specified number of milliseconds.
 ; A wait of zero polls for an event that is already available.
+; @param-unit wait-ms ms
 (export/fn read [(child Child) (wait-ms i32/T)] (result/T Event Error)
   (if (< wait-ms 0) (raise (variant Error InvalidArgument))
     (let code (try/result (checked (child-operation 6 (get child id) wait-ms 0)))

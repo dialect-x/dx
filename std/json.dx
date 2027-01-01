@@ -94,6 +94,7 @@
 
 ; Embeds arbitrary text in a JSON document.
 ; Escapes special characters and surrounds the result with double quotes.
+; @encode value json
 (export/fn quote [(value text/T)] text/T
   (quoted value (plain-end value 0)))
 
