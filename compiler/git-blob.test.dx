@@ -31,11 +31,11 @@
     "blob 2147483648\n\n" "blob 1\n" "blob 0\nx" "blob 0\n\ntrailing" "blob 1\nx" "blob 1")
     (lambda [response] (result/is-err (git-blob/frames (single response))))))
 
-(test "Git batches reject invalid UTF-8 inside the payload"
-  (let data (single "blob 1\nx\n")
+(test "Git batches name the file and offset of invalid UTF-8 inside the payload"
+  (let data (single "blob 3\nokx\n")
     (do (byte-array/set data (- (byte-array/length data) 2) 255)
       (match (git-blob/frames data)
-        ((Err why) (text/contains why "Invalid Git UTF-8"))
+        ((Err why) (text/= why "Invalid Git UTF-8 in \"lib.dx\" at byte 2"))
         (_ false)))))
 
 (test "Git batches check requested paths and IDs before staging"
