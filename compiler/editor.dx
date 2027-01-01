@@ -32,7 +32,8 @@
 
 ; Tracks the requested sources for one immutable revision of an editor buffer.
 (export/struct/opaque Revision [(session Session) (entry text/T) (files (map/T text/T (result/T text/T text/T)))
-  (cache source/Cache) (mut pending (vector/T text/T)) (mut graph (option/T source/Program)) (mut relative bool/T)])
+  (cache source/Cache) (mut pending (vector/T text/T)) (mut graph (option/T source/Program)) (mut relative bool/T)
+  (bundled bool/T)])
 
 ; Creates a session without any filesystem access or host imports.
 (export/fn session [] Session
@@ -48,11 +49,12 @@
   (map/put (get revision files) file (if found (variant _ Ok content) (variant _ Err content))))
 
 ; Opens an unsaved buffer at a workspace-relative path.
-(export/fn begin [(session Session) (entry text/T) (content text/T)] Revision
+; @param bundled Uses a registered standard module's own namespace for this revision.
+(export/fn begin [(session Session) (entry text/T) (content text/T) (bundled bool/T :default false)] Revision
   (let revision (new Revision session entry (map/create)
-    (source/fork-cache (get session cache)) (vector/create) (variant _ None) false)
+    (source/fork-cache (get session cache)) (vector/create) (variant _ None) false bundled)
     (do
-      (supply revision (source/local-path entry) true content)
+      (supply revision (if bundled entry (source/local-path entry)) true content)
       revision)))
 
 ; Returns the requested path at an index or empty text at the end of the current batch.
@@ -60,8 +62,11 @@
   (let files (get revision pending)
     (if (and (>= index 0) (< index (vector/length files))) (vector/get files index) "")))
 
+(fn shared-standard [(revision Revision) (name text/T)] bool/T
+  (and (text/starts-with name "std/") (! (and (get revision bundled) (text/= name (get revision entry))))))
+
 (fn read [(revision Revision) (file text/T) (batch bool/T :default false)] (result/T text/T text/T)
-  (if (text/starts-with file "std/")
+  (if (shared-standard revision file)
     (match (map/get (get (get revision session) standard) file)
       ((Some content) (variant _ Ok content))
       (_ (raise "unknown standard library module")))
@@ -101,22 +106,27 @@
           (_ ()))
         (read revision file :batch batch))))
     (load (lambda [(file text/T)] (fetch file false)))
-    (graph (try/result (project/discover entry load)))
+    (bundled (get revision bundled))
+    (_ (if (and bundled (! (map/contains (get session standard) entry))) (raise "unknown standard library module") ()))
+    (graph (if bundled (variant _ None) (try/result (project/discover entry load))))
     (_ (if (text/= (pending revision) "") () (raise "waiting for project files")))
     (probe (lambda [(file text/T)] (fetch file true)))
-    (loaded (project/program entry graph probe (get revision cache)))
+    ; A cycle through another standard module must reach this entry under its canonical name.
+    (loaded (if bundled
+      (source/load-entry entry probe true (variant _ None) (variant _ None) :reuse (variant _ Some (get revision cache)))
+      (project/program entry graph probe (get revision cache))))
     (_ (if (text/= (pending revision) "") () (raise "waiting for project imports")))
     (input (match loaded
       ((Ok program) program)
       ((Err why)
-        (let resolved (if (and (option/is-none watch) (option/is-none graph))
+        (let resolved (if (and (! bundled) (option/is-none watch) (option/is-none graph))
           (try/result (loose-module/resolve entry why probe (lambda [root] (callers revision root))))
           (variant _ None))
           (match resolved
             (_ :when (! (text/= (pending revision) "")) (raise "waiting for loose callers"))
             ((Some recovered) recovered)
             (_ (do
-              (set revision relative (project/needs-caller entry graph why))
+              (set revision relative (and (! bundled) (project/needs-caller entry graph why)))
               (raise (source/format-error why)))))))))]
     (do
       (set session cache (source/fork-cache (get revision cache)))
@@ -348,7 +358,7 @@
 
 (fn located [(revision Revision) (name text/T) (line i32/T) (column i32/T) (detail text/T)] text/T
   (let/* [
-    (content (if (text/starts-with name "std/")
+    (content (if (shared-standard revision name)
       (match (map/get (get (get revision session) standard) name) ((Some s) s) (_ (return "")))
       (match (map/get (get revision files) name) ((Some (Ok s)) s) (_ (return "")))))
     (lines (line-index/create content))

@@ -103,6 +103,13 @@ export async function run() {
   const cleaners = await execute<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', rootCall)
   check(cleaners.some(call => call.from.name === 'clean' && call.from.uri.toString() === label.uri.toString()),
     'Missing workspace caller of bundled declaration')
+  const call = label.positionAt(label.getText().indexOf('iter/range') + 5)
+  const [iterator] = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', label.uri, call)
+  const iter = await vscode.workspace.openTextDocument(iterator.uri)
+  check(iter.uri.scheme === 'dx-std' && iter.getText(iterator.range) === 'range', 'Missing iterator definition')
+  const usages = await execute<vscode.Location[]>('vscode.executeReferenceProvider', iter.uri, iterator.range.start)
+  check(usages.some(site => site.uri.toString() === label.uri.toString() && site.range.contains(call)),
+    'Missing workspace reference to a member of the iterator and array import cycle')
   const reply = await vscode.workspace.openTextDocument(uri('reply.dx'))
   const send = reply.getText().indexOf('tcp/send-interim')
   check(send >= 0, 'Missing interim reply in the service fixture')

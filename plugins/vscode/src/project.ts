@@ -272,8 +272,10 @@ export class Project {
     // Repaired buffers share dependency invalidation with every other query for this revision.
     const dependencies = (live && this.dependencies.get(uri)) || new Set<string>()
     if (live) this.dependencies.set(uri, dependencies)
+    const bundled = this.standardPath(uri)
     const input = {
-      uri, entry: entry(URI.parse(uri), root), stamp: this.version(uri), source: source ?? document.getText()
+      uri, entry: bundled ?? entry(URI.parse(uri), root), bundled: !!bundled,
+      stamp: this.version(uri), source: source ?? document.getText()
     }
     // A navigation request may reuse a graph first loaded for diagnostics.
     const pending = this.engine.prepare(input, path => this.read(root, path, dependencies, inputs),

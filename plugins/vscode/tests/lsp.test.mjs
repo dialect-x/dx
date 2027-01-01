@@ -273,6 +273,34 @@ test('references include the defining module without searching other generated f
   assert.deepEqual(new Set(before), new Set(after))
 })
 
+test('a bundled iterator keeps its identity through the array import cycle', {timeout: 15000}, async t => {
+  const file = 'offer.dx'
+  const local = 'std/iter.dx'
+  const {open, request, at, notify, uri} = await server(t, {
+    [file]: '(import std/iter)\n(fn quantities [] (iter/T i32/T) (iter/range 1 4))',
+    [local]: '(fn range [] i32/T 42)\n(fn value [] i32/T (range))'
+  })
+  await open(file)
+  await open(local)
+  const cursor = at(file, 1, 39)
+  const target = await request('textDocument/definition', cursor)
+  assert.equal(target.uri, standard('iter.dx'))
+  const textDocument = {uri: target.uri}
+  const text = await readFile(new URL(target.uri), 'utf8')
+  assert.match(text.split('\n')[target.range.start.line], /^\(export\/fn range /)
+  await notify('textDocument/didOpen', {textDocument: {...textDocument, version: 1, languageId: 'dx', text}})
+  const definition = {textDocument, position: target.range.start}
+  const references = point => request('textDocument/references', {...point, context: {includeDeclaration: true}})
+  const refs = await references(definition)
+  assert.deepEqual(new Set(refs), new Set(await references(cursor)))
+  assert.ok(refs.some(hit => hit.uri === uri(file) && hit.range.start.line === 1))
+  assert.ok(!refs.some(hit => hit.uri === uri(local)))
+  const localRefs = await references(at(local, 0, 5))
+  assert.deepEqual(localRefs.map(hit => hit.uri), [uri(local), uri(local)])
+  const [range] = await request('textDocument/prepareCallHierarchy', definition)
+  assert.ok((await request('callHierarchy/incomingCalls', {item: range})).some(call => call.from.name === 'quantities'))
+})
+
 test('standard references agree at the imported call and the installed definition', {timeout: 15000}, async t => {
   const file = 'first.dx'
   const {open, request, at, notify} = await server(t, {

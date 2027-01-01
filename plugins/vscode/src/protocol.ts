@@ -3,6 +3,7 @@ import type {Range} from 'vscode-languageserver'
 /** Carries one immutable editor buffer and its workspace revision. */
 export interface BufferInput {
   uri: string
+  bundled?: boolean
   entry: string
   stamp: number
   source: string

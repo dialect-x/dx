@@ -12,6 +12,26 @@
       (editor/supply revision "lib.dx" false "not found")
       revision)))
 
+(test "a bundled cycle uses one type and keeps an open overlay out of the saved standard library"
+  (let/* [
+    (session (editor/session))
+    (saved "(import std/read)\n(export/struct Box [(n i32/T)])\n(export/fn answer [] i32/T (read/unbox (new Box 42)))")
+    (_ (editor/standard session "std/box.dx" saved))
+    (_ (editor/standard session "std/read.dx"
+      "(import std/box)\n(export/fn unbox [(b box/Box)] i32/T (get b n))"))
+    (check (lambda [s]
+      (let revision (editor/begin session "std/box.dx" s :bundled true)
+        (result/is-ok (adapter/check (editor/prepare revision))))))
+    (local (editor/begin session "std/box.dx" "(import std/box)\n(fn local [] i32/T (box/answer))"))]
+    (and
+      (check saved)
+      (! (check "(fn broken [] i32/T missing)"))
+      (do
+        (editor/supply local "./std/lib.dx" false "not found")
+        (editor/supply local "lib.dx" false "not found")
+        (result/is-ok (adapter/check (editor/prepare local))))
+      (check saved))))
+
 (test "entry binding reports retain checked reads and the source location of a failed edit"
   (let/* [
     (session (editor/session))

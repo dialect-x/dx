@@ -84,6 +84,9 @@ Compare the final unsaved text with the CLI preview and test delayed change deli
 
 For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), open the extracted server with [a second client](../../../../plugins/vscode/README.md#connect-neovim) outside VS Code.
 Jump from a project call into the bundled standard library and find the original caller from there.
+Use `iter/range` to exercise the cycle between `std/iter` and `std/array`.
+Compare references at both ends with a same-named project module present.
+When changing how the editor identifies an entry, run the [sweep of all bundled modules](../../../../plugins/vscode/tests/runtime.test.mjs) as well.
 Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.
 Wait for the client to send an unsaved change before checking the refreshed workspace symbols.
 For a versioned rename, verify the client's advertised `workspace.workspaceEdit.documentChanges` and compare the applied buffers with the terminal preview.

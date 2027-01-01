@@ -698,6 +698,21 @@ test('a long workspace check processes cancellation before starting another file
   assert.equal((await Array.fromAsync(project.checks(() => {}))).length, 3)
 })
 
+test('every bundled module checks under its installed URI without reading the workspace', async () => {
+  const {Project, engine} = await projectHost()
+  const project = new Project(engine, {
+    list: async () => assert.fail('Unexpected workspace listing'),
+    read: async () => assert.fail('Unexpected workspace read')
+  }, true)
+  assert.ok(engine.standard.has('std/iter.dx'))
+  for (const path of engine.standard.keys()) {
+    const file = await project.file(Utils.joinPath(URI.parse('dx-std:/'), path).toString())
+    const snapshot = await project.prepare(file)
+    assert.equal(snapshot.input.entry, path)
+    assert.equal(snapshot.problem(), undefined, path)
+  }
+})
+
 test('repeat checks reuse a loose module until a caller appears or disappears', async () => {
   const {Project, engine} = await projectHost()
   const folder = URI.parse('file:///project')

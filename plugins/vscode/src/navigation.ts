@@ -50,16 +50,10 @@ export async function references(project: Project, file: Buffer, at: number, inc
   if (!symbol || !definition) {
     add(file, current.references(at))
   } else {
-    // A bundled standard file is checked as a loose entry and imported by its full standard path.
     const owner = declaration.uri
-    const standard = project.standardPath(owner)
-    const suffix = definition.slice(target.path.length)
-    const local = standard ? standard.slice('std/'.length) + suffix : definition
-    const imported = standard ? standard + suffix : definition
     for await (const candidate of project.candidates(file, symbol.name, token, owner, callable(symbol))) {
       try {
-        const key = candidate.uri === owner ? local : imported
-        add(candidate, await project.occurrences(candidate, symbol.name, key, check))
+        add(candidate, await project.occurrences(candidate, symbol.name, definition, check))
       } catch {
         check()
         // Broken or incomplete candidates have no checked references.

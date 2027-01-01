@@ -7,7 +7,7 @@ import type {Assets, BufferInput, Details, Hit, Installed, Problem, Source, Symb
 interface Editor {
   session(): Ref
   standard(session: Ref, path: Ref, source: Ref): void
-  begin(session: Ref, path: Ref, source: Ref): Ref
+  begin(session: Ref, path: Ref, source: Ref, bundled: boolean): Ref
   supply(revision: Ref, path: Ref, found: boolean, content: Ref): void
   prepare(revision: Ref): Ref
   pending(revision: Ref, index: number): Ref
@@ -90,7 +90,7 @@ export function language(assets: Assets | Installed) {
   }
 
   async function resolve(input: BufferInput, read: Read, query: (revision: Ref) => Ref, list?: List) {
-    const revision = api.begin(session, pack(input.entry), pack(input.source))
+    const revision = api.begin(session, pack(input.entry), pack(input.source), !!input.bundled)
     const files = new Map([[input.entry, input.source]])
     let remaining = 8 * 1024 * 1024 - input.source.length
     let inputs = 0
@@ -141,7 +141,8 @@ export function language(assets: Assets | Installed) {
       const match = location?.match(/^(.+):(\d+):(\d+)$/)
       if (!match) return
       const [, path, row, column] = match
-      const content = path.startsWith('std/') ? standard.get(path) : files.get(projectPath(path))
+      const content = path.startsWith('std/') && !(input.bundled && input.entry === path) ?
+        standard.get(path) : files.get(projectPath(path))
       if (content === undefined) return
       const offset = api.offset(pack(content), Number(row), Number(column))
       if (offset < 0) return

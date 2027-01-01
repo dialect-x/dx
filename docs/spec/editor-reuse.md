@@ -77,6 +77,12 @@ It records reusable names only after producing the complete binding report.
 A changed import or an ineligible graph falls back to the ordinary checks.
 The [workspace comparison](../../bench/editor.md#comparing-loose-files-and-a-library) includes a broken import and its repair with and without a library manifest.
 
+A bundled standard file keeps its full module name when opened as an editor document.
+For example, the import cycle from `std/iter` through `std/array` returns to the same iterator type.
+Only registered library URIs select this mode.
+A workspace file named `std/iter.dx` keeps its separate project identity.
+The [editor checks](../../plugins/vscode/tests/runtime.test.mjs) prepare each bundled module and the [server tests](../../plugins/vscode/tests/lsp.test.mjs) compare references from both ends of a call.
+
 For a [loose module](bindings.md) with a missing direct import, the compiler requests candidate imports before asking the host for a directory listing.
 A request ending in `/` asks for direct filenames only.
 The host includes unsaved callers and limits the search to the current trusted folder.
