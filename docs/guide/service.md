@@ -105,7 +105,7 @@ See the [transport limits](../spec/network.md) for message sizes and timeouts.
 ## Write a service
 
 Start with the copied [manifest](../../examples/catalog/lib.dx).
-Use the [service package](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service) under the local dependency name `protocol`.
+Use the [service package](https://github.com/dialect-x/pkg/tree/9582e7ce3faf824108a18794641198088bf8a405f615dc0a589a358f3d352943/incubator/protocol/service) under the local dependency name `protocol`.
 The service module and its tests share that dependency.
 Use `--workspace DIR` immediately after the command name when a service sits below its manifest or depends on a sibling library.
 The launcher searches for the nearest library declaration up to and including `DIR`.
@@ -124,7 +124,7 @@ Keep sibling imports in a project with a manifest.
 ## Use a Git dependency
 
 The copied example works offline.
-For a project that tracks the [published library](https://github.com/dialect-x/pkg/tree/2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef/incubator/protocol/service) directly, create a second project from `demo`.
+For a project that tracks the [published library](https://github.com/dialect-x/pkg/tree/9582e7ce3faf824108a18794641198088bf8a405f615dc0a589a358f3d352943/incubator/protocol/service) directly, create a second project from `demo`.
 The first fetch needs Git and access to the repository.
 
 ```sh
@@ -134,7 +134,7 @@ cd ../pinned
 cat >lib.dx <<'DX'
 (library "pinned-greeting"
   (depend protocol
-    (git "https://github.com/dialect-x/pkg.git" "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef" "incubator/protocol/service")))
+    (git "https://github.com/dialect-x/pkg.git" "9582e7ce3faf824108a18794641198088bf8a405f615dc0a589a358f3d352943" "incubator/protocol/service")))
 DX
 dx fetch
 dx fetch --locked

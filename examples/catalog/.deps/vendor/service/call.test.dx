@@ -14,7 +14,7 @@
     ((Ok built) built)
     (_ (new catalog/Catalog (array/literal _)))))
 
-(fn greet [(name text/T) (params json/T)] (result/T json/T call/Error)
+(fn greet [(_ text/T) (params json/T)] (result/T json/T call/Error)
   (match (json/field params "name")
     ((Some (String who))
       (variant _ Ok (variant json/T String (text/format "Hello, " who "!"))))

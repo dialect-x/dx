@@ -6,7 +6,7 @@
   "libraries": {
     "mcp": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef",
+      "commit": "9582e7ce3faf824108a18794641198088bf8a405f615dc0a589a358f3d352943",
       "digest": "3bae43dfd8ea6ea50122bfcf46f11d8c9986f924e0a5b61fd47e5d04d9f015f3",
       "files": [
         "handshake.dx",
@@ -24,8 +24,8 @@
     },
     "service": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "2ee3befee147570cde603cbedabe6046fc2063c423ab14933c1e199737739eef",
-      "digest": "a7d089ef0b7a0eef572183a0cfab0e5031affdeed440f36b335c31d4837bec95",
+      "commit": "9582e7ce3faf824108a18794641198088bf8a405f615dc0a589a358f3d352943",
+      "digest": "26d1b2512cf6ad8bbabd04b2f57f1214b822a90688a82840b6813fce6c30e4f6",
       "files": [
         "argument.dx",
         "argument.test.dx",
