@@ -228,25 +228,23 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.46.0 release](releases/v0.46.0.md) lets you explore standard functions at the [interactive prompt](.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt).
+With [v0.47.0](releases/v0.47.0.md), check an unsaved file for [unread names](docs/spec/bindings.md) and preview a fix without running the program.
 Run `dx upgrade` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
-Start `dx` in a terminal and enter `:search Tokenizes text`, `:help std/text/words` and `:import std/text`.
-Use `:type (text/words "a b c")` to check the iterator and `:take 2 (text/words "a b c")` to inspect its first two items.
-The [terminal protocol](docs/spec/evaluator.md#prompt-commands) leaves piped expressions and JSON streams unchanged.
+When upgrading from v0.46.0, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
-Update [dialect-X](plugins/vscode/README.md#check-a-call-as-you-type) to 0.6.0 for parameter hints in unfinished calls and pipelines.
-Type `:` to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.
-Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
-
-The [next milestone](docs/spec/milestones.md#v0470-release-milestone) brings [unread name checks](docs/spec/bindings.md) to unsaved files in the terminal and editor.
-Run `./dx lint --stdin-file FILE.dx` to [check a draft](.claude/skills/dx/references/commands/analysis.md#binding-snapshots) with its usual imports.
-Use `./dx lint --preview-fix FILE.dx` or supply the same buffer with `--stdin-file` to print a checked copy without writing.
+Pipe a draft to `dx lint --stdin-file FILE.dx` to [check it with its usual imports](.claude/skills/dx/references/commands/analysis.md#binding-snapshots).
+Add `--preview-fix` before `--stdin-file` to print a checked copy without writing.
 Pass `--workspace DIR` before the lint options to include a nested module's enclosing manifest or a [loose caller](docs/spec/bindings.md).
+In [dialect-X 0.7.0](plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.
 Only unread direct `let` and `let/*` names become `_`.
 Initializers still run when you execute the program.
-In the [0.7.0 editor preview](plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.
-The compiler supplies [checked origins](docs/spec/bindings.md) on request so clients can distinguish bindings from parameters and patterns.
-When upgrading from v0.46.0, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
+
+The [next milestone](docs/spec/milestones.md#v0480-release-milestone) follows unit mismatches and repeated encodings across calls in the terminal and editor.
+Compare both tools on the same draft and measure directory checks on projects with shared imports.
+
+Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
+Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.
+Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
 With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
 [Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.

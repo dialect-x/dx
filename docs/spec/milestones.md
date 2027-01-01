@@ -63,7 +63,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.44.0 | [Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.44.0) |
 | v0.45.0 | [Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.45.0) |
 | v0.46.0 | [Explore library calls at the prompt and in the editor](https://github.com/dialect-x/dx/milestone/55) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.46.0) |
-| v0.47.0 | [Find and fix unread names before saving](https://github.com/dialect-x/dx/milestone/56) | [Next release](#v0470-release-milestone) |
+| v0.47.0 | [Find and fix unread names before saving](https://github.com/dialect-x/dx/milestone/56) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.47.0) |
+| v0.48.0 | [Trace unit mismatches and repeated encodings across calls](https://github.com/dialect-x/dx/milestone/57) | [Next release](#v0480-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -956,6 +957,29 @@ Check the same edit at the command line and in a language client without saving 
   Reject invalid proposals before printing source or sending edits.
 - Compare the packaged CLI and server on the same project with unsaved edits, shadowing and non-ASCII names.
   Exercise the desktop and web extension hosts and check the installed workflow on Linux amd64, Linux ARM64 and Apple Silicon.
+
+The [second candidate](https://github.com/dialect-x/dx/actions/runs/53121535898) passed on native Linux amd64, Linux ARM64 and Apple Silicon.
+The [release](https://github.com/dialect-x/dx/actions/runs/53123517993) used the same revision and reproduced all eight files.
+Try the [station example](../../releases/v0.47.0.md) and compare the two calls before and after the fix.
+
+## v0.48.0 release milestone
+
+[Trace unit mismatches and repeated encodings across calls](https://github.com/dialect-x/dx/milestone/57).
+Compare the same annotated calls in a terminal and an editor, then follow each warning to the code that produced the value.
+
+- Use one checked view of calls and their bindings for unit and encoding checks.
+  Share the rules and annotation locations through `dialect-x/pkg`.
+  Keep the default reports compatible with existing clients.
+- Let language clients opt into these warnings independently of unread names.
+  Link each warning to its inputs and call sites, including unsaved files and imported functions.
+  Point to invalid annotations at their definitions.
+- Retire stale warnings after an edit or a settings change.
+  Keep incomplete traces quiet and explain the missing evidence on request in the terminal.
+  Preserve checked fixes for unrelated unread names.
+- Reduce the cost of checking many files in a directory.
+  Compare diagnostics, output order and failures with single-file checks and measure the change on real projects.
+- Walk through an example with the packaged CLI, an external language client and both VS Code hosts.
+  Verify the installed workflow on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone
 
