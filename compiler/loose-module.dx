@@ -12,7 +12,7 @@
 (import std/text)
 
 ; Uses the same namespace names and data paths as the original loose program.
-(fn under [(root text/T) (entry text/T) (read source/Loader)] (option/T source/Program)
+(fn under [(root text/T) (entry text/T) (read source/Loader) (reuse (option/T source/Cache))] (option/T source/Program)
   (let/* [
     (relative (option/value-or (path/maybe-relative root entry) ""))
     (_ (if (and (path/is-module relative) (text/ends-with relative ".dx")) () (return (variant _ None))))
@@ -22,15 +22,15 @@
       (lambda [name] (path/resolve root (module/source-path name)))
       (lambda [_ file loader] (apply loader file))))]
     (match (source/load-entry entry read true (variant _ None) (variant _ Some resolver)
-      :workspace-entry true :entry-name owner)
+      :workspace-entry true :entry-name owner :reuse reuse)
       ((Ok program) (variant _ Some program))
       (_ (variant _ None)))))
 
 ; A complete import graph establishes the root even when its caller has a type error.
 (fn reaches [(root text/T) (entry text/T) (files (array/T directory/Entry)) (read source/Loader)
-  (observe (option/T (-> text/T unit/T)))] bool/T
+  (observe (option/T (-> text/T unit/T))) (reuse (option/T source/Cache))] bool/T
   (let/* [
-    (cache (source/cache))
+    (cache (match reuse ((Some batch) batch) (_ (source/cache))))
     (name (source/local-path entry))
     (caller (lambda [(file directory/Entry)] bool/T
       (match file
@@ -55,25 +55,28 @@
 (export/type Candidates (-> text/T (option/T (array/T directory/Entry))))
 
 (fn search [(root text/T) (entry text/T) (read source/Loader) (list Candidates)
-  (found (option/T source/Program)) (observe (option/T (-> text/T unit/T)))] (result/T (option/T source/Program) text/T)
-  (let next (match (under root entry read)
+  (found (option/T source/Program)) (observe (option/T (-> text/T unit/T))) (reuse (option/T source/Cache))]
+  (result/T (option/T source/Program) text/T)
+  (let next (match (under root entry read reuse)
     ((Some program)
       (let files (match (apply list root)
         ((Some files) files)
         (_ (return (variant _ Ok (variant _ None)))))
-        (if (reaches root entry files read observe)
+        (if (reaches root entry files read observe reuse)
           (if (option/is-some found) (raise (text/format entry ": loose callers use different import roots"))
             (variant _ Some program))
           found)))
     (_ found))
-    (if (text/= root ".") (variant _ Ok next) (search (path/parent root) entry read list next observe))))
+    (if (text/= root ".") (variant _ Ok next) (search (path/parent root) entry read list next observe reuse))))
 
 ; Tries ancestor directories only for a nested module with a missing direct import.
 ; Preserves the entry revision while loading candidate callers and rejects conflicting roots.
 ; A missing directory listing cannot establish a unique root.
 ; @param observe Records the missing local path and the sources of callers that establish the import root.
+; @param reuse Shares the selection batch's parsed sources while probing possible callers.
 (export/fn resolve [(entry text/T) (problem source/Error) (read source/Loader) (list Candidates)
-  (observe (option/T (-> text/T unit/T)) :default (variant _ None))]
+  (observe (option/T (-> text/T unit/T)) :default (variant _ None))
+  (reuse (option/T source/Cache) :default (variant _ None))]
   (result/T (option/T source/Program) text/T)
   (match problem
     ((Import origin _ missing _) :when (project/needs-caller entry (variant _ None) problem)
@@ -81,5 +84,5 @@
         (if (text/= file (get origin path)) (variant _ Ok (get origin text)) (apply read file)))
         (do
           (match observe ((Some visit) (apply visit missing)) (_ ()))
-          (search (path/parent (path/parent entry)) entry load list (variant _ None) observe))))
+          (search (path/parent (path/parent entry)) entry load list (variant _ None) observe reuse))))
     (_ (variant _ Ok (variant _ None)))))

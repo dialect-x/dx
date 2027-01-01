@@ -249,7 +249,8 @@
             (do
               (if (and project-entry find standard (option/is-none graph) (option/is-none block) (option/is-none import-source))
                 (match (try/result (loose-module/resolve path problem load
-                  (lambda [root] (option/of-result (cli/read-directory root))) :observe observe))
+                  (lambda [root] (option/of-result (cli/read-directory root))) :observe observe
+                  :reuse (if (option/is-some observe) reuse (variant _ None))))
                   ((Some program)
                     (do
                       (match edit ((Some revision) (set revision from-caller true)) (_ ()))
@@ -1562,7 +1563,7 @@
 (fn affected-entries [(entry Input) (request test-input/Filter) (root text/T) (standard text/T)
   (names (array/T text/T))] unit/T
   (let/* [
-    (documents (source/cache))
+    (documents (source/cache :share-standard (and (get entry separate) (get entry find-library))))
     (locate (locations root standard false))]
     (array/for-each names (lambda [name]
       (let/* [

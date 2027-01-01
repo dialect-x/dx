@@ -89,15 +89,19 @@
 ; Retains parsed documents from one successfully loaded graph.
 ; Plain files with the same owner can also share immutable namespaces.
 ; Custom resolvers run on every load.
-(export/struct/opaque Cache [(mut documents (map/T text/T Registered)) (mut reads i32/T) (mut anchor (option/T Unit))])
+; A selection batch can also retain its successfully parsed standard dependencies.
+(export/struct/opaque Cache [(mut documents (map/T text/T Registered)) (mut reads i32/T) (mut anchor (option/T Unit))
+  (standard (option/T (map/T text/T Registered)))])
 
 ; Starts a separate document cache for one source loader.
-(export/fn cache [] Cache (new Cache (map/create) 0 (variant _ None)))
+; @param share-standard Reuses standard dependencies within a fixed batch under one standard library grant.
+(export/fn cache [(share-standard bool/T :default false)] Cache
+  (new Cache (map/create) 0 (variant _ None) (if share-standard (variant _ Some (map/create)) (variant _ None))))
 
-; Shares parsed documents until the preview or original loader publishes its next graph.
+; Shares the last graph with a preview that rereads its own inputs.
 ; @param anchor Supplies an earlier entry snapshot when an edit restores its length.
 (export/fn fork-cache [(original Cache) (anchor (option/T Unit) :default (variant _ None))] Cache
-  (new Cache (get original documents) 0 anchor))
+  (new Cache (get original documents) 0 anchor (variant _ None)))
 
 ; Counts parser calls during the most recent graph load, including failed reads.
 (export/fn parse-count [(cache Cache)] i32/T (get cache reads))
@@ -198,12 +202,12 @@
       (_ (let roots (try/result (reader/read-roots text :share-symbols true) :map-error error)
         (collect resolver owner input (new reader/Document roots (array/literal reader/Form)) (variant _ None)))))))
 
-(fn document [(state State) (input Source) (owner text/T)] (result/T Registered Error)
+(fn document [(state State) (input Source) (owner text/T) (shared (option/T Registered))] (result/T Registered Error)
   (let/* [
     (resolver (get state resolver))
     (saved (match (get state revision)
-      ((Some {cache cache}) (map/get (get cache documents) (get input path)))
-      (_ (variant _ None))))]
+      ((Some {cache cache}) :when (option/is-none shared) (map/get (get cache documents) (get input path)))
+      (_ shared)))]
     (match saved
       ((Some (:as {unit {source file body {owner previous}} document doc plain plain} old))
         :when (and (text/= (get file text) (get input text))
@@ -220,9 +224,10 @@
     (vector/push (get state units) item)))
 
 ; Publish every namespace in a file before following its first import.
-(fn register [(state State) (input Source) (owner text/T)] (result/T Registered Error)
+(fn register [(state State) (input Source) (owner text/T) (shared (option/T Registered) :default (variant _ None))]
+  (result/T Registered Error)
   (let/* [
-    (file (try/result (document state input owner)))
+    (file (try/result (document state input owner shared)))
     (entry (get file unit))]
     (do
       (match (get state revision)
@@ -279,19 +284,31 @@
       ((Some item) (variant _ Ok item))
       ((None)
         (let/* [
-          (file (if (text/starts-with target "std/") (text/format target ".dx")
+          (standard (text/starts-with target "std/"))
+          (file (if standard (text/format target ".dx")
             (match (get state resolver)
               ((Some resolver) (local-path (apply (get resolver file) target)))
               (_ (path/join root (module/source-path target))))))
-          (content (try/result (match (get state resolver)
-            ((Some resolver) :when (! (text/starts-with target "std/"))
-              (apply (get resolver read) target file load))
-            (_ (apply load file)))
-            :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
-          (let loaded (try/result (register state (create file content) target))
+          ; Only the standard namespace has a fixed file under this grant.
+          ; Each project resolver must still bind the imports in that file.
+          (shared (match (get state revision)
+            ((Some {cache cache}) :when standard (get cache standard))
+            (_ (variant _ None))))
+          (saved (match shared ((Some items) (map/get items file)) (_ (variant _ None))))
+          (input (match saved
+            ((Some item) (get (get item unit) source))
+            (_ (create file (try/result (match (get state resolver)
+              ((Some resolver) :when (! standard) (apply (get resolver read) target file load))
+              (_ (apply load file)))
+              :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why)))))))
+          (loaded (try/result (register state input target :shared saved)))]
+          (do
             (if (declaration file (get loaded document))
-              (raise (variant Error Import source (get (get binding form) start) file "cannot import a library declaration"))
-              (variant _ Ok (get loaded unit)))))))))
+              (raise (variant Error Import source (get (get binding form) start) file "cannot import a library declaration")) ())
+            (match shared
+              ((Some items) :when (option/is-none saved) (map/put items file loaded))
+              (_ ()))
+            (variant _ Ok (get loaded unit))))))))
 
 ; Identifies standard namespaces whose members are supplied entirely by the compiler.
 (export/fn intrinsic [(target text/T)] bool/T

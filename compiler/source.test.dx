@@ -389,6 +389,78 @@
       (text/= (source/location edited 5) "dep.dx:2:5")
       (text/= (source/location first 5) before))))
 
+(test "one selection shares standard syntax across disjoint graphs and rereads project paths"
+  (let/* [
+    (cache (source/cache :share-standard true))
+    (reads ((vector/create text/T)))
+    (load (lambda [(cache source/Cache) (entry text/T) (code text/T)]
+      (let read (lambda [(file text/T)] (result/T text/T text/T)
+        (do
+          (vector/push reads file)
+          (variant _ Ok (match file
+            ("app.dx" "(import std/item) (import local)")
+            ("empty.dx" "")
+            (_ code)))))
+        (source/load-entry entry read true (variant _ None) (variant _ None)
+          :workspace-entry true :reuse (variant _ Some cache)))))]
+    (and
+      (result/is-ok (load cache "app.dx" "; a"))
+      (= (source/parse-count cache) 3)
+      (result/is-ok (load cache "empty.dx" ""))
+      (match (load cache "app.dx" "; b")
+        ((Ok {units (:array _ {source {path "std/item.dx" text "; a"}} {source {path "local.dx" text "; b"}})})
+          (= (source/parse-count cache) 2))
+        (_ false))
+      (match (load cache "std/item.dx" "; c")
+        ((Ok {units (:array {source {path "./std/item.dx" text "; c"}})}) true)
+        (_ false))
+      (match (load (source/fork-cache cache) "app.dx" "; d")
+        ((Ok {units (:array _ {source {text "; d"}} _)}) true)
+        (_ false))
+      (match (load (source/cache :share-standard true) "app.dx" "; e")
+        ((Ok {units (:array _ {source {text "; e"}} _)}) true)
+        (_ false))
+      (match (array/of-vector reads)
+        ((:array "app.dx" "std/item.dx" "local.dx" "empty.dx" "app.dx" "local.dx" "./std/item.dx"
+          "app.dx" "std/item.dx" "local.dx" "app.dx" "std/item.dx" "local.dx") true)
+        (_ false)))))
+
+(test "a standard dependency can recover from a failed read and bind under each resolver"
+  (let/* [
+    (cache (source/cache :share-standard true))
+    (reads ((vector/create text/T)))
+    (load (lambda [(name text/T) (code text/T)] (result/T source/Program source/Error)
+      (let/* [
+        (resolver (new source/Resolver
+          (lambda [_ target _] (variant _ Ok (if (text/= target "item") name target)))
+          (lambda [id] (text/format id ".dx"))
+          (lambda [_ path read] (apply read path))))
+        (read (lambda [(file text/T)] (result/T text/T text/T)
+          (do
+            (vector/push reads file)
+            (match file
+              ("main.dx" (variant _ Ok "(import std/demo)"))
+              ("std/demo.dx" (if (text/= code "") (raise "missing") (variant _ Ok code)))
+              (_ (variant _ Ok ""))))))]
+        (source/load-entry "main.dx" read true (variant _ None) (variant _ Some resolver)
+          :reuse (variant _ Some cache)))))]
+    (and
+      (match (load "a" "")
+        ((Err (Import _ _ "std/demo.dx" "missing")) true)
+        (_ false))
+      (match (load "a" "(")
+        ((Err (Read {path "std/demo.dx"} _)) true)
+        (_ false))
+      (match (load "a" "(import item)")
+        ((Ok {units (:array _ _ {source {path "a.dx"}})}) true)
+        (_ false))
+      (match (load "b" "")
+        ((Ok {units (:array _ _ {source {path "b.dx"}})}) true)
+        (_ false))
+      (match (array/of-vector reads)
+        ((:array "main.dx" "std/demo.dx" "main.dx" "std/demo.dx" "main.dx" "std/demo.dx" "a.dx" "main.dx" "b.dx") true)
+        (_ false)))))
+
 (test "sibling entries share the UTF-8 digest only for unchanged imports"
   (let/* [
     (cache (source/cache))

@@ -137,15 +137,24 @@ Commit each baseline to a temporary Git repository, then append a newline to the
 
 | Tree | Edited file | Selected | Full | Changed | List only |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Applications | `app/chart/font.dx` | 3 of 78 | 2.314 s | 0.540 s | 0.466 s |
-| Registry | `incubator/tooling/analysis/binding.dx` | 9 of 291 | 5.173 s | 1.235 s | 0.911 s |
+| Applications | `app/chart/font.dx` | 3 of 78 | 2.074 s | 0.278 s | 0.193 s |
+| Registry | `incubator/tooling/analysis/binding.dx` | 9 of 291 | 4.914 s | 0.735 s | 0.494 s |
 
 Run `dx lint --workspace . --rule all --sexp app` and add `--changed` before the directory for the second command.
 Use `dx lint --workspace . --changed --print0 app` to time selection alone.
 For the registry replace `app` with `stable incubator` in all three commands.
-Each median covers three runs with alternating order after one warmup on Linux amd64 using the same installed command.
+Each median covers three runs on Linux amd64 with Wasmtime 48.0.11.
+Warm each installed command in its own engine cache, then alternate the two versions.
+The [earlier command](https://github.com/dialect-x/dx/commit/0bff6977c3f3de0fce10894480f568845978b29023059365efb522fe33f6832c) took 0.474 s and 1.132 s for changed files.
+Its full scans took 2.071 s and 4.931 s.
 
-The full scans and explicit lists produced the same 2,024 and 10,629 bytes for the selected entries as the changed scans.
+Sharing parsed standard dependencies within a selection batch reduced listing time from 0.387 s for the applications and 0.882 s for the registry.
+Count relative `.dx` and `.lock` opens separately with `strace -f -e trace=openat2` on Linux.
+Application opens fell from 3,000 to 495, including searches for loose callers.
+Registry opens fell from 7,710 to 1,840.
+Project inputs are still read for each graph.
+
+The full scans and explicit lists produced the same 2,024 and 11,340 bytes for the selected entries as the changed scans.
 Every command returned zero with empty standard error.
 The [selection](../docs/spec/bindings.md#linting-a-git-working-tree) reads the dependency graph on each run.
 Edits to widely used modules can leave most of the checking work in place.

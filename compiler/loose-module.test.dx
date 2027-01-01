@@ -7,17 +7,24 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/vector)
 
 (fn lookup [(script text/T) (top text/T) (nested text/T)
-  (complete bool/T :default true) (observe (option/T (-> text/T unit/T)) :optional)]
+  (complete bool/T :default true) (observe (option/T (-> text/T unit/T)) :optional)
+  (standard (option/T (vector/T text/T)) :optional)]
   (result/T (option/T source/Program) text/T)
   (let/* [
     (entry "app/shared/price.dx")
+    (cache (source/cache :share-standard (option/is-some standard)))
     (read (lambda [(file text/T)] (result/T text/T text/T)
       (match file
         ("app/first.dx" (variant _ Ok nested))
         ("app/next.dx" (variant _ Ok nested))
         ("main.dx" (variant _ Ok top))
+        ("std/demo.dx"
+          (match standard
+            ((Some reads) (do (vector/push reads file) (variant _ Ok "")))
+            (_ (raise "not found"))))
         ("app/shared/price.dx" (variant _ Ok script))
         ("app/bridge.dx" (variant _ Ok "(import shared/price)"))
         ("shared/cost.dx" (variant _ Ok "(export/fn cost [] i32/T 10)"))
@@ -29,8 +36,9 @@
         ("." (if complete (array/literal _ "main.dx") (return (variant _ None))))
         (_ (trap)))
         (variant _ Some (array/map names (lambda [name] (new directory/Entry name (variant _ File))))))))]
-    (match (project/program entry (variant _ None) read (source/cache))
-      ((Err issue) (loose-module/resolve entry issue read list :observe observe))
+    (match (project/program entry (variant _ None) read cache)
+      ((Err issue) (loose-module/resolve entry issue read list :observe observe
+        :reuse (if (option/is-some standard) (variant _ Some cache) (variant _ None))))
       (_ (trap)))))
 
 (fn helper [] text/T "(import shared/cost) (export/fn price [] i32/T (cost/cost))")
@@ -52,6 +60,17 @@
           (set/contains seen "app/next.dx")
           (set/contains seen "app/bridge.dx")
           (! (set/contains seen "main.dx"))))
+      (_ false))))
+
+(test "loose selection shares a standard dependency across the entry and all candidate callers"
+  (let/* [
+    (seen ((set/create text/T)))
+    (reads ((vector/create text/T)))]
+    (match (lookup (text/format "(import std/demo) " (helper)) "" "(import bridge)"
+      :standard reads :observe (lambda [file] (do (set/insert seen file) ())))
+      ((Ok (Some {entry "shared/price"}))
+        (and (match (array/of-vector reads) ((:array "std/demo.dx") true) (_ false))
+          (set/contains seen "std/demo.dx") (set/contains seen "app/first.dx") (set/contains seen "app/next.dx")))
       (_ false))))
 
 (test "a workspace caller can resolve the same name outside the module directory"

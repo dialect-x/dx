@@ -184,6 +184,10 @@ A clean tree or empty selection succeeds without printing any reports.
 An invalid base or missing input path fails the request.
 
 The compiler loads each entry under its current grant and compares its physical inputs with the changed paths.
+For selection only, up to 64 project entries can share successfully parsed imports from the same standard library.
+The same batch covers [possible loose callers](../../compiler/loose-module.dx).
+Each resolver binds the imports again and each new batch reads the standard library afresh.
+Project files, including a directory named `std`, retain their own reads.
 Those inputs include imported data, searched manifests and the library lock, including absent paths.
 When a loose module needs a caller, selection also accounts for the missing local import and the complete callers that establish the import root.
 If loading fails, the entry stays in the selection so the normal lint command can report the error.
