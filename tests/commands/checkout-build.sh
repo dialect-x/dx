@@ -84,6 +84,19 @@ preview() {
 }
 preview draft.wasm
 
+# Looking for a cached compiler behind the output must not open a named pipe.
+mkdir -p loose "$DX_CACHE_DIR/dx-compiler-v1"
+printf '(fn main [] unit/T ())\n' >loose/command.dx
+mkfifo loose/pipe
+for kind in plain mapped; do
+  arguments=()
+  if [[ $kind == mapped ]]; then arguments=(--source-map); fi
+  status=0
+  timeout 30 "$query_dx" build "${arguments[@]}" loose/command.dx -o loose/pipe </dev/null >|rejected 2>&1 || status=$?
+  printf 'Invalid output path: loose/pipe\n' | diff -u - rejected
+  [[ $status == 2 && -p loose/pipe ]]
+done
+
 # An old checkout publisher cannot forward drafts and must never receive the first request.
 printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == --supports-build-import ]] || touch old-host-called' 'exit 2' >lib/build-host
 chmod +x lib/build-host
