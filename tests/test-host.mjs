@@ -315,6 +315,7 @@ async function checkoutPages() {
   const engines = mkdtempSync(join(cwd, 'engine '))
   const trace = join(engines, 'calls')
   writeFileSync(join(engines, 'wasmtime'), `#!/bin/sh
+case "$*" in */session-line.wasm) echo portable >>"$TRACE" ;; esac
 case " $* " in *" --test-block tests "*) printf '%s\\n' "$*" >>"$TRACE" ;; esac
 PATH="$ENGINE_PATH" exec wasmtime "$@"
 `, {flag: 'wx', mode: 0o755})
@@ -364,15 +365,13 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
     checkPage(listing, {...blocked, DX_COMPILER: compiler}, '--list')
     if (name === 'tools/test-files.dx') checkPage(report, env)
     assert.deepEqual(readFileSync(helper), changed, name)
-    const evaluation = spawnSync(launcher, ['eval', '--stdio'], {cwd, env: blocked, input: '42', encoding: 'utf8'})
-    if (name === 'tools/test-host.c' || name === 'lib/test-host') {
-      assert.equal(evaluation.status, 45, name)
-      assert.equal(execFileSync(launcher, ['eval', '--stdio'], {cwd, env, input: '42', encoding: 'utf8'}),
-        '{"ok":true,"type":"i32/T","value":"42"}\n')
-    } else {
-      assert.equal(evaluation.status, 0, evaluation.stderr)
-      assert.equal(evaluation.stdout, '{"ok":true,"type":"i32/T","value":"42"}\n')
-    }
+    // Only a stale native host needs the portable line reader, even with Node unavailable.
+    writeFileSync(trace, '')
+    const evaluation = spawnSync(launcher, ['eval', '--stdio'], {cwd, env: observed, input: '42\n43', encoding: 'utf8'})
+    assert.equal(evaluation.status, 0, evaluation.stderr)
+    assert.equal(evaluation.stdout, '{"ok":true,"type":"i32/T","value":"42"}\n{"ok":true,"type":"i32/T","value":"43"}\n')
+    const stale = name === 'tools/test-host.c' || name === 'lib/test-host'
+    assert.equal(readFileSync(trace, 'utf8'), stale ? 'portable\n' : '', name)
     writeFileSync(helper, original)
   }
 }

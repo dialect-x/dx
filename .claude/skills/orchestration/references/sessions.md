@@ -199,6 +199,9 @@ When a suite first uses WASI, compare its output and diagnostics through both [c
 Force the fallback with a non-executable `lib/test-host` in a temporary copy and verify that a guest diagnostic still passes through.
 After changing Node arguments run `tests/commands.sh checkout-suite` to check the [fallback invocation](../../../../tests/commands/checkout-suite.sh).
 
+For changes to the evaluation host, run `DX_COMPILER=FILE.wasm node tests/test-host.mjs pages` with a current compiler alongside [checkout commands](../../../../tests/checkout-commands.sh).
+The [page checks](../../../../tests/test-host.mjs) trace the portable line reader because a blocked Node executable still lets both native and portable requests succeed.
+
 For a [suite cache change](../../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 
 For an [input selector](../../../../tests/commands/test-affected.sh), tell the reviewer which loader rule can redirect an import and which request saves the original graph.
