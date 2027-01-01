@@ -1134,6 +1134,11 @@ static int eval_stream(char **args) {
       if (strcmp(line, "reply\n")) goto done;
       n = getdelim(&line, &cap, 0, w.receive);
       if (n < 1 || line[n-1] || fwrite(line, 1, n, stdout) != (size_t)n || fflush(stdout)) goto done;
+      // Do not forward a queued cancellation after the compiler has acknowledged :quit.
+      if (n == 2 && line[0] == '!') {
+        status = 0;
+        break;
+      }
       continue;
     }
     // Older compiler streams can still send a general preview for an unavailable helper.

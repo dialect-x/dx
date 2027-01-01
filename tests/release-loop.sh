@@ -3895,14 +3895,14 @@ check_prompt_replies() (
     --dir "${compiler%/*}/../std::std" "$compiler" --std)
   cd "$(mktemp -d "$work/prompt-XXXXXXXX")"
   printf '%s\n' ':search number of items' ':help std/iter/take' ':import std/text' \
-    ':type (text/words' '"one two")' ':take 1 (text/words "one two")' ':imports' ':reset' ':quit' |
+    ':type (text/words' '"one two")' ':take 1 (text/words "one two")' ':imports' ':reset' ':quit' ':imports' |
     "${run[@]}" eval-type -- --terminal > types
   {
     printf 'DXTYPE1\n'
     printf '%s\000' '/number of items' '@std/iter/take' '+(import std/text)' '?' \
       '+(std/iter/T text/Word)' '+(array/T text/Word)' '+(import std/text)' '+No standard imports.' '!'
   } | cmp - types
-  printf '%s\n' ':type (i32// 1 0)' ':type ; comment' ':take 17 1' ':quit' |
+  printf '%s\n' ':type (i32// 1 0)' ':type ; comment' ':take 17 1' ':quit' ':type false' |
     "${run[@]}" eval-once -- --terminal > values
   {
     printf 'DXVALUE1\n'

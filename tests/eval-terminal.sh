@@ -63,7 +63,7 @@ finish_session() {
 # Deliver an interrupt after Readline returns and before the request reaches the compiler.
 history() {
   builtin history "$@"
-  if [[ $1 == -s && $2 == 7777 ]]; then kill -INT "$BASHPID"; fi
+  if [[ $1 == -s && ( $2 == 7777 || $2 == :quit ) ]]; then kill -INT "$BASHPID"; fi
 }
 export -f history
 start_session
@@ -285,8 +285,9 @@ check_value_session() {
   expect_reply $'(while true ())\r\nexecution timed out after 50 ms\r\ndx> '
   printf '(text/builder)\r' >&3
   expect_reply $'(text/builder)\r\n"" : text/Builder\r\ndx> '
+  # An interrupt during submission cannot reopen a session that has acknowledged :quit.
   printf ':quit\r' >&3
-  expect_reply $':quit\r\n'
+  expect_reply $':quit\r\n\r\n'
   wait "$session"
   session=
   exec 3>&- 4<&-

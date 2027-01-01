@@ -315,6 +315,7 @@ In type mode the result is the array type and no items are requested.
 
 The launcher handles three additional NUL-terminated reply forms.
 `!` ends the session for `:quit`, `@NAME` looks up `:help NAME` and `/TERM` runs `dx help --search` for `:search TERM`.
+After acknowledging `:quit` the compiler exits without reading queued input or waiting for the host to close its pipe.
 The help process gets one quoted argument, closed session descriptors and empty input.
 `:help` without an argument prints the [command list](../../.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt).
 The [release checks](../../tests/release-loop.sh) compare the replies from both compiler modes byte for byte.

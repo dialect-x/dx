@@ -2069,7 +2069,8 @@
 
 ; Type and iterator requests cannot replay a previously compiled value.
 ; Refresh imports on every attempt, including a repeated line.
-(fn expression-line [(stream EvaluationStream) (input ExpressionInput) (line text/T)]
+(fn expression-line [(stream EvaluationStream) (input ExpressionInput) (line text/T)
+  (command (option/T prompt/Command))]
   (result/T ExpressionInput text/T)
   (let/* [
     (plain (get stream plain))
@@ -2078,9 +2079,6 @@
       (if (and plain (cancel-expression line))
         (do (skip-expression stream) (return (variant _ Ok (variant _ Ready)))) ())
       (let/* [
-        (command (match input
-          ((Ready) :when (get stream terminal) (prompt/parse line))
-          (_ (variant _ None))))
         (source (match command
           ((Some (:or (Type expression) (Take _ expression))) expression)
           ((Some action)
@@ -2146,23 +2144,34 @@
                       (cli/println (session-failure message))))))))
           (variant _ Ok (variant _ Ready)))))))
 
+; A confirmed :quit ends the exchange without waiting for EOF on the host's input pipe.
+(fn expression-lines [(stream EvaluationStream) (input ExpressionInput)] (result/T unit/T text/T)
+  (match (iter/next (get stream lines))
+    ((None) (match input
+      ((Ready) (variant _ Ok ()))
+      ((Pending _ message _) (raise message))))
+    ((Some row)
+      (let/* [
+        (line (try/result row :map-error (lambda [_] "cannot read evaluation input")))
+        (command (match input
+          ((Ready) :when (get stream terminal) (prompt/parse line))
+          (_ (variant _ None))))
+        (next (try/result (expression-line stream input line command)))]
+        (do
+          ; Terminate each reply even for blank input and multiline diagnostics.
+          (if (get stream terminal) (cli/print (match next ((Ready) "\u0000") ((Pending _ _ _) "?\u0000"))) ())
+          (match command
+            ((Some (Quit)) (variant _ Ok ()))
+            (_ (expression-lines stream next))))))))
+
 (fn expression-stream [(cache SessionCache) (modules (array/T text/T)) (plain bool/T)
   (types bool/T :default false) (terminal bool/T :default false)] (result/T unit/T text/T)
   (let/* [
     (helpers (if types "" (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
     (stream (new EvaluationStream cache modules modules helpers (text/starts-with helpers "@pool ") lines plain types terminal (variant _ None)))
-    (_ (if terminal (cli/println (if types "DXTYPE1" "DXVALUE1")) ()))
-    (last (try/result (iter/try-fold lines (variant ExpressionInput Ready)
-      (lambda [input row] (result/T ExpressionInput text/T)
-        (let next (try/result (expression-line stream input (try/result row :map-error (lambda [_] "cannot read evaluation input"))))
-          (do
-            ; Terminate each reply even for blank input and multiline diagnostics.
-            (if terminal (cli/print (match next ((Ready) "\u0000") ((Pending _ _ _) "?\u0000"))) ())
-            (variant _ Ok next)))))))]
-    (match last
-      ((Ready) (variant _ Ok ()))
-      ((Pending _ message _) (raise message)))))
+    (_ (if terminal (cli/println (if types "DXTYPE1" "DXVALUE1")) ()))]
+    (expression-lines stream (variant _ Ready))))
 
 ; A fresh loader validates each standard file before the expression reuses checked imports.
 (fn expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)

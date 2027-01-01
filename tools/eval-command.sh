@@ -334,7 +334,8 @@ expression_terminal() {
         if ((status != 130)); then break; fi
       done
       if ((status)); then break 2; fi
-      [[ -n $interrupted ]] || break
+      # A quit acknowledgement is final even when Ctrl+C arrived during submission.
+      [[ -n $interrupted && $reply != '!' ]] || break
       interrupted=
       prefix=
       pasted=
