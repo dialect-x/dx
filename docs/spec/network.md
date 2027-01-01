@@ -13,7 +13,8 @@ A handler can use `tcp/send-interim` to acknowledge a protocol upgrade before re
 The host counts those bytes against the same reply limit and leaves the exchange deadline unchanged.
 The [server](../../examples/serve.dx) accepts a bounded number of requests in sequence and reuses the [shared JSON-RPC handler](../../examples/shared/rpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
-An accept failure ends the listener.
+A client that leaves before the host accepts its connection uses no slot and the host keeps waiting until the same deadline.
+Any other accept failure ends the listener.
 A timed-out or disconnected peer spends its slot and can yield to the next peer when the application opts in.
 The JSON-RPC and HTTP servers both report the failure on stderr and continue if a slot remains.
 A timeout on the last connection or a handler error ends the call.
