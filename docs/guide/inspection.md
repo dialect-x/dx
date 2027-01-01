@@ -140,7 +140,7 @@ A selector also returns the matching atom’s `start` and `end` offsets.
 
 ## Rename a named parameter
 
-Start in an empty directory with a build whose `dx rename --help` mentions named parameters.
+Start in an empty directory with dX v0.51.0 or later.
 The library below takes a parameter called `name`.
 Its caller supplies a local variable with the same spelling.
 

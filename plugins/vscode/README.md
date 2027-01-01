@@ -186,7 +186,7 @@ An unknown label, a duplicate argument or a private member of an imported module
 
 ## Insert an argument label
 
-With a development build, try the [array example](#check-a-call-as-you-type) with its label removed.
+With dialect-X 0.11.0 or later, try the [array example](#check-a-call-as-you-type) with its label removed.
 The call should read `(|> items (array/maybe-get 1))`.
 The editor shows `:index` before `1` because the pipeline already supplies `items`.
 This hint is not part of the file.
@@ -246,7 +246,7 @@ Check callers outside the folder separately.
 
 ## Rename a named parameter
 
-With a development build, [create a library](#start-a-project) called `labels` and open its folder.
+With dialect-X 0.11.0 or later, [create a library](#start-a-project) called `labels` and open its folder.
 In `greeting.test.dx`, replace `(greeting/message "Ada")` with `(let name "Ada" (greeting/message :name name))`.
 Leave the change unsaved.
 

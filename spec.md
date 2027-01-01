@@ -248,7 +248,7 @@ Check [unread names](docs/spec/bindings.md) with `dx lint` or enable `dx.lint.un
 Use [`dx lint --rule flow --explain job.dx`](releases/v0.48.0.md#trace-a-job-url) or enable `dx.lint.flow` to trace time units and repeated encoding.
 
 The [v0.51.0 milestone](docs/spec/milestones.md#v0510-release-milestone) covers [named arguments](.claude/skills/dx/references/language/arguments.md) across a project.
-With a development build of the editor, [insert a label](plugins/vscode/README.md#insert-an-argument-label) at a positional input and follow it to the declaration.
+With dialect-X 0.11.0, [insert a label](plugins/vscode/README.md#insert-an-argument-label) at a positional input and follow it to the declaration.
 Use **Add argument labels** to name the positional inputs of one checked call.
 Review all callers before renaming a parameter.
 Keep the caller's argument values and the function's host names unchanged.
