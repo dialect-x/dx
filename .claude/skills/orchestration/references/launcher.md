@@ -87,6 +87,10 @@ Run the same guest with two different directory grants and check the output for 
 Use the [native ARM64 rehearsal](../../../../docs/spec/self-checks.md#release-checks) for Linux launcher changes.
 Check the runner architecture and the number of tests that ran because a platform guard can skip a suite with status zero.
 
+Choose `native=true` in [Native command checks](../../../../.github/workflows/command-checks.yml) for [lint](../../../../tests/commands/lint.sh).
+Its final flow check invokes `dx run --read-dir` and needs the Wasmtime C SDK even after all the dX tests pass.
+Verify the group's final status before repeating any other groups.
+
 Repeat discovery without `sha256sum` on macOS because the stream path compiles before the test cache lookup.
 Check optional tools with separate `type -P` calls because Bash 3.2 can report success for a list containing a missing command.
 Run [checkout helpers](../../../../tests/checkout-portable.sh) with Node blocked and `DX_CACHE_DIR` under a regular file to exercise the private compiler fallback.

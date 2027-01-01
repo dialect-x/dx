@@ -25,6 +25,11 @@ The resolved source directory must be inside that workspace.
 When linting a directory, the launcher looks for the [nearest library](commands.md#finding-the-library-for-a-nested-entry) up to the directory being scanned.
 An explicit `--workspace DIR` sets that boundary for every argument, including a single saved or unsaved file and the check of a proposed fix.
 Without either grant a single file keeps its own directory as the root.
+In a library, lint, binding and call reports use the [import name](commands.md#checking-a-file-as-a-library-module) of an eligible source module, just like the editor.
+A public function named `get` or `select` can then coexist with the built-in form or operation.
+Entries outside the source tree, standard imports and dependency aliases cannot acquire a local library name.
+Lint keeps the toolchain's own standard modules under `std/` even when a directory scan starts there.
+A project's own directory named `std` stays local.
 For example, `dx lint --workspace . examples/shapes/src/server/adapter.dx` resolves `server/wasm` from the [source root](../../examples/shapes/lib.dx).
 
 A nested module without a manifest can rely on a loose caller.
@@ -93,7 +98,10 @@ The [installed command tests](../../tests/release-loop.sh) compare a draft with 
 The [editor quick fix](editor-reuse.md#unread-names-in-editor-checks) requires the `let` origin, a direct initializer and no reads of this binding.
 It replaces only the name so an initializer with effects still runs.
 
-The resident checker serves binding and call snapshots from the same validated graph as cursor queries.
+The resident checker shares a validated graph across binding, call and cursor queries when they use the same namespace.
+An ordinary command check can reject an unqualified spelling that is valid for an imported library function.
+Use `dx check --workspace . --as-module --stdio FILE.dx` to keep all requests in the module namespace.
+For [loose callers](../../compiler/loose-module.dx) the checker resolves the caller again on the next request because a new file can change the import root without changing any previous input.
 [Session tests](../../tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.
 Changing just a declaration comment refreshes the imported revision even when the file length stays the same.
 The [query benchmark](../../bench/queries.md#analysis-snapshots) measures unchanged requests separately from startup.

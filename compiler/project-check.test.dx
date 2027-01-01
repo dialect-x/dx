@@ -1,3 +1,4 @@
+(import project)
 (import project-check)
 (import std/array)
 (import std/directory)
@@ -17,6 +18,22 @@
     ("main.test.dx" (variant _ Ok "(import price)\n(test \"one\" (= (price/cost) 1))\n(test \"never executed\" false)"))
     ("price.dx" (variant _ Ok "(export/fn cost [] i32/T 1)"))
     (_ (raise "not found"))))
+
+(test "analysis uses qualified library names only for local source modules"
+  (let load (lambda [(file text/T)] (result/T text/T text/T)
+    (match file
+      ("pkg/lib.dx" (variant _ Ok "(library \"shop\" (source \"src\") (depend price (path \"../price\")))"))
+      ("price/lib.dx" (variant _ Ok "(library \"price\")"))
+      (_ (raise "not found"))))
+    (match (project/discover "pkg/src/ui/menu.dx" load)
+      ((Ok graph)
+        (and
+          (text/= (project/entry-name "pkg/src/ui/menu.dx" graph) "shop/ui/menu")
+          (text/= (project/entry-name "pkg/src/std/menu.dx" graph) "")
+          (text/= (project/entry-name "pkg/src/price/menu.dx" graph) "")
+          (text/= (project/entry-name "pkg/bin/main.dx" graph) "")
+          (text/= (project/entry-name "pkg/src/ui/menu.dx" (variant _ None)) "")))
+      (_ false))))
 
 (test "a workspace edit checks unopened callers and groups shared errors without running tests"
   (let/* [

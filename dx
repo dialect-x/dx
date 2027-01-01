@@ -1855,6 +1855,10 @@ if [[ $mode == lint ]]; then
     label=${root%/}/${label##*/}
     if [[ -n $scope ]]; then
       [[ $label == "${scope%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; return 1; }
+      # The toolchain's own standard modules keep their import names even under a workspace grant.
+      if [[ $root -ef $repo/std ]]; then scope=; fi
+    fi
+    if [[ -n $scope ]]; then
       context=(--workspace "$scope")
       # Keep loose flow snapshots relative to the same directory as an explicit file check.
       # Let the compiler distinguish manifests from ordinary modules named lib.dx.
@@ -1925,8 +1929,8 @@ if [[ $mode == lint ]]; then
       "${plain_compiler[@]}" "${grants[@]}" "$reader" --preview-fix "${inputs[@]}" < "$work/snapshot" > "$work/preview" || return 1
       # The binding report already checked this exact source when no names changed.
       if ! type -P cmp >/dev/null || ! cmp -s "$work/source" "$work/preview"; then
-        if (( find_library )); then
-          "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} "${context[@]}" \
+        if (( find_library )) || [[ -e $root/lib.dx || -L $root/lib.dx ]]; then
+          "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
             --stdin-file "$label" < "$work/preview" >/dev/null || return 1
         else
           "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
@@ -1950,7 +1954,7 @@ if [[ $mode == lint ]]; then
   # Share the compiler and parsed imports while keeping one checked result per directory entry.
   lint_group() {
     local compiler=$repo/lib/dx.wasm child states i label
-    local -a entries=()
+    local -a entries=() library=(--library --find-library)
     if (( $# == 1 )); then
       lint_entry "${file%/}/$1" "${lint_root%/}/$1" "$lint_scope"
       return
@@ -1959,12 +1963,17 @@ if [[ $mode == lint ]]; then
       if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_for_query; fi
       lint_image=$compiler
     fi
-    for child in "$@"; do entries+=("$lint_prefix$child"); done
+    if [[ -n $group_standard ]]; then
+      library=()
+      for child in "$@"; do entries+=("std/${child##*/}"); done
+    else
+      for child in "$@"; do entries+=("$lint_prefix$child"); done
+    fi
     # Check both pipeline statuses and the reply count before publishing anything from this group.
     if ! states=$(
       set -o pipefail
       "${plain_compiler[@]}" --dir "$lint_scope::." --dir "$repo/std::std" "$lint_image" \
-        --std-preopen --entry "${entries[0]}" --library --find-library bindings -- --batch "${entries[@]:1}" |
+        --std-preopen --entry "${entries[0]}" ${library[@]+"${library[@]}"} bindings -- --batch "${entries[@]:1}" |
         "${plain_compiler[@]}" --dir "$work::." "$walker" --split "$#"
     ) || [[ ${#states} != $# || $states == *[!+-]* ]]; then
       echo "$file: lint batch failed" >&2
@@ -2010,13 +2019,19 @@ if [[ $mode == lint ]]; then
     if [[ $lint_root != "$lint_scope" ]]; then lint_prefix=${lint_root#"${lint_scope%/}/"}/; fi
     # Explicit compilers can predate framed binding reports.
     group=()
+    group_standard=
     while IFS= read -r -d '' child; do
       if [[ $helper == lint && -z ${lint_compiler[1]-} && -z ${DX_COMPILER-} && $lint_prefix != /* ]]; then
-        group+=("$child")
-        if (( ${#group[@]} == 16 )); then
+        written=${lint_root%/}/$child
+        standard=
+        if [[ ${written%/*} -ef $repo/std ]]; then standard=1; fi
+        # The standard preopen and a local directory called std are distinct compiler inputs.
+        if (( ${#group[@]} )) && [[ ${#group[@]} == 16 || $standard != "$group_standard" ]]; then
           lint_group "${group[@]}" </dev/null
           group=()
         fi
+        group_standard=$standard
+        group+=("$child")
       else
         lint_entry "${file%/}/$child" "${resolved%/}/$child" "$lint_scope" </dev/null
       fi

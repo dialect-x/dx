@@ -82,6 +82,38 @@ check_lint_rules "$work/rules"
   grep -Fq 'shared/cost.dx: not found' missing
 )
 
+# The standard namespace is tied to the toolchain directory, including unsaved edits.
+(
+  unset DX_COMPILER
+  dx lint --workspace . --sexp std > "$work/standard"
+  grep -Fq '"std/bool.dx"' "$work/standard"
+  printf '%s\n' '(export/fn = [(left bool/T) (right bool/T)] bool/T (let spare 0 (if left right false)))' > "$work/operator"
+  sed 's/spare/_/' "$work/operator" > "$work/updated"
+  dx lint --workspace . --preview-fix --stdin-file std/bool.dx < "$work/operator" | cmp - "$work/updated"
+  dx lint --workspace . --rule all --sexp std/bool.dx > "$work/boolean"
+  grep -Fq '"std/bool.dx"' "$work/boolean"
+  mkdir -p "$work/project/std"
+  cp "$work/operator" "$work/project/std/bool.dx"
+  expect_status 1 dx lint --workspace "$work/project" "$work/project/std" > "$work/no-report" 2> "$work/not-standard"
+  [[ ! -s $work/no-report ]]
+  grep -Fq "'=' is reserved" "$work/not-standard"
+  expect_status 1 dx lint --workspace "$work/project" std/bool.dx > "$work/denied-report" 2> "$work/outside"
+  grep -Fq 'inside the granted workspace' "$work/outside"
+)
+
+# The initial snapshot and the checked preview must agree on the module's import name.
+(
+  mkdir "$work/shop"
+  cd "$work/shop"
+  echo '(library "shop" (expose menu))' >lib.dx
+  echo '(export/fn get [] i32/T (let spare 3 42))' >menu.dx
+  sed 's/spare/_/' menu.dx >expected
+  dx lint --preview-fix menu.dx | cmp - expected
+  dx lint --workspace . --preview-fix --stdin-file menu.dx <menu.dx | cmp - expected
+  expect_status 3 dx lint --workspace . --deny-warnings --rule all --sexp menu.dx >names
+  grep -Fq '(warning unused-local (at 29 34)' names
+)
+
 # Check the actual batch boundary and compare both output streams with independent file checks.
 (
   mkdir -p "$work/replies/bin" "$work/replies/group" "$work/replies/pair"

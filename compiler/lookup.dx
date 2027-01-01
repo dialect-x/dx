@@ -30,6 +30,7 @@
 (import evaluation)
 (import prompt)
 (import pipeline)
+(import project)
 (import project-check)
 (import project-rename)
 (import example-entry)
@@ -40,6 +41,7 @@
 (import line-map)
 (import std/array)
 (import std/base64)
+(import std/bool)
 (import std/byte-array)
 (import std/cli)
 (import std/command)
@@ -181,6 +183,9 @@
 (fn entry-buffer [(code text/T)] (result/T (option/T text/T) text/T)
   (if (text/= code "") (raise "<stdin>: empty source stream") (variant _ Ok (variant _ Some code))))
 
+(fn analysis-query [(query Query)] bool/T
+  (match query ((:or (Bindings) (BindingsWithOrigins) (Calls) (CallsWithBindings)) true) (_ false)))
+
 (fn program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
   (reuse (option/T source/Cache) :default (variant _ None))
@@ -188,7 +193,7 @@
   (example (option/T text/T) :default (variant _ None))
   (import-source (option/T source/Source) :default (variant _ None))
   (trial (option/T source/Replacement) :default (variant _ None))
-  (named bool/T :default false) (callers bool/T :default false)] (result/T source/Program text/T)
+  (named bool/T :default false) (project-entry bool/T :default false)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -231,7 +236,7 @@
           (match graph
             ((Some context) (try/result (library/module-name context path)))
             (_ (raise (text/format path ": --as-module requires a module in a library"))))
-          ""))
+          (if project-entry (project/entry-name path graph) "")))
         (original (source/load-entry path
           (match trial ((Some edit) (source/with-import load edit)) (_ load))
           standard block resolver
@@ -241,10 +246,13 @@
           ((Ok program) (variant _ Ok program))
           ((Err problem)
             (do
-              (if (and callers find standard (option/is-none graph) (option/is-none block))
+              (if (and project-entry find standard (option/is-none graph) (option/is-none block) (option/is-none import-source))
                 (match (try/result (loose-module/resolve path problem load
                   (lambda [root] (option/of-result (cli/read-directory root)))))
-                  ((Some program) (return (variant _ Ok program)))
+                  ((Some program)
+                    (do
+                      (match edit ((Some revision) (set revision from-caller true)) (_ ()))
+                      (return (variant _ Ok program))))
                   (_ ()))
                 ())
               (raise (entry-error problem path (and named (! find) (! (get input library))))))))))
@@ -606,7 +614,7 @@
       ((Build) :when (option/is-some run-key) (variant _ Some files))
       ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs) (Mapped) (MappedModule)) (variant _ Some files))
       (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source :trial trial
-      :callers (match query ((:or (Bindings) (BindingsWithOrigins) (Calls) (CallsWithBindings)) true) (_ false)))))
+      :project-entry (analysis-query query))))
     (_ (match trial
       ((Some edit) :when (! (source/used edit)) (return (variant _ Ok (variant _ Lines (array/literal text/T)))))
       (_ ())))
@@ -853,7 +861,7 @@
 
 (enum Overlay (Entry text/T) (Import source/Source))
 
-(struct Snapshot [(overlay (option/T Overlay)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
+(struct Snapshot [(overlay (option/T Overlay)) (project-entry bool/T) (inputs (array/T Watched)) (prepared pipeline/Prepared)
   (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T)) (mut tests (option/T (array/T json/T)))])
 
 (struct CachedFile [(content text/T) (watch Watched) (position i32/T)])
@@ -862,7 +870,7 @@
 (struct SessionCache [(input Input) (same-request bool/T) (mut saved Revision) (mut active Revision) (mut undo (option/T Revision))
   (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
   (locate (-> text/T text/T)) (test-worker bool/T)])
-(struct Edit [(revision Revision) (changed i32/T) (mut added bool/T)
+(struct Edit [(revision Revision) (changed i32/T) (mut added bool/T) (mut from-caller bool/T)
   (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
 ; Recheck every read including the absence of an optional lockfile.
@@ -940,11 +948,15 @@
   (result/T Snapshot text/T)
   (let/* [
     (entry (get cache input))
+    (project-entry (and (! (get entry as-module)) (analysis-query kind)))
     (active (select-revision cache overlay))
     (_ (set cache active active))
     (changed (match (get active current)
       ((None) -1)
       ((Some previous) :when (! (same-overlay (get previous overlay) overlay)) -1)
+      ; A library export can be legal under its import name and reserved as an ordinary command.
+      ((Some previous) :when (and (bool/!= project-entry (get previous project-entry))
+        (option/is-some (get (get (get previous prepared) graph) resolver))) -1)
       ((Some previous) :when (get cache same-request) (return (variant _ Ok previous)))
       ((Some previous)
         (match (array/find-index (get previous inputs) (lambda [file] (! (unchanged file))))
@@ -956,7 +968,7 @@
       (pipeline/test-documents (get active history) (get active documents))
       (source/fork-cache (get active documents))))
     (files ((vector/create InputFile)))
-    (edit (new Edit active changed false (map/create) (vector/create)))
+    (edit (new Edit active changed false false (map/create) (vector/create)))
     ; Watch the physical entry once and expose marked fences only in dedicated test sessions.
     (content (match (get entry entry)
       ((Some path) :when (get cache test-worker)
@@ -969,7 +981,7 @@
       ((Some code) :when (get cache test-worker) (module-examples code))
       (_ (variant _ None))))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
-      :reuse (variant _ Some documents) :overlay content :example block :import-source change)))
+      :reuse (variant _ Some documents) :overlay content :example block :import-source change :project-entry project-entry)))
     (paths (get edit sources))
     ; A new path or a smaller set means the previous import set may be useful for undo.
     ; A dependency edit under the same text invalidates that revision in place.
@@ -981,11 +993,12 @@
     (_ (vector/for-each files (lambda [file]
       (vector/push (get edit inputs) (watch entry (get file path)
         (option/map (get file content) (lambda [source] (cli/file-content (encoded (get source text))))))))))
-    (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create) (variant _ None)))]
+    (next (new Snapshot overlay project-entry (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create) (variant _ None)))]
     (do
       (if switch (set cache undo (variant _ Some (with active {current prior}))) ())
       (set cache active (new Revision (if (or switch (option/is-none prior)) overlay (get active anchor))
-        (variant _ Some next) documents history paths))
+        ; File watches alone cannot prove that a loose caller is still unique.
+        (if (get edit from-caller) (variant _ None) (variant _ Some next)) documents history paths))
       (if (option/is-none overlay) (set cache saved (get cache active)) ())
       (variant _ Ok next))))
 

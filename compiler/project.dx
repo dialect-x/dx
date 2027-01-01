@@ -49,15 +49,18 @@
 (export/fn discover [(entry text/T) (load source/Loader)] (result/T (option/T library/Graph) text/T)
   (nearest (path/parent entry) entry load))
 
+; Returns the local module's import name or the empty owner for an ordinary entry.
+(export/fn entry-name [(entry text/T) (graph (option/T library/Graph))] text/T
+  (match graph
+    ((Some context) (match (library/module-name context entry) ((Ok name) name) (_ "")))
+    (_ "")))
+
 ; Loads a command, test suite or module under its library name when the manifest assigns one.
 (export/fn program [(entry text/T) (graph (option/T library/Graph)) (read source/Loader) (cache source/Cache)]
   (result/T source/Program source/Error)
-  (let owner (match graph
-    ((Some context) (match (library/module-name context entry) ((Ok name) name) (_ "")))
-    (_ ""))
-    (source/load-entry entry read true (variant _ None)
-      (option/map graph library/resolver) :reuse (variant _ Some cache)
-      :entry-name owner :workspace-entry true)))
+  (source/load-entry entry read true (variant _ None)
+    (option/map graph library/resolver) :reuse (variant _ Some cache)
+    :entry-name (entry-name entry graph) :workspace-entry true))
 
 ; Identifies only a missing loose import relative to the module's own directory.
 ; Commands, tests and existing dependencies keep their independent diagnostics.

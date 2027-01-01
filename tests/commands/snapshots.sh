@@ -58,3 +58,48 @@ grep -q '^Usage: dx bindings ' surplus.err
 "${engine[@]}" bindings.wasm shorthand >|locals.dx
 run shorthand 0 bindings "$work/locals.dx"
 "${engine[@]}" bindings.wasm fields <shorthand.out
+
+# A named export can use a built-in spelling while a command must still reject it.
+mkdir -p shop/src/ui shop/bin
+echo '(library "shop" (source "src"))' >shop/lib.dx
+echo '(export/fn select [] i32/T (let spare 0 (select 42 0 true)))' >shop/src/ui/menu.dx
+cp shop/src/ui/menu.dx shop/bin/main.dx
+menu=shop/src/ui/menu.dx
+run imported 0 bindings --workspace . --as-module --origins "$menu"
+run discovered 0 bindings --workspace . --find-library --origins "$menu"
+cmp imported.out discovered.out
+run external 1 bindings --workspace . --find-library shop/bin/main.dx
+grep -Fq "'select' is reserved" external.err
+printf '%s\n' check bindings 'calls --bindings' 'bindings --origins' check calls bindings |
+  "$repo/dx" check --compiler "$compiler" --workspace . --find-library --stdio "$menu" >mixed
+sed -n '1p;5p' mixed >checks
+[[ $(grep -c "'select' is reserved" checks) == 2 ]]
+sed '1d;5d' mixed >analyses
+printf '%s\n' bindings 'calls --bindings' 'bindings --origins' calls bindings |
+  "$repo/dx" check --compiler "$compiler" --workspace . --as-module --stdio "$menu" >named
+[[ $(grep -c '"ok":true' named) == 5 ]]
+cmp named analyses
+
+# A directory change can add a second loose caller without touching any previously read file.
+source "$repo/tests/stdio-session.sh"
+mkdir -p loose/app/shared loose/shared
+echo '(import shared/price)' >loose/app/main.dx
+echo '(import shared/value) (export/fn price [] i32/T (value/amount))' >loose/app/shared/price.dx
+echo '(export/fn amount [] i32/T 3)' >loose/app/shared/value.dx
+echo '(export/fn amount [] i32/T 9)' >loose/shared/value.dx
+start_timed_session 45 "$repo/dx" check --compiler "$compiler" --workspace loose --find-library --stdio loose/app/shared/price.dx
+printf '%s\n' bindings >&3
+IFS= read -r -t 15 initial <&4
+[[ $initial == '{"ok":true,"bindings":'* ]]
+echo '(import app/shared/price)' >loose/other.dx
+printf '%s\n' bindings >&3
+IFS= read -r -t 15 conflict <&4
+[[ $conflict == '{"ok":false,'*'different import roots'* ]]
+mv loose/other.dx loose/other.off
+printf '%s\n' bindings >&3
+expect_line "$initial" 15
+mv loose/app/main.dx loose/app/main.off
+printf '%s\n' bindings >&3
+IFS= read -r -t 15 missing <&4
+[[ $missing == '{"ok":false,'*'not found'* ]]
+stop_session

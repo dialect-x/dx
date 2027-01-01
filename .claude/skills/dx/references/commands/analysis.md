@@ -7,7 +7,8 @@ Read one JSON reply per line and check `ok` before parsing the S-expression stri
 Both call requests use the `calls` field.
 For example, send `calls --bindings` when a rule needs both reports from the same revision.
 Separate requests can observe different edits.
-Successful replies share the session cache with cursor queries.
+Successful replies share the session cache with cursor queries in the same namespace.
+For a library module that exports a built-in spelling such as `get`, use `./dx check --workspace . --as-module --stdio FILE.dx` so ordinary checks and cursor queries see the same import name as the analysis.
 Every request validates inputs including imported comments.
 On failure the reply contains only `ok` and `diagnostic`.
 Correct the input and retry in the same session.
