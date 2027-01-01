@@ -1,11 +1,39 @@
 (import std/array)
 (import std/map)
 (import std/option)
+(import std/path)
 (import std/reader)
 (import std/result)
 (import std/set)
 (import std/text)
 (import std/vector)
+
+; Describes the written path and local name of an import or inline namespace.
+; The body starts at the given field index and is empty for an import.
+; A file import names a quoted JSON or CSV path.
+(export/struct Import [(target text/T) (alias text/T) (body i32/T) (file bool/T)])
+
+; Checks the suffix and line boundaries required for a supported data path.
+(export/fn data-path [(path text/T)] bool/T
+  (and (or (text/ends-with path ".json") (text/ends-with path ".csv"))
+    (! (text/contains path "\r")) (! (text/contains path "\n"))))
+
+; Reads the fields of an import or inline namespace before path resolution.
+; Leaves path validation, alias conflicts and the namespace body to the caller.
+(export/fn maybe-import [(items (array/T reader/Form))] (option/T Import)
+  (match items
+    ((:array {value (Symbol "import")} {value (Text path)} {value (Keyword "as")} {value (Symbol alias)})
+      :when (data-path path)
+      (variant _ Some (new Import path alias 4 true)))
+    ((:array {value (Symbol (:as (:or "import" "namespace") tag))} {value (Symbol name)}
+      {value (Keyword "as")} {value (Symbol alias)} :rest)
+      :when (or (text/= tag "namespace") (= (array/length items) 4))
+      (variant _ Some (new Import name alias 4 false)))
+    ((:array _ _ {value (Keyword _)} :rest) (variant _ None))
+    ((:array {value (Symbol (:as (:or "import" "namespace") tag))} {value (Symbol name)} :rest)
+      :when (or (text/= tag "namespace") (= (array/length items) 2))
+      (option/map (path/file-name name) (lambda [base] (new Import name base 2 false))))
+    (_ (variant _ None))))
 
 ; Identifies the first invalid source export and its offset.
 (export/struct Error [(at i32/T) (why text/T)])

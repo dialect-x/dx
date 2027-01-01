@@ -1,4 +1,4 @@
-(import module)
+(import std/declaration)
 (import std/array)
 (import std/byte-array)
 (import std/iter)
@@ -121,7 +121,7 @@
 (fn inspection-source [(entry (option/T text/T)) (name text/T)] bool/T
   (or (match entry ((Some file) (text/= file name)) (_ false))
     (and (option/is-some (path/extension name))
-      (or (module/data-path name)
+      (or (declaration/data-path name)
         (and (text/ends-with name ".dx") (! (text/contains name "\r")) (! (text/contains name "\n")))))))
 
 ; Reports the caller's spelling for a saved test like the project runner does.

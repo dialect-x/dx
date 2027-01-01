@@ -1,4 +1,4 @@
-(import module)
+(import std/declaration)
 (import std/array)
 (import std/ascii)
 (import std/json)
@@ -39,7 +39,7 @@
 
 ; Checks the spelling of a path in a Git tree or a locked inventory.
 (export/fn valid-path [(path text/T)] bool/T
-  (and (or (source-path path) (module/data-path path) (text/ends-with path ".wit"))
+  (and (or (source-path path) (declaration/data-path path) (text/ends-with path ".wit"))
     (path/is-module path) (! (text/contains path "\r")) (! (text/contains path "\n"))
     (! (array/any (text/split path "/") (lambda [part] (ascii/equal-ignore-case part ".git"))))))
 

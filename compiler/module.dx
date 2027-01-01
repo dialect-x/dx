@@ -93,11 +93,6 @@
           (out (new Selection forms (array/of-vector exports) (array/of-vector traits) (array/of-vector eager)))]
           (do (set body selected (ref/nullable out)) out))))))
 
-; Checks the suffix and line boundaries required for a supported data path.
-(export/fn data-path [(path text/T)] bool/T
-  (and (or (text/ends-with path ".json") (text/ends-with path ".csv"))
-    (! (text/contains path "\r")) (! (text/contains path "\n"))))
-
 ; Gives a mapped file a distinct identity from a namespace with the same spelling.
 (export/fn file-owner [(path text/T)] text/T
   (text/format path ":file"))
@@ -144,29 +139,13 @@
       (vector/push (get scope imports) (new Binding name alias inline item))
       (variant _ Ok name))))
 
-(struct Header [(target text/T) (alias text/T) (body i32/T) (file bool/T)])
-
-(fn header [(items (array/T reader/Form)) (at i32/T) (inline bool/T)] (result/T Header Error)
-  (match items
-    ((:array _ {value (Text path)} {value (Keyword "as")} {value (Symbol alias)})
-      :when (and (! inline) (data-path path))
-      (variant _ Ok (new Header path alias 4 true)))
-    ((:array _ {value (Symbol name)} {value (Keyword "as")} {value (Symbol alias)} :rest)
-      (variant _ Ok (new Header name alias 4 false)))
-    ((:array _ _ {value (Keyword _)} :rest) (raise (variant Error Invalid at)))
-    ((:array _ {value (Symbol name)} :rest)
-      (match (path/file-name name)
-        ((Some base) (variant _ Ok (new Header name base 2 false)))
-        ((None) (raise (variant Error Invalid at)))))
-    (_ (raise (variant Error Invalid at)))))
-
 (fn declaration [(state State) (scope Scope) (form reader/Form)
   (items (array/T reader/Form)) (inline bool/T)] (result/T unit/T Error)
   (let/* [
     (at (get form start))
-    (h (try/result (header items at inline)))
-    (_ (if (and (! inline) (!= (array/length items) (get h body)))
-      (raise (variant Error Invalid at)) ()))
+    (h (match (declaration/maybe-import items)
+      ((Some value) value)
+      (_ (raise (variant Error Invalid at)))))
     (target (try/result (bind state scope form inline (get h target) (get h alias) (get h file))))]
     (do
       (if inline

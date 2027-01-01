@@ -1,0 +1,49 @@
+(import std/bool)
+(import std/declaration)
+(import std/option)
+(import std/reader)
+(import std/text)
+
+(fn read [(s text/T)] (option/T declaration/Import)
+  (match (reader/read-one s)
+    ((Ok (Some {value (Group 40 fields)})) (declaration/maybe-import fields))
+    (_ (trap))))
+
+(fn header [(s text/T) (target text/T) (alias text/T) (body i32/T) (file bool/T)] bool/T
+  (match (read s)
+    ((Some h) (and (text/= (get h target) target) (text/= (get h alias) alias)
+      (= (get h body) body) (bool/= (get h file) file)))
+    (_ false)))
+
+(fn invalid [(s text/T)] bool/T
+  (match (read s) ((None) true) (_ false)))
+
+(test "an import and an inline namespace both default to the final component"
+  (and
+    (header "(import app/account)" "app/account" "account" 2 false)
+    (header "(namespace app/account (fn f [] i32/T 0))" "app/account" "account" 2 false)))
+
+(test "an explicit alias precedes the namespace body"
+  (and
+    (header "(import app/account :as acct)" "app/account" "acct" 4 false)
+    (header "(namespace app/account :as acct (fn f [] i32/T 0))" "app/account" "acct" 4 false)))
+
+(test "a quoted data import requires its alias and has no body"
+  (and
+    (header "(import \"path.csv\" :as c)" "path.csv" "c" 4 true)
+    (header "(import \"path.json\" :as j)" "path.json" "j" 4 true)))
+
+(test "an import cannot have a body or an incomplete or unknown alias clause"
+  (and
+    (invalid "(import app/account extra)")
+    (invalid "(import app/account :as)")
+    (invalid "(import app/account :with acct)")
+    (invalid "(import app/account :as a extra)")))
+
+(test "a namespace cannot be a data import and ordinary forms never introduce an alias"
+  (and
+    (invalid "(import \"path.txt\" :as t)")
+    (invalid "(import \"path.csv\")")
+    (invalid "(namespace \"path.json\" :as data)")
+    (invalid "(namespace m :with alias)")
+    (invalid "(fn name)")))
