@@ -83,6 +83,8 @@ Test the accepted edits in both VS Code hosts and compare them with the CLI prev
 Include a [marked example](../../../../tests/commands/project-rename.sh) whose only import is inside the fence.
 Check the first and last code lines with CRLF and a non-BMP character, then change either reviewed source before applying.
 Use a nested loose module that resolves only through a caller to catch a skipped example entry.
+Start from the alias and a reported member offset and compare both previews with the declaration's preview.
+In the [same checker session](../../../../tests/commands/position-queries.sh), move an example-only dependency, break it and restore it before repeating the original request.
 
 For [batched definition queries](../../../../compiler/position.test.dx), compare paired requests with the answers for each file alone.
 Use the reader's written symbols to enumerate positions in a small import cycle from both roots.

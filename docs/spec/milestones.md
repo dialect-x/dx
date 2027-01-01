@@ -61,7 +61,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.42.0 | [Run the tests affected by a project change](https://github.com/dialect-x/dx/milestone/51) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.42.0) |
 | v0.43.0 | [Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.43.0) |
 | v0.44.0 | [Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.44.0) |
-| v0.45.0 | [Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54) | [Next release](#v0450-release-milestone) |
+| v0.45.0 | [Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.45.0) |
+| v0.46.0 | [Try standard library functions without leaving the prompt](https://github.com/dialect-x/dx/milestone/55) | [Next release](#v0460-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -908,6 +909,28 @@ Give people and tools the same command names, options and usage examples in the 
   Check a small function with the selected compiler and Wasmtime without loading a project.
 - Check the documented steps on real projects and compare the results with direct invocations.
   Measure first and repeated requests and check the packaged workflow without Node on Linux amd64, Linux ARM64 and Apple Silicon.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/53062095876) passed on all three native hosts.
+The [final build](https://github.com/dialect-x/dx/actions/runs/53064585119) matched the candidate revision and files.
+All eight public downloads matched the local package on both routes.
+The public compiler reproduced both compiler interfaces, all 70 evaluation helpers and the complete tool archive.
+Try the [project and completion examples](../../releases/v0.45.0.md) or follow a call in runnable documentation with [dialect-X 0.5.0](../../plugins/vscode/README.md#rename-an-exported-function).
+
+## v0.46.0 release milestone
+
+[Try standard library functions without leaving the prompt](https://github.com/dialect-x/dx/milestone/55).
+Use a single interactive session to look up a function, check its type and inspect a result.
+
+- Start with `dx`, find a function by keyword and read its installed documentation at the prompt.
+  Keep ordinary command help and the terminal instructions in sync.
+- Import a standard module, inspect the active list and restore the starting imports.
+  A failed addition must leave the current list usable.
+- Check one expression with `:type` without running it, even after evaluating identical source.
+  Keep multiline editing, cancellation and execution deadlines working.
+- Inspect a bounded prefix of an iterator with `:take`.
+  Check its original source positions and prove that the next element is never requested.
+- Exercise the installed portable and native prompts with Node blocked.
+  Keep piped input and JSON streams compatible and verify the workflow on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone
 

@@ -228,10 +228,19 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.44.0 release](releases/v0.44.0.md) selects tests for Git changes and reruns them after each edit.
-Run `dx upgrade` for a managed installation and update [dialect-X](plugins/vscode/README.md#rerun-after-a-save) to 0.4.0 for Continuous Run in VS Code.
-Preview the suites for staged edits, untracked files, moves and deletions with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
-Use `--base REV` to compare against a commit and omit `--list` to run the tests.
+The [v0.45.0 release](releases/v0.45.0.md) helps you find commands, choose a project target and check your installation.
+Run `dx upgrade` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
+Try `dx help --commands --watch` or `dx help --targets DIR` and enable [Tab completion](releases/v0.45.0.md#complete-the-next-argument) in Bash, Zsh or Fish.
+The compiler and launcher share a [manifest reader](std/manifest.dx) for project help and target completion.
+
+Update [dialect-X](plugins/vscode/README.md#rename-an-exported-function) to 0.5.0 to jump to definitions and rename symbols inside runnable documentation.
+Regenerate saved [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) with `dx rename --all` to include [marked examples](.claude/skills/dx/references/commands/tests.md#testing-source-examples) before using `dx rename --review` or `dx rename --apply`.
+Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
+
+The [next milestone](docs/spec/milestones.md#v0460-release-milestone) brings library search, imports, type checks and bounded iterator previews to the [interactive prompt](.claude/skills/dx/references/commands/evaluate.md).
+Check the same session in both installed hosts and keep piped input and JSON requests working.
+
+With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
 [Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.
 Include marked examples and tests in ordinary source files with [`--inline`](docs/spec/tests.md#discovering-inline-tests) or `dx.tests.includeInline` in the editor.
 
@@ -239,18 +248,9 @@ Include marked examples and tests in ordinary source files with [`--inline`](doc
 Use `--affected0-from -` for [NUL-terminated paths](docs/spec/tests.md#reading-test-paths) or pipe an edit into `dx test --stdin-import MODULE.dx DIR` to [test its callers](docs/spec/tests.md#selecting-tests-before-saving).
 VS Code offers [the same selection in Test Explorer](plugins/vscode/README.md#run-affected-tests).
 
-Regenerate [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) from before v0.41.0 with `dx rename --all` before using `dx rename --review` or `dx rename --apply`.
-The checkout includes calls in [marked examples](.claude/skills/dx/references/commands/tests.md#testing-source-examples) in project references and rename previews.
-Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
-
 Repeated calls to one [typed service](docs/guide/service.md) over the CLI, MCP or JSON-RPC [reuse a verified command](docs/spec/launcher.md#library-commands).
 Try `dx example catalog demo` and `dx cli demo/greet.dx greet --name Ada` offline.
 Use `--workspace .` for a [nested module](docs/guide/service.md#write-a-service) that needs its library.
-
-The [next milestone](docs/spec/milestones.md#v0450-release-milestone) brings command search, project targets, shell completion and installation checks to the installed launcher.
-The checkout finds commands by name, purpose or option and returns the same usage forms to tools.
-The compiler and launcher share a [manifest reader](std/manifest.dx) for project help and target completion.
-The next check compares the packaged commands on Linux amd64, Linux ARM64 and Apple Silicon with Node blocked.
 
 With [v0.40.0](releases/v0.40.0.md), check an unsaved change across a project and rename an exported function from the editor.
 Pipe an unsaved source into [`dx check --all --stdin-file FILE.dx`](docs/guide/cli.md#check-all-callers-before-saving) or [check the workspace](plugins/vscode/README.md#check-a-project-before-saving) in VS Code.

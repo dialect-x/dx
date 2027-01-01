@@ -382,6 +382,8 @@ Report failed commands alongside the successful timings and record the time spen
 
 Inspect the answer, summary and actual diff even when the worker reports success.
 For a tools-off implementation, show the exact parameter types and a legal helper name, such as `(fn is-dash [(c i32/T)] bool/T (= c 45))`.
+For a parser that returns variants, show a local binding with an explicit enum name and use `text/=` for words.
+A constructor that infers its type in the return position may lack that context in a `let` binding.
 Check the unedited form in a disposable copy with its declarations in scope before making any repairs.
 If the reader reports an unclosed form, inspect `dx fix --edits FILE` and the full `dx fix FILE` preview before requesting another turn.
 Review the repaired diff and verify the behavior, including the failing test under a deliberate mutation.
