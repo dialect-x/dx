@@ -35,7 +35,7 @@ command_forms() {
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--inline | --markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]'
+    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--inline | --markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --candidate DIR --stdin-file FILE.dx | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
@@ -53,7 +53,8 @@ command_forms() {
   done
   syntax+=(
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
-    'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate LOCK FILE.dx'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate DIR|LOCK|- FILE.dx'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate DIR --stdin-file FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdio | --stdin-file FILE.dx] [DIR]'
     'dx cli [--workspace DIR] FILE.dx [ARG ...]'
@@ -85,6 +86,7 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm] [--workspace DIR] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [--module | GRANT ...] --candidate DIR|FILE|- ENTRY.dx [-o NEW] [--format wasm|wat|native]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [--module | GRANT ...] --candidate DIR --stdin-file ENTRY.dx [-o NEW] [--format wasm|wat|native]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--module] --candidate DIR|FILE|- --target NAME -o NEW'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] --module (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [GRANT ...] (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat|native]'
@@ -651,6 +653,7 @@ Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revi
 Use --candidate LOCK FILE.dx to check a caller offline against a proposed lock without installing it.
 Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
 Use - for LOCK to read the proposal from stdin.
+Use --candidate DIR --stdin-file FILE.dx to check revised source against a proposed manifest.
 Use --find-library to check nested entries in the closest library within the workspace.
 Use --as-module to check a named .dx file under its import name in that library.
 With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
@@ -671,6 +674,7 @@ Use --example NAME -o OUTPUT to compile a script from dx run --list-examples.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
 Use --stdin-import MODULE.dx ENTRY to build a saved entry with one revised dependency from stdin.
 Use --candidate DIR to build with a proposed lib.dx and its lock, or FILE or - to replace only the lock.
+Use --candidate DIR --stdin-file ENTRY.dx to build a revised entry against the same proposal.
 Write previews to stdout or a new file with -o NEW.
 Native previews and component targets require a new file.
 Use --candidate DIR --target NAME -o NEW to build the proposed component or add --module before --candidate for its core.
@@ -722,6 +726,7 @@ Use --stdin-import MODULE.dx DIR to find callers in a directory and test them wi
 Use --candidate LOCK FILE ... to run or list saved dX and Markdown files against one proposed lock.
 Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
 Use - for a proposed lock on stdin.
+Use --candidate DIR --stdin-file FILE.dx to run or list one revised suite with a proposed manifest.
 Markdown tests keep their original line numbers and run without changing the saved page.
 Use --stdio FILE.dx to send test, list or results on separate lines and read one JSON reply per request.
 Send results to run the saved suite and read each test label, position and outcome.

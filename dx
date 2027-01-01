@@ -504,6 +504,12 @@ readable_candidate() {
   echo 'Expected a readable --candidate file or - for stdin.' >&2
   return 1
 }
+# Recognize the argument error from compilers that predate combined proposals and buffers.
+proposal_buffer_error() {
+  local message
+  ! IFS= read -r -d '' message <"$work/error" && [[ $message == "$1 takes no names or --from"$'\n' ]] || return 1
+  echo 'The selected compiler does not support --candidate DIR with --stdin-file.' >&2
+}
 if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi
 runtime_features() {
   # Wasmtime 48 rejects stack switching on ARM64 even for ordinary commands.
@@ -3528,7 +3534,9 @@ if [[ ( $mode == check && ${1-} == --as-module ) ||
   shift
 fi
 check_candidate=
-if [[ $mode == check && ${1-} == --candidate ]]; then
+# A saved caller can use stdin for a lock.
+# A named buffer needs the stream for its source.
+if [[ $mode == check && ${1-} == --candidate && ${3-} != --stdin-file ]]; then
   [[ $# == 3 && -n $2 && ( $2 != -* || $2 == - ) && -n $3 && $3 != -* ]] || { usage; exit 2; }
   check_candidate=$2
   readable_candidate "$check_candidate" || exit 1
@@ -3553,7 +3561,9 @@ if (( stdio )) && [[ -n $local_seed ]]; then
 fi
 if [[ $mode == check ]]; then
   if (( find_library )) && [[ $1 == --target || $1 == - ]]; then usage; exit 2; fi
-  if [[ $1 == --stdin-import ]]; then
+  if [[ $1 == --candidate ]]; then
+    [[ $# == 4 && $3 == --stdin-file ]] || { usage; exit 2; }
+  elif [[ $1 == --stdin-import ]]; then
     [[ $# == 3 ]] || { usage; exit 2; }
   elif [[ $1 == --target || $1 == --stdin-file ]]; then
     [[ $# == 2 ]] || { usage; exit 2; }
@@ -3677,9 +3687,18 @@ check_command_target() (
 buffer_label=
 if [[ -n $service_mode ]]; then buffer_label=$service_label; fi
 buffer_import=
-build_candidate=
 buffer_source=()
 buffer_change=()
+buffer_proposal=
+build_candidate=
+if [[ ( $mode == check || $mode == build ) && ${1-} == --candidate && ${3-} == --stdin-file ]]; then
+  [[ -n $2 && $2 != -* && -d $2 ]] || { usage; exit 2; }
+  readable_manifest "$2" || exit 1
+  buffer_proposal=1
+  build_candidate=$2
+  buffer_change=(--proposal)
+  shift 2
+fi
 if [[ $mode == build && $find_library == 1 && ${1-} != --stdin-import && ${1-} != --stdin-file && ${1-} != --candidate ]]; then
   echo 'Use --find-library with --candidate, --stdin-file or --stdin-import for a build.' >&2
   exit 2
@@ -4168,6 +4187,7 @@ prepare_stdin() {
 source_diagnostic() {
   local message
   if [[ -n $service_mode ]]; then service_diagnostic <"$work/error" >&2
+  elif [[ -n $buffer_proposal ]] && proposal_buffer_error "$1"; then exit 1
   elif [[ -n $buffer_import ]] && ! IFS= read -r -d '' message <"$work/error" &&
       [[ $message == "$1 takes no names or --from"$'\n' ]]; then
     echo 'The selected compiler does not support --stdin-import.' >&2
@@ -4179,7 +4199,10 @@ source_diagnostic() {
 stage_stream_input() {
   mkdir -- "$work/stream" || return 1
   if [[ ${buffer_change[0]-} == --proposal ]]; then
-    stage_proposal "$build_candidate" "$work/stream" && : > "$work/stream/input"
+    stage_proposal "$build_candidate" "$work/stream" || return 1
+    if [[ -n $buffer_proposal ]]; then cat > "$work/stream/input"
+    else : > "$work/stream/input"
+    fi
   elif [[ -n $build_candidate && $build_candidate != - ]]; then
     cat < "$build_candidate" > "$work/stream/input"
   else cat > "$work/stream/input"
@@ -4187,7 +4210,7 @@ stage_stream_input() {
 }
 query_stdin() {
   local host=$repo/lib/build-host protocol=--stream
-  if [[ -n $buffer_label && -z ${buffer_change[0]-} ]]; then protocol=--buffer; fi
+  if [[ -n $buffer_label && ( -z ${buffer_change[0]-} || -n $buffer_proposal ) ]]; then protocol=--buffer; fi
   local -a relay=()
   if [[ $1 != check && ! -L $repo/tools ]] &&
       { linux_tools || apple_tools; }; then
@@ -4230,13 +4253,17 @@ query_stream() {
   args+=("$1")
   if [[ -n $buffer_label ]]; then
     local result=$2
-    local -a options=(--buffer)
-    if [[ -n ${buffer_change[0]-} ]]; then
-      options=("${buffer_change[@]}")
-      if [[ $1 == check ]]; then result=$work/result; fi
+    local -a options=(--buffer "$root" "$repo")
+    if [[ -n $buffer_proposal ]]; then
+      options+=(--proposal)
+    elif [[ -n ${buffer_change[0]-} ]]; then
+      options=("${buffer_change[@]}" "$root" "$repo")
     fi
-    "${args[@]}" -- "${options[@]}" "$root" "$repo" >"$result" 2>"$work/error" || source_diagnostic "$1"
-    if [[ $1 == check && -n $buffer_import ]]; then
+    if [[ $1 == check && -n ${buffer_change[0]-} ]]; then result=$work/result; fi
+    "${args[@]}" -- "${options[@]}" >"$result" 2>"$work/error" || source_diagnostic "$1"
+    if [[ $1 == check && -n $buffer_proposal ]]; then
+      printf 'ok\n' | cmp -s - "$result" || { echo 'Compiler did not confirm the proposal check.' >&2; exit 1; }
+    elif [[ $1 == check && -n $buffer_import ]]; then
       printf 'ok\n' | cmp -s - "$result" || { echo 'Compiler did not confirm the import check.' >&2; exit 1; }
     fi
     return 0
@@ -4885,7 +4912,7 @@ compile_source() {
     dir=$root
     if [[ -n $buffer_label ]]; then
       source=("${buffer_source[@]}")
-      if [[ -z ${buffer_change[0]-} ]]; then protocol=--native-buffer; fi
+      if [[ -z ${buffer_change[0]-} || -n $buffer_proposal ]]; then protocol=--native-buffer; fi
     fi
     stage_stream_input || return 1
     input=(--dir "$work/stream::stream")

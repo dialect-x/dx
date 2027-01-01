@@ -269,6 +269,28 @@ A missing or stale proposal fails the check even when an ordinary check succeeds
 Use [`dx test --candidate LOCK SUITE.dx` or `dx test --candidate LOCK README.md`](tests.md#testing-a-proposed-lock) to exercise the caller’s behavior against the same proposal.
 Review the [two interfaces](../guide/library.md#review-a-proposed-update) and [accept the lock](dependencies.md#accepting-a-reviewed-lock) separately.
 
+### Trying an unsaved caller with a proposal
+
+In a development checkout, put `--candidate DIR` immediately before `--stdin-file FILE.dx` to change the source and its dependencies together.
+Use a proposal directory for the manifest and any required lock.
+The single input stream carries the revised dX source.
+The compiler treats it as the named file for resolving imports and reporting locations.
+The file can be new if its parent directory exists.
+
+For example, leave `app/main.dx` alone and put your edits in `next.dx` beside the app.
+Include a named test in the revision to use the two test commands.
+
+```sh
+dx check --workspace . --candidate review --stdin-file app/main.dx < next.dx
+dx test --workspace . --list --candidate review --stdin-file app/main.dx < next.dx
+dx test --workspace . --candidate review --stdin-file app/main.dx < next.dx
+dx build --workspace . --candidate review --stdin-file app/main.dx -o preview.wasm < next.dx
+```
+
+The review reads the proposed graph afresh and leaves the project's ordinary check and [test results](tests.md#testing-a-proposed-lock) alone.
+Builds follow the same output rules as [saved candidate builds](#building-a-caller-before-accepting-a-lock).
+Use `--module` before `--candidate` to inspect a revised library module instead.
+
 ### Building a caller before accepting a lock
 
 With dX v0.33.0 or later, compile a saved client with the same proposal you passed to [the checker](#checking-a-caller-before-accepting-a-lock).

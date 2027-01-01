@@ -135,9 +135,15 @@ test_request() {
         shift ;;
       -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
       --candidate)
-        [[ -z $unsaved && ${#test_roots[@]} == 0 && -n ${2-} && ( $2 != -* || $2 == - ) &&
-            ( ${3-} == *.dx || ${3-} == *.[mM][dD] ) && $3 != -* ]] || test_usage
-        unsaved=candidate; test_candidate=$2; label=$3; shift 2 ;;
+        [[ -z $unsaved && ${#test_roots[@]} == 0 && -n ${2-} && ( $2 != -* || $2 == - ) ]] || test_usage
+        test_candidate=$2
+        if [[ ${3-} == --stdin-file ]]; then
+          [[ $2 != - && -d $2 && ${4-} == *.dx && $4 != -* ]] || test_usage
+          unsaved=block; label=$4; shift 3
+        else
+          [[ ( ${3-} == *.dx || ${3-} == *.[mM][dD] ) && $3 != -* ]] || test_usage
+          unsaved=candidate; label=$3; shift 2
+        fi ;;
       --stdin-import)
         [[ -z $unsaved && -z $test_draft && ${2-} == *.dx && $2 != -* && -n ${3-} && $3 != -* ]] || test_usage
         if [[ -d $3 ]]; then test_draft=$2; test_roots+=("$3")
@@ -210,7 +216,7 @@ test_request() {
     elif [[ $unsaved != block && $unsaved != import && $unsaved != candidate ]]; then test_usage
     fi
   fi
-  if [[ ( $unsaved == import || $unsaved == candidate ) && -n $test_selection ]]; then test_usage; fi
+  if [[ ( $unsaved == import || -n $test_candidate ) && -n $test_selection ]]; then test_usage; fi
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
     (( ! resident )) || test_usage
@@ -222,9 +228,9 @@ test_request() {
         done
         unsaved=page input_page=1 action=--discover
       fi
-      readable_candidate "$test_candidate" || exit 1
     elif (( ${#test_roots[@]} )); then test_usage
     fi
+    if [[ -n $test_candidate ]]; then readable_candidate "$test_candidate" || exit 1; fi
   elif (( resident )); then
     [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage
   fi
@@ -451,6 +457,16 @@ test_change_layout() {
   fi
   workspace=$dir
 }
+# A named block supplies its own bytes even when the graph comes from a proposal.
+test_block_layout() {
+  workspace_entry --test-block || return 2
+  if [[ -n $test_candidate ]]; then
+    [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
+    change=(--proposal)
+  fi
+  source+=(--test-block)
+  workspace=$dir
+}
 # Resolve usage errors before entering the host where status 2 requests a fallback.
 run_input_test() {
   local compiler=$test_compiler workspace=$test_workspace dir entry heap suite_snapshot=input
@@ -460,9 +476,7 @@ run_input_test() {
     test_change_layout
     suite_snapshot=suite
   elif [[ $unsaved == block ]]; then
-    workspace_entry --test-block || return 2
-    source+=(--test-block)
-    workspace=$dir
+    test_block_layout || return 2
   fi
   run_input_snapshot
 }
@@ -477,7 +491,8 @@ run_input_snapshot() (
   if [[ $suite_snapshot == suite ]]; then cat <"$entry" >"$work/stream/suite" || exit 1; fi
   if [[ ${change[0]-} == --proposal ]]; then
     stage_proposal "$test_candidate" "$work/stream" || exit 1
-  else
+  fi
+  if [[ ${change[0]-} != --proposal || $suite_snapshot == input ]]; then
     cat >"$work/stream/input" || exit 1
   fi
   if prepare_input_snapshot "$suite_snapshot" "$root" ${change[@]+"${change[@]}"}; then
@@ -488,7 +503,7 @@ run_input_snapshot() (
   elif [[ $? != 2 ]]; then exit 1
   fi
   # Older compilers and suites with host imports must receive the same test source.
-  if [[ $suite_snapshot != suite ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
+  if [[ $suite_snapshot != suite && -z $test_candidate ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
     "${test_reference[@]}" "${test_args[@]}" <"$work/source" || exit 1
   else exit 2
   fi
@@ -919,9 +934,7 @@ list_input() {
   if [[ $listing == import || $listing == candidate ]]; then
     test_change_layout
   elif [[ $listing == block ]]; then
-    stream_arguments "$workspace" && workspace_entry --test-block || return 0
-    source+=(--test-block)
-    workspace=$dir
+    stream_arguments "$workspace" && test_block_layout || return 0
   fi
   # A write-only descriptor can still name a readable file.
   if (( BASH_VERSINFO[0] >= 5 )); then
@@ -953,6 +966,7 @@ list_input() {
     ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" \
     ${change[@]+"${change[@]}"} 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi
+  if [[ $listing == block && -n $test_candidate ]] && proposal_buffer_error test-list; then exit 1; fi
   if [[ $status == 3 ]]; then cat "$work/error" >&2
   else source_error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"
   fi

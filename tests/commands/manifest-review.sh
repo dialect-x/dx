@@ -86,6 +86,55 @@ grep -Fq 'i32.const 13' ../out
 check 1 build --workspace . --module a/app/total.dx -o -
 grep -Fq delivery ../err
 
+# Change both the caller and its graph without saving either input.
+draft=../edited
+replacement=(--candidate "$proposal" --stdin-file a/app/total.dx)
+cp a/app/total.dx ../saved-total
+printf '%s\n' '(import fees/quote)' '(export/fn draft [] i32/T (compile (+ 100 (quote/delivery))))' > "$draft"
+check 0 check --workspace . "${replacement[@]}" < "$draft"
+cmp /dev/null ../out
+check 0 build --workspace . --module "${replacement[@]}" --format wat < "$draft"
+grep -Fq '(export "draft"' ../out
+grep -Fq 'i32.const 102' ../out
+check 2 build --workspace . --module "${replacement[@]}" -o a/app/total.wasm < "$draft"
+printf 'accepted\n' | cmp - a/app/total.wasm
+check 1 check --workspace . --stdin-file a/app/total.dx < "$draft"
+grep -Fq delivery ../err
+printf '(fn broken [] i32/T true)\n' > ../broken
+check 1 check --workspace . "${replacement[@]}" < ../broken
+grep -Fq 'a/app/total.dx:1:' ../err
+check 1 build --workspace . --module "${replacement[@]}" -o ../broken.wasm < ../broken
+grep -Fq 'a/app/total.dx:1:' ../err
+[[ ! -e ../broken.wasm ]] || exit 1
+cmp ../saved-total a/app/total.dx
+
+# A different result type on each side identifies all four choices of source and graph.
+printf '%s\n' '(export/fn value [] bool/T true) ; Reports availability.' >> a/quote.dx
+printf '%s\n' '(export/fn value [] i32/T 7) ; Reports the new amount.' >> a/bridge/quote.dx
+probe=a/app/notes/draft.test.dx
+printf '%s\n' '(import fees/quote)' '(test "saved" (quote/value))' > "$probe"
+printf '%s\n' '(import fees/quote)' '(test "revised" (= (quote/value) 8))' > ../draft-test
+review=(--workspace . --find-library)
+trial=(--candidate "$proposal" --stdin-file "$probe")
+check 0 test "${review[@]}" --list "${trial[@]}" < ../draft-test
+printf '%s:2:17 revised\n' "$probe" | cmp - ../out
+check 1 test "${review[@]}" "${trial[@]}" < ../draft-test
+grep -Fq "$probe:2:17: FAIL revised" ../err
+grep -Fq 'actual: 7' ../err
+grep -Fxq '0 passed, 1 failed, 0 file errors' ../out
+check 1 test "${review[@]}" --list "${trial[@]}" < "$probe"
+grep -Fq 'test expects bool/T, got i32/T' ../err
+check 1 test "${review[@]}" --stdin-file "$probe" < ../draft-test
+grep -Fq 'expects i32/T, got bool/T' ../err
+check 0 test "${review[@]}" "$probe"
+grep -Fxq "ok $probe · saved" ../out
+for mode in check build test; do
+  check 2 "$mode" --candidate - --stdin-file "$probe" < ../draft-test
+  check 2 "$mode" --candidate "$proposal/lib.dx" --stdin-file "$probe" < ../draft-test
+done
+check 2 test --candidate "$proposal" --stdin-file "$page" < "$page"
+check 2 test --candidate "$proposal" --stdin-file "$probe" "$suite" < ../draft-test
+
 # Both edges named fees belong to the proposed graph even though neither project uses Git.
 check 0 deps --workspace . --json a/app
 cp ../out ../current-graph
@@ -155,6 +204,10 @@ grep -Fq delivery ../err
 # An empty lock is stale when there are no Git requests.
 printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' > "$proposal/dx.lock"
 check 1 test --workspace . --candidate "$proposal" "$suite"
+grep -Fq 'remove stale dx.lock' ../err
+check 1 test "${review[@]}" --list "${trial[@]}" < ../draft-test
+grep -Fq 'remove stale dx.lock' ../err
+check 1 check --workspace . "${replacement[@]}" < "$draft"
 grep -Fq 'remove stale dx.lock' ../err
 check 1 build --workspace . --module --candidate "$proposal" a/app/total.dx -o ../invalid.wasm
 grep -Fq 'remove stale dx.lock' ../err

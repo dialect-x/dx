@@ -524,6 +524,7 @@
       (contains "topic-build" (array/literal _ "FILE.wasm" "FILE.wat" "FILE.bin" "beside the source"))
       (contains "topic-build" (array/literal _ "--stdin-file" "--stdin-import" "stdout by default"))
       (contains "topic-build" (array/literal _ "--candidate DIR|FILE|- ENTRY.dx" "-o NEW" "wasm|wat|native]"))
+      (contains "topic-build" (array/literal _ "--candidate DIR --stdin-file ENTRY.dx" "-o NEW" "wasm|wat|native]"))
       (contains "topic-build" (array/literal _ "--candidate DIR" "proposed lib.dx" "only the lock"))
       (includes "topic-build" "[--module] --candidate DIR|FILE|- --target NAME -o NEW")
       (includes "topic-build" "component targets require a new file")
@@ -537,6 +538,8 @@
       (includes "topic-check" "checked and reused counts")
       (includes "topic-check" "one unsaved change")
       (contains "topic-check" (array/literal _ "--candidate LOCK FILE.dx" "offline" "without installing it"))
+      (array/for-each (array/literal text/T "check" "build" "test") (lambda [name]
+        (contains (text/format "topic-" name) (array/literal _ "--candidate DIR --stdin-file" "propos"))))
       (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
       (contains "topic-check" (array/literal _ "check-import" "two JSON strings" "proposed source"))
       (contains "topic-check" (array/literal _ "import root" "--workspace"))

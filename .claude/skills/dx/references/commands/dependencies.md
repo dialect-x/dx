@@ -118,6 +118,11 @@ Use the live project as the command's root.
 Compare `dx deps --json` with `dx deps --json --candidate DIR` to see editable edges as well as pinned dependencies.
 A proposed library with no Git pins has no lock file.
 
+In a development checkout, [browse the proposal](evaluate.md#try-a-proposed-dependency) with `dx eval --workspace . --project shop --candidate review`.
+To [change the caller at the same time](../../../../../docs/spec/commands.md#trying-an-unsaved-caller-with-a-proposal), use `dx check --workspace . --candidate review --stdin-file shop/main.dx < next.dx`.
+Use the same arguments with `dx build` for a Wasm preview or `dx test` for a revised suite.
+Keep the proposed manifest and lock together in a directory so stdin can supply the source.
+
 To keep the project lock unchanged, use [`dx fetch --print-lock`](../../../../../docs/spec/dependencies.md#preparing-a-candidate-lock) and redirect it to a new file.
 After a successful fetch, pass this file as `--candidate FILE` immediately after `--compare-lock BASELINE`.
 Use the same candidate when recording or checking observations and take at most one of the inputs from stdin.

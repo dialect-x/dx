@@ -247,7 +247,8 @@ Check [unread names](docs/spec/bindings.md) with `dx lint` or enable `dx.lint.un
 The [v0.50.0 milestone](docs/spec/milestones.md#v0500-release-milestone) starts a project and tries local and Git dependencies before acceptance.
 In a development checkout, [create a command or library](docs/guide/cli.md#create-a-named-project) with `dx new`.
 Add dependencies to a [draft](docs/spec/dependencies.md#adding-dependencies-without-fetching) with `dx fetch --prepare-update`.
-[Try the draft](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) with `dx eval --workspace . --project shop --candidate review` and keep the [live project usable](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) while reviewing changes.
+[Try the draft](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) with `dx eval --workspace . --project shop --candidate review`.
+Use [`--candidate review --stdin-file shop/main.dx`](docs/spec/commands.md#trying-an-unsaved-caller-with-a-proposal) with `dx check`, `dx test` or `dx build` before [accepting the change](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together).
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

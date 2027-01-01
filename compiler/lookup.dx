@@ -1851,7 +1851,8 @@
         (match options
           ((:array) (text/= mode "--display"))
           ((:array "--import-buffer" _) (and (text/= mode "--display") (accepts-import entry owner)))
-          ((:array (:or "--candidate" "--proposal")) (! (get entry block)))
+          ((:array "--proposal") (or (! (get entry block)) (text/= mode "--display")))
+          ((:array "--candidate") (! (get entry block)))
           (_ false)))
       (let/* [
         (input (match options
@@ -1934,10 +1935,16 @@
         (match query
           ((Check) (variant _ Ok (variant _ Lines (array/literal text/T "ok"))))
           (_ (variant _ Ok output)))))
-    ((:array "--buffer" root standard)
-      :when (and (option/is-some (get entry entry)) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
-      (show-diagnostic entry (locations root standard false)
-        (batch entry owner query (array/literal text/T) :buffer true)))
+    ((:or (:array "--buffer" root standard) (:array "--buffer" root standard "--proposal"))
+      :when (and (option/is-some (get entry entry)) (or (= (array/length names) 3) (option/is-none owner))
+        (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
+      (let/* [
+        (request (try/result (build-input entry names)))
+        (output (try/result (show-diagnostic request (locations root standard false)
+          (batch request owner query (array/literal text/T) :buffer true))))]
+        (match query
+          ((Check) :when (option/is-some (get request candidate)) (variant _ Ok (variant _ Lines (array/literal text/T "ok"))))
+          (_ (variant _ Ok output)))))
     ((:array "--locations" root standard) :when (match query
       ((CheckSource) true)
       ((Check) (or (get entry library) (option/is-none (get entry entry))))
@@ -2465,7 +2472,7 @@
         (_ (cli/exit 2))))
     (_ (cli/exit 2))))
 
-; The build relay appends one proposal flag after the display roots.
+; A saved caller or a named source buffer can carry a proposal after the display roots.
 (fn build-input [(entry Input) (names (array/T text/T))] (result/T Input text/T)
   (match names
     ((:array _ _ _ (:as (:or "--candidate" "--proposal") mode)) (proposed-input entry (variant _ None) mode))
@@ -2708,7 +2715,7 @@
     ((Build) :when (and (get entry separate) (! (get entry block)) (option/is-none owner)
       (match names
         ((:array "--native" _ _) true)
-        ((:array "--native-buffer" _ _) (option/is-some (get entry entry)))
+        ((:or (:array "--native-buffer" _ _) (:array "--native-buffer" _ _ "--proposal")) (option/is-some (get entry entry)))
         ((:array "--native" _ _ "--import-buffer" _) (accepts-import entry owner))
         ((:array "--native" _ _ (:or "--candidate" "--proposal")) true)
         (_ false))
@@ -2763,7 +2770,7 @@
         ((:array "--stream" _ _) (match query
           ((ComponentInputs) (and (get entry library) (option/is-some (get entry entry))))
           (_ (option/is-none (get entry entry)))))
-        ((:array "--buffer" _ _) (and (option/is-some (get entry entry))
+        ((:or (:array "--buffer" _ _) (:array "--buffer" _ _ "--proposal")) (and (option/is-some (get entry entry))
           (match query ((ComponentInputs) false) (_ true))))
         ((:array "--stream" _ _ "--proposal") true)
         ((:array "--stream" _ _ "--candidate") (match query ((ComponentInputs) false) (_ true)))
@@ -2774,17 +2781,17 @@
       (let/* [
         (change (build-import names))
         (buffer (text/= (array/get names 0) "--buffer"))
-        ; A portable build can publish a run record only for a plain library command.
-        (key (match query
-          ((Build) :when (and buffer (get entry library)) (cli/env "DX_RUN_KEY"))
-          (_ (variant _ None))))
         (locate (locations (array/get names 1) (array/get names 2) (or (option/is-some change) (option/is-none (get entry entry)))))
         (input (with entry {host (compile-host/open true)}))]
         (binary-reply entry locate (result/and-then (build-input input names) (lambda [request]
-          (if (option/is-some key)
-            (batch request owner query (array/literal text/T) :buffer true
-              :command-hosts ((vector/create emit/HostFunction)) :run-key key)
-            (batch request owner query (array/literal text/T) :buffer buffer :import-file change)))))))
+          ; A proposal cannot certify the project's saved dependencies for another run.
+          (let key (match query
+            ((Build) :when (and buffer (get entry library) (option/is-none (get request candidate))) (cli/env "DX_RUN_KEY"))
+            (_ (variant _ None)))
+            (if (option/is-some key)
+              (batch request owner query (array/literal text/T) :buffer true
+                :command-hosts ((vector/create emit/HostFunction)) :run-key key)
+              (batch request owner query (array/literal text/T) :buffer buffer :import-file change))))))))
     ((:or (Mapped) (MappedModule)) :when (and (get entry separate) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names

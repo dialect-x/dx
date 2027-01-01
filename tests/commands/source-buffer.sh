@@ -79,6 +79,11 @@ reject_unread() {
   cmp - numbers/math.dx <&6
   exec 6<&-
 }
+for review_mode in check build test; do
+  reject_unread 1 'Expected an entry inside the granted workspace' \
+    "$review_mode" --workspace numbers --candidate app --stdin-file "$file"
+done
+reject_unread 2 'new output path' build --workspace . --candidate app --stdin-file "$file" -o numbers/math.dx
 ln -s ../app numbers/outside
 reject_unread 1 'Expected an entry inside the granted workspace' check --workspace numbers --stdin-file numbers/outside/main.dx
 outside='Expected --stdin-import inside the import root'

@@ -221,6 +221,10 @@ Check the ordinary result after each review.
 A local-only graph must omit `dx.lock`.
 Run [the Git cases](../../../../tests/commands/git-libraries.sh) too so a missing proposed lock cannot fall back to the live one.
 
+When changing both a suite and its graph, give the saved and edited tests different names and make each expect a different return type from the same function.
+Check that the mixed pairs report opposite type errors, the original passes and the edited pair reaches a deliberate assertion failure.
+Verify the listing and the failure excerpt against the revised source.
+
 For [component previews](../../../../tests/commands/component-review.sh), warm the cache with the same entry and a different result.
 Invoke each component, compare the cache before and after review and match the preview to a fresh build after acceptance.
 Change the source root, entry and world in a second proposal at the same path.
