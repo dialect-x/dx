@@ -62,8 +62,39 @@
       pending = undefined
     }
   }
+  // Drive both project prompts while leaving all workspace operations to VS Code.
+  let project
+  async function startProject(label, name, beforeSubmit) {
+    project = {label, name, beforeSubmit}
+    try {
+      await api.commands.executeCommand('dx.newProject')
+      if (!project.picked || (label && !project.prompted)) throw new Error('Missing project prompt')
+      return project.error
+    } finally {
+      project = undefined
+    }
+  }
+  async function showInputBox(options) {
+    if (!project || !options.validateInput) throw new Error('Missing project name validation')
+    project.prompted = true
+    for (const invalid of ['', '../escape', 'a/b', 'x\\y', 'foo\0bar', 'std', 'true', 'greet']) {
+      if (!await options.validateInput(invalid)) throw new Error('Accepted invalid project ' + invalid)
+    }
+    if (project.name && await options.validateInput(project.name)) throw new Error('Rejected ' + project.name)
+    await project.beforeSubmit?.()
+    return project.name
+  }
+  async function showErrorMessage(message, ...args) {
+    if (project) project.error = message
+    else return api.window.showErrorMessage(message, ...args)
+  }
   let picker
   async function showQuickPick(items, options) {
+    if (project) {
+      if (items.map(item => item.label).join() !== 'Command,Library') throw new Error('Unexpected project choices')
+      project.picked = true
+      return items.find(item => item.label === project.label)
+    }
     if (!picker || !options.canPickMany || !options.matchOnDescription || !items.every(i => i.picked)) {
       throw new Error('Unexpected test selection prompt')
     }
@@ -82,7 +113,8 @@
     }
   }
   const dialogs = replace(replace(api.window, 'showSaveDialog', showSaveDialog), 'withProgress', withProgress)
-  const window = replace(dialogs, 'showQuickPick', showQuickPick)
+  const prompts = replace(replace(dialogs, 'showQuickPick', showQuickPick), 'showInputBox', showInputBox)
+  const window = replace(prompts, 'showErrorMessage', showErrorMessage)
   const workspace = replace(replace(api.workspace, 'findFiles', findFiles), 'createFileSystemWatcher', createFileSystemWatcher)
   // Observe real test runs without replacing the compiler, worker or editor results.
   const completed = new api.EventEmitter()
@@ -145,6 +177,6 @@
           args[0].changes.some(change => change.uri === expectedChange)) expectedChange = undefined
     }
     context.subscriptions.push(completed)
-    return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests}
+    return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests, startProject}
   }}
 }

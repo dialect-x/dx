@@ -172,7 +172,7 @@ if [[ ${1-} == --testing ]]; then
   )
   client=desktop
   if [[ $host == web ]]; then client=web; fi
-  # Only the test copy selects a file without a native save dialog.
+  # Only the test copy drives the project prompts and selects a file without a native save dialog.
   bundle="$job/extension/dist/$client.js"
   sed "/Insert the client bundle here/r $bundle" tests/installed.cjs > "$job/client.js"
   mv "$job/client.js" "$bundle"
@@ -202,4 +202,11 @@ if [[ $entry == tests/test-explorer.ts ]]; then
   )
   wasmtime run "$job/workspace/greet/main.wasm" -l Ada | cmp - <(printf 'HELLO, Ada!\n')
   echo "dX $host builds matched the CLI before and after the project rename"
+  grep -Fq 'dX created and tested a command and a library and preserved an intervening folder' "$job/output"
+  ../../dx new "$job/postcard"
+  ../../dx new --lib "$job/labels"
+  for name in postcard labels; do
+    diff -r "$job/$name" "$job/workspace/$name"
+  done
+  echo "dX $host starters matched dx new byte for byte"
 fi

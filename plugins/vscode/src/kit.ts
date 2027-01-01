@@ -45,6 +45,34 @@ function put(root: Map<string, Inode>, file: string, bytes: Uint8Array) {
   root.set(name, new File(bytes, {readonly: true}))
 }
 
+function run(module: WebAssembly.Module, args: string[], directories: PreopenDirectory[]) {
+  const output = new File([])
+  const error = new TextDecoder()
+  let message = ''
+  const wasi = new WASI(['dx', ...args], [], [
+    new OpenFile(new File([])), new OpenFile(output),
+    new ConsoleStdout(bytes => { message += error.decode(bytes, {stream: true}) }),
+    ...directories
+  ], {debug: false})
+  const instance = new WebAssembly.Instance(module, {wasi_snapshot_preview1: wasi.wasiImport})
+  const exit = wasi.start(instance as Parameters<WASI['start']>[0])
+  if (exit !== 0) throw new Error((message + error.decode()).trim() || 'dX command failed')
+  return Uint8Array.from(output.data)
+}
+
+/** Runs the bundled dx new generator with an empty, in-memory output directory. */
+export function projectFiles(module: WebAssembly.Module, kind: 'command' | 'library', name: string) {
+  if (name.includes('\0')) throw new Error('A project name cannot contain a null character.')
+  const root = new Map<string, Inode>()
+  run(module, [kind, name], [new PreopenDirectory('.', root)])
+  const files = new Map<string, Uint8Array>()
+  for (const [path, file] of root) {
+    if (!(file instanceof File)) throw new Error('Expected a file in the dX starter project')
+    files.set(projectPath(path), file.data)
+  }
+  return files
+}
+
 /** Instantiates a fresh compiler with only in-memory inputs and captures its Wasm output. */
 export async function compiler(reader: Bytes, archive: Bytes, version: string) {
   const packed = new Blob([archive]).stream().pipeThrough(new DecompressionStream('gzip'))
@@ -60,19 +88,10 @@ export async function compiler(reader: Bytes, archive: Bytes, version: string) {
     const workspace = new Map<string, Inode>()
     const encoder = new TextEncoder()
     for (const [name, source] of files) put(workspace, name, encoder.encode(source))
-    const output = new File([])
-    const error = new TextDecoder()
-    let message = ''
-    const args = ['dx', '--std-preopen', '--entry', projectPath(entry), '--library', '--find-library', mode]
-    const wasi = new WASI(args, [], [
-      new OpenFile(new File([])), new OpenFile(output),
-      new ConsoleStdout(bytes => { message += error.decode(bytes, {stream: true}) }),
+    const args = ['--std-preopen', '--entry', projectPath(entry), '--library', '--find-library', mode]
+    const bytes = run(module, args, [
       new PreopenDirectory('.', workspace), new PreopenDirectory('std', new Map(standard))
-    ], {debug: false})
-    const instance = new WebAssembly.Instance(module, {wasi_snapshot_preview1: wasi.wasiImport})
-    const exit = wasi.start(instance as Parameters<WASI['start']>[0])
-    const bytes = Uint8Array.from(output.data)
-    if (exit !== 0) throw new Error((message + error.decode()).trim() || 'dX build failed')
+    ])
     if (!WebAssembly.validate(bytes)) throw new Error('The compiler did not return a valid WebAssembly module')
     return bytes
   }

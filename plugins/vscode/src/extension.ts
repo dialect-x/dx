@@ -2,9 +2,10 @@ import * as vscode from 'vscode'
 import {
   LSPErrorCodes, ResponseError, WorkDoneProgress, type BaseLanguageClient, type LanguageClientOptions
 } from 'vscode-languageclient'
-import {workspaceAccess} from './client'
+import {watchSources, workspaceAccess} from './client'
 import {expressionCommand} from './expression'
 import {buildCommands} from './install'
+import {newProjectCommand} from './starter'
 import {testCommands} from './testing'
 import type {ProgramWorker} from './test-run'
 import type {WorkspaceSummary} from './protocol'
@@ -51,7 +52,7 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
   const [editor, kit, protocol, standard] = await Promise.all([
     load('editor.wasm'), load('kit.wasm'), load('protocol.wasm'), load('std.tar')
   ])
-  const watch = vscode.workspace.createFileSystemWatcher('**/*.{dx,lock,wit,json,csv}')
+  const watch = watchSources()
   const delivered = new vscode.EventEmitter<vscode.Uri>()
   const client: BaseLanguageClient = launch(dist, {
     documentSelector: [{language: 'dx'}],
@@ -75,7 +76,8 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
       }}
   })
   const runtime = buildCommands(context, client)
-  context.subscriptions.push(watch, delivered, client, ...workspaceAccess(client), ...runtime.commands)
+  context.subscriptions.push(watch, delivered, client, newProjectCommand(load),
+    ...workspaceAccess(client), ...runtime.commands)
   await client.start()
   const start = () => worker(dist)
   context.subscriptions.push(expressionCommand(client, start),

@@ -21,6 +21,7 @@ For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.m
 
 | Task | Starting point |
 | --- | --- |
+| Create a command or library and try local and pinned dependencies | [First packages](../../../docs/guide/first-package.md) |
 | Edit, check or debug a module | [Development workflow](references/workflow.md) |
 | Write a function, import a library or declare effects | [Language and host effects](references/language.md) |
 | Choose a pattern, propagate a failure or compose iterators | [Idioms](references/patterns.md) |

@@ -46,6 +46,10 @@ For a Boolean setting synchronized by the [language client](../../../../plugins/
 The client skips false values when a subscription names just the leaf.
 Toggle the setting both ways in the [desktop and web hosts](../../../../plugins/vscode/tests/editor.ts) because a direct protocol test bypasses that conversion.
 
+When a [project generator](../../../../plugins/vscode/src/starter.ts) stages files in a watched workspace, exclude its private directories from searches and file events.
+Creation events can arrive after publication and cancel the first test.
+[Run a new test immediately](../../../../plugins/vscode/tests/test-explorer.ts) in both hosts and check that a real dependency change still cancels a run.
+
 For an [editor](../../../../plugins/vscode/tests/editor.sh) setting change, put a temporary `.code-workspace` file outside the watched folder and wait for the configuration event.
 A folder setting can write `.vscode/settings.json` and deliver a second event during the next scan.
 Check that toggling the setting removes a closed test item and that a real dependency change still cancels the run.

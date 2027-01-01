@@ -24,7 +24,7 @@
       (text/format "(library \"" name "\"\n  "
         (if library "(expose greeting)" (text/format "(target " name " (command \"main.dx\"))"))
         ")\n"))
-    (raise (text/format "Expected a project name like hello-world. Use --name to choose one.\n"
+    (raise (text/format "Expected a project name like hello-world. To use a different folder name, run dx new --name NAME DIR in a terminal.\n"
       "Start with a lowercase letter and use lowercase letters, digits and single hyphens.\n"
       "The names std, export, true, false and null are reserved."))))
 

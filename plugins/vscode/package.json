@@ -2,7 +2,7 @@
   "name": "dialect-x",
   "displayName": "dialect-X",
   "publisher": "dialect-x",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "icon": "media/icon-dark-256.png",
   "homepage": "https://dialect-x.com/",
   "galleryBanner": {
@@ -38,7 +38,7 @@
     "virtualWorkspaces": true,
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Checks the current buffer and bundled standard library only. Running tests, building and downloading a compiler require trust."
+      "description": "Checks the current buffer and bundled standard library only. Creating projects, running tests, building and downloading a compiler require trust."
     }
   },
   "contributes": {
@@ -101,6 +101,12 @@
       }
     ],
     "commands": [
+      {
+        "command": "dx.newProject",
+        "category": "dX",
+        "title": "New Project...",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      },
       {
         "command": "dx.checkWorkspace",
         "category": "dX",

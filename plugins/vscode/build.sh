@@ -9,6 +9,7 @@ cp "$root/LICENSE" LICENSE
 (
   cd "$root"
   ./dx build --module compiler/editor.dx -o plugins/vscode/dist/editor.wasm
+  ./dx build tools/project.dx -o plugins/vscode/dist/project.wasm
   for name in kit protocol; do
     ./dx build --module "support/editor-$name.dx" -o "plugins/vscode/dist/$name.wasm"
   done

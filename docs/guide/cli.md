@@ -9,6 +9,7 @@ Use `command/combine`, `command/combine3` or `command/combine4` for two, three o
 ## Create a named project
 
 In a development checkout, use `dx new` to create a command and its first test.
+In VS Code, [**dX: New Project...**](../../plugins/vscode/README.md#start-a-project) creates the same files without a terminal.
 Choose a directory that does not exist yet.
 
 ```sh

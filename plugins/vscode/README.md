@@ -35,6 +35,23 @@ Check that the status bar shows **dX**.
 To check navigation in the dX checkout, press **F12** on `greeting/arguments` in `examples/greet/main.dx`.
 VS Code should open the declaration in `examples/greet/greeting.dx`.
 
+## Start a project
+
+Open a trusted, writable folder and run **dX: New Project...** from the Command Palette.
+In a workspace with multiple folders, first choose where to create the project.
+Choose **Command** and enter `hello`, or choose **Library** and enter `labels`.
+The name becomes a new child folder and the library name in `lib.dx`.
+Choose a name starting with a lowercase letter and use lowercase letters, digits and single hyphens.
+An existing file or folder with that name stops creation.
+
+The bundled [`dx new` generator](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#create-a-named-project) runs offline on desktop and the web.
+A command opens `main.dx`.
+Press **F12** on `greeting/message` to open the function.
+A library opens `greeting.dx` directly.
+In either project, open `greeting.test.dx` and [run the test](#run-tests) or use `dx test` from the new directory.
+The first Test Explorer run offers a separate compiler download.
+For the next step, [try a local library and a Git package](https://github.com/dialect-x/dx/blob/main/docs/guide/first-package.md) from the parent folder.
+
 ## Navigate code
 
 Open the folder containing these two files.

@@ -18,6 +18,16 @@ In the dX source checkout use `./dx` and follow the contributor instructions.
 - Run `dx check FILE` for a type check and `dx run FILE` for a script with a `main` function.
   Use `dx type FILE LINE COLUMN` or `dx definition FILE LINE COLUMN` on an identifier.
 
+## Create a project
+
+If `dx help new` lists the command, use `dx new hello` or `dx new --lib labels` in the parent directory.
+Choose a new directory and run `dx test` inside it.
+For the command, run `dx run . Ada` and expect `Hello, Ada!`.
+
+To try `labels` in `hello`, run `dx fetch --workspace . --prepare-update review --add-path labels ../labels hello` from the parent.
+Inspect `dx fetch --workspace . --plan --summary --candidate review hello` before resolving the proposal.
+Use `--candidate review` for checks against the resolved inputs and keep acceptance separate from testing.
+
 ## Start with a test
 
 Save this block in `score.test.dx` and run `dx test score.test.dx`.

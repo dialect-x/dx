@@ -4,6 +4,23 @@ import type {Source} from './protocol'
 import {inputLimit, inputPath, searchLimit, skipped} from './worker'
 import {projectPath} from './bridge'
 
+/** Identifies this window's unpublished project directories in searches and late file events. */
+export const stagePrefix = '.dx-new-' + crypto.randomUUID() + '-'
+
+/** Watches project sources without cancelling tests when a staging directory disappears. */
+export function watchSources(): vscode.FileSystemWatcher {
+  const watch = vscode.workspace.createFileSystemWatcher('**/*.{dx,lock,wit,json,csv}')
+  const visible = (event: vscode.Event<vscode.Uri>): vscode.Event<vscode.Uri> =>
+    (listener, receiver, subscriptions) => event(uri => {
+      if (!uri.path.includes('/' + stagePrefix)) listener.call(receiver, uri)
+    }, undefined, subscriptions)
+  return {
+    ignoreCreateEvents: false, ignoreDeleteEvents: false, ignoreChangeEvents: false,
+    onDidCreate: visible(watch.onDidCreate), onDidDelete: visible(watch.onDidDelete),
+    onDidChange: visible(watch.onDidChange), dispose: () => watch.dispose()
+  }
+}
+
 function folder(root: string) {
   if (!vscode.workspace.isTrusted) return
   return vscode.workspace.workspaceFolders?.find(folder => folder.uri.toString() === root)
@@ -46,7 +63,7 @@ async function list({root, directory}: {root: string, directory?: string}) {
     return names.map(([name]) => name).sort()
   }
   const include = new vscode.RelativePattern(selected, '**/*.dx')
-  const paths = await vscode.workspace.findFiles(include, '**/{' + skipped.join(',') + '}/**', searchLimit + 1)
+  const paths = await vscode.workspace.findFiles(include, '**/{' + skipped.join(',') + ',' + stagePrefix + '*}/**', searchLimit + 1)
   if (paths.length > searchLimit) throw new Error('Open a smaller workspace to search dX callers')
   const length = selected.uri.path.replace(/\/$/, '').length + 1
   return paths.map(uri => uri.path.slice(length)).sort()

@@ -11,6 +11,7 @@ interface TestProfile {
   selectTests(choose: (items: vscode.QuickPickItem[]) =>
     Promise<vscode.QuickPickItem[]> | vscode.QuickPickItem[] | undefined): Promise<Counts | undefined>
   runWithChange(uri: vscode.Uri): Promise<Counts>
+  startProject(label?: string, name?: string, beforeSubmit?: () => Thenable<void>): Promise<string | undefined>
 }
 
 interface Counts {
@@ -215,7 +216,7 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests} =
+  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests, startProject} =
     await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
   const expect = async (passed: number, failed: number, command = 'dx.test') => {
     const counts = await vscode.commands.executeCommand<Counts>(command)
@@ -424,5 +425,27 @@ export async function run() {
   }
   if (controller.items.get(suite.uri.toString())) throw new Error('Duplicate names left stale test items')
   console.log('dX Test Explorer passed the four greet project tests')
+  const entries = async () => (await vscode.workspace.fs.readDirectory(root)).map(([name]) => name).sort().join()
+  const before = await entries()
+  if (await startProject() || await startProject('Library') || await entries() !== before) {
+    throw new Error('Cancelling a project prompt changed the workspace')
+  }
+  const occupied = vscode.Uri.joinPath(root, 'occupied')
+  const conflict = await startProject('Command', 'occupied', () => vscode.workspace.fs.createDirectory(occupied))
+  if (!conflict || (await vscode.workspace.fs.readDirectory(occupied)).length) {
+    throw new Error('A folder created during the prompt should survive unchanged')
+  }
+  for (const [label, name, file] of [['Command', 'postcard', 'main.dx'], ['Library', 'labels', 'greeting.dx']]) {
+    const error = await startProject(label, name)
+    if (error) throw new Error(error)
+    const target = vscode.Uri.joinPath(root, name, file)
+    if (vscode.window.activeTextEditor?.document.uri.toString() !== target.toString()) {
+      throw new Error('Expected to open ' + target.path)
+    }
+    await vscode.window.showTextDocument(await open(name + '/greeting.test.dx'))
+    await expect(1, 0)
+  }
+  if ((await entries()).includes('.dx-new-')) throw new Error('A staged project was left behind')
+  console.log('dX created and tested a command and a library and preserved an intervening folder')
   console.log('dX Test Explorer reported a failure, an unsaved fix and a changed dependency')
 }
