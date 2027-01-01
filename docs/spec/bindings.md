@@ -26,6 +26,16 @@ When linting a directory, the launcher looks for the [nearest library](commands.
 An explicit `--workspace DIR` sets that boundary for every argument, including a single saved or unsaved file and the check of a proposed fix.
 Without either grant a single file keeps its own directory as the root.
 For example, `dx lint --workspace . examples/shapes/src/server/adapter.dx` resolves `server/wasm` from the [source root](../../examples/shapes/lib.dx).
+
+A nested module without a manifest can rely on a loose caller.
+For example, `dx lint --workspace . examples/shared/csv-input.dx` resolves `shared/input` from the `examples` directory.
+If a direct import is missing relative to the entry, the [resolver](../../compiler/loose-module.dx) checks ancestor directories inside the grant.
+A visible regular `.dx` file in a candidate directory must load a complete import graph that includes the module, directly or transitively.
+The resolver uses the entry's current buffer even when that file has never been saved.
+A matching filename alone is insufficient.
+Two different caller roots are ambiguous and prevent a preview.
+Commands, tests and modules with a complete graph keep their own import roots and diagnostics.
+
 At each directory argument, the [dX discovery command](../../tools/lint-files.dx) walks visible regular `.dx` files in depth-first order with siblings sorted by name.
 It skips hidden entries, symbolic links, `_build` and `node_modules` within the tree.
 The launcher reads NUL-terminated paths so whitespace and newlines cannot split an entry.

@@ -43,6 +43,45 @@ check_lint_rules "$work/rules"
   dx lint --workspace local --rule all --sexp --stdin-file local/std/cli.dx < local/std/cli.dx | cmp - both
 )
 
+# The source stays a module when a loose caller establishes its import root.
+(
+  cd "$work"
+  mkdir -p loose/app/shared
+  cd loose
+  echo '(import bridge)' > app/main.dx
+  echo '(import shared/price)' > app/bridge.dx
+  echo '(export/fn cost [] i32/T 3)' > app/shared/cost.dx
+  echo '(import shared/cost) (export/fn price [] i32/T (let spare (cost/cost) 7))' > app/shared/price.dx
+  sed 's/spare/_/' app/shared/price.dx > revised
+  expect_status 3 dx lint --deny-warnings app > warnings 2> errors
+  [[ ! -s errors ]]
+  grep -Fq "No read of 'spare'" warnings
+  dx lint --workspace . --preview-fix app/shared/price.dx | cmp - revised
+  dx lint --workspace . --rule all --sexp app/shared/price.dx > saved
+  grep -Fq '"app/shared/cost.dx"' saved
+  dx lint --workspace . --rule all --sexp --stdin-file app/shared/price.dx < app/shared/price.dx | cmp - saved
+  mv app/shared/price.dx draft
+  dx lint --workspace . --preview-fix --stdin-file app/shared/price.dx < draft | cmp - revised
+  [[ ! -e app/shared/price.dx ]]
+  mv draft app/shared/price.dx
+  expect_status 1 dx lint --workspace app/shared --preview-fix app/shared/price.dx > denied 2> no-caller
+  [[ ! -s denied ]]
+  grep -Fq 'shared/cost.dx: not found' no-caller
+
+  # A file at the expected path does not prove which caller, if any, supplies the root.
+  mkdir shared
+  echo '(export/fn cost [] i32/T 5)' > shared/cost.dx
+  echo '(import app/shared/price)' > other.dx
+  expect_status 1 dx lint --workspace . --preview-fix app/shared/price.dx > rejected 2> conflict
+  [[ ! -s rejected ]]
+  grep -Fq 'different import roots' conflict
+  mv other.dx unrelated
+  mv app/bridge.dx moved
+  expect_status 1 dx lint --workspace . --rule all app/shared/price.dx > orphan 2> missing
+  [[ ! -s orphan ]]
+  grep -Fq 'shared/cost.dx: not found' missing
+)
+
 # An unmodified source has already passed the checked binding query.
 (
   mkdir "$work/preview" "$work/bin"

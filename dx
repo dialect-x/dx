@@ -1840,8 +1840,12 @@ if [[ $mode == lint ]]; then
     reader=$work/$helper.wasm
     "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/support/$implementation.dx" -o "$reader" </dev/null
   fi
+  lint_snapshot() {
+    "$repo/dx" "$verb" ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
+      ${query[@]+"${query[@]}"} "$label" < "$input" >| "$work/snapshot"
+  }
   lint_file() {
-    local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir
+    local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir verb=bindings
     local input=/dev/null leaf=--defer-heap find_library=0 library_option=--find-library probe
     local -a source=() grants=() inputs=() query=() context=()
     # Keep the written label in reports while checking the same physical file as the compiler.
@@ -1851,11 +1855,11 @@ if [[ $mode == lint ]]; then
     if [[ -n $scope ]]; then
       [[ $label == "${scope%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; return 1; }
       context=(--workspace "$scope")
-      # Keep loose snapshots relative to the same directory as an explicit file check.
+      # Keep loose flow snapshots relative to the same directory as an explicit file check.
       # Let the compiler distinguish manifests from ordinary modules named lib.dx.
       probe=$root
       while :; do
-        if [[ -e $probe/lib.dx || -L $probe/lib.dx ]]; then
+        if [[ $helper == lint || -e $probe/lib.dx || -L $probe/lib.dx ]]; then
           find_library=1
           context+=("$library_option")
           break
@@ -1865,14 +1869,11 @@ if [[ $mode == lint ]]; then
         probe=${probe:-/}
       done
     fi
-    if [[ $helper == lint ]]; then query=(bindings); else query=(calls); fi
-    query+=(${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"})
     if [[ -n $lint_preview ]]; then
       query+=(--origins)
     elif [[ $helper != lint ]]; then
+      verb=calls
       query+=(--bindings)
-      if [[ -n $lint_stdin ]]; then leaf=--skip-size; fi
-      inspection_file "$scope" "$leaf" || { echo "Cannot resolve lint source: $label" >&2; return 1; }
     fi
     # Feed the same bytes to the compiler and to the reader that verifies the snapshot digest.
     if [[ -n $lint_stdin ]]; then
@@ -1880,12 +1881,29 @@ if [[ $mode == lint ]]; then
       cat > "$input" || return 1
       query+=(--stdin-file)
     fi
-    "$repo/dx" "${query[@]}" "$label" < "$input" >| "$work/snapshot" || return 1
+    if [[ -n $scope && $root != "$scope" && $find_library == 0 ]]; then
+      if lint_snapshot 2>| "$work/local-error"; then
+        if [[ -s $work/local-error ]]; then cat "$work/local-error" >&2; fi
+      else
+        # Only a missing import can need the wider grant of an enclosing caller.
+        if [[ $(< "$work/local-error") != *": not found"* ]]; then
+          cat "$work/local-error" >&2
+          return 1
+        fi
+        find_library=1
+        context+=("$library_option")
+        lint_snapshot || return 1
+      fi
+    else
+      lint_snapshot || return 1
+    fi
     if [[ $helper == lint ]]; then
       if [[ -z $lint_stdin ]]; then cat < "$label" >| "$work/source" || return 1; fi
       grants=(--dir "$work::.")
       inputs=(-- source "$1")
     else
+      if [[ -n $lint_stdin ]]; then leaf=--skip-size; fi
+      inspection_file "$scope" "$leaf" || { echo "Cannot resolve lint source: $label" >&2; return 1; }
       grants=(--dir "$dir::." --dir "$repo/std::std")
       inputs=(--project)
       if [[ -n $lint_stdin ]]; then
@@ -1903,8 +1921,13 @@ if [[ $mode == lint ]]; then
       "${plain_compiler[@]}" "${grants[@]}" "$reader" --preview-fix "${inputs[@]}" < "$work/snapshot" > "$work/preview" || return 1
       # The binding report already checked this exact source when no names changed.
       if ! type -P cmp >/dev/null || ! cmp -s "$work/source" "$work/preview"; then
-        "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
-          --stdin-file "$label" < "$work/preview" >&2 || return 1
+        if (( find_library )); then
+          "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} "${context[@]}" \
+            --stdin-file "$label" < "$work/preview" >/dev/null || return 1
+        else
+          "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
+            --stdin-file "$label" < "$work/preview" >&2 || return 1
+        fi
       fi
       cat "$work/preview"
     else

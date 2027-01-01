@@ -1,0 +1,67 @@
+(import loose-module)
+(import project)
+(import source)
+(import std/array)
+(import std/directory)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn lookup [(script text/T) (top text/T) (nested text/T)
+  (complete bool/T :default true)] (result/T (option/T source/Program) text/T)
+  (let/* [
+    (entry "app/shared/price.dx")
+    (read (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("app/first.dx" (variant _ Ok nested))
+        ("app/next.dx" (variant _ Ok nested))
+        ("main.dx" (variant _ Ok top))
+        ("app/shared/price.dx" (variant _ Ok script))
+        ("app/bridge.dx" (variant _ Ok "(import shared/price)"))
+        ("shared/cost.dx" (variant _ Ok "(export/fn cost [] i32/T 10)"))
+        ("app/shared/cost.dx" (variant _ Ok "(export/fn cost [] i32/T 20)"))
+        (_ (raise "not found")))))
+    (list (lambda [(root text/T)] (option/T (array/T directory/Entry))
+      (let names (match root
+        ("app" (array/literal _ "first.dx" "next.dx"))
+        ("." (if complete (array/literal _ "main.dx") (return (variant _ None))))
+        (_ (trap)))
+        (variant _ Some (array/map names (lambda [name] (new directory/Entry name (variant _ File))))))))]
+    (match (project/program entry (variant _ None) read (source/cache))
+      ((Err issue) (loose-module/resolve entry issue read list))
+      (_ (trap)))))
+
+(fn helper [] text/T "(import shared/cost) (export/fn price [] i32/T (cost/cost))")
+
+(test "a transitive caller supplies the import root even when another caller uses the same root"
+  (match (lookup (helper) "" "(import bridge) (fn wrong [] i32/T false)")
+    ((Ok (Some {entry "shared/price" units (:array {source {path "app/shared/price.dx"}}
+      {source {path "app/shared/cost.dx" text "(export/fn cost [] i32/T 20)"}})})) true)
+    (_ false)))
+
+(test "a workspace caller can resolve the same name outside the module directory"
+  (match (lookup (helper) "(import app/shared/price)" "")
+    ((Ok (Some {entry "app/shared/price" units (:array _ {source {path "shared/cost.dx"}})})) true)
+    (_ false)))
+
+(test "a matching filename alone and a broken caller cannot establish a root"
+  (and
+    (match (lookup (helper) "" "") ((Ok (None)) true) (_ false))
+    (match (lookup (helper) "" "(import shared/price) (import missing)") ((Ok (None)) true) (_ false))))
+
+(test "distinct caller roots must not silently select different implementations"
+  (match (lookup (helper) "(import app/shared/price)" "(import shared/price)")
+    ((Err message) (text/contains message "different import roots"))
+    (_ false)))
+
+(test "a missing listing for another possible root prevents a partial answer"
+  (match (lookup (helper) "" "(import shared/price)" :complete false)
+    ((Ok (None)) true)
+    (_ false)))
+
+(test "commands and tests still require imports relative to their own directory"
+  (array/all (array/literal _ "(fn main [] unit/T ())" "(test \"standalone\" true)")
+    (lambda [form]
+      (match (lookup (text/format (helper) " " form) "" "(import shared/price)")
+        ((Ok (None)) true)
+        (_ false)))))

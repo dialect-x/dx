@@ -1,0 +1,70 @@
+; @module
+; Resolves a nested source from the loose commands that actually import it.
+
+(import module)
+(import project)
+(import source)
+(import std/array)
+(import std/directory)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/text)
+
+; Uses the same namespace names and data paths as the original loose program.
+(fn under [(root text/T) (entry text/T) (read source/Loader)] (option/T source/Program)
+  (let/* [
+    (relative (option/value-or (path/maybe-relative root entry) ""))
+    (_ (if (and (path/is-module relative) (text/ends-with relative ".dx")) () (return (variant _ None))))
+    (owner (text/slice-code-units relative 0 (- (text/code-unit-length relative) 3)))
+    (resolver (new source/Resolver
+      (lambda [_ name _] (variant _ Ok name))
+      (lambda [name] (path/resolve root (module/source-path name)))
+      (lambda [_ file loader] (apply loader file))))]
+    (match (source/load-entry entry read true (variant _ None) (variant _ Some resolver)
+      :workspace-entry true :entry-name owner)
+      ((Ok program) (variant _ Some program))
+      (_ (variant _ None)))))
+
+; A complete import graph establishes the root even when its caller has a type error.
+(fn reaches [(root text/T) (entry text/T) (files (array/T directory/Entry)) (read source/Loader)] bool/T
+  (let/* [
+    (cache (source/cache))
+    (name (source/local-path entry))]
+    (array/any files (lambda [file]
+      (match file
+        ({kind (File) name leaf} :when (and (text/ends-with leaf ".dx") (! (text/starts-with leaf "."))
+          (! (text/contains leaf "/")))
+          (match (project/program (path/resolve root leaf) (variant _ None) read cache)
+            ((Ok program) (array/any (project/modules program) (lambda [item] (text/= item name))))
+            (_ false)))
+        (_ false))))))
+
+; Supplies the direct entries of a possible caller directory when its listing is available.
+(export/type Candidates (-> text/T (option/T (array/T directory/Entry))))
+
+(fn search [(root text/T) (entry text/T) (read source/Loader) (list Candidates)
+  (found (option/T source/Program))] (result/T (option/T source/Program) text/T)
+  (let next (match (under root entry read)
+    ((Some program)
+      (let files (match (apply list root)
+        ((Some files) files)
+        (_ (return (variant _ Ok (variant _ None)))))
+        (if (reaches root entry files read)
+          (if (option/is-some found) (raise (text/format entry ": loose callers use different import roots"))
+            (variant _ Some program))
+          found)))
+    (_ found))
+    (if (text/= root ".") (variant _ Ok next) (search (path/parent root) entry read list next))))
+
+; Tries ancestor directories only for a nested module with a missing direct import.
+; Preserves the entry revision while loading candidate callers and rejects conflicting roots.
+; A missing directory listing cannot establish a unique root.
+(export/fn resolve [(entry text/T) (problem source/Error) (read source/Loader) (list Candidates)]
+  (result/T (option/T source/Program) text/T)
+  (match problem
+    ((Import origin _ _ _) :when (project/needs-caller entry (variant _ None) problem)
+      (let load (lambda [(file text/T)] (result/T text/T text/T)
+        (if (text/= file (get origin path)) (variant _ Ok (get origin text)) (apply read file)))
+        (search (path/parent (path/parent entry)) entry load list (variant _ None))))
+    (_ (variant _ Ok (variant _ None)))))

@@ -7,6 +7,7 @@
 (import function)
 (import library)
 (import library-input)
+(import loose-module)
 (import registry)
 (import git-blob)
 (import fetch)
@@ -187,7 +188,7 @@
   (example (option/T text/T) :default (variant _ None))
   (import-source (option/T source/Source) :default (variant _ None))
   (trial (option/T source/Replacement) :default (variant _ None))
-  (named bool/T :default false)] (result/T source/Program text/T)
+  (named bool/T :default false) (callers bool/T :default false)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -230,13 +231,23 @@
           (match graph
             ((Some context) (try/result (library/module-name context path)))
             (_ (raise (text/format path ": --as-module requires a module in a library"))))
-          ""))]
-        (result/map-error (source/load-entry path
+          ""))
+        (original (source/load-entry path
           (match trial ((Some edit) (source/with-import load edit)) (_ load))
           standard block resolver
           :reuse reuse :overlay buffer :workspace-entry (or named find (option/is-some owner)) :entry-name name
-          :import-source import-source)
-          (lambda [problem] (entry-error problem path (and named (! find) (! (get input library))))))))
+          :import-source import-source))]
+        (match original
+          ((Ok program) (variant _ Ok program))
+          ((Err problem)
+            (do
+              (if (and callers find standard (option/is-none graph) (option/is-none block))
+                (match (try/result (loose-module/resolve path problem load
+                  (lambda [root] (option/of-result (cli/read-directory root)))))
+                  ((Some program) (return (variant _ Ok program)))
+                  (_ ()))
+                ())
+              (raise (entry-error problem path (and named (! find) (! (get input library))))))))))
     ((None)
       (if (or (get input library) (get input find-library) (option/is-some (get input library-root)))
         (raise (if (option/is-some (get input library-root)) "--library-root requires --entry"
@@ -594,7 +605,8 @@
     (original (try/result (program request (match query
       ((Build) :when (option/is-some run-key) (variant _ Some files))
       ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs) (Mapped) (MappedModule)) (variant _ Some files))
-      (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source :trial trial)))
+      (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source :trial trial
+      :callers (match query ((:or (Bindings) (BindingsWithOrigins) (Calls) (CallsWithBindings)) true) (_ false)))))
     (_ (match trial
       ((Some edit) :when (! (source/used edit)) (return (variant _ Ok (variant _ Lines (array/literal text/T)))))
       (_ ())))

@@ -154,7 +154,8 @@ It skips a regular module named `lib.dx` and selects the first library declarati
 The selected library provides its source directory and dependency graph for import resolution.
 Each test in a batch selects its own context and keeps its original path in the report.
 When no enclosing library is found, the entry resolves local imports from its own directory.
-Rename and patch previews keep that directory even when the workspace has a folder named `std`.
+For a nested module with a missing direct import, the standalone `dx bindings` and `dx calls` commands with `--find-library` can also use a [loose caller](bindings.md) inside the grant.
+Rename and patch previews keep the entry directory even when the workspace has a folder named `std`.
 For example, `(import width)` in a project file `std/answer.dx` reads its sibling `std/width.dx` while `(import std/text)` still reads the installed standard library.
 Omitting the option keeps the usual entry-directory rule.
 

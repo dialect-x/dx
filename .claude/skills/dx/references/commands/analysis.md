@@ -85,6 +85,8 @@ Use `./dx lint --rule all FILE` to report unread names first and run both flow r
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
 When the file is nested below the source root, include its [enclosing manifest](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry) in the workspace.
 For example, use `./dx lint --workspace . examples/shapes/src/server/adapter.dx` or check the directory with `./dx lint examples/shapes`.
+For a loose module such as `examples/shared/csv-input.dx`, include the directory of a [caller](../../../../../docs/spec/bindings.md) that imports it.
+Use `./dx lint --workspace . examples` in the checkout to include dependencies such as `support/vendor/frame`.
 Check the unknown and exhausted counts before treating an empty warning list as complete analysis.
 
 To lint an unsaved edit, pass one `.dx` path after `--stdin-file`.
