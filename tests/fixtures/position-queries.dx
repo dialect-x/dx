@@ -72,6 +72,27 @@
         (json/quote (text/format root "/marked.dx:4:17: unbound name 'h/value'")) "}"))
       (file/line "marked-ok" "{\"ok\":true}"))))
 
+; Both label sites name the imported optional slot even though their inferred arguments differ.
+(fn labels [(root text/T)] unit/T
+  (let/* [
+    (helper "(import std/option :as o)\n(export/fn (choose A) [(first A) (item (o/T A) :optional)] A (o/value-or item first))")
+    (target (json/quote (text/format root "/picker.dx:2:35")))]
+    (do
+      (file/save "picker.dx" helper)
+      (file/save "moved-picker" (text/format "; moved\n" helper))
+      (file/save "labels.dx" (text/format
+        "(import picker :as p)\r\n"
+        "(fn chosen [(item i32/T)] i32/T\r\n"
+        "  (let _ \"🙂:item\" (p/choose 1 :item item)))\r\n"
+        "(fn other [] bool/T (p/choose false :item true))"))
+      (file/line "label-path" (text/format root "/picker.dx:2:35"))
+      (file/line "moved-label-path" (text/format root "/picker.dx:3:35"))
+      (file/line "label-target" target)
+      (file/line "moved-label" (json/quote (text/format root "/picker.dx:3:35")))
+      (file/line "label-types" "[\"i32/T\",\"bool/T\",\"i32/T\"]")
+      (file/line "label-refs" (text/format "[{\"start\":87,\"end\":92,\"definition\":" target
+        "},{\"start\":138,\"end\":143,\"definition\":" target "}]")))))
+
 ; Writes source bytes and independent expected answers for file, offset and selection queries.
 (export/fn main [] unit/T
   (match (cli/args)
@@ -83,6 +104,7 @@
         (c (text/format path ":4:14"))]
         (do
           (marked root b)
+          (labels root)
           (file/save "calls.dx" (calls "value"))
           (file/save "preview" (calls "action"))
           (file/save "sample.dx" (file/sample))

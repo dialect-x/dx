@@ -6,6 +6,10 @@ Use `./dx type FILE LINE COLUMN` to print a type.
 Lines and columns start at one.
 Columns count Unicode scalars.
 Place the cursor inside an identifier.
+For a [named argument](../language/arguments.md), place it on the colon or the label.
+In `(amount :tax tax)`, `dx definition FILE --select '(atom :tax)'` finds the parameter declared by `amount`.
+The value after the label still resolves in the caller.
+Use `dx type --with-definition FILE --select '(atom :tax)'` to see the expected input type at each call, including the unwrapped item type for optional arguments.
 
 For a [nested library](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry), use `--find-library` to resolve imports from a test or command and `--as-module` to query the source under its import name.
 Both options work with `type`, `definition`, `references`, `rename`, `effects`, `bindings` and `calls`.
@@ -28,7 +32,8 @@ No matches produce `[]` while a matched atom without a semantic answer keeps its
 
 Use `./dx references FILE LINE COLUMN`, `--offset N` or `--select QUERY` to inspect one binding with the self-hosted compiler.
 The position must fall on a resolved symbol and a selector must match exactly one atom.
-The result lists `start`, `end` and `definition` for each same-spelling symbol in the entry file that resolves to the same declaration.
+The result lists `start`, `end` and `definition` for each symbol or label in the entry file with the same name and declaration.
+A label span includes its colon.
 It includes the declaration when written there and excludes shadowed bindings.
 For an exported dX function, [use `--all`](#find-project-references) to follow qualified calls in other files.
 In `(export cost)`, the name refers to the declaration of `cost` in the same namespace.

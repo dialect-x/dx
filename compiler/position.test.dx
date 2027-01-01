@@ -456,6 +456,37 @@
           ((Ok hits) (equal/same (array/map (get hits forms) (lambda [form] (get form start))) sites))
           (_ false))))))))
 
+(test "argument labels use their declared slots and specialized caller types"
+  (let/* [
+    (code (text/format
+      "(fn (pick A) [(x A) (n i32/T :default 1)] A x)\n"
+      "(fn use [(x bool/T)] bool/T (pick :n 7 :x x))\n"
+      "(fn other [] i32/T ((pick i32/T) :x 3))\n"
+      "(fn pipe [] i32/T (|> 1 (pick :n 8)))"))
+    (sites (array/literal i32/T 86 81 87 89 126 164 86))]
+    (and
+      (compare-positions code sites true (array/literal _
+        "sample.dx:1:16" "sample.dx:1:22" "sample.dx:1:16" "sample.dx:2:11" "sample.dx:1:16" "sample.dx:1:22" "sample.dx:1:16"))
+      (compare-positions code sites false (array/literal _
+        "bool/T" "i32/T" "bool/T" "bool/T" "i32/T" "i32/T" "bool/T"))
+      (reference-groups code (array/literal _
+        (array/literal i32/T 15 44 86 126)
+        (array/literal i32/T 21 81 163)
+        (array/literal i32/T 57 89))))))
+
+(test "argument labels distinguish two callees from their operand even on early exit"
+  (let code (text/format
+    "(fn echo [(x i32/T)] i32/T x)\n"
+    "(fn next [(x i32/T)] i32/T x)\n"
+    "(fn run [] i32/T (let x 1 (echo :x (next :x x))))\n"
+    "(fn stop [] i32/T (echo :x (return 4)))")
+    (and
+      (at code 4 25 "i32/T" false)
+      (reference-groups code (array/literal _
+        (array/literal i32/T 11 27 92 134)
+        (array/literal i32/T 41 57 101)
+        (array/literal i32/T 82 104))))))
+
 (test "method references include the declaration, implementation, inherited grant and call"
   (let code (text/format
     "(trait Read ((keep T) [T] T :static))\n"

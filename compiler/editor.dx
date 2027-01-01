@@ -217,10 +217,11 @@
 (fn spelling [(form reader/Form) (name text/T) (suffix text/T) (qualified bool/T)] bool/T
   (match (get form value)
     ((Symbol token) (or (and (! qualified) (text/= token name)) (text/ends-with token suffix)))
+    ((Keyword token) (and (! qualified) (text/= token name)))
     (_ false)))
 
 ; Skips unrelated sources before loading their dependency graphs during workspace searches.
-; Calls into another file use a qualified name, including calls through an imported alias.
+; Imported function calls carry a qualifier but named arguments are always unqualified.
 (export/fn may-reference [(content text/T) (name text/T) (qualified bool/T)] bool/T
   (let suffix (text/format "/" name)
     (match (reader/read-filtered content (lambda [form]

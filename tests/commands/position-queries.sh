@@ -117,3 +117,17 @@ ask_exact marked-ok check
 cat edited >|helper.dx
 ask definition moved-target definition 4 17
 stop_session
+
+# Query both the colon and the parameter name before moving the imported declaration.
+entry=$work/labels.dx
+check label-path definition "$entry" 3 31
+check label-types type "$entry" --offsets 87 141 91
+check label-refs references "$entry" --offset 88
+start_checker
+ask definition label-target definition 4 38
+ask types label-types type --offsets 87 141 91
+ask matches label-refs references --offset 138
+cat moved-picker >|picker.dx
+ask definition moved-label definition 3 31
+check moved-label-path definition "$entry" --offset 142
+stop_session

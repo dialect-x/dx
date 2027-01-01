@@ -435,6 +435,27 @@
     (_ (or (text/starts-with op "i32/") (text/starts-with op "i64/")
       (text/starts-with op "f32/") (text/starts-with op "f64/")))))
 
+; Use the checked slot rather than the written argument order.
+; An optional label names the parameter but accepts the payload before the caller wraps it.
+(fn argument-label [(q Query) (target body/Expr) (arg body/Argument)] unit/T
+  (match (get arg label)
+    ((non-null token) :when (hit q token)
+      (match (get target op)
+        ((Function item _)
+          (match (function/check (get q index) item)
+            ((Ok header)
+              (let/* [
+                (slot (get arg slot))
+                (param (array/get (get header parameters) slot))
+                (type (array/get (get (get target type) args) slot))]
+                (answer q (get item source) (get param token)
+                  (match (get param presence)
+                    ((Optional _) (ref/require-non-null (default/payload type)))
+                    (_ type)))))
+            (_ ())))
+        (_ ())))
+    (_ ())))
+
 ; Checked operands can retain a use site after an earlier operand exits.
 (fn visit-body [(q Query) (item body/Function)] unit/T
   (do
@@ -442,6 +463,7 @@
     (list/for-each (get item omitted) (lambda [part]
       (do
         (match (get part parent)
+          ((Some {op (Call target args)}) (array/for-each args (lambda [arg] (argument-label q target arg))))
           ((Some {op (Let bindings _)}) (array/for-each bindings (lambda [entry] (binding q entry))))
           ((Some {op (Match _ arms)}) (array/for-each arms (lambda [arm] (inspect-pattern q (get arm pattern)))))
           (_ ()))
@@ -463,9 +485,11 @@
           (_ form))
           (if (hit q token) (reference q (get item source) (get item token) type (variant _ Some (new Target item types))) ())))
       ((Call (:as {op (:or (Local _) (Function _ _))} target) (:array arg))
-        (if (hit q (get target form)) (visit q target) (visit q (get arg value))))
+        (if (hit q (get target form)) (visit q target)
+          (do (argument-label q target arg) (visit q (get arg value)))))
       ((Call target args)
-        (do (visit q target) (array/for-each args (lambda [arg] (visit q (get arg value))))))
+        (do (visit q target) (array/for-each args (lambda [arg]
+          (do (argument-label q target arg) (visit q (get arg value)))))))
       ((Lambda params value) (do (parameters q params) (visit q value)))
       ((Let bindings value)
         ; Follow the selected initializer in tail position even when the name shadows an outer binding.
@@ -683,26 +707,26 @@
     (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
       (variant _ Ok (offset file line column)))))
 
-; Returns the spelling of the written symbol under a validated anchor.
+; Returns the spelling of the written symbol or label under a validated anchor.
 (export/fn spelling-at [(input source/Program) (at i32/T)] (result/T text/T text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
     (_ (try/result (validate-offset (get file text) at)))
     (selected (array/find (get (get input document) written) (lambda [form]
       (and (<= (get form start) at) (< at (get form end))
-        (match (get form value) ((Symbol _) true) (_ false))))))]
+        (match (get form value) ((:or (Symbol _) (Keyword _)) true) (_ false))))))]
     (match selected
-      ((Some {value (Symbol name)}) (variant _ Ok name))
+      ((Some {value (:or (Symbol name) (Keyword name))}) (variant _ Ok name))
       (_ (raise "expected a written symbol at this position")))))
 
-; Finds same-spelling symbols that resolve to the selected definition in one checking pass.
-; Written symbols are leaves so their closing order is also their source order.
+; Finds symbols and labels that resolve to the selected definition in one checking pass.
+; Written tokens are leaves so their closing order is also their source order.
 (export/fn references-at [(input source/Program) (index symbol/T) (at i32/T) (cache (option/T Cache) :default (variant _ None))] (result/T References text/T)
   (let/* [
     (name (try/result (spelling-at input at)))
     (written (get (get input document) written))
     (forms (array/filter written (lambda [form]
-      (match (get form value) ((Symbol token) (text/= token name)) (_ false)))))
+      (match (get form value) ((:or (Symbol token) (Keyword token)) (text/= token name)) (_ false)))))
     (starts (array/map forms (lambda [form] (get form start))))
     (answers (try/result (query-offsets input index starts true :cache cache)))
     (target (array/get answers (- (array/upper-bound starts at) 1)))

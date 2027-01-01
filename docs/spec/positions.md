@@ -5,6 +5,9 @@
 [Go to definition](../../.claude/skills/dx/references/commands/types.md) follows function references across namespaces and imports.
 Local uses resolve to their lexical bindings, including captured parameters, sequential bindings, pattern variables and inlined function aliases.
 Field labels and enum cases lead to declarations on the resolved type, including generic instances and imported aliases.
+A [named argument](../../.claude/skills/dx/references/language/arguments.md) resolves to the parameter in its checked slot even when an earlier argument exits or changes the order of the slots.
+The label reports the type required at the call after specialization and before optional wrapping.
+The expression beside the label resolves independently in the caller.
 Named type annotations lead to the written declaration, preserving aliases as separate steps and respecting type parameter shadowing.
 `dx definition FILE LINE COLUMN` and the resident checker's `definition LINE COLUMN` use the same one-based Unicode coordinates as type queries.
 A cursor on a code line inside a [marked example](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples) resolves in that file's test entry.
@@ -91,7 +94,8 @@ The [terminal preview](../../.claude/skills/dx/references/commands/types.md#prev
 The [language server](../../plugins/vscode/README.md#rename-an-exported-function) returns versioned edits for the same spans.
 An explicit host label stays unchanged even when the dX function named by the export changes.
 
-The self-hosted `dx references` command finds same-spelling symbols in the entry file that resolve to one definition.
+The self-hosted `dx references` command finds symbols and labels in the entry file that share a name and definition.
+The reported span of a named argument includes the colon.
 The [position tests](../../compiler/position.test.dx) cover captures and the initializer of a shadowing local.
 The editor and in-memory APIs accept a position or a selector that identifies one symbol.
 

@@ -19,6 +19,10 @@ Check the [source map](../../../../../tests/launcher.mjs) independently because 
 After a successful check, break an imported file and compare the full diagnostic path with a cold check and a `check --stdio` session.
 When adding an extension, check grouped suffixes such as `dx|json|csv` in both the host and launcher.
 
+For direct calls, use the checked argument slot and include interrupted calls from the omitted operands.
+Keep the label and value independent in `:x x`.
+Test a reordered call, an omitted default and one generic optional parameter used at two types.
+
 Check explicit labels and shorthand together when changing constructor queries.
 Report the stored field type before the payload so the payload wins when the two spans coincide.
 Check the definition independently because shorthand still refers to the field.

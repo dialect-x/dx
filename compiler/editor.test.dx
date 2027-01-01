@@ -458,6 +458,19 @@
         ((Ok report) (and (text/contains report "price.dx") (text/contains report "tax.dx")))
         (_ false)))))
 
+(test "a named argument follows the imported parameter and skips the local value"
+  (let/* [
+    (code "(import price :as p)\n(fn total [(tax i32/T)] i32/T (p/cost :tax tax))")
+    (revision (loose (editor/session) code))
+    (_ (editor/supply revision "price.dx" true "(export/fn cost [(tax i32/T :default 2)] i32/T tax)"))
+    (input (editor/prepare revision))]
+    (and
+      (editor/may-reference code "tax" false)
+      (editor/may-reference "(fn total [] i32/T (p/cost :tax 3))" "tax" false)
+      (match (editor/occurrences input "tax" "price.dx:1:19")
+        ((Ok hits) (text/= hits "[{\"start\":59,\"end\":63}]"))
+        (_ false)))))
+
 (test "workspace candidates compare written names before resolving imports"
   (and
     (editor/may-reference "(fn f [] i32/T (let x p/cost (x)))" "cost" true)
