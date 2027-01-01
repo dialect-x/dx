@@ -239,8 +239,11 @@ In [dialect-X 0.7.0](plugins/vscode/README.md#find-unread-names-before-saving), 
 Only unread direct `let` and `let/*` names become `_`.
 Initializers still run when you execute the program.
 
-The [next milestone](docs/spec/milestones.md#v0480-release-milestone) follows unit mismatches and repeated encodings across calls in the terminal and editor.
-Compare both tools on the same draft and measure directory checks on projects with shared imports.
+For [v0.48.0](docs/spec/milestones.md#v0480-release-milestone), try the [timeout example](plugins/vscode/README.md#trace-units-and-repeated-encoding) in the 0.8.0 editor preview.
+Enable `dx.lint.flow` to follow a value to a call expecting another unit or applying the same encoding twice.
+Check the same draft with `dx lint --rule flow --explain --stdin-file timeout.dx`.
+The [workspace checks](docs/spec/editor-reuse.md#unit-and-encoding-warnings) can include closed files and group invalid annotations at the definition.
+The development command [groups directory checks](bench/queries.md#directory-lint-with-all-rules) for all rules.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

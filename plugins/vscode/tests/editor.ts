@@ -253,5 +253,31 @@ export async function run() {
   check(nested.isDirty && nested.getText() === await fixture('loose-preview.txt'), 'The loose module preview differs from the CLI')
   await until(() => !spare(), 'The nested discard should clear the warning')
   console.log('dX resolved a loose caller for navigation and matched the CLI discard in an unsaved module')
+  check(lint().get('flow') === false, 'Flow checks should start disabled')
+  const flow = new vscode.WorkspaceEdit()
+  flow.replace(main.uri, new vscode.Range(main.positionAt(0), main.positionAt(main.getText().length)), await fixture('flow.txt'))
+  check(await vscode.workspace.applyEdit(flow), 'Could not open the flow draft')
+  await until(() => !!unused() && main.getText(unused()!.range) === 'spare', 'Missing local warning before flow checks')
+  check(problems().length === 1, 'Unexpected flow checks by default')
+  await lint().update('flow', true, vscode.ConfigurationTarget.Workspace)
+  await until(() => problems().length === 3, 'Expected all three warnings for the unsaved flow draft')
+  const terminal = await fixture('flow-warnings.txt')
+  const span = (range: vscode.Range) => main.offsetAt(range.start) + '..' + main.offsetAt(range.end)
+  for (const code of ['unused-local', 'unit-mismatch', 'double-encoding']) {
+    const finding = problems().find(d => d.code === code)
+    check(finding?.severity === vscode.DiagnosticSeverity.Warning, 'Missing ' + code)
+    const prefix = 'main.dx:' + span(finding.range) + ' warning [' + code + ']'
+    const line = terminal.split('\n').find(text => text.startsWith(prefix))
+    check(line, 'The terminal and editor disagree on ' + code)
+    if (code === 'unused-local') continue
+    const steps = finding.relatedInformation?.map(info => info.location)
+    check(steps?.length === 2 && steps.every(loc => loc.uri.toString() === main.uri.toString()),
+      'Missing read or consumer in ' + code)
+    check(line.includes('via ' + span(steps[0].range)) && line.endsWith('at ' + span(steps[1].range) + '.'),
+      'The terminal and editor disagree on the path for ' + code)
+  }
+  await lint().update('flow', false, vscode.ConfigurationTarget.Workspace)
+  await until(() => problems().length === 1 && !!unused(), 'Disabling flow should keep the unread name warning')
+  console.log('dX matched the CLI warnings and related locations on the unsaved draft')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

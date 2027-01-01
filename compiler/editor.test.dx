@@ -16,14 +16,14 @@
   (let/* [
     (session (editor/session))
     (valid (loose session "(fn a [(x i32/T)] i32/T x)"))
-    (first (editor/binding-report valid (editor/prepare valid)))
+    (first (editor/lint-report valid (editor/prepare valid) false))
     (invalid (loose session "(fn a [(x i32/T)] i32/T missing)"))
     (input (editor/prepare invalid))]
     (and
       (match first
         ((Ok report) (text/ends-with report "(bind 0 \"x\" 8 9 parameter) (read 0 24 25))"))
         (_ false))
-      (match (editor/binding-report invalid input)
+      (match (editor/lint-report invalid input false)
         ((Err message) (and (text/= message (editor/problem invalid input)) (text/contains message "missing")))
         (_ false)))))
 
@@ -46,7 +46,7 @@
         (text/= (editor/pending module) "main.dx")
         (do (editor/supply module "main.dx" true "(import sub/m)") (attempt))
         (text/= (editor/pending module) "")
-        (match (editor/binding-report module (editor/prepare module))
+        (match (editor/lint-report module (editor/prepare module) false)
           ((Ok report) (text/contains report "\"spare\""))
           (_ false))))))
 
@@ -222,6 +222,36 @@
       (text/contains message "\"path\":\"price.dx\"")
       (text/= message (editor/problem changed bad)))))
 
+(test "workspace flow checks retain called imports and direct let origins after sharing a checked body"
+  (let/* [
+    (session (editor/session))
+    (scan (editor/check-begin))
+    (entry (price-client session "(import price)\n(fn run [] i32/T (let unused (price/cost) 0))"))
+    (cost "; @returns-unit cents\r\n(export/fn cost [] i32/T 99)")
+    (first (entry "a.dx" cost))
+    (initial (editor/check-lint scan first (editor/prepare first) true))
+    (next (entry "b.dx" cost))
+    (input (editor/prepare next))
+    (shared (editor/check-lint scan next input true))
+    (single (editor/lint-report next input true))
+    (changed (entry "c.dx" "(export/fn cost [] i32/T false)"))
+    (bad (editor/prepare changed))]
+    (and
+      (result/is-ok initial)
+      (= (caller/reused scan) 1)
+      (equal/same shared single)
+      (match shared
+        ((Ok report)
+          (and (text/starts-with report "(calls 1 ")
+            (text/contains report "(file 1 \"price.dx\"")
+            (text/contains report "(direct 0)")
+            (text/contains report "(bindings 2 ")
+            (text/contains report "(bind 0 \"unused\" 37 43 let)")))
+        (_ false))
+      (match (editor/check-lint scan changed bad true)
+        ((Err message) (text/= message (editor/problem changed bad)))
+        (_ false)))))
+
 (test "workspace lint reuses imported bodies and preserves checked reads, warnings and failures"
   (let/* [
     (session (editor/session))
@@ -230,14 +260,14 @@
       "(import price)\n(fn total [(n i32/T)] i32/T (let spare (price/cost) n))\n(test \"cost\" (let a (total 3) (= a 3)))"))
     (cost "(export/fn cost [] i32/T (let tax 1 4))")
     (first (entry "a.dx" cost))
-    (initial (editor/check-bindings scan first (editor/prepare first)))
+    (initial (editor/check-lint scan first (editor/prepare first) false))
     (second (entry "b.dx" cost))
     (input (editor/prepare second))
-    (merged (editor/check-bindings scan second input))
-    (single (editor/binding-report second input))
+    (merged (editor/check-lint scan second input false))
+    (single (editor/lint-report second input false))
     (price (editor/begin session "price.dx" cost))
     (_ (editor/supply price "lib.dx" false "not found"))
-    (own (editor/check-bindings scan price (editor/prepare price)))
+    (own (editor/check-lint scan price (editor/prepare price) false))
     (changed (entry "c.dx" "(export/fn cost [] i32/T false)"))
     (bad (editor/prepare changed))]
     (and
@@ -254,7 +284,7 @@
       (match own
         ((Ok report) (text/contains report "(bind 0 \"tax\""))
         (_ false))
-      (match (editor/check-bindings scan changed bad)
+      (match (editor/check-lint scan changed bad false)
         ((Err message) (and (text/= message (editor/problem changed bad)) (text/contains message "price.dx")))
         (_ false)))))
 

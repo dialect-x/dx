@@ -138,15 +138,17 @@
 ; Reports one result span per checked invocation and one declaration per resolved target.
 ; File zero is the entry and every referenced file has its own UTF-8 source digest.
 ; @param refresh Supplies the current index after verified body edits outside an unchanged entry.
+; @param origins Retains binding origins for editor fixes when locals are requested.
 (export/fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
-  (locals bool/T) (refresh (option/T symbol/T) :default (variant _ None))] (result/T text/T text/T)
+  (locals bool/T) (refresh (option/T symbol/T) :default (variant _ None)) (origins bool/T :default false)]
+  (result/T text/T text/T)
   (let/* [
     (entry (get (array/get (get input units) 0) source))
     (state (new State (map/create) (vector/create) (map/create) (map/create) (vector/create) (set/create) (vector/create)))
     (_ (file-id state entry))
     (walk (lambda [(node body/Expr)] (inspect state node)))
     (extra (if locals
-      (text/format " " (try/result (binding/snapshot input items tests :observe walk)))
+      (text/format " " (try/result (binding/snapshot input items tests :observe walk :origins origins)))
       (let visit (lambda [(item body/Function)]
         (match (get item body)
           ((Some expr) :when (ref/same entry (get (get (get item signature) definition) source))

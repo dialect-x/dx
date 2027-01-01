@@ -109,6 +109,35 @@ Changing the option cancels an unfinished workspace check, clears cached reports
 The next completed workspace check publishes the new reports together and counts warnings separately.
 The [worker tests](../../plugins/vscode/tests/runtime.test.mjs) suspend a dependency read across this change.
 
+## Unit and encoding warnings
+
+Turn on [`dx.lint.flow`](../../plugins/vscode/README.md#trace-units-and-repeated-encoding) to check annotated inputs in an open buffer or a workspace scan.
+Both flow rules start disabled.
+The compiler visits the entry once for calls, local reads and binding origins.
+It includes the version 2 binding rows needed for Quick Fixes in the internal report.
+The public [call snapshot](bindings.md) keeps the same version 1 rows.
+A check with only `dx.lint.unusedLocals` skips call collection.
+
+The [editor adapter](../../support/editor-lint.dx) checks the entry identity, its open text and the digest of each referenced file.
+The [shared analysis package](https://github.com/dialect-x/pkg/blob/aefe1c133216483181e88410ac716fdaa49eeeb4a247d1bd483202126c7dd687/incubator/tooling/analysis/README.md#checking-typed-annotations) reads annotations from the same declarations as `dx lint --rule flow`.
+Each rule gets its own [visit budget](bindings.md#flow-analysis).
+Only proven mismatches and repeated encodings produce flow warnings.
+Incomplete inputs remain available through `dx lint --rule flow --explain`.
+
+The producer range carries `unit-mismatch` or `double-encoding`.
+Clients supporting `relatedInformation` get the ordered intermediate locations followed by the consumer.
+Diagnostic messages number parameters from one.
+The CLI and the wire format number slots from zero.
+A warning never changes compilation or offers a conversion automatically.
+
+An invalid annotation stops flow checks for the entry and leaves unread name checks available.
+Live diagnostics link from the open caller to the offending documentation in an import.
+A workspace check groups the same `flow-annotation` warning once at its defining file.
+The workspace index counts the encoded warnings, annotation locations and trace links against its size limit.
+Changes to either setting invalidate cached reports and cancel unfinished scans.
+The [standalone server tests](../../plugins/vscode/tests/lsp.test.mjs) cover independent settings, edited imports and closed callers.
+Both [extension hosts](../../plugins/vscode/tests/editor.ts) compare warning locations, local reads and receiving calls against the same unsaved CLI input.
+
 ## Signature help in unfinished calls
 
 The [editor](../../plugins/vscode/README.md#check-a-call-as-you-type) requests the enclosing direct call at a UTF-16 cursor.

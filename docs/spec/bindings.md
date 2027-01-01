@@ -76,6 +76,7 @@ Use `--rule flow` to run both checks in order with one shared call index.
 Use [`--rule all`](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-combined-lint-reports) to check unread names against the same snapshot before printing the two flow groups.
 The launcher emits one combined report per successful entry and suppresses partial results if annotation validation fails.
 Add `--explain` to the text report for details about incomplete inputs.
+For navigation from a producer to its receiving call in a language client, enable [unit and encoding warnings](editor-reuse.md#unit-and-encoding-warnings).
 Only warnings trigger status 3 with `--deny-warnings`.
 
 The [unit checker](../../support/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
@@ -136,7 +137,7 @@ These functions have no written dX declaration to reference.
 The report omits calls inside the generated implementation and never asks a reader to parse JSON or CSV as dX.
 A forwarding lambda can be checked at several types.
 Each written read and each call still appears once, while separate pipeline stages retain their own result ranges.
-The [analysis reader](https://github.com/dialect-x/pkg/blob/576a4f93d45166f2c45fcc53de4173b6eac5361b4eba378e9f52ce4381361308/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) retains the result range of each `call/frequency` or `call/targets` expression.
+The [analysis reader](https://github.com/dialect-x/pkg/blob/aefe1c133216483181e88410ac716fdaa49eeeb4a247d1bd483202126c7dd687/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) retains the result range of each `call/frequency` or `call/targets` expression.
 Only arguments inside the annotated invocation can fill its slots.
 The binding query stays independent of call extraction.
 

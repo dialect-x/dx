@@ -541,21 +541,27 @@
     (_ (let pass (try/result (whole prepared))
       (variant _ Ok (new position/Reports (get pass functions) (get pass tests) (variant _ None)))))))
 
-; Collects source bindings on demand after validating the entire graph.
-(export/fn bindings [(prepared Prepared) (origins bool/T :default false)] (result/T text/T text/T)
-  (let pass (try/result (entry-bodies prepared))
-    (binding/snapshot (get prepared graph) (get pass functions) (get pass tests) :origins origins)))
+(fn binding-report [(input source/Program) (pass position/Reports) (origins bool/T) (include-calls bool/T)] (result/T text/T text/T)
+  (if include-calls
+    (call-site/snapshot input (get pass functions) (get pass tests) true :refresh (get pass refresh) :origins origins)
+    (binding/snapshot input (get pass functions) (get pass tests) :origins origins)))
+
+; Collects source bindings and optional call sites in one traversal of the checked entry.
+(export/fn bindings [(prepared Prepared) (origins bool/T :default false) (include-calls bool/T :default false)]
+  (result/T text/T text/T)
+  (binding-report (get prepared graph) (try/result (entry-bodies prepared)) origins include-calls))
 
 ; Reports the entry's binding origins while sharing independent import checks within a workspace scan.
 ; Always checks the entry and publishes reusable function names only after a complete report.
-(export/fn caller-bindings [(history caller/Cache) (prepared Prepared)] (result/T text/T text/T)
+(export/fn caller-bindings [(history caller/Cache) (prepared Prepared) (include-calls bool/T)] (result/T text/T text/T)
   (let/* [
     (input (get prepared graph))
     (scan (match (caller/begin history input (get prepared index) (array/literal _))
       ((Some active) active)
-      (_ (return (bindings prepared :origins true)))))
+      (_ (return (bindings prepared :origins true :include-calls include-calls)))))
     (pass (try/result (check-program input (symbol/for-pass (get prepared index)) (variant _ Some scan))))
-    (report (try/result (binding/snapshot input (get pass functions) (get pass tests) :origins true)))]
+    (bodies (new position/Reports (get pass functions) (get pass tests) (variant _ None)))
+    (report (try/result (binding-report input bodies true include-calls)))]
     (do
       (caller/commit scan (get pass functions))
       (variant _ Ok report))))

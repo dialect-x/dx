@@ -68,7 +68,10 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
     // The language client omits a false leaf value when sending settings.
     synchronize: {fileEvents: watch, configurationSection: 'dx.lint'},
     initializationOptions: {trusted: vscode.workspace.isTrusted, assets: {editor, kit, protocol, standard},
-      lint: {unusedLocals: vscode.workspace.getConfiguration('dx.lint').get('unusedLocals', false)}}
+      lint: {
+        unusedLocals: vscode.workspace.getConfiguration('dx.lint').get('unusedLocals', false),
+        flow: vscode.workspace.getConfiguration('dx.lint').get('flow', false)
+      }}
   })
   const runtime = buildCommands(context, client)
   context.subscriptions.push(watch, delivered, client, ...workspaceAccess(client), ...runtime.commands)

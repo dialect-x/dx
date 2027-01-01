@@ -1,7 +1,6 @@
-(import analysis/binding)
 (import analysis/call)
-(import analysis/lint)
 (import doc/tag)
+(import editor-lint)
 (import lsp/diagnostic :as issue)
 (import lsp/document)
 (import lsp/edit)
@@ -165,39 +164,22 @@
         (_ (raise "invalid parameter index")))))))]
     (result/map-error (json/write labels) (lambda [_] "cannot encode argument labels"))))
 
-(fn diagnostic-position [(file document/Snapshot) (at i32/T)] (result/T document/Position text/T)
-  (match (document/maybe-position file at)
-    ((Some position) (variant _ Ok position))
-    (_ (raise "invalid diagnostic position"))))
+; Checks the binding-only snapshot against the open document.
+(export/fn local-lint [(file document/Snapshot) (report text/T)] (result/T editor-lint/T text/T)
+  (editor-lint/try-bindings file report))
 
-(fn binding-range [(file document/Snapshot) (span binding/Span)] (result/T document/Range text/T)
-  (let/* [
-    (start (try/result (diagnostic-position file (get span start))))
-    (end (try/result (diagnostic-position file (get span end))))]
-    (variant _ Ok (new document/Range start end))))
+; Checks annotated calls against the current sources and optionally includes local warnings and trace links.
+(export/fn flow-lint [(file document/Snapshot) (entry text/T) (sources (map/T text/T text/T))
+  (report text/T) (unused bool/T) (related bool/T)] (result/T editor-lint/T text/T)
+  (editor-lint/try-calls file entry sources report unused related))
 
-; Checks binding facts against this exact document and reports unread names as unnecessary code.
-(export/fn unused-locals [(file document/Snapshot) (report text/T)] (result/T text/T text/T)
-  (let/* [
-    (facts (try/result (binding/try-parse (content file) report)))
-    (warnings (try/result (array/try-map (lint/unused facts) (lambda [warning] (result/T issue/T text/T)
-      (let/* [
-        (range (try/result (binding-range file (get warning span))))
-        (value (issue/create range (get warning message)
-          :severity (variant _ Some 2) :source (variant _ Some "dX")))]
-        (variant _ Ok (with value {code (variant _ Some (json/of (get warning rule)))
-          tags (variant _ Some (array/literal i32/T 1))})))))))]
-    (result/map-error (json/write warnings) (lambda [_] "cannot encode lint diagnostics"))))
+; Reports only verified findings for this revision.
+(export/fn warnings [(reply (result/T editor-lint/T text/T))] (result/T text/T text/T)
+  (editor-lint/diagnostics (try/result reply)))
 
-; Proposes replacing only the unread name of each direct let in this revision.
-; The host must recheck the selected edit before offering it to the client.
-(export/fn discard-edits [(file document/Snapshot) (report text/T)] (result/T text/T text/T)
-  (let/* [
-    (facts (try/result (binding/try-parse (content file) report)))
-    (edits (try/result (array/try-map (lint/discards facts) (lambda [span] (result/T edit/T text/T)
-      (let range (try/result (binding-range file span))
-        (variant _ Ok (new edit/T range "_" (variant _ None))))))))]
-    (result/map-error (json/write edits) (lambda [_] "cannot encode discard edits"))))
+; Proposes direct let replacements from the same checked bindings without reparsing the report.
+(export/fn discard-edits [(reply (result/T editor-lint/T text/T))] (result/T text/T text/T)
+  (editor-lint/discards (try/result reply)))
 
 ; Groups all findings or replaces the affected reports after an input changes.
 ; An empty removal string starts a new scan and a JSON array names invalidated entries.

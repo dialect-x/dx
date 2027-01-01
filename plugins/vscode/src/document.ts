@@ -4,7 +4,7 @@ import type {
 } from 'vscode-languageserver'
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {exchange, type Ref} from './bridge'
-import type {Edge} from './protocol'
+import type {Edge, Problem} from './protocol'
 
 interface Protocol {
   open(uri: Ref, language: Ref, version: number, content: Ref): Ref
@@ -20,8 +20,10 @@ interface Protocol {
   hierarchy(sites: Ref, incoming: boolean): Ref
   'signature-help'(input: Ref, offsets: boolean): Ref
   'argument-labels'(input: Ref): Ref
-  'unused-locals'(file: Ref, report: Ref): Ref
-  'discard-edits'(file: Ref, report: Ref): Ref
+  'local-lint'(file: Ref, report: Ref): Ref
+  'flow-lint'(file: Ref, entry: Ref, sources: Ref, report: Ref, unused: boolean, related: boolean): Ref
+  warnings(checked: Ref): Ref
+  'discard-edits'(checked: Ref): Ref
   reports(input: Ref, removed: Ref): Ref
 }
 
@@ -46,6 +48,18 @@ export interface Finding {
   entry: string
   uri: string
   diagnostic: Diagnostic
+}
+
+/** Holds entry diagnostics and a possible annotation warning in an imported source. */
+export interface Report {
+  error?: Problem
+  warnings: Diagnostic[]
+  warningUnits?: number
+  annotation?: {path: string, diagnostic: Diagnostic & {message: string}}
+}
+
+function localPath(file: string) {
+  return file.startsWith('std/') ? './' + file : file
 }
 
 /** Adapts language-neutral versioned documents and call groups to the compiler's checked reports. */
@@ -78,17 +92,19 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return JSON.parse(answer(api.replacements(file.snapshot, pack(JSON.stringify(spans)), pack(name), opened, pack(annotation))))
   }
 
-  function calls(files: Map<string, string>, report: string): Edge[] {
+  function inputs(files: Map<string, string>, report: string) {
     const sources = api.sources()
-    for (const [file, source] of files) {
-      api.put(sources, pack(file.startsWith('std/') ? './' + file : file), pack(source))
-    }
+    for (const [file, source] of files) api.put(sources, pack(localPath(file)), pack(source))
     for (const [file, source] of standard) {
       if (!report.includes(JSON.stringify(file))) continue
       if (!packed.has(file)) packed.set(file, pack(source))
       api.put(sources, pack(file), packed.get(file)!)
     }
-    return JSON.parse(answer(api.calls(sources, pack(report))))
+    return sources
+  }
+
+  function calls(files: Map<string, string>, report: string): Edge[] {
+    return JSON.parse(answer(api.calls(inputs(files, report), pack(report))))
   }
 
   function incoming(sites: Site[]): CallHierarchyIncomingCall[] {
@@ -107,17 +123,21 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return report ? JSON.parse(answer(api['argument-labels'](pack(report)))) : []
   }
 
-  function unusedLocals(file: Buffer, report: string): Diagnostic[] {
-    return JSON.parse(answer(api['unused-locals'](file.snapshot, pack(report))))
-  }
-
-  function discardEdits(file: Buffer, report: string): TextEdit[] {
-    return JSON.parse(answer(api['discard-edits'](file.snapshot, pack(report))))
+  function lint(file: Buffer, entry: string, files: Map<string, string>, report: string,
+    unused: boolean, flow: boolean, related: boolean) {
+    const checked = flow
+      ? api['flow-lint'](file.snapshot, pack(localPath(entry)), inputs(files, report), pack(report), unused, related)
+      : api['local-lint'](file.snapshot, pack(report))
+    // Charge the index for messages, annotation locations and trace links without serializing them again.
+    const encoded = answer(api.warnings(checked))
+    const findings: Report = JSON.parse(encoded)
+    findings.warningUnits = encoded.length
+    return {findings, discards: (): TextEdit[] => JSON.parse(answer(api['discard-edits'](checked)))}
   }
 
   function reports(findings: Finding[], removed?: string[]): PublishDiagnosticsParams[] {
     if (!findings.length || removed?.length === 0) return []
     return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
   }
-  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, unusedLocals, discardEdits, reports}
+  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, lint, reports}
 }

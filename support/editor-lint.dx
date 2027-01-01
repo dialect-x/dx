@@ -1,0 +1,146 @@
+; @module
+; Maps verified binding and flow facts to editor diagnostics and lazy discard edits.
+
+(import analysis/binding)
+(import analysis/call)
+(import analysis/diagnostic)
+(import analysis/flow)
+(import analysis/lint)
+(import flow-tag)
+(import lsp/diagnostic :as issue)
+(import lsp/document)
+(import lsp/edit)
+(import lsp/navigation)
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(struct Annotation [(path text/T) (diagnostic issue/T)] :derive [json/Encode])
+(struct Report [(warnings (array/T issue/T)) (annotation (option/T Annotation) :json/optional)] :derive [json/Encode])
+
+; Retains only this document's fix inputs and the diagnostics after checking all supplied revisions.
+(export/struct/opaque T [(file document/Snapshot) (locals (option/T binding/T)) (report Report)])
+
+(fn position [(file document/Snapshot) (at i32/T)] (result/T document/Position text/T)
+  (match (document/maybe-position file at)
+    ((Some point) (variant _ Ok point))
+    (_ (raise "invalid diagnostic position"))))
+
+(fn range [(file document/Snapshot) (span binding/Span)] (result/T document/Range text/T)
+  (let/* [
+    (start (try/result (position file (get span start))))
+    (end (try/result (position file (get span end))))]
+    (variant _ Ok (new document/Range start end))))
+
+(fn warning [(file document/Snapshot) (span binding/Span) (code text/T) (message text/T)] (result/T issue/T text/T)
+  (let value (issue/create (try/result (range file span)) message :severity (variant _ Some 2) :source (variant _ Some "dX"))
+    (variant _ Ok (with value {code (variant _ Some (json/of code))}))))
+
+(fn unread [(file document/Snapshot) (facts binding/T) (out (vector/T issue/T))] (result/T unit/T text/T)
+  (array/try-for-each (lint/unused facts) (lambda [item] (result/T unit/T text/T)
+    (let value (try/result (warning file (get item span) (get item rule) (get item message)))
+      (variant _ Ok (vector/push out (with value {tags (variant _ Some (array/literal i32/T 1))})))))))
+
+; Checks a binding-only report without preparing either flow rule.
+(export/fn try-bindings [(file document/Snapshot) (report text/T)] (result/T T text/T)
+  (let/* [
+    (facts (try/result (binding/try-parse (get (document/item file) text) report)))
+    (out ((vector/create issue/T)))
+    (_ (try/result (unread file facts out)))]
+    (variant _ Ok (new T file (variant _ Some facts) (new Report (array/of-vector out) (variant _ None))))))
+
+(fn trace [(file document/Snapshot) (item diagnostic/Finding)] (result/T (array/T issue/Related) text/T)
+  (let/* [
+    (uri (get (document/item file) uri))
+    (out ((vector/create issue/Related)))
+    (add (lambda [(span binding/Span) (message text/T)] (result/T unit/T text/T)
+      (let location (new navigation/Location uri (try/result (range file span)))
+        (variant _ Ok (vector/push out (new issue/Related location message))))))
+    (_ (try/result (array/try-for-each (get item steps) (lambda [step] (result/T unit/T text/T)
+      (match step
+        ((Read use) (add (get use span) "Read here."))
+        ((Applied invocation head slot)
+          (do
+            (try/result (add head (text/format "Passed through lambda parameter " (+ slot 1) ".")))
+            (if (<= (get head end) (get invocation start))
+              (add invocation "Lambda called here.") (variant _ Ok ()))))
+        ((Returned span slot) (add span (text/format "Returns parameter " (+ slot 1) " unchanged.")))
+        ((Then span) (add span "Selected by the then branch."))
+        ((Else span) (add span "Selected by the else branch."))
+        ((Arm span) (add span "Returned by this match arm."))
+        ((Last span) (add span "Final value of this do block."))
+        ((Body span) (add span "Returned by this binding body.")))))))
+    (_ (try/result (add (get item consumer) (text/format "Received as parameter " (+ (get item slot) 1) "."))))]
+    (variant _ Ok (array/of-vector out))))
+
+(fn group [(file document/Snapshot) (section diagnostic/Group) (related bool/T) (out (vector/T issue/T))]
+  (result/T unit/T text/T)
+  (array/try-for-each (get section findings) (lambda [item] (result/T unit/T text/T)
+    (let/* [
+      (kind (get item kind))
+      (slot (+ (get item slot) 1))
+      (message (match kind
+        ((UnitMismatch actual expected)
+          (text/format "Result in " actual " reaches parameter " slot " expecting " expected "."))
+        ((DoubleEncoding codec)
+          (text/format "Result encoded with " codec " reaches parameter " slot " of another " codec " encoder."))
+        ; Incomplete paths stay available through dx lint --explain.
+        (_ (return (variant _ Ok ())))))
+      (value (try/result (warning file (get item primary) (diagnostic/id (get section rule) kind) message)))
+      (result (if related (with value {relatedInformation (variant _ Some (try/result (trace file item)))}) value))]
+      (variant _ Ok (vector/push out result))))))
+
+(fn annotation [(file document/Snapshot) (sources (map/T text/T text/T)) (failure flow/AnnotationError)]
+  (result/T Annotation text/T)
+  (let/* [
+    (origin (get failure file))
+    (path (get origin path))
+    (target (if (= (get origin id) 0) file
+      (match (map/get sources path)
+        ((Some code) (document/open (new document/Item path "dx" 0 code)))
+        (_ (raise "missing annotation source")))))
+    (value (try/result (warning target (get failure span) "flow-annotation" (get failure message))))]
+    (variant _ Ok (new Annotation path value))))
+
+; Verifies the open entry and its imports before following checked inputs through local bindings.
+; Invalid annotations stop the flow rules while preserving independent unread-name findings.
+(export/fn try-calls [(file document/Snapshot) (entry text/T) (sources (map/T text/T text/T))
+  (report text/T) (unused bool/T) (related bool/T)] (result/T T text/T)
+  (let/* [
+    (facts (try/result (call/try-parse sources report)))
+    (_ (if (text/= entry (get (get facts entry) path)) () (raise "unexpected flow entry")))
+    (_ (match (map/get sources entry)
+      ((Some source) :when (text/= source (get (document/item file) text)) ())
+      (_ (raise "stale flow entry"))))
+    (bindings (match (get facts bindings)
+      ((Some snapshot) snapshot)
+      (_ (raise "expected binding facts for flow checks"))))
+    (out ((vector/create issue/T)))
+    (_ (if unused (try/result (unread file bindings out)) ()))
+    (invalid (match (flow/try-prepare-located facts flow-tag/try-read)
+      ((Err failure) (variant (option/T Annotation) Some (try/result (annotation file sources failure))))
+      ((Ok state)
+        (let results (diagnostic/collect state (call/default-budget))
+          (do
+            (try/result (array/try-for-each (get results groups) (lambda [section] (group file section related out))))
+            (variant _ None))))))
+    (locals (if unused (get facts bindings) (variant _ None)))]
+    (variant _ Ok (new T file locals (new Report (array/of-vector out) invalid)))))
+
+; Returns entry warnings and any separate annotation warning with its compiler path.
+(export/fn diagnostics [(checked T)] (result/T text/T text/T)
+  (result/map-error (json/write (get checked report)) (lambda [_] "cannot encode lint diagnostics")))
+
+; Proposes replacing only the unread name of each direct let in this revision.
+; The host must recheck the selected edit before offering it to the client.
+(export/fn discards [(checked T)] (result/T text/T text/T)
+  (let/* [
+    (facts (match (get checked locals) ((Some value) value) (_ (return (variant _ Ok "[]")))))
+    (edits (try/result (array/try-map (lint/discards facts) (lambda [span] (result/T edit/T text/T)
+      (let name (try/result (range (get checked file) span))
+        (variant _ Ok (new edit/T name "_" (variant _ None))))))))]
+    (result/map-error (json/write edits) (lambda [_] "cannot encode discard edits"))))

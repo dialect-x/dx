@@ -1,5 +1,5 @@
 import {
-  CodeActionKind, CompletionItemKind, ErrorCodes, FileChangeType, LSPErrorCodes, MarkupKind, ResponseError,
+  CodeActionKind, CompletionItemKind, DiagnosticSeverity, ErrorCodes, FileChangeType, LSPErrorCodes, MarkupKind, ResponseError,
   SymbolKind, TextDocumentSyncKind, WorkDoneProgressReporter, type CancellationToken, type CodeAction, type Connection,
   type Diagnostic, type InitializeResult, type Position, type Range, type TextEdit, type WorkspaceEdit
 } from 'vscode-languageserver'
@@ -10,7 +10,7 @@ import {language} from './engine'
 import {compiler} from './kit'
 import {hierarchy, location, prepareCalls, range, references, word} from './navigation'
 import {Project} from './project'
-import {problem, WorkspaceChecks} from './diagnostic'
+import {live, problem, WorkspaceChecks} from './diagnostic'
 import type {Assets, Files, Installed, ReleaseInput, SymbolInfo} from './protocol'
 
 const fixAll = CodeActionKind.SourceFixAll + '.dx'
@@ -85,7 +85,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       read: (root, path) => connection.sendRequest('dx/read', {root, path})
     }
     project = new Project(language(assets), files, !!local || params.initializationOptions?.trusted === true, local?.root)
-    project.unusedLocals = params.initializationOptions?.lint?.unusedLocals === true
+    project.relatedInformation = params.capabilities.textDocument?.publishDiagnostics?.relatedInformation === true
+    project.configure(params.initializationOptions?.lint)
     const roots = params.workspaceFolders?.map(folder => folder.uri) ?? (params.rootUri ? [params.rootUri] : [])
     for (const uri of roots) project.roots.set(uri, URI.parse(uri))
     return {
@@ -120,8 +121,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         try {
           const compiler = await project.prepare(file)
           if (project.open.get(uri) !== file || project.version(uri) !== revision) return
-          const {error, warnings} = project.diagnostics(file, compiler)
-          diagnostics = error ? [problem(project, file, error)] : warnings
+          diagnostics = live(project, file, project.diagnostics(file, compiler))
         } catch (reason) {
           diagnostics = [problem(project, file, {message: message(reason)})]
         }
@@ -133,10 +133,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   }
 
   connection.onDidChangeConfiguration(({settings}) => {
-    const enabled = settings?.dx?.lint?.unusedLocals
-    if (typeof enabled !== 'boolean' || project.unusedLocals === enabled) return
-    project.unusedLocals = enabled
-    schedule(project.invalidate())
+    if (project.configure(settings?.dx?.lint)) schedule(project.invalidate())
   })
   connection.onDidOpenTextDocument(({textDocument}) => {
     const file = project.buffer(textDocument)
@@ -339,12 +336,13 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const all = context.only?.some(kind => kind === fixAll || fixAll.startsWith(kind + '.'))
     const actions: CodeAction[] = []
     const diagnostics = quick ? context.diagnostics.filter(d => d.source === 'dX') : []
-    const warnings = diagnostics.filter(d => d.code === 'unused-local' && d.severity === 2 &&
+    const warnings = diagnostics.filter(d => d.code === 'unused-local' && d.severity === DiagnosticSeverity.Warning &&
       compare(d.range.start, range.end) <= 0 && compare(range.start, d.range.end) <= 0)
-    if (diagnostics.length && !warnings.length) {
+    const errors = diagnostics.filter(d => d.severity === undefined || d.severity === DiagnosticSeverity.Error)
+    if (errors.length && !warnings.length) {
       const fixed = project.engine.repair(file.getText())
       if (fixed !== file.getText()) actions.push({title: 'Insert missing dX delimiters', kind: CodeActionKind.QuickFix,
-        diagnostics, edit: {changes: {[file.uri]: [{range: whole(file), newText: fixed}]}}})
+        diagnostics: errors, edit: {changes: {[file.uri]: [{range: whole(file), newText: fixed}]}}})
     }
     if ((!all && warnings.length !== 1) || !versionedEdits || !project.unusedLocals) return actions
 
@@ -352,7 +350,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const compiler = await project.prepare(file)
     const current = project.diagnostics(file, compiler).warnings
     if (!current.length || token.isCancellationRequested) return actions
-    const edits = compiler.discardEdits(file)
+    const edits = compiler.discardEdits()
     if (!edits.length) return actions
     async function offer(action: CodeAction, changes: TextEdit[]) {
       if (token.isCancellationRequested) return

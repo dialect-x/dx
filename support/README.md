@@ -19,6 +19,8 @@ The [vendor directory](vendor) contains those sources and tests so a fresh check
 The [tool manifest](lib.dx) uses ordinary path dependencies.
 The [editor protocol](editor-protocol.dx) and [compiler archive reader](editor-kit.dx) build as Wasm modules for the [language server](../plugins/vscode/README.md#build-from-source).
 For [unread name warnings](../plugins/vscode/README.md#find-unread-names-before-saving), the protocol adapter checks the binding report against the exact editor text before calling the same [lint rule](vendor/analysis/lint.dx) as `dx lint`.
+For [unit and encoding warnings](../docs/spec/editor-reuse.md#unit-and-encoding-warnings), the [editor adapter](editor-lint.dx) and [terminal checker](check-flow.dx) share the [annotation reader](flow-tag.dx) and [flow rules](vendor/analysis/flow.dx).
+Use [`flow/try-prepare-located`](https://github.com/dialect-x/pkg/blob/aefe1c133216483181e88410ac716fdaa49eeeb4a247d1bd483202126c7dd687/incubator/tooling/analysis/README.md#checking-typed-annotations) to identify a malformed annotation by source file and UTF-16 range.
 The [bundle command](editor-bundle.dx) writes the standard library and standalone language server archives.
 VS Code uses virtual documents in both extension hosts.
 The standalone server ships the same modules as read-only source files so other editors can open definitions directly.

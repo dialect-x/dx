@@ -384,15 +384,17 @@
   (let report (locate-problem revision message)
     (if (text/= report "") (text/format "{\"message\":" (json/quote message) "}") report)))
 
-; Obtains the entry's checked binding snapshot or the same located error as an ordinary editor check.
-(export/fn binding-report [(revision Revision) (input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
-  (result/map-error (result/and-then input (lambda [prepared] (pipeline/bindings prepared :origins true)))
+; Obtains binding origins and optional call sites or the same located error as an ordinary editor check.
+(export/fn lint-report [(revision Revision) (input (result/T pipeline/Prepared text/T)) (calls bool/T)]
+  (result/T text/T text/T)
+  (result/map-error (result/and-then input (lambda [prepared]
+    (pipeline/bindings prepared :origins true :include-calls calls)))
     (lambda [message] (describe-problem revision message))))
 
-; Reports checked entry bindings or a located problem with the import checks shared by this scan.
-(export/fn check-bindings [(history caller/Cache) (revision Revision) (input (result/T pipeline/Prepared text/T))]
+; Reports the same lint facts or a located problem with the import checks shared by this scan.
+(export/fn check-lint [(history caller/Cache) (revision Revision) (input (result/T pipeline/Prepared text/T)) (calls bool/T)]
   (result/T text/T text/T)
-  (result/map-error (result/and-then input (lambda [prepared] (pipeline/caller-bindings history prepared)))
+  (result/map-error (result/and-then input (lambda [prepared] (pipeline/caller-bindings history prepared calls)))
     (lambda [message] (describe-problem revision message))))
 
 ; Checks a revision and reports its first problem at a verified UTF-16 range in a supplied input.

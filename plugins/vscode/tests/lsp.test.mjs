@@ -478,6 +478,175 @@ test('a client without versioned edits only gets the warning', async t => {
   }), [])
 })
 
+const timer = [
+  '; @returns-unit ms', '; @encode value url', '(export/fn stamp [(value i32/T)] i32/T value)',
+  '; @param-unit delay s', '; @encode delay url',
+  '(export/fn wait [(id i32/T) (delay i32/T)] i32/T (+ id delay))'
+].join('\r\n')
+const timed = [
+  '(import timer)', '(fn run [] i32/T', '  (let/* [(spare "🐾") (n (timer/stamp 4))]', '    (timer/wait :delay n :id 0)))'
+].join('\r\n')
+const point = (line, start, end) => ({start: {line, character: start}, end: {line, character: end}})
+
+test('flow links follow an unsaved named argument and survive independent unread-name fixes', async t => {
+  const file = 'main.dx'
+  const caps = {workspace: {workspaceEdit: {documentChanges: true}}, textDocument: {publishDiagnostics: {relatedInformation: true}}}
+  const {open, change, id, request, notify, diagnostics, uri} = await server(t, {
+    [file]: '(fn saved [] i32/T 0)', 'timer.dx': timer
+  }, caps)
+  const next = async version => (await diagnostics(file, e => e.version === version)).diagnostics
+  const configure = lint => notify('workspace/didChangeConfiguration', {settings: {dx: {lint}}})
+  await open(file, timed)
+  assert.deepEqual(await next(1), [])
+  await configure({flow: true})
+  const warnings = await next(1)
+  assert.deepEqual(warnings.map(d => d.code), ['unit-mismatch', 'double-encoding'])
+  for (const d of warnings) {
+    assert.equal(d.severity, 2)
+    assert.equal(d.source, 'dX')
+    assert.deepEqual(d.range, point(2, 26, 41))
+    assert.deepEqual(d.relatedInformation.map(step => step.location), [
+      {uri: uri(file), range: point(3, 23, 24)}, {uri: uri(file), range: point(3, 4, 31)}
+    ])
+  }
+  assert.match(warnings[0].message, /ms.*parameter 2.* s\./)
+  assert.match(warnings[1].message, /encoded with url/)
+  const actions = (range, items) => request('textDocument/codeAction', {
+    textDocument: id(file), range, context: {diagnostics: items, only: ['quickfix']}
+  })
+  assert.deepEqual(await actions(warnings[0].range, warnings), [])
+  await configure({unusedLocals: true})
+  const [unused, ...same] = await next(1)
+  assert.deepEqual(same, warnings)
+  assert.equal(unused.code, 'unused-local')
+  const [action] = await actions(unused.range, [unused])
+  assert.deepEqual(action.edit.documentChanges, [
+    {textDocument: {...id(file), version: 1}, edits: [{range: point(2, 11, 16), newText: '_'}]}
+  ])
+  await change(file, 2, {range: unused.range, text: '_'})
+  const shifted = await next(2)
+  assert.deepEqual(shifted.map(d => d.range), [point(2, 22, 37), point(2, 22, 37)])
+  await configure({flow: false})
+  assert.deepEqual(await next(2), [])
+  await change(file, 3, {text: timed})
+  assert.deepEqual(await next(3), [unused])
+})
+
+test('flow links cross aliases, a lambda, a returned parameter and a branch only on proven paths', async t => {
+  const file = 'std/consumer.dx'
+  const source = [
+    '(import timer :as clock)',
+    '(fn same [(n i32/T)] i32/T n)',
+    '(fn compare [(enabled bool/T) (adjust (-> i32/T i32/T))] i32/T',
+    '  (let/* [',
+    '    (forward (lambda [(τ i32/T)] i32/T τ))',
+    '    (alias forward)',
+    '    (value (clock/stamp 4))]',
+    '    (do',
+    '      (clock/wait 0 (adjust value))',
+    '      (clock/wait 0 (if enabled (same (apply alias value)) 0)))))'
+  ].join('\r\n')
+  const {open, change, diagnostics, uri, request} = await server(t, {
+    'lib.dx': '(library "stopwatch")', [file]: source, 'timer.dx': timer
+  }, {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
+  await open(file)
+  const lines = source.split('\r\n')
+  const selected = ({start, end}) => {
+    assert.equal(start.line, end.line)
+    return lines[start.line].slice(start.character, end.character)
+  }
+  const {diagnostics: warnings} = await diagnostics(file, e => e.version === 1)
+  assert.deepEqual(warnings.map(d => d.code), ['unit-mismatch', 'double-encoding'])
+  for (const warning of warnings) {
+    assert.equal(selected(warning.range), '(clock/stamp 4)')
+    assert.deepEqual(warning.relatedInformation.map(({location, message}) => {
+      assert.equal(location.uri, uri(file))
+      return [selected(location.range), message]
+    }), [
+      ['value', 'Read here.'],
+      ['(lambda [(τ i32/T)] i32/T τ)', 'Passed through lambda parameter 1.'],
+      ['(apply alias value)', 'Lambda called here.'],
+      ['(same (apply alias value))', 'Returns parameter 1 unchanged.'],
+      ['(if enabled (same (apply alias value)) 0)', 'Selected by the then branch.'],
+      ['(clock/wait 0 (if enabled (same (apply alias value)) 0))', 'Received as parameter 2.']
+    ])
+  }
+  const scan = () => request('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  assert.deepEqual(await scan(), {checked: 2, errors: 0, warnings: 2, skipped: 0})
+  const grouped = await diagnostics(file, e => e.version === 1)
+  assert.deepEqual(grouped.diagnostics, warnings)
+  await change(file, 2, {text: source.replace('i32/T τ))', 'i32/T (+ τ 1)))')})
+  assert.deepEqual((await diagnostics(file, e => e.version === 2)).diagnostics, [])
+  assert.deepEqual(await scan(), {checked: 2, errors: 0, warnings: 0, skipped: 0})
+})
+
+test('flow warnings use the current imported annotations and locate invalid tags in an open module', async t => {
+  const file = 'main.dx'
+  const {open, change, diagnostics, uri, id, notify} = await server(t, {[file]: timed, 'timer.dx': timer},
+    {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
+  const next = async () => (await diagnostics(file, e => e.version === 1)).diagnostics
+  await open(file)
+  const before = await next()
+  assert.equal(before.length, 2)
+  await open('timer.dx', timer.replace('returns-unit ms', 'returns-unit s').replace('encode value url', 'decode url'))
+  assert.deepEqual(await next(), [])
+  await change('timer.dx', 2, {text: timer.replace('param-unit delay', 'param-unit missing')})
+  const [invalid] = await next()
+  assert.equal(invalid.code, 'flow-annotation')
+  assert.equal(invalid.severity, 2)
+  assert.match(invalid.message, /timer\.dx.*unknown parameter missing/)
+  assert.deepEqual(invalid.relatedInformation, [{
+    location: {uri: uri('timer.dx'), range: {start: {line: 3, character: 0}, end: {line: 4, character: 19}}},
+    message: 'unknown parameter missing'
+  }])
+  await notify('textDocument/didClose', {textDocument: id('timer.dx')})
+  assert.deepEqual(await next(), before)
+})
+
+test('workspace flow checks group shared annotation problems and clear closed callers when disabled', async t => {
+  const inputs = {'lib.dx': '(library "clock")', 'first.dx': timed, 'second.dx': timed,
+    'timer.dx': timer.replace('param-unit delay', 'param-unit missing')}
+  const {request, diagnostics, notify, uri} = await server(t, inputs, {}, {lint: {flow: true}})
+  const scan = () => request('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  const counts = {checked: 3, errors: 0, warnings: 1, skipped: 0}
+  assert.deepEqual(await scan(), counts)
+  const [problem] = (await diagnostics('timer.dx', e => e.diagnostics.length === 1)).diagnostics
+  assert.equal(problem.code, 'flow-annotation')
+  assert.match(problem.message, /^unknown parameter missing$/)
+  assert.deepEqual(problem.range, {start: {line: 3, character: 0}, end: {line: 4, character: 19}})
+  await writeFile(new URL(uri('timer.dx')), timer)
+  await notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri('timer.dx'), type: 2}]})
+  await diagnostics('timer.dx', e => !e.diagnostics.length)
+  assert.deepEqual(await scan(), {...counts, warnings: 4})
+  for (const file of ['first.dx', 'second.dx']) {
+    const {diagnostics: warnings} = await diagnostics(file, e => e.diagnostics.length === 2)
+    assert.deepEqual(warnings.map(d => d.code), ['unit-mismatch', 'double-encoding'])
+    for (const warning of warnings) assert.equal(warning.relatedInformation, undefined)
+  }
+  await notify('workspace/didChangeConfiguration', {settings: {dx: {lint: {flow: false}}}})
+  for (const file of ['first.dx', 'second.dx']) await diagnostics(file, e => !e.diagnostics.length)
+  assert.deepEqual(await scan(), {checked: 3, errors: 0, skipped: 0})
+})
+
+test('workspace flow annotations on an open import retire with the last caller and retain local warnings', async t => {
+  const caller = '(fn detached [] i32/T 1)'
+  const source = timer.replace('param-unit delay', 'param-unit missing') + '\r\n(fn spare [(x i32/T)] i32/T 0)'
+  const {request, open, change, diagnostics, events, uri} = await server(t,
+    {'a.dx': timed, 'b.dx': timed, 'timer.dx': source}, {}, {lint: {flow: true, unusedLocals: true}})
+  for (const path of ['timer.dx', 'a.dx', 'b.dx']) await open(path)
+  const scan = () => request('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  assert.deepEqual(await scan(), {checked: 3, errors: 0, warnings: 4, skipped: 0})
+  const both = await diagnostics('timer.dx', e => e.version === 1 && e.diagnostics.length === 2)
+  assert.deepEqual(both.diagnostics.map(d => d.code).sort(), ['flow-annotation', 'unused-local'])
+  events.length = 0
+  await change('a.dx', 2, {text: caller})
+  await diagnostics('a.dx', e => e.version === 2 && !e.diagnostics.length)
+  assert.ok(!events.some(e => e.uri === uri('timer.dx')))
+  await change('b.dx', 2, {text: caller})
+  const remaining = await diagnostics('timer.dx', e => e.version === 1 && e.diagnostics.length === 1)
+  assert.deepEqual(remaining.diagnostics, both.diagnostics.filter(d => d.code === 'unused-local'))
+})
+
 test('workspace lint counts warnings separately and clears closed reports when disabled', async t => {
   const {open, request, notify, diagnostics, change} = await server(t, {
     'lib.dx': '(library "shop")',

@@ -1,7 +1,7 @@
-import type {Diagnostic, TextEdit} from 'vscode-languageserver'
+import type {TextEdit} from 'vscode-languageserver'
 import {exchange, projectPath, type Ref} from './bridge'
 import {unpack} from './kit'
-import {protocol, type Buffer} from './document'
+import {protocol, type Buffer, type Report} from './document'
 import type {Assets, BufferInput, Details, Hit, Installed, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
 
 interface Editor {
@@ -15,10 +15,10 @@ interface Editor {
   occurrences(input: Ref, name: Ref, definition: Ref): Ref
   calls(input: Ref): Ref
   problem(revision: Ref, input: Ref): Ref
-  'binding-report'(revision: Ref, input: Ref): Ref
+  'lint-report'(revision: Ref, input: Ref, calls: boolean): Ref
   'check-begin'(): Ref
   'check-problem'(scan: Ref, revision: Ref, input: Ref): Ref
-  'check-bindings'(scan: Ref, revision: Ref, input: Ref): Ref
+  'check-lint'(scan: Ref, revision: Ref, input: Ref, calls: boolean): Ref
   context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
   'test-source'(content: Ref): Ref
@@ -157,25 +157,21 @@ export function language(assets: Assets | Installed) {
       return report ? JSON.parse(report) : undefined
     }
 
-    // Keep binding reports only for the lifetime of a prepared revision.
-    // Workspace summaries retain just the diagnostics.
-    let report: string | undefined
-    let findings: {error?: Problem, warnings: Diagnostic[]} | undefined
+    // A prepared revision owns the checked bindings for Quick Fixes.
+    // Store only diagnostics in the workspace index.
+    let review: ReturnType<typeof documents.lint> | undefined
     let discards: TextEdit[] | undefined
-    function lint(file: Buffer, scan?: Ref) {
-      if (!findings) {
-        const reply = scan ? api['check-bindings'](scan, revision, prepared) : api['binding-report'](revision, prepared)
-        const error = text(api.diagnostic(reply))
-        if (error) return findings = {error: JSON.parse(error), warnings: []}
-        report = text(api.answer(reply))
-        findings = {warnings: documents.unusedLocals(file, report)}
-      }
-      return findings
+    function lint(file: Buffer, scan: Ref | undefined, unused: boolean, flow: boolean, related: boolean): Report {
+      if (review) return review.findings
+      const reply = scan ? api['check-lint'](scan, revision, prepared, flow) : api['lint-report'](revision, prepared, flow)
+      const error = text(api.diagnostic(reply))
+      if (error) return {error: JSON.parse(error), warnings: []}
+      review = documents.lint(file, input.entry, files, text(api.answer(reply)), unused, flow, related)
+      return review.findings
     }
 
-    function discardEdits(file: Buffer) {
-      if (lint(file).error || !report) return []
-      return discards ??= documents.discardEdits(file, report)
+    function discardEdits() {
+      return discards ??= review?.discards() ?? []
     }
 
     function details(at: number): Details {

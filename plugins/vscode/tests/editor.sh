@@ -48,6 +48,18 @@ if [[ ${1-} != --testing ]]; then
     { sed '$d' main.dx; cat unread.txt; } | "$cli" lint --preview-fix --stdin-file main.dx > preview.txt
     grep -Fxq '(let/* [(hold (lambda [] i32/T x)) (_ (p/cost)) (_ 1)] (hold)))' preview.txt
     grep -Fxq '(+ x x))' main.dx
+    cat > flow.txt <<'DX'
+; @returns-unit ms
+; @encode value url
+(fn stamp [(value i32/T)] i32/T value)
+; @param-unit delay s
+; @encode delay url
+(fn wait [(id i32/T) (delay i32/T)] i32/T (+ id delay))
+(fn run [] i32/T
+  (let/* [(spare "🐾") (n (stamp 4))]
+    (wait :delay n :id 0)))
+DX
+    "$cli" lint --rule all --stdin-file main.dx < flow.txt > flow-warnings.txt
     mkdir -p shop/sub
     printf '%s\n' '(import sub/total)' > shop/run.dx
     printf '%s\n' '(export/fn one [] i32/T 1)' > shop/sub/units.dx

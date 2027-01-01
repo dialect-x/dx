@@ -1,10 +1,10 @@
 import {URI, Utils} from 'vscode-uri'
 import {
-  LSPErrorCodes, ResponseError, type CancellationToken, type Diagnostic, type Range, type TextDocumentItem, type WorkDoneProgressReporter
+  LSPErrorCodes, ResponseError, type CancellationToken, type Range, type TextDocumentItem, type WorkDoneProgressReporter
 } from 'vscode-languageserver'
-import type {Buffer} from './document'
+import type {Buffer, Report} from './document'
 import {InputLimitError, type Language, type Prepared} from './engine'
-import type {AffectedTests, Edge, Files, Hit, Problem, Source} from './protocol'
+import type {AffectedTests, Edge, Files, Hit, Source} from './protocol'
 import {projectPath, type Ref} from './bridge'
 import {skipped} from './worker'
 
@@ -76,7 +76,7 @@ interface Outline {
 interface Checked {
   calls?: Edge[]
   occurrences?: {name: string, definition: string, hits: Hit[]}
-  checked?: {stamp: symbol, error?: Problem, warnings: Diagnostic[], context: ReturnType<Prepared['context']>}
+  checked?: Report & {stamp: symbol, context: ReturnType<Prepared['context']>}
 }
 
 interface Indexed extends Checked {
@@ -108,6 +108,21 @@ function entry(uri: URI, root?: URI) {
 export class Project {
   /** Enables binding warnings for live and workspace checks together. */
   unusedLocals = false
+  /** Checks units and repeated encodings in the same pass as binding warnings. */
+  flow = false
+  /** Enables trace links for clients that support related diagnostic locations. */
+  relatedInformation = false
+
+  /** Applies only explicit boolean settings and indicates whether diagnostics need refreshing. */
+  configure(lint?: {unusedLocals?: boolean, flow?: boolean}) {
+    const unused = typeof lint?.unusedLocals === 'boolean' ? lint.unusedLocals : this.unusedLocals
+    const flow = typeof lint?.flow === 'boolean' ? lint.flow : this.flow
+    if (this.unusedLocals === unused && this.flow === flow) return false
+    this.unusedLocals = unused
+    this.flow = flow
+    return true
+  }
+
   readonly open = new Map<string, Buffer>()
   readonly roots = new Map<string, URI>()
   private readonly dependencies = new Map<string, Set<string>>()
@@ -303,6 +318,7 @@ export class Project {
       (calls?.reduce((n, e) => n + e.path.length + 64, 0) ?? 0) +
       (occurrences ? occurrences.name.length + occurrences.definition.length + 32 * occurrences.hits.length : 0) +
       (problem ? problem.message.length + (problem.target?.path.length ?? 0) + 64 : 0) +
+      (checked?.warningUnits ?? 0) +
       (checked?.context.modules.reduce((n, name) => n + name.length + 32, 0) ?? 0)
     for (const uri of dependencies) units += uri.length + 32
     const next = this.indexUnits - (this.index.get(file.uri)?.units ?? 0) + units
@@ -404,8 +420,10 @@ export class Project {
   }
 
   /** Chooses one compiler pass for both live and workspace diagnostics. */
-  diagnostics(file: Buffer, compiler: Prepared, scan?: Ref, metadata?: boolean) {
-    if (this.unusedLocals && !(metadata ?? compiler.context().metadata)) return compiler.lint(file, scan)
+  diagnostics(file: Buffer, compiler: Prepared, scan?: Ref, metadata?: boolean): Report {
+    if ((this.unusedLocals || this.flow) && !(metadata ?? compiler.context().metadata)) {
+      return compiler.lint(file, scan, this.unusedLocals, this.flow, this.relatedInformation)
+    }
     return {error: compiler.problem(scan), warnings: []}
   }
 
@@ -692,8 +710,8 @@ export class Project {
             folder = root
             scan = root && this.engine.beginCheck()
           }
-          const {error, warnings, context} = await this.diagnose(file, check, inputs, scan)
-          yield {uri, file, error, warnings, context}
+          const {error, warnings, annotation, context} = await this.diagnose(file, check, inputs, scan)
+          yield {uri, file, error, warnings, annotation, context}
         } catch (reason) {
           check()
           if (!(reason instanceof InputLimitError)) throw reason

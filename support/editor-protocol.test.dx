@@ -1,4 +1,7 @@
 (import editor-protocol :as protocol)
+(import lsp/diagnostic :as issue)
+(import std/json)
+(import std/map)
 (import std/result)
 (import std/text)
 
@@ -10,14 +13,14 @@
     (file (protocol/open "file:///sample.dx" "dx" 1 source))
     (stale (protocol/open "file:///sample.dx" "dx" 2 (text/replace source "42" "41")))]
     (and
-      (match (protocol/unused-locals file report)
+      (match (protocol/warnings (protocol/local-lint file report))
         ((Ok value) (and
           (text/contains value "\"start\":{\"line\":1,\"character\":8},\"end\":{\"line\":1,\"character\":9}")
           (text/contains value "\"severity\":2")
           (text/contains value "\"code\":\"unused-local\"")
           (text/contains value "\"tags\":[1]")))
         (_ false))
-      (result/is-err (protocol/unused-locals stale report)))))
+      (result/is-err (protocol/warnings (protocol/local-lint stale report))))))
 
 (test "discard edits require checked let origins and the current source revision"
   (let/* [
@@ -28,13 +31,100 @@
     (file (protocol/open "file:///sample.dx" "dx" 1 source))
     (stale (protocol/open "file:///sample.dx" "dx" 2 (text/replace source "42" "41")))]
     (and
-      (match (protocol/discard-edits file v2)
+      (match (protocol/discard-edits (protocol/local-lint file v2))
         ((Ok value) (text/= value (text/format
           "[{\"range\":{\"start\":{\"line\":1,\"character\":30},\"end\":{\"line\":1,\"character\":31}},"
           "\"newText\":\"_\"}]")))
         (_ false))
-      (match (protocol/discard-edits file v1) ((Ok "[]") true) (_ false))
-      (result/is-err (protocol/discard-edits stale v2)))))
+      (match (protocol/discard-edits (protocol/local-lint file v1)) ((Ok "[]") true) (_ false))
+      (result/is-err (protocol/discard-edits (protocol/local-lint stale v2))))))
+
+; The editor requests dx calls --bindings with version 2 origins for the same checked entry.
+(fn timer [] text/T
+  (text/format "; ⏱️\r\n; @returns-unit ms\r\n; @encode value url\r\n(export/fn stamp [(value i32/T)] i32/T value)\r\n"
+    "; @param-unit delay s\r\n; @encode delay url\r\n(export/fn wait [(id i32/T) (delay i32/T)] i32/T (+ id delay))\r\n"))
+
+(fn draft [] text/T
+  "(import timer)\r\n(fn run [] i32/T\r\n  (let/* [(spare \"🐾\") (n (timer/stamp 4))]\r\n    (timer/wait :delay n :id 0)))\r\n")
+
+(fn revision [] text/T "9f0f9141270602de498d07fc6422d0bb6aad90c0db426b116366f9583b283830")
+
+(fn snapshot [(digest text/T)] text/T
+  (let source "\"main.dx\" \"sha256:76daddc34a3a9c4eb6b1c829e1cfac954c76dc2482a09826bd82a2c522844fe8\""
+    (text/format "(calls 1 (file 0 " source ") (file 1 \"timer.dx\" \"sha256:" digest "\")"
+      " (decl 0 1 138 200 149 153) (decl 1 1 47 92 58 63)"
+      " (call 0 83 110 (direct 0) (arg 1 102 103) (arg 0 108 109)) (call 1 60 75 (direct 1) (arg 0 73 74))"
+      " (bindings 2 (file " source ") (bind 0 \"spare\" 45 50 let) (bind 1 \"n\" 58 59 let) (read 1 102 103)))")))
+
+(fn sources [(module text/T)] (map/T text/T text/T)
+  (let files (protocol/sources)
+    (do
+      (protocol/put files "main.dx" (draft))
+      (protocol/put files "timer.dx" module)
+      files)))
+
+(struct Output [(warnings (array/T issue/T))] :derive [json/Decode])
+
+(test "both flow rules link the same producer through a read to its named parameter in UTF-16"
+  (let/* [
+    (file (protocol/open "memory:main" "dx" 8 (draft)))
+    (facts (protocol/flow-lint file "main.dx" (sources (timer)) (snapshot (revision)) false true))
+    (reply (protocol/warnings facts))]
+    (and
+      (match ((json/read-as Output) (protocol/answer reply))
+        ((Ok {warnings (:array
+          {code (Some (String "unit-mismatch")) severity (Some 2)
+            range {start {line 2 character 26} end {line 2 character 41}}
+            relatedInformation (Some (:array
+              {location {uri "memory:main" range {start {line 3 character 23} end {line 3 character 24}}}}
+              {location {uri "memory:main" range {start {line 3 character 4} end {line 3 character 31}}}
+                message "Received as parameter 2."}))}
+          {code (Some (String "double-encoding")) severity (Some 2) relatedInformation (Some (:array _ _))})}) true)
+        (_ false))
+      (match (protocol/discard-edits facts) ((Ok "[]") true) (_ false)))))
+
+(test "an invalid imported annotation keeps the independent discard and locates the offending block"
+  (let/* [
+    (file (protocol/open "memory:main" "dx" 8 (draft)))
+    (files (sources (text/replace (timer) "param-unit delay" "param-unit delai")))
+    (report (snapshot "32879f6ba3a5361ba186e03919b7b39ec191e80deaf62e1c01eeca528a5dcd44"))
+    (facts (protocol/flow-lint file "main.dx" files report true false))]
+    (and
+      (match (protocol/warnings facts)
+        ((Ok value)
+          (and
+            (text/contains value "\"code\":\"unused-local\"")
+            (text/contains value "\"annotation\":{\"path\":\"timer.dx\"")
+            (text/contains value "\"start\":{\"line\":4,\"character\":0},\"end\":{\"line\":5,\"character\":19}")
+            (text/contains value "\"message\":\"unknown parameter delai\"")
+            (text/contains value "\"code\":\"flow-annotation\"")
+            (! (text/contains value "unit-mismatch"))))
+        (_ false))
+      (match (protocol/discard-edits facts)
+        ((Ok value) (text/contains value "\"newText\":\"_\""))
+        (_ false)))))
+
+(test "flow diagnostics require the exact entry, document and imported revisions"
+  (let/* [
+    (file (protocol/open "demo:main" "dx" 1 (draft)))
+    (other (protocol/open "demo:main" "dx" 2 (text/replace (draft) "stamp 4" "stamp 6")))
+    (files (sources (timer)))
+    (report (snapshot (revision)))
+    (valid (protocol/flow-lint file "main.dx" files report true false))
+    (_ (protocol/put files "alias.dx" (draft)))]
+    (and
+      (match (protocol/warnings valid)
+        ((Ok value) (and
+          (text/contains value "unused-local")
+          (text/contains value "unit-mismatch")
+          (text/contains value "double-encoding")
+          (! (text/contains value "relatedInformation"))))
+        (_ false))
+      (result/is-err (protocol/flow-lint other "main.dx" files report true true))
+      (result/is-err (protocol/flow-lint file "alias.dx" files report true true))
+      (do
+        (protocol/put files "timer.dx" (text/replace (timer) "ms" "ns"))
+        (result/is-err (protocol/flow-lint file "main.dx" files report true true))))))
 
 (test "argument label completions keep the selected parameter's type and note"
   (let input (text/format "{\"candidate\":{\"label\":\"(fn f [(id i32/T) (name text/T)] i32/T)\","

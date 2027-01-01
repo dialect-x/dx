@@ -734,6 +734,37 @@ test('repeat checks reuse a loose module until a caller appears or disappears', 
   await check([source], 1)
 })
 
+test('the workspace index charges trace locations as well as source and warning text', async () => {
+  const {Project, engine} = await projectHost()
+  const folder = URI.parse('file:///project')
+  const source = [
+    '; @returns-unit ms', '(fn now [] i32/T 1000)',
+    '; @param-unit delay s', '(fn wait [(delay i32/T)] i32/T delay)',
+    '(fn slow [] i32/T (let duration (now) (wait duration)))'
+  ].join('\n')
+  const project = new Project(engine, {
+    list: async () => ['timer.dx'],
+    read: async (_, path) => path === 'timer.dx' ? {content: source} : {error: 'not found'}
+  }, true)
+  project.roots.set(folder.toString(), folder)
+  const size = async (flow, related) => {
+    project.invalidate()
+    project.flow = flow
+    project.relatedInformation = related
+    const [entry] = await Array.fromAsync(project.checks(() => {}))
+    assert.equal(entry.warnings.length, flow ? 1 : 0)
+    return {units: project.indexUnits, warnings: entry.warnings}
+  }
+  const plain = await size(false, false)
+  const short = await size(true, false)
+  const full = await size(true, true)
+  assert.ok(short.units >= plain.units + short.warnings[0].message.length)
+  assert.equal(full.warnings[0].relatedInformation.length, 2)
+  const links = full.warnings[0].relatedInformation.reduce((count, {location, message}) =>
+    count + location.uri.length + message.length, 0)
+  assert.ok(full.units >= short.units + links)
+})
+
 test('a repeat workspace check prepares only callers of changed inputs', {timeout: 8000}, async () => {
   // Count compiler requests independently of reads that revalidate closed files on disk.
   const {Project, engine} = await projectHost()
@@ -748,10 +779,10 @@ test('a repeat workspace check prepares only callers of changed inputs', {timeou
       assert.ok(scan)
       scans.push(scan)
       return document.problem(scan)
-    }, lint(file, scan) {
+    }, lint(file, scan, ...settings) {
       assert.ok(scan)
       lintScans.push(scan)
-      return document.lint(file, scan)
+      return document.lint(file, scan, ...settings)
     }}
   }
   const files = new Map([

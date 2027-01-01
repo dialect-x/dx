@@ -205,6 +205,46 @@ For [unsaved input](https://github.com/dialect-x/dx/blob/v0.47.0/.claude/skills/
 The warning means that nothing reads this particular binding.
 An initializer can still have effects and callers can use a parameter name as an argument label.
 
+### Trace units and repeated encoding
+
+In the 0.8.0 preview, enable `dx.lint.flow` in Settings to check annotated calls.
+This option starts off and works independently of `dx.lint.unusedLocals`.
+Try this in `timeout.dx`.
+
+```dx
+(import std/json)
+
+; @returns-unit ms
+(fn elapsed [] i32/T 1500)
+
+; @param-unit seconds s
+(fn expired [(seconds i32/T)] bool/T (>= seconds 2))
+
+; @encode label json
+(fn quote [(label text/T)] text/T (json/quote label))
+
+(fn status [] text/T
+  (let duration (elapsed)
+    (if (expired duration)
+      (quote (quote "late"))
+      (quote "ready"))))
+```
+
+Open **Problems** and expand the `unit-mismatch` warning at `(elapsed)`.
+Follow the related locations through the read of `duration` to `(expired duration)`.
+The result is in milliseconds but the function expects seconds.
+To compare milliseconds throughout, use `; @param-unit duration ms` and `(fn expired [(duration i32/T)] bool/T (>= duration 2000))`.
+
+The inner `(quote "late")` already returns JSON.
+The outer call would quote the result a second time.
+Remove one call to clear `double-encoding`.
+
+Run **dX: Check Workspace** to include closed files.
+On the command line, run `dx lint --rule flow --explain timeout.dx` for the warnings and any inputs the rules could not trace.
+For example, the checker cannot infer an encoding from a string literal.
+An incomplete trace alone produces no warning.
+Use `--rule all` to include unread names.
+
 ## Run tests
 
 In a trusted folder, open `order.dx` from the navigation example and add a test.
@@ -329,13 +369,19 @@ If the server advertises `dx.checkWorkspace`, send `workspace/executeCommand` wi
 The server checks saved inputs again even if a file notification was missed.
 It sends `textDocument/publishDiagnostics` for affected files and returns a summary such as `{"checked":2,"errors":1,"skipped":0}`.
 
-With server 0.7.0, set `initializationOptions` to `{"lint":{"unusedLocals":true}}` for [unread name warnings](#find-unread-names-before-saving).
+With server 0.7.0 or later, set `initializationOptions` to `{"lint":{"unusedLocals":true}}` for [unread name warnings](#find-unread-names-before-saving).
 To change it later, send `workspace/didChangeConfiguration` with `{"settings":{"dx":{"lint":{"unusedLocals":false}}}}` or the corresponding `true` value.
 With this option enabled the summary also includes a `warnings` count.
 For fixes, advertise `workspace.workspaceEdit.documentChanges` and request `textDocument/codeAction`.
 For a single name, include the published diagnostic and its range.
 For the whole buffer, use `"context":{"only":["source.fixAll.dx"],"diagnostics":[]}`.
 Apply the returned document change only if the open buffer still has the indicated version.
+
+With the 0.8.0 preview, set `initializationOptions` to `{"lint":{"flow":true}}` for [unit and encoding checks](#trace-units-and-repeated-encoding).
+Advertise `textDocument.publishDiagnostics.relatedInformation` for clickable locations from the result to the receiving call.
+Set both `flow` and `unusedLocals` to `true` to run them together.
+Changing one flag through `workspace/didChangeConfiguration` preserves the other.
+When a referenced function has an invalid annotation, `flow-annotation` points to the original comment during a workspace check.
 
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.
