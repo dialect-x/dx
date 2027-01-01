@@ -30,7 +30,7 @@ Test that a result annotation in an inner helper stops only the rule it describe
 For inline lambdas and local callbacks, include `dx calls --bindings` so each return path can be checked against the parameter token.
 When testing an early `return`, place it in a guard or unused initializer and vary which parameter it returns.
 Check that `(sink (return x))` never treats `x` as a supplied value that reaches the sink.
-The flow checker’s `--explain` output points to the written lambda and gives the invocation range for a local callback.
+The flow checker’s `--explain` output points to the written lambda and locates the invocation of a local callback.
 When testing shadowing, include calls before, inside and after the nested scope.
 For `match`, use the `Arm` span to display the selected path and trace only the body.
 Use a fixture with distinct calls in the scrutinee, guard and result to catch accidental edges.
@@ -84,8 +84,9 @@ An unread name can still have an initializer with effects.
 
 Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../support/README.md#running-the-flow-rules).
 Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete inputs.
-In the development command, follow the printed `result` and `parameter` locations back to their tags before deciding which conversion or label to change.
-A single `both calls` location identifies a repeated application of the same encoder.
+Follow the printed locations back to the result and parameter tags before deciding which conversion or label to change.
+The development command and the editor number parameters from one in explanations.
+Use the default or `--sexp` report for zero-based slots and UTF-16 offsets.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
 When the file is nested below the source root, include its [enclosing manifest](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry) in the workspace.

@@ -19,8 +19,8 @@ The [vendor directory](vendor) contains those sources and tests so a fresh check
 The [tool manifest](lib.dx) uses ordinary path dependencies.
 The [editor protocol](editor-protocol.dx) and [compiler archive reader](editor-kit.dx) build as Wasm modules for the [language server](../plugins/vscode/README.md#build-from-source).
 For [unread name warnings](../plugins/vscode/README.md#find-unread-names-before-saving), the protocol adapter checks the binding report against the exact editor text before calling the same [lint rule](vendor/analysis/lint.dx) as `dx lint`.
-For [unit and encoding warnings](../docs/spec/editor-reuse.md#unit-and-encoding-warnings), the [editor adapter](editor-lint.dx) and [terminal checker](check-flow.dx) share the [annotation reader](flow-tag.dx) and [flow rules](vendor/analysis/flow.dx).
-Use [`flow/try-prepare-located`](https://github.com/dialect-x/pkg/blob/aefe1c133216483181e88410ac716fdaa49eeeb4a247d1bd483202126c7dd687/incubator/tooling/analysis/README.md#checking-typed-annotations) to identify a malformed annotation by source file and UTF-16 range.
+For [unit and encoding warnings](../docs/spec/editor-reuse.md#unit-and-encoding-warnings), the [editor adapter](editor-lint.dx) and [terminal checker](check-flow.dx) share the [annotation reader](flow-tag.dx), [flow rules](vendor/analysis/flow.dx) and [trace descriptions](flow-trace.dx).
+Use [`flow/try-prepare-sourced`](https://github.com/dialect-x/pkg/blob/06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615/incubator/tooling/analysis/README.md#checking-typed-annotations) to identify a malformed annotation by source file and UTF-16 range.
 The [bundle command](editor-bundle.dx) writes the standard library and standalone language server archives.
 VS Code uses virtual documents in both extension hosts.
 The standalone server ships the same modules as read-only source files so other editors can open definitions directly.
@@ -311,7 +311,9 @@ Use `./dx lint --rule unit FILE` to check units or `./dx lint --rule encoding FI
 Use `./dx lint --rule flow FILE` to run both rules on one checked snapshot.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 Add `--explain` to see which tags supplied the labels and where each incomplete trace stopped.
-The development command prints each tag with its path, one-based line and Unicode scalar column.
+The development command links the result, each forwarding step and the receiving call to a path, one-based line and Unicode scalar column.
+The explanation uses one-based parameter numbers like the editor.
+Use the default or `--sexp` report for zero-based slots and half-open UTF-16 offsets.
 If both calls use the same `@encode` tag, its location appears once.
 For a duplicate declaration tag, the error identifies the later one.
 For a workspace library, put `--workspace DIR` before `--rule`.
@@ -338,7 +340,7 @@ For example, check the tool itself from the repository root.
 ```sh
 (
   set -- std/array.dx std/cli.dx std/command.dx std/line-index.dx std/map.dx std/path.dx std/text.dx
-  for path in support/check-flow.dx support/flow-source.dx support/flow-tag.dx support/vendor/analysis/*.dx; do
+  for path in support/check-flow.dx support/flow-source.dx support/flow-tag.dx support/flow-trace.dx support/vendor/analysis/*.dx; do
     set -- "$@" "${path#support/}=$path"
   done
   ./dx calls --bindings support/check-flow.dx |
@@ -405,7 +407,7 @@ An exhausted search keeps earlier findings and counts unfinished inputs separate
 
 Add `--explain` to print a `unit-incomplete` or `encoding-incomplete` note for each reason an annotated input could not be fully checked.
 For example, a delay of `(if flag elapsed (+ elapsed 1))` can produce a mismatch through `elapsed` and a note pointing to the addition in the other arm.
-The notes include the receiving slot and any known steps from the stopping point.
+The notes identify the receiving parameter and any known steps from the stopping point.
 A forwarded default argument identifies the omitted slot.
 An unlabeled result or a different codec points to its invocation.
 A budget note identifies the unfinished input without guessing its origin.

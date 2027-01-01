@@ -262,6 +262,10 @@ export async function run() {
   await lint().update('flow', true, vscode.ConfigurationTarget.Workspace)
   await until(() => problems().length === 3, 'Expected all three warnings for the unsaved flow draft')
   const terminal = await fixture('flow-warnings.txt')
+  const explanations = (await fixture('flow-explained.txt')).split('\n')
+  // The CLI counts one-based Unicode scalar columns and the editor counts UTF-16 units.
+  const position = ({start}: vscode.Range) =>
+    'main.dx:' + (start.line + 1) + ':' + (Array.from(main.lineAt(start.line).text.slice(0, start.character)).length + 1)
   const span = (range: vscode.Range) => main.offsetAt(range.start) + '..' + main.offsetAt(range.end)
   for (const code of ['unused-local', 'unit-mismatch', 'double-encoding']) {
     const finding = problems().find(d => d.code === code)
@@ -269,8 +273,16 @@ export async function run() {
     const prefix = 'main.dx:' + span(finding.range) + ' warning [' + code + ']'
     const line = terminal.split('\n').find(text => text.startsWith(prefix))
     check(line, 'The terminal and editor disagree on ' + code)
+    const index = explanations.indexOf(position(finding.range) + ' warning [' + code + '] ' + finding.message)
+    check(index >= 0, 'Missing terminal explanation for ' + code)
     if (code === 'unused-local') continue
-    const steps = finding.relatedInformation?.map(info => info.location)
+    const steps = finding.relatedInformation?.map(({location, message}, offset) => {
+      const source = main.getText(location.range)
+      const tag = source.startsWith('@') ? ' ' + source : ''
+      check(explanations[index + 1 + offset] === '  ' + position(location.range) + ' ' + message + tag,
+        'The terminal and editor disagree on ' + code + ' step ' + (offset + 1))
+      return location
+    })
     check(steps?.length === 4 && steps.every(loc => loc.uri.toString() === main.uri.toString()),
       'Missing annotation, read or consumer in ' + code)
     const tags = code === 'unit-mismatch' ? ['@returns-unit ms', '@param-unit delay s'] : ['@encode value url', '@encode delay url']

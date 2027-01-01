@@ -60,6 +60,7 @@ if [[ ${1-} != --testing ]]; then
     (wait :delay n :id 0)))
 DX
     "$cli" lint --rule all --stdin-file main.dx < flow.txt > flow-warnings.txt
+    "$cli" lint --rule all --explain --stdin-file main.dx < flow.txt > flow-explained.txt
     mkdir -p shop/sub
     printf '%s\n' '(import sub/total)' > shop/run.dx
     printf '%s\n' '(export/fn one [] i32/T 1)' > shop/sub/units.dx

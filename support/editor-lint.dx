@@ -7,6 +7,7 @@
 (import analysis/flow)
 (import analysis/lint)
 (import flow-tag)
+(import flow-trace)
 (import lsp/diagnostic :as issue)
 (import lsp/document)
 (import lsp/edit)
@@ -71,57 +72,23 @@
                 (variant _ Ok file))))
           (_ (raise "missing annotation source"))))))))
 
-(fn link [(out (vector/T issue/Related)) (file document/Snapshot) (span binding/Span) (message text/T)] (result/T unit/T text/T)
-  (let location (new navigation/Location (get (document/item file) uri) (try/result (range file span)))
-    (variant _ Ok (vector/push out (new issue/Related location message)))))
-
 (fn trace [(files Sources) (state flow/T) (item diagnostic/Finding)] (result/T (array/T issue/Related) text/T)
-  (let/* [
-    (pair (match (diagnostic/evidence state item)
-      ((Some value) value)
-      (_ (raise "missing flow annotation"))))
-    (producer (get pair producer))
-    (consumer (get pair consumer))
-    (shared (flow-tag/shared producer consumer))
-    (unit (match (get item kind) ((UnitMismatch _ _) true) (_ false)))
-    (out ((vector/create issue/Related)))
-    (add (lambda [(span binding/Span) (message text/T)] (link out (get files entry) span message)))
-    (_ (try/result (link out (try/result (target files (get producer file))) (get producer span)
-      (if shared "Both calls use this encoder."
-        (if unit "Result unit declared here." "Result encoding declared here.")))))
-    (_ (try/result (array/try-for-each (get item steps) (lambda [step] (result/T unit/T text/T)
-      (match step
-        ((Read use) (add (get use span) "Read here."))
-        ((Applied invocation head slot)
-          (do
-            (try/result (add head (text/format "Passed through lambda parameter " (+ slot 1) ".")))
-            (if (<= (get head end) (get invocation start))
-              (add invocation "Lambda called here.") (variant _ Ok ()))))
-        ((Returned span slot) (add span (text/format "Returns parameter " (+ slot 1) " unchanged.")))
-        ((Then span) (add span "Selected by the then branch."))
-        ((Else span) (add span "Selected by the else branch."))
-        ((Arm span) (add span "Returned by this match arm."))
-        ((Last span) (add span "Final value of this do block."))
-        ((Body span) (add span "Returned by this binding body.")))))))
-    (_ (try/result (add (get item consumer) (text/format "Received as parameter " (+ (get item slot) 1) "."))))
-    (_ (if shared ()
-      (try/result (link out (try/result (target files (get consumer file))) (get consumer span)
-        (if unit "Parameter unit declared here." "Input encoding declared here.")))))]
-    (variant _ Ok (array/of-vector out))))
+  (array/try-map (flow-trace/related state item) (lambda [link] (result/T issue/Related text/T)
+    (let/* [
+      (file (match (get link definition)
+        ((Some origin) (try/result (target files origin)))
+        (_ (get files entry))))
+      (location (new navigation/Location (get (document/item file) uri) (try/result (range file (get link span)))))]
+      (variant _ Ok (new issue/Related location (get link message)))))))
 
 (fn group [(files Sources) (state flow/T) (section diagnostic/Group) (related bool/T) (out (vector/T issue/T))]
   (result/T unit/T text/T)
   (array/try-for-each (get section findings) (lambda [item] (result/T unit/T text/T)
     (let/* [
       (kind (get item kind))
-      (slot (+ (get item slot) 1))
-      (message (match kind
-        ((UnitMismatch actual expected)
-          (text/format "Result in " actual " reaches parameter " slot " expecting " expected "."))
-        ((DoubleEncoding codec)
-          (text/format "Result encoded with " codec " reaches parameter " slot " of another " codec " encoder."))
-        ; Incomplete paths stay available through dx lint --explain.
-        (_ (return (variant _ Ok ())))))
+      ; Incomplete paths stay available through dx lint --explain.
+      (_ (if (text/= (diagnostic/severity kind) "note") (return (variant _ Ok ())) ()))
+      (message (flow-trace/message (get section rule) item))
       (value (try/result (warning (get files entry) (get item primary) (diagnostic/id (get section rule) kind) message)))
       (result (if related (with value {relatedInformation (variant _ Some (try/result (trace files state item)))}) value))]
       (variant _ Ok (vector/push out result))))))

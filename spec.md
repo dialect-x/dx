@@ -242,7 +242,8 @@ Initializers still run when you execute the program.
 For [v0.48.0](docs/spec/milestones.md#v0480-release-milestone), try the [timeout example](plugins/vscode/README.md#trace-units-and-repeated-encoding) in the 0.8.0 editor preview.
 Enable `dx.lint.flow` to follow a value to a call expecting another unit or applying the same encoding twice.
 Check the same draft with `dx lint --rule flow --explain --stdin-file timeout.dx`.
-The development CLI and editor link warnings to the declared tags, including those in imports.
+The development CLI and editor link the declared tags, intermediate reads and receiving call in the same order.
+Use the one-based line and column in `--explain` to follow a link from the terminal.
 The [workspace checks](docs/spec/editor-reuse.md#unit-and-encoding-warnings) can include closed files and group invalid annotations at the failing tag.
 The development command [groups directory checks](bench/queries.md#directory-lint-with-all-rules) for all rules.
 

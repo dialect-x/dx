@@ -6,7 +6,15 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export PATH="$repo:$PATH"
 cd "$repo"
-./dx test tools/compiler-frame.test.dx support/vendor/analysis/*.test.dx support/flow-{lint,source}.test.dx
+# Compare the documented source list before using it on the live snapshot.
+flow_source_list() {
+  sed -n '/^  set -- std\/array.dx /,/^  done$/p' "$1"
+}
+flow_source_list "$repo/support/README.md" > "$work/documented"
+[[ -s $work/documented ]]
+flow_source_list "$repo/tests/commands/lint.sh" | cmp - "$work/documented"
+./dx test tools/compiler-frame.test.dx support/vendor/analysis/*.test.dx support/vendor/documentation/tag.test.dx \
+  support/editor-protocol.test.dx support/flow-{lint,source}.test.dx
 source "$repo/tests/release-loop.sh"
 mkdir "$work/rules"
 check_lint_example "$repo/releases/v0.5.0.md"
@@ -209,8 +217,8 @@ SH
   grep -Fq '"./std/view.dx"' grouped
   # Both modes point back to the declared tags even with a nested workspace and local std directory.
   dx lint --workspace shop --rule unit --explain shop/std/view.dx > explained
-  grep -Fxq '  result shop/time.dx:1:3 @returns-unit ms' explained
-  grep -Fxq '  parameter shop/std/view.dx:2:3 @param-unit delay s' explained
+  grep -Fxq '  shop/time.dx:1:3 Result unit declared here. @returns-unit ms' explained
+  grep -Fxq '  shop/std/view.dx:2:3 Parameter unit declared here. @param-unit delay s' explained
   dx lint --workspace shop --rule unit --explain --stdin-file shop/std/view.dx < shop/std/view.dx | cmp - explained
   dx lint --workspace shop --rule unit --explain shop/lib.dx shop/std/view.dx shop/time.dx > all-tags
   dx lint --workspace shop --rule unit --explain shop | cmp - all-tags
@@ -218,9 +226,9 @@ SH
   printf '%s\r\n' '; 🐾' '; ~~~dx' '; @encode old url' '; ~~~' '  ;@encode n url' \
     '(fn encode [(n i32/T)] i32/T n)' '(fn run [] i32/T (encode (encode 0)))' > repeated
   dx lint --rule encoding --explain --stdin-file draft.dx < repeated > codec
-  grep -Fxq '  both calls draft.dx:5:4 @encode n url' codec
+  grep -Fxq '  draft.dx:5:4 Both calls use this encoder. @encode n url' codec
   [[ $(grep -c '@encode' codec) == 1 ]]
-  grep -Fq 'note [encoding-incomplete]' codec
+  grep -Fxq 'draft.dx:7:34 note [encoding-incomplete] Unsupported expression.' codec
   # Locate the second tag even when its text matches an earlier one.
   printf '%s\r\n' '; @returns-unit ms' '; Time in milliseconds.' '  ; @returns-unit ms' \
     '(fn clock [] i32/T 0)' '(fn run [] i32/T (clock))' > duplicate
@@ -312,7 +320,7 @@ SH
 # Check the source mappings from the flow example against a live report.
 (
   set -- std/array.dx std/cli.dx std/command.dx std/line-index.dx std/map.dx std/path.dx std/text.dx
-  for path in support/check-flow.dx support/flow-source.dx support/flow-tag.dx support/vendor/analysis/*.dx; do
+  for path in support/check-flow.dx support/flow-source.dx support/flow-tag.dx support/flow-trace.dx support/vendor/analysis/*.dx; do
     set -- "$@" "${path#support/}=$path"
   done
   ./dx calls --bindings support/check-flow.dx |

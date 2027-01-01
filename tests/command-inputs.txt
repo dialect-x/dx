@@ -172,13 +172,18 @@ plugins/dx-language/skills/dx/SKILL.md guide-examples offline-help
 plugins/vscode/README.md guide-examples
 releases/v0.15.0.md packed-view
 releases/v0.5.0.md lint
+support/README.md lint
 support/check-docs.dx documentation
 support/check-flow.dx lint
 support/check-links.dx documentation
+support/editor-lint.dx lint
+support/editor-protocol.dx lint
+support/editor-protocol.test.dx lint
 support/flow-lint.test.dx lint
 support/flow-source.dx lint
 support/flow-source.test.dx lint
 support/flow-tag.dx lint
+support/flow-trace.dx lint
 support/manual.dx manual
 support/pins/dx.lock vendor
 support/pins/lib.dx vendor
@@ -198,6 +203,8 @@ support/vendor/analysis/lint.test.dx lint vendor
 support/vendor/analysis/snapshot.dx lint snapshots vendor
 support/vendor/documentation/link.dx documentation vendor
 support/vendor/documentation/navigation.dx documentation vendor
+support/vendor/documentation/tag.dx documentation lint manual vendor
+support/vendor/documentation/tag.test.dx lint vendor
 support/vendor/frame/batch.dx dusk frame-page packaging vendor
 support/vendor/frame/batch.test.dx packaging vendor
 support/vendor/frame/calibration.dx packaging vendor

@@ -1204,12 +1204,14 @@ check_lint_example() (
   dx lint --rule all timeout.dx | cmp expected -
   # Keep the historical output intact and check both new annotation links against the shipped source.
   {
-    head -n 2 expected
-    awk '$0 == "; @returns-unit ms" {print "  result std/duration.dx:" NR ":3 @returns-unit ms"}' "$duration"
-    awk '$0 == "; @param-unit n ns" {print "  parameter std/duration.dx:" NR ":3 @param-unit n ns"}' "$duration"
+    echo "timeout.dx:4:15 warning [unused-local] No read of 'name' in this snapshot."
+    echo 'timeout.dx:5:28 warning [unit-mismatch] Result in ms reaches parameter 1 expecting ns.'
+    awk '$0 == "; @returns-unit ms" {print "  std/duration.dx:" NR ":3 Result unit declared here. @returns-unit ms"}' "$duration"
+    echo '  timeout.dx:5:3 Received as parameter 1.'
+    awk '$0 == "; @param-unit n ns" {print "  std/duration.dx:" NR ":3 Parameter unit declared here. @param-unit n ns"}' "$duration"
     tail -n 2 expected
   } > explained
-  [[ $(wc -l < explained) -eq 6 ]]
+  [[ $(wc -l < explained) -eq 7 ]]
   dx lint --rule all --explain timeout.dx | cmp explained -
   dx lint --rule flow --explain timeout.dx | cmp <(tail -n +2 explained) -
   for rule in unused-local flow all; do
@@ -1245,7 +1247,7 @@ check_lint_rules() (
 DX
   dx check duration.dx
   expect_status 3 dx lint --rule unit --explain --deny-warnings duration.dx > duration-report
-  grep -Fq 'warning [unit-mismatch] Result in ms reaches slot 0 expecting ns' duration-report
+  grep -Fq 'warning [unit-mismatch] Result in ms reaches parameter 1 expecting ns' duration-report
   grep -Fq 'note [unit-incomplete] Unsupported expression' duration-report
   grep -Fq 'unit checked 2, unknown inputs 1, exhausted inputs 0, indirect calls 0' duration-report
   mkdir clock client

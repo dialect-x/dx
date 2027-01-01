@@ -2,6 +2,7 @@
 (import analysis/diagnostic)
 (import analysis/flow)
 (import flow-tag)
+(import flow-trace)
 (import std/map)
 (import std/result)
 (import std/sha256)
@@ -542,6 +543,37 @@
       {kind (DoubleEncoding "url") primary {start 206 end 220} consumer {start 225 end 260} slot 0
         steps (:array (Read {span {start 242}}) (Then {start 233}))}
       {kind (OtherCodec "hex") steps (:array (Else _))})})}) true)
+    (_ false)))
+
+(test "a terminal and an editor can present the same verified path and partial evidence"
+  (match (codec "hex")
+    ((Ok state)
+      (match (diagnostic/collect state 100 :rule (variant _ Some (variant _ Encoding)))
+        ({groups (:array {rule rule findings (:array warning note)})}
+          (and
+            (text/= (flow-trace/message rule warning) "Result encoded with url reaches parameter 1 of another url encoder.")
+            (match (flow-trace/related state warning)
+              ((:array
+                {definition (Some {path "codec.dx"}) message "Both calls use this encoder."}
+                {definition (None) span {start 242} message "Read here."}
+                {span {start 233} message "Selected by the then branch."}
+                {span {start 225} message "Received as parameter 1."}) true)
+              (_ false))
+            (text/= (flow-trace/message rule note) "Different codec hex.")
+            (match (flow-trace/related state note)
+              ((:array {message "Selected by the else branch."} {message "Received as parameter 1."}) true)
+              (_ false))))
+        (_ false)))
+    (_ false)))
+
+(test "an exhausted trace already points to its parameter and has no invented links"
+  (match (codec "hex")
+    ((Ok state)
+      (match (diagnostic/collect state 0 :rule (variant _ Some (variant _ Encoding)))
+        ({groups (:array {rule rule findings (:array note _)})}
+          (and (text/= (flow-trace/message rule note) "Visit budget exhausted for parameter 1.")
+            (match (flow-trace/related state note) ((:array) true) (_ false))))
+        (_ false)))
     (_ false)))
 
 (test "budget notes have no invented producer or path"

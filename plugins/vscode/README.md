@@ -243,7 +243,17 @@ Remove one call to clear `double-encoding`.
 
 Run **dX: Check Workspace** to include closed files.
 On the command line, run `dx lint --rule flow --explain timeout.dx` for the warnings and any inputs the rules could not trace.
-In the development CLI, `--explain` also shows the tags with their file, line and column.
+For example, the development CLI shows the same path as **Problems**.
+
+```text
+timeout.dx:13:17 warning [unit-mismatch] Result in ms reaches parameter 1 expecting s.
+  timeout.dx:3:3 Result unit declared here. @returns-unit ms
+  timeout.dx:14:18 Read here.
+  timeout.dx:14:9 Received as parameter 1.
+  timeout.dx:6:3 Parameter unit declared here. @param-unit seconds s
+```
+
+The CLI counts lines, Unicode scalar columns and parameters from one.
 The checker cannot infer an encoding from a string literal.
 An incomplete trace alone produces no warning.
 Use `--rule all` to include unread names.

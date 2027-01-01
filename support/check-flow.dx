@@ -10,6 +10,7 @@
 (import analysis/lint)
 (import flow-source)
 (import flow-tag)
+(import flow-trace)
 (import std/array)
 (import std/cli)
 (import std/command)
@@ -46,27 +47,15 @@
 (fn location [(s binding/Span)] text/T
   (text/format (get s start) ".." (get s end)))
 
-(fn describe-note [(item diagnostic/Finding) (rule text/T) (steps text/T)] text/T
-  (let/* [
-    (at (text/format " at " (location (get item primary)) steps))
-    (reason (match (get item kind)
-      ((Budget) "Visit budget exhausted")
-      ((Expression) (text/format "Unsupported expression" at))
-      ((Omitted slot) (text/format "Omitted slot " slot at))
-      ((OtherCodec codec) (text/format "Different codec " codec at))
-      ((Unlabeled) (text/format "Result without a known " rule at))
-      (_ (trap))))]
-    (text/format reason " for slot " (get item slot))))
-
 (struct Sources [(text (map/T text/T text/T)) (index (map/T i32/T line-index/T))
-  (entry text/T) (label text/T) (project bool/T)])
+  (entry call/File) (label text/T) (project bool/T)])
 
 ; Keep the caller's entry spelling and resolve sibling label paths from that entry.
 (fn display-path [(files Sources) (file call/File)] text/T
   (let logical (get file path)
     (if (= (get file id) 0) (get files label)
       (if (or (! (get files project)) (text/starts-with logical "std/")) logical
-        (match (path/maybe-relative (path/parent (get files entry)) logical)
+        (match (path/maybe-relative (path/parent (get (get files entry) path)) logical)
           ((Some relative) (path/resolve (path/parent (get files label)) relative))
           (_ logical))))))
 
@@ -86,44 +75,43 @@
     (at (line-index/position index (get span start)))]
     (text/format (display-path files file) ":" (get at line) ":" (get at column))))
 
-(fn show-tag [(files Sources) (name text/T) (origin flow/Origin)] unit/T
+(fn explain [(files Sources) (state flow/T) (rule diagnostic/Rule) (item diagnostic/Finding)] unit/T
   (let/* [
-    (file (get origin file))
-    (span (get origin span))
-    (label (text/slice (source files file) (get span start) (get span end)))]
-    (cli/println (text/format "  " name " " (point files file span) " " label))))
+    (entry (get files entry))
+    (kind (get item kind))]
+    (do
+      (cli/println (text/format (point files entry (get item primary)) " "
+        (diagnostic/severity kind) " [" (diagnostic/id rule kind) "] " (flow-trace/message rule item)))
+      (array/for-each (flow-trace/related state item) (lambda [link]
+        (let/* [
+          (span (get link span))
+          (file (match (get link definition) ((Some value) value) (_ entry)))
+          (tag-text (match (get link definition)
+            ((Some _) (text/format " " (text/slice (source files file) (get span start) (get span end))))
+            (_ "")))]
+          (cli/println (text/format "  " (point files file span) " " (get link message) tag-text))))))))
 
-(fn explain-tags [(files Sources) (state flow/T) (item diagnostic/Finding)] unit/T
-  (match (diagnostic/evidence state item)
-    ((Some {producer a consumer b})
-      (if (flow-tag/shared a b) (show-tag files "both calls" a)
-        (do (show-tag files "result" a) (show-tag files "parameter" b))))
-    (_ ())))
+(fn compact [(path text/T) (rule diagnostic/Rule) (item diagnostic/Finding)] unit/T
+  (let/* [
+    (kind (get item kind))
+    (use (location (get item consumer)))
+    (steps (text/join (array/map (get item steps) describe) ""))
+    (message (match kind
+      ((UnitMismatch actual expected)
+        (text/format "Result in " actual steps " reaches slot " (get item slot) " expecting " expected " at " use))
+      ((DoubleEncoding codec)
+        (text/format "Result encoded with " codec steps " reaches slot " (get item slot) " of another " codec " encoder at " use))
+      (_ (return ()))))]
+    (cli/println (text/format path ":" (location (get item primary)) " warning [" (diagnostic/id rule kind) "] " message "."))))
 
-(fn display [(files Sources) (state flow/T) (group diagnostic/Group) (explain bool/T) (multiple bool/T)] unit/T
+(fn display [(files Sources) (state flow/T) (group diagnostic/Group) (details bool/T) (multiple bool/T)] unit/T
   (let/* [
     (path (get files label))
     (rule (get group rule))]
     (do
       (array/for-each (get group findings) (lambda [item]
-        (let/* [
-          (kind (get item kind))
-          (level (diagnostic/severity kind))
-          (note (text/= level "note"))]
-          (if (and note (! explain)) ()
-            (let/* [
-              (use (location (get item consumer)))
-              (steps (text/join (array/map (get item steps) describe) ""))
-              (message (match kind
-                ((UnitMismatch actual expected)
-                  (text/format "Result in " actual steps " reaches slot " (get item slot) " expecting " expected " at " use))
-                ((DoubleEncoding codec)
-                  (text/format "Result encoded with " codec steps " reaches slot " (get item slot) " of another " codec " encoder at " use))
-                (_ (describe-note item (diagnostic/name rule) steps))))]
-              (do
-                (cli/println (text/format path ":" (if note use (location (get item primary))) " " level
-                  " [" (diagnostic/id rule kind) "] " message "."))
-                (if (and explain (! note)) (explain-tags files state item) ())))))))
+        (if details (explain files state rule item)
+          (if (text/= (diagnostic/severity (get item kind)) "warning") (compact path rule item) ()))))
       (cli/println (text/format (if multiple (text/format path ": ") "") (diagnostic/name rule) " checked " (get group checked) ", unknown inputs " (get group unknown)
         ", exhausted inputs " (get group exhausted) ", indirect calls " (get group indirect))))))
 
@@ -161,7 +149,7 @@
     (label (if (get output project)
       (if (text/= (array/get paths 0) entry) (array/get paths 1) (raise "unexpected project entry"))
       entry))
-    (files (new Sources sources (map/create) entry label (get output project)))
+    (files (new Sources sources (map/create) (get facts entry) label (get output project)))
     (state (try/result (flow-tag/try-prepare facts sources) :map-error (lambda [issue]
       (let/* [
         (file (get issue file))
@@ -183,7 +171,11 @@
       (let line (if all (combined/write label unused report) (diagnostic/write report))
         (cli/println (if (get output multiple) (batch/write label line) line)))
       (do
-        (array/for-each unused (lambda [item] (cli/println (lint/format label item))))
+        (array/for-each unused (lambda [item]
+          (cli/println (if (get output explain)
+            (text/format (point files (get facts entry) (get item span)) " " (get item severity)
+              " [" (get item rule) "] " (get item message))
+            (lint/format label item)))))
         (array/for-each (get report groups) (lambda [item]
           (display files state item (get output explain) (get output multiple)))))))
     (warned (or (> (array/length unused) 0)

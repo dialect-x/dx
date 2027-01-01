@@ -128,8 +128,11 @@ The producer range carries `unit-mismatch` or `double-encoding`.
 Clients supporting `relatedInformation` get the result annotation, ordered intermediate locations, consumer and parameter annotation.
 A repeated call to the same encoder links to its shared tag once.
 The host resolves imported paths to project or bundled library URIs before the prepared revision caches the report.
-Diagnostic messages number parameters from one.
-The CLI and the wire format number slots from zero.
+The editor and `dx lint --explain` use the same [messages and source order](../../support/flow-trace.dx).
+Both number parameters from one.
+Terminal links count lines and Unicode scalar columns from one.
+Editor links count lines and UTF-16 characters from zero.
+The compact CLI and wire reports keep zero-based slots and half-open UTF-16 offsets.
 A warning never changes compilation or offers a conversion automatically.
 
 An invalid annotation stops flow checks for the entry and leaves unread name checks available.

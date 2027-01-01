@@ -79,7 +79,10 @@ Use `--rule flow` to run both checks in order with one shared call index.
 Use [`--rule all`](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-combined-lint-reports) to check unread names against the same snapshot before printing the two flow groups.
 The launcher emits one combined report per successful entry and suppresses partial results if annotation validation fails.
 In the development command, add `--explain` to see the two declared tags behind a warning and the reasons for incomplete inputs.
-The tag locations use one-based lines and Unicode scalar columns.
+Each line links to its source with a path, one-based line and Unicode scalar column.
+Follow reads, forwarding calls and branches in order.
+The [editor and terminal example](../../plugins/vscode/README.md#trace-units-and-repeated-encoding) numbers parameters from one.
+The default and `--sexp` reports retain zero-based slots and UTF-16 offsets.
 A repeated application of the same encoder lists its annotation once.
 Use [`diagnostic/evidence`](https://github.com/dialect-x/pkg/blob/06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615/incubator/tooling/analysis/README.md#checking-typed-annotations) with the same prepared snapshot to resolve a warning without changing the versioned wire report.
 For navigation from a producer to its receiving call in a language client, enable [unit and encoding warnings](editor-reuse.md#unit-and-encoding-warnings).
