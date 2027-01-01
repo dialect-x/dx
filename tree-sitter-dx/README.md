@@ -14,7 +14,7 @@ cd tree-sitter-dx
 npm ci
 npm test
 npx tree-sitter highlight ../std/array.dx
-npx tree-sitter highlight --html ../app/hello.dx
+npx tree-sitter highlight --html ../examples/hello.dx
 ```
 
 The HTML command writes a complete page to standard output.
