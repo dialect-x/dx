@@ -1856,7 +1856,7 @@ if [[ $mode == lint ]]; then
     done
   }
   lint_file() {
-    local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir verb=bindings prepared=${4-}
+    local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir verb=bindings prepared=${4-} index=${5-}
     local input=/dev/null leaf=--defer-heap find_library=0 library_option=--find-library
     local -a source=() grants=() inputs=() query=() context=()
     # Keep the written label in reports while checking the same physical file as the compiler.
@@ -1904,12 +1904,13 @@ if [[ $mode == lint ]]; then
       lint_snapshot || return 1
     fi
     if [[ $helper == lint ]]; then
+      dir=$work
+      entry=source${index:+-$index}
       if [[ -z $lint_stdin ]]; then
         [[ -z $prepared || ( $label == "$2" && -f $label && ! -L $label ) ]] || return 1
-        cat < "$label" >| "$work/source" || return 1
+        cat < "$label" >| "$work/$entry" || return 1
       fi
       grants=(--dir "$work::.")
-      inputs=(-- source "$1")
     else
       if [[ -n $lint_stdin ]]; then leaf=--skip-size; fi
       inspection_file "$scope" "$leaf" || { echo "Cannot resolve lint source: $label" >&2; return 1; }
@@ -1923,8 +1924,20 @@ if [[ $mode == lint ]]; then
       if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
       entry=${source[1]}
       if (( find_library )) && [[ $entry == std/* ]]; then entry=./$entry; fi
-      inputs+=(-- "$entry" "$1")
+      if [[ -n $index ]]; then grants+=(--dir "$work::reports"); fi
     fi
+    inputs+=(--)
+    if [[ -n $index ]]; then
+      # Keep the validated project root and local std spelling from the single-entry path.
+      if [[ -z $report_root ]]; then
+        report_root=$dir
+        grouped=("${plain_compiler[@]}" "${grants[@]}" "$reader" "${lint_flags[@]}" --group "${inputs[@]}")
+      fi
+      [[ $dir == "$report_root" ]] || return 1
+      grouped+=("$entry" "part-$index" "$1")
+      return 0
+    fi
+    inputs+=("$entry" "$1")
     if [[ -n $lint_preview ]]; then
       # Check the whole proposal at the original path before printing any part of it.
       "${plain_compiler[@]}" "${grants[@]}" "$reader" --preview-fix "${inputs[@]}" < "$work/snapshot" > "$work/preview" || return 1
@@ -1951,6 +1964,22 @@ if [[ $mode == lint ]]; then
       if [[ -n $lint_batch ]]; then echo "$1: lint failed" >&2; fi
       status=1
     fi
+  }
+  # Keep group output private until every snapshot has been checked against its own inputs.
+  lint_read_group() {
+    local report_root= child i=0 code=0
+    local -a grouped=()
+    for child in "$@"; do
+      lint_file "${file%/}/$child" "${lint_root%/}/$child" "$lint_scope" "$work/part-$i" "$i" || return 1
+      i=$((i + 1))
+    done
+    "${grouped[@]}" >| "$work/checked" || code=$?
+    case $code in
+      0) ;;
+      3) if [[ $status == 0 ]]; then status=3; fi ;;
+      *) return 1 ;;
+    esac
+    cat "$work/checked" || exit 1
   }
   # Share the compiler and parsed imports while keeping one checked result per directory entry.
   lint_group() {
@@ -1983,6 +2012,8 @@ if [[ $mode == lint ]]; then
       status=1
       return
     fi
+    # On a reader error, replay the same staged frames separately for the original per-entry diagnostics.
+    if [[ $states != *-* ]] && lint_read_group "$@" 2>/dev/null; then return 0; fi
     i=0
     for child in "$@"; do
       label=${file%/}/$child

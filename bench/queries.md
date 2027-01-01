@@ -100,10 +100,34 @@ This includes the same 78 entries after regenerating six WIT projects with v0.47
 Each entry needs both calls and bindings for the unit and encoding checks.
 The launcher now checks up to 16 entries with the same import root and path conventions in one compiler invocation.
 
-Using the same machine and warmup method, the median fell from 6.34 seconds with [v0.47.0](https://github.com/dialect-x/dx/releases/tag/v0.47.0) to 2.44 seconds with grouped queries.
+After warming both commands on the same machine with separate `DX_CACHE_DIR` values and the normal Wasmtime cache, the median fell from 6.34 seconds with [v0.47.0](https://github.com/dialect-x/dx/releases/tag/v0.47.0) to 2.44 seconds with grouped queries.
 All three measured pairs returned status zero, identical 53,556-byte reports and empty standard error.
 The launcher still [checks files individually](../docs/spec/bindings.md) with an explicit compiler.
 A failed lookup in a nested loose directory can retry the entry with the enclosing workspace to find its caller.
+
+### Sharing the report reader
+
+The [launcher](../dx) now starts one reader for a complete group of successful compiler replies.
+Each entry keeps its own source check.
+When a reader fails, the launcher discards the staged output and checks the individual replies in order.
+The [regression test](../tests/commands/lint.sh) interrupts a reader after it writes a partial report.
+It also checks for a clean record after a warning with `--deny-warnings`.
+
+The comparison uses [3015c0cd9](https://github.com/dialect-x/dx/commit/3015c0cd95d510f1b0184b79d92650904cebfe13d24cde0971796bb72546896c) as the baseline with a separate reader for each entry.
+Both installed commands ran on the same Linux host with separate `DX_CACHE_DIR` values and the normal Wasmtime cache.
+After a warmup pair, three timed pairs alternated execution order.
+Each pair produced identical output with status zero and empty standard error.
+
+| Input | Rule | Entries | Separate readers | Shared reader | Output bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Applications | `unused-local` | 78 | 1.47 s | 1.16 s | 11,600 |
+| Applications | `all` | 78 | 2.45 s | 2.05 s | 53,556 |
+| Registry | `all` | 291 | 6.62 s | 4.93 s | 207,251 |
+
+Repeat the [application command](#directory-lint-with-all-rules) with each rule.
+For the registry use a temporary copy of [the package tree](https://github.com/dialect-x/pkg/tree/aefe1c133216483181e88410ac716fdaa49eeeb4a247d1bd483202126c7dd687).
+From `incubator/tooling/wasi-host`, run `dx deps --workspace ../../.. --wit --target app --write-adapters app` with dX v0.47.0.
+Return to the root and run `dx lint --workspace . --rule all --sexp stable incubator`.
 
 ## Flow rules
 

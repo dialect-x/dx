@@ -49,13 +49,16 @@ The default rule requests binding facts and the flow rules request calls and bin
 The compiler rereads each entry and its imports before reusing parsed source.
 It returns one [length-prefixed result](../../tools/compiler-frame.dx) for each path.
 The launcher verifies that the group is complete before publishing any reports from it.
+For a complete group of successful replies, one reader checks [the ordered inputs](https://github.com/dialect-x/pkg/blob/d52cf480523236fc244dd314b9123728e0dd528934a2b2f5242bc72d33f75c91/incubator/tooling/analysis/README.md#checking-saved-snapshots-together) before the launcher publishes its output.
+Each snapshot still needs the matching source revision and the original display path.
+If the reader fails, the launcher discards its output and checks the staged snapshots individually to recover each diagnostic.
 A source error occupies one result and leaves the other entries eligible for checking.
 A truncated group, extra result or compiler interruption fails the group.
 Separate groups keep library entries, bundled standard modules and loose files in different compiler grants.
 A group of loose flow checks shares only the entry directory.
 A failed nested lookup takes the single-file path so the compiler can still resolve an enclosing caller.
 An explicit compiler keeps the single-file queries.
-See the [directory lint measurements](../../bench/queries.md#directory-lint).
+See the [directory lint measurements](../../bench/queries.md#directory-lint) and [reader comparison](../../bench/queries.md#sharing-the-report-reader).
 
 An empty directory contributes no reports.
 If traversal fails, the launcher discards the partial listing for that directory and continues with subsequent arguments.

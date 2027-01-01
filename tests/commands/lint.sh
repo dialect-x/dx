@@ -144,6 +144,15 @@ check_lint_rules "$work/rules"
 #!/usr/bin/env bash
 set -eu
 case " $* " in
+  *"check-flow.wasm "*|*"/lint.wasm "*)
+    if [[ -n ${readers-} ]]; then
+      case " $* " in
+        *" --group "*)
+          echo grouped >> "$readers"
+          if [[ ${fault-} == reader ]]; then printf 'partial report\n'; echo interrupted >&2; exit 1; fi ;;
+        *) echo single >> "$readers" ;;
+      esac
+    fi ;;
   *" bindings -- --batch "*|*" calls-with-bindings -- --batch "*)
     echo group >> "$trace"
     case ${fault-} in
@@ -198,6 +207,41 @@ SH
   cmp units grouped
   grep -Fq 'warning unit-mismatch' grouped
   grep -Fq '"./std/view.dx"' grouped
+  # A complete group reads all staged snapshots once, even when its first entry triggers status 3.
+  mkdir good
+  second=$'good/b space\n=clock.dx'
+  echo '(fn run [] i32/T (let spare 2 7))' > good/a.dx
+  echo '(fn count [] i32/T 7)' > "$second"
+  expect_status 3 dx lint --rule all --deny-warnings --sexp good/a.dx "$second" > two
+  export readers="$PWD/readers"
+  expect_status 3 dx lint --rule all --deny-warnings --sexp good > two-at-once
+  cmp two two-at-once
+  printf '%s\n' grouped | cmp - "$readers"
+  # Discard a partial report before retrying the same staged snapshots individually.
+  expect_status 3 env fault=reader dx lint --rule all --deny-warnings --sexp good > recovered 2> recovered-err
+  cmp two recovered
+  [[ ! -s recovered-err ]]
+  printf '%s\n' grouped grouped single single | cmp - "$readers"
+  unset readers
+  expect_status 3 dx lint --deny-warnings --sexp good/a.dx "$second" > bindings
+  export readers="$PWD/plain-readers"
+  expect_status 3 dx lint --deny-warnings --sexp good > checked
+  cmp bindings checked
+  printf '%s\n' grouped | cmp - "$readers"
+  expect_status 3 env fault=reader dx lint --deny-warnings --sexp good > retried 2> retry-err
+  cmp bindings retried
+  [[ ! -s retry-err ]]
+  printf '%s\n' grouped grouped single single | cmp - "$readers"
+  unset readers
+  # Check a late annotation failure after an earlier warning and keep the following entry.
+  printf '%s\n' '; @param-unit missing ms' '(fn bad [(t i32/T)] i32/T t)' '(fn call [] i32/T (bad 1))' > good/c.dx
+  echo '(fn last [] i32/T 1)' > good/d.dx
+  expect_status 1 dx lint --rule all --explain --deny-warnings good/a.dx "$second" good/c.dx good/d.dx > singles 2> issues
+  expect_status 1 dx lint --rule all --explain --deny-warnings good > together 2> together-err
+  cmp singles together
+  cmp issues together-err
+  grep -Fq 'unknown parameter missing' issues
+  grep -Fq 'good/d.dx:' together
   # A complete-looking prefix must never escape when the producer or the decoder fails.
   cp group/00.dx pair/a.dx
   cp group/17.dx pair/b.dx
