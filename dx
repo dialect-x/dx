@@ -4055,13 +4055,17 @@ prepare_stdin() {
       import_layout "$buffer_label"
       buffer_change=(--import-buffer "$buffer_import")
     else
-      lexical_source "$buffer_label"
-      label=$resolved
       if [[ -n $service_mode ]]; then
+        lexical_source "$buffer_label"
+        label=$resolved
         service_virtual=$label
         service_resolved=${label%/*}/$service_module.dx
         [[ ! -L $service_resolved && $service_resolved -ef $service_input ]] ||
           service_error "Cannot resolve service file: $service_input"
+      else
+        # Resolve a logical parent such as /var on macOS before comparing the workspace grant.
+        physical_source "$buffer_label" --entry || { echo "Cannot resolve input buffer: $resolved" >&2; exit 1; }
+        label=$resolved
       fi
       stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
         if [[ -n $service_mode ]]; then echo "Cannot resolve service file: $service_input" >&2

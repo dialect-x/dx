@@ -356,7 +356,8 @@ PY
   check 0 check --candidate "../second-$format" "$entry"
   check 0 build --candidate "../second-$format" "$entry" -o "../preview-$format.wasm"
   cmp /dev/null ../out
-  check 0 build --candidate - "$entry" < "../second-$format"
+  ln -s "app-$format" "../client-$format"
+  check 0 build --candidate - "$work/client-$format/main.dx" < "../second-$format"
   cmp ../out "../preview-$format.wasm"
   check 0 deps --json --candidate "../second-$format"
   grep -Fq "$second" ../out
