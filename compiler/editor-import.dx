@@ -8,7 +8,8 @@
 (import std/result)
 (import std/text)
 
-(struct Choice [(target text/T) (alias text/T) (member text/T) (at i32/T) (text text/T)] :derive [json/Encode])
+; Pairs a candidate module and call with an insertion in the original source.
+(export/struct Choice [(target text/T) (alias text/T) (member text/T) (at i32/T) (text text/T)] :derive [json/Encode])
 
 ; Only a written call head can request an import, including the head of a generic application.
 ; The parser keeps text in comments and strings out of the candidates.
@@ -29,17 +30,20 @@
 
 ; Suggests unbound module names for a qualified call in a complete or repaired editor buffer.
 ; Each choice still needs its public member resolved in the current project.
-(export/fn choices [(source text/T) (at i32/T)] text/T
+(export/fn plans [(source text/T) (at i32/T)] (array/T Choice)
   (let/* [
-    (name (match (callee source at) ((Some value) value) (_ (return "[]"))))
+    (name (match (callee source at) ((Some value) value) (_ (return (array/literal _)))))
     (slash (text/scan-to-unit name 47))
-    (_ (if (or (= slash 0) (= slash (text/code-unit-length name))) (return "[]") ()))
+    (_ (if (or (= slash 0) (= slash (text/code-unit-length name))) (return (array/literal _)) ()))
     (alias (text/slice-code-units name 0 slash))
     (member (text/slice-code-units name (+ slash 1) (text/code-unit-length name)))
-    (_ (if (and (path/is-module alias) (reader/is-symbol alias)) () (return "[]")))
-    (targets (array/literal text/T alias (text/format "std/" alias)))
-    (edits (array/filter-map targets (lambda [target]
+    (_ (if (and (path/is-module alias) (reader/is-symbol alias)) () (return (array/literal _))))
+    (targets (array/literal text/T alias (text/format "std/" alias)))]
+    (array/filter-map targets (lambda [target]
       (match (import-edit/plan source target :only-new true)
         ((Ok (Some edit)) (variant (option/T Choice) Some (new Choice target alias member (get edit at) (get edit text))))
-        (_ (variant _ None))))))]
-    (result/value-or (json/write edits) "[]")))
+        (_ (variant _ None)))))))
+
+; Encodes the proposals for the editor host.
+(export/fn choices [(source text/T) (at i32/T)] text/T
+  (result/value-or (json/write (plans source at)) "[]"))

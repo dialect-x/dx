@@ -1,0 +1,61 @@
+(import editor-import)
+(import editor-symbol)
+(import pipeline)
+(import signature)
+(import std/array)
+(import std/comment)
+(import std/import-edit)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+(import terminal)
+
+(struct Suggestion [(target text/T) (name text/T) (signature text/T) (documentation text/T)] :derive [json/Encode])
+
+(fn show [(item Suggestion)] text/T
+  (let docs (get item documentation)
+    (text/format "(import " (terminal/visible (get item target)) ")\n"
+      (terminal/visible (get item signature))
+      (if (text/= docs "") "" (text/format "\n" (text/join (array/map (text/lines docs) terminal/visible) "\n"))))))
+
+; Read documentation only for the exported declaration selected by the revised program.
+(fn describe [(out (vector/T Suggestion)) (prepared pipeline/Prepared) (choice editor-import/Choice)] unit/T
+  (let/* [
+    (name (text/format (get choice alias) "/" (get choice member)))
+    (owner (get (get prepared graph) entry))
+    (item (match (pipeline/export-target (get prepared index) owner name)
+      ((Ok definition) definition)
+      (_ (return ()))))
+    (code (get (get item source) text))
+    (at (get (get item token) start))]
+    (comment/for-each-public code (lambda [form token fields]
+      (if (= (get token start) at)
+        (vector/push out (new Suggestion (get choice target) name
+          (text/format "(" (comment/compact-signature code fields) ")")
+          (editor-symbol/documentation form)))
+        ())))))
+
+; Finds public functions whose import alone fixes the first failing call in the entry.
+; Checks each revision independently and keeps the original error if no import works.
+(export/fn suggest [(prepared pipeline/Prepared) (revise (-> text/T (result/T pipeline/Prepared text/T))) (structured bool/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (issue (match (try/result (pipeline/first-error prepared))
+      ((Some problem) problem)
+      (_ (return (variant _ Ok (if structured "[]" "No import needed."))))))
+    (entry (get (array/get (get (get prepared graph) units) 0) source))
+    (_ (if (ref/same entry (get issue source)) () (raise (signature/format-error issue))))
+    (code (get entry text))
+    (plans (editor-import/plans code (get (get issue token) start)))
+    (out ((vector/create Suggestion)))
+    (_ (array/for-each plans (lambda [choice]
+      (let edit (new import-edit/Insertion (get choice at) (get choice text))
+        (match (apply revise (import-edit/insert code edit))
+          ((Ok next) :when (result/is-ok (pipeline/verify next)) (describe out next choice))
+          (_ ()))))))
+    (items (array/of-vector out))]
+    (if (= (array/length items) 0) (raise (signature/format-error issue))
+      (if structured (result/map-error (json/write items) (lambda [_] "cannot encode import suggestions"))
+        (variant _ Ok (text/join (array/map items show) "\n\n"))))))

@@ -1,0 +1,65 @@
+(import import-suggestion)
+(import pipeline)
+(import source)
+(import std/result)
+(import std/text)
+
+(fn suggest [(code text/T) (local text/T) (standard text/T :default "") (structured bool/T :default false)]
+  (result/T text/T text/T)
+  (let/* [
+    (revise (lambda [(entry text/T)] (result/T pipeline/Prepared text/T)
+      (let graph (try/result (source/load "main.dx" (lambda [path]
+        (match path
+          ("main.dx" (variant _ Ok entry))
+          ("cost.dx" (variant _ Ok local))
+          ("std/cost.dx" :when (! (text/= standard "")) (variant _ Ok standard))
+          (_ (raise path)))) true) :map-error source/format-error)
+        (pipeline/prepare graph "check-source" ""))))
+    (before (try/result (apply revise code)))]
+    (import-suggestion/suggest before revise structured)))
+
+(test "distinct providers keep their own written signatures and documentation"
+  (let/* [
+    (code "; 🚲\r\n(fn total [] i32/T (cost/price 1))")
+    (local "; Charges locally.\n(export/fn price [(count i32/T)] i32/T (* count 3))")
+    (standard "(fn price [(n i32/T)] i32/T 42) ; Uses the default rate.\n(export price)")]
+    (match (suggest code local standard)
+      ((Ok docs)
+        (text/= docs (text/format
+          "(import cost)\n(fn price [(count i32/T)] i32/T)\nCharges locally.\n\n"
+          "(import std/cost)\n(fn price [(n i32/T)] i32/T)\nUses the default rate.")))
+      (_ false))))
+
+(test "the whole caller must check against a public function"
+  (let/* [
+    (code "(fn total [] i32/T (cost/price 1))")
+    (wrong "(export/fn price [(x text/T)] i32/T 0)")
+    (right "(export/fn price [(n i32/T)] i32/T n)")
+    (private "(fn price [(n i32/T)] i32/T n)")]
+    (and
+      (match (suggest code wrong right :structured true)
+        ((Ok docs) (and (text/contains docs "\"target\":\"std/cost\"") (! (text/contains docs "text/T"))))
+        (_ false))
+      (match (suggest code private wrong)
+        ((Err why) (text/contains why "unbound name 'cost/price'"))
+        (_ false))
+      (result/is-err (suggest (text/format code "\n(fn f [] i32/T false)") right))
+      (result/is-err (suggest (text/format "(import cost :as c)\n" code) right))
+      (result/is-err (suggest code "(export/global price i32/T 1)")))))
+
+(test "errors in a dependency must never edit the entry"
+  (match (suggest "(import cost)\n(fn total [] i32/T (cost/price 1))"
+    "(export/fn price [(x i32/T)] i32/T (other/value x))")
+    ((Err why) (and (text/starts-with why "cost.dx:") (text/contains why "other/value")))
+    (_ false)))
+
+(test "a good entry needs no import or revision"
+  (and
+    (match (suggest "(fn total [] i32/T 42)" "") ((Ok "No import needed.") true) (_ false))
+    (match (suggest "(fn total [] i32/T 42)" "" :structured true) ((Ok "[]") true) (_ false))))
+
+(test "a named test can use a generic export without exposing its body"
+  (match (suggest "(test \"value\" (= ((cost/same i32/T) 42) 42))"
+    "(export/*\n; Returns the value.\n(fn (same A) [(x A)] A x))")
+    ((Ok docs) (text/= docs "(import cost)\n(fn (same A) [(x A)] A)\nReturns the value."))
+    (_ false)))

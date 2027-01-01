@@ -44,6 +44,7 @@ command_forms() {
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio DIR -- PATH [PATH ...]'
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
     'dx fix [--compiler FILE.wasm] --import MODULE [--as NAME] [--workspace DIR] [--find-library | --as-module] ([--write] FILE | - | --stdin-file FILE)'
+    'dx fix [--compiler FILE.wasm] --suggest-import [--json] [--workspace DIR] [--find-library | --as-module] (FILE | - | --stdin-file FILE)'
     'dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx | --against-module FILE.dx | --test-module FILE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}'
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
     'dx fmt [--compiler FILE.wasm] (FILE... | DIR... | --check PATH... | [--check] -)'
@@ -844,6 +845,8 @@ Use --sexp for a versioned report with the source revision.
 With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'
 describe fix 'Repair delimiters or add a checked import.' \
 'Use --edits to list missing closers at their original lines and columns.
+Use --suggest-import to find public functions that fix the first unresolved call.
+Use --json with --suggest-import for the paths, names, signatures and documentation.
 Use --import to add a module to the file and check the complete result.
 Use --as to choose a local name and --write to apply the change.
 Use --find-library for a named entry or --as-module for an imported module.'

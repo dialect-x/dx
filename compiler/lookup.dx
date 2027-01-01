@@ -7,6 +7,7 @@
 (import function)
 (import library)
 (import library-input)
+(import import-suggestion)
 (import loose-module)
 (import registry)
 (import git-blob)
@@ -516,6 +517,24 @@
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
+(fn import-report [(request Input) (prepared pipeline/Prepared) (format text/T)] (result/T Output text/T)
+  (let/* [
+    (graph (get prepared graph))
+    (load (lambda [path] (read (get request separate) path)))
+    (revise (lambda [(code text/T)] (result/T pipeline/Prepared text/T)
+      (let/* [
+        (reuse (option/map (get graph documents) (lambda [prior] (source/fork-cache prior))))
+        (input (try/result (match (get request entry)
+          ((None) (source/single (source/create "<stdin>" code) :read load :reuse reuse))
+          ((Some path) (source/reload-entry graph path load (get request standard) reuse :overlay code)))
+          :map-error source/format-error))
+        (current (try/result (pipeline/prepare input "check-source" "")))]
+        (do
+          (symbol/set-evaluator (get current index) (compile-host/evaluator (get request host)))
+          (variant _ Ok current)))))
+    (report (try/result (import-suggestion/suggest prepared revise (text/= format "json"))))]
+    (variant _ Ok (variant _ Lines (array/literal text/T report)))))
+
 (fn batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
   (reuse (option/T source/Cache) :optional)
   (example (option/T text/T) :default (variant _ None))
@@ -533,7 +552,8 @@
   (group (option/T suite/Group) :optional)
   (buffer bool/T :default false)
   (import-file (option/T text/T) :default (variant _ None))
-  (saved (option/T Listing) :default (variant _ None))]
+  (saved (option/T Listing) :default (variant _ None))
+  (suggest-format text/T :default "")]
   (result/T Output text/T)
   (let/* [
     (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (BindingsWithOrigins) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchPrintLock) (FetchOffline) (FetchExport) (CheckLock) (PublishLock)) true) (_ false)))
@@ -742,6 +762,7 @@
           ((:array "--select" :rest) (raise "effects --select expects one selector without --from"))
           (_ (pipeline/effects prepared start names))))
           (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
+      ((:or (Check) (CheckSource)) :when (! (text/= suggest-format "")) (import-report request prepared suggest-format))
       ((:or (Check) (CheckSource) (CheckInputs))
         (let functions (try/result (pipeline/check prepared))
           (variant _ Ok (variant _ Lines (match query
@@ -1950,6 +1971,11 @@
         (match query
           ((Check) :when (option/is-some (get request candidate)) (variant _ Ok (variant _ Lines (array/literal text/T "ok"))))
           (_ (variant _ Ok output)))))
+    ((:array "--suggest-import" (:as (:or "plain" "json") format) "--locations" root standard)
+      :when (and (option/is-none owner) (get entry separate)
+        (match query ((CheckSource) (option/is-some (get entry entry))) ((Check) (option/is-none (get entry entry))) (_ false)))
+      (show-diagnostic entry (locations root standard (option/is-none (get entry entry)))
+        (batch entry owner query (array/literal text/T) :reuse (source/cache) :suggest-format format)))
     ((:array "--locations" root standard) :when (match query
       ((CheckSource) true)
       ((Check) (or (get entry library) (option/is-none (get entry entry))))

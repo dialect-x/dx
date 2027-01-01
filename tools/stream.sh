@@ -735,7 +735,12 @@ check_edit() {
     checkout_for_query
   fi
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "$query")
-  if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
+  if [[ -n ${3-} ]]; then
+    if "${args[@]}" -- --suggest-import "$3" --locations "$dir" "$repo" 3<&- < "$work/$2" 2>"$work/error"; then
+      exit 0
+    else status=$?
+    fi
+  elif "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
     # Reopen the same revision for each caller and keep test reports out of previews.
     for (( i=0; i<${#consumers[@]}; i++ )); do
       validation=${validations[i]%-module}
@@ -801,7 +806,9 @@ stage_edit() {
     echo "Cannot stage source: $1" >&2
     exit "${failure:-1}"
   fi
-  if [[ $mode == select ]]; then
+  if [[ $mode == fix && ${2-} == --suggest-import ]]; then
+    check_edit "$1" source "$3"
+  elif [[ $mode == select ]]; then
     if [[ -n $checked ]]; then request=stage-check; else request=write; fi
     "${plain_compiler[@]}" "$run_module" "$request" "$2" "$1" ${detail:+"$detail"} \
       3<&- < "$work/source" > "$work/result" 2> "$work/report" || status=$?
@@ -841,15 +848,17 @@ import_usage() {
   command_help synopsis fix >&2
   exit 1
 }
-# Stage an explicit import through the checked single-file edit path.
+# Check suggestions and explicit imports under the same source and workspace grants.
 import_edit() {
   local selector_compiler=$1 work= run_module workspace= checked=source action=check
-  local name= path= adjacent=1 find_library=0 library_option=
+  local name= path= suggest= adjacent=1 find_library=0 library_option=
   local -a consumers=()
   shift
   trap 'exit 130' INT
   while [[ $# -gt 1 ]]; do
     case $1 in
+      --suggest-import) [[ -z $suggest ]] || import_usage; suggest=plain; shift ;;
+      --json) [[ $suggest == plain ]] || import_usage; suggest=json; shift ;;
       --import) [[ -z $path && -n $2 && $2 != --* ]] || import_usage; path=$2; shift 2 ;;
       --as) [[ -z $name && -n $2 && $2 != --* ]] || import_usage; name=$2; shift 2 ;;
       --workspace) [[ -z $workspace && -n $2 && $2 != --* ]] || import_usage; workspace=$2; shift 2 ;;
@@ -860,10 +869,17 @@ import_edit() {
       *) import_usage ;;
     esac
   done
-  [[ -n $path && $# == 1 && -n $1 && $1 != --* && ( $checked != write || $1 != - ) ]] || import_usage
+  [[ $# == 1 && -n $1 && $1 != --* && ( $checked != write || $1 != - ) ]] || import_usage
+  if [[ -n $suggest ]]; then
+    [[ -z $path && -z $name && $checked == source ]] || import_usage
+  else [[ -n $path ]] || import_usage
+  fi
   if [[ -n $library_option ]]; then
     [[ $1 != - ]] || import_usage
     enable_library_search "$library_option"
+  fi
+  if [[ -n $suggest ]]; then
+    stage_file_edit "$1" --suggest-import "$suggest"
   fi
   prepare_formatter "$selector_compiler" repair || exit 1
   stage_file_edit "$1" "$path" "$name"

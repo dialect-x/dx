@@ -302,15 +302,30 @@
 (fn check-exports [(input source/Program) (index symbol/T)] (result/T unit/T text/T)
   (do (try/result (explicit-exports input (symbol/without-cursors index) false)) (variant _ Ok ())))
 
-(fn check-program [(input source/Program) (index symbol/T)
-  (scan (option/T caller/Pass) :default (variant _ None))] (result/T position/Checked text/T)
+(enum Failure (Located signature/Error) (Other text/T))
+
+(fn detailed [(input source/Program) (index symbol/T)
+  (scan (option/T caller/Pass) :default (variant _ None))] (result/T position/Checked Failure)
   (let/* [
     (checked (try/result (match scan
       ((Some state) (graph/check-caller input index state))
-      (_ (graph/check input index))) :map-error signature/format-error))
-    (_ (try/result (check-exports input index)))
-    (tests (try/result (test-case/check input index checked) :map-error signature/format-error))]
+      (_ (graph/check input index))) :map-error (lambda [issue] (variant Failure Located issue))))
+    (_ (try/result (check-exports input index) :map-error (lambda [why] (variant Failure Other why))))
+    (tests (try/result (test-case/check input index checked) :map-error (lambda [issue] (variant Failure Located issue))))]
     (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
+
+(fn check-program [(input source/Program) (index symbol/T)
+  (scan (option/T caller/Pass) :default (variant _ None))] (result/T position/Checked text/T)
+  (result/map-error (detailed input index scan) (lambda [failure]
+    (match failure ((Located issue) (signature/format-error issue)) ((Other why) why)))))
+
+; Checks a fresh program while retaining the source and token of its first located error.
+; Export failures without a token keep their ordinary diagnostic.
+(export/fn first-error [(prepared Prepared)] (result/T (option/T signature/Error) text/T)
+  (match (detailed (get prepared graph) (symbol/for-pass (get prepared index)))
+    ((Err (Located issue)) (variant _ Ok (variant _ Some issue)))
+    ((Err (Other why)) (raise why))
+    ((Ok _) (variant _ Ok (variant _ None)))))
 
 ; Checks every requested file and export under a single caller's imports.
 ; An optional scan can omit independent bodies that have already passed and answer no cursors.

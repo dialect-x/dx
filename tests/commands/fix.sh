@@ -81,6 +81,31 @@ grep -Fq 'Usage: dx fix' err
 invoke 1 '' draft "${bind[@]}" --write --stdin-file store/cmd/total.dx
 grep -Fq 'Usage: dx fix' err
 
+# Resolve only the permitted providers and keep discovery separate from writing.
+printf '%s\n' '; Counts items.' '(export/fn count [] i32/T 5)' >store/cart.dx
+printf '%s\r\n' '; 🛒' '(fn total [] i32/T (cart/count))' > order
+choices=("${fix[@]}" --suggest-import)
+answer=$'(import cart)\n(fn count [] i32/T)\nCounts items.\n'
+data='[{"target":"cart","name":"cart/count","signature":"(fn count [] i32/T)","documentation":"Counts items."}]'
+invoke 0 "$answer" order "${choices[@]}" --workspace store --find-library --stdin-file store/cmd/new.dx
+invoke 0 "$data"$'\n' order "${choices[@]}" --json --workspace store --as-module --stdin-file store/cmd/new.dx
+[[ ! -e store/cmd/new.dx && ! -e store/dx.lock ]]
+invoke 0 "$answer" order "${choices[@]}" --workspace store -
+(
+  cd store
+  invoke 2 '' ../order "${choices[@]}" -
+  grep -Fq "<stdin>:2:21: unbound name 'cart/count'" err
+)
+cp order store/cmd/order.dx
+invoke 0 "$answer" /dev/null "${choices[@]}" --workspace store --find-library store/cmd/order.dx
+invoke 1 '' /dev/null "${choices[@]}" --write store/cmd/order.dx
+invoke 1 '' /dev/null "${choices[@]}" --import cart store/cmd/order.dx
+invoke 1 '' /dev/null "${choices[@]}" --as c store/cmd/order.dx
+cmp order store/cmd/order.dx
+invoke 0 $'[]\n' /dev/null "${choices[@]}" --json --workspace store --find-library store/cmd/total.dx
+invoke 2 '' /dev/null "${choices[@]}" --workspace store --find-library store/cmd/broken.dx
+grep -Fq "unbound name 'c/price'" err
+
 # A direct standard import needs no workspace, even for a standalone pipe.
 say='(fn main [] unit/T (cli/println "hello"))'
 printf %s "$say" > greeting
