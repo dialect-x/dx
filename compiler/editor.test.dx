@@ -254,6 +254,15 @@
         (editor/supply revision "price.dx" true price)
         revision))))
 
+(test "a property seed can be renamed from its declaration and its uses"
+  (let input (editor/prepare (loose (editor/session) "(test \"sums\" [seed] (= seed (+ seed 0)))"))
+    (let renames (lambda [(at i32/T)] bool/T
+      (and (editor/local input at)
+        (match (editor/rename input at "n")
+          ((Ok edits) (text/= edits "{\"spans\":[[14,18],[23,27],[31,35]],\"replacement\":\"n\"}"))
+          (_ false))))
+      (and (renames 14) (renames 23) (renames 31)))))
+
 (test "workspace body checks are local to one scan and do not replace document queries"
   (let/* [
     (session (editor/session))

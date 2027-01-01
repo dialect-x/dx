@@ -1106,7 +1106,7 @@
         (let sig (get test signature)
           (if (and (ref/same file (get (get sig definition) source)) (contains q (get (get sig definition) form)))
             (do
-              (if definition () (parameters q (get sig parameters)))
+              (parameters q (get sig parameters))
               (visit-body q test)) ()))))
       (array/for-each local (lambda [item]
         (let/* [
