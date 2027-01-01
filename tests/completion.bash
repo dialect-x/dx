@@ -76,6 +76,8 @@ check_launcher 'std/byte-array' eval --workspace . --project shop --import std/b
 check_launcher '' select --source --js
 check_launcher '--source-map' build --module --sour
 check_launcher '--select-provider --select' deps --select triple profile --sel
+check_launcher '--add-path --add-git' fetch --prepare-update proposal --add
+check_launcher '--directory' fetch --prepare-update proposal --add-git ui repo commit --dir
 check_launcher '' fetch --locked --unpack nickname --ca
 check_launcher '' test --filter --wa
 check_launcher '' test -- --wa

@@ -377,6 +377,8 @@
         "Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin."
         "Use --prepare-update DIR to copy the project manifest and optional lock into a new directory with a separate base."
         "Repeat --pin NICKNAME COMMIT during preparation to change selected Git dependencies and their aliases."
+        "Use --add-path NAME PATH during preparation for a library path relative to the project."
+        "Use --add-git NAME REPOSITORY COMMIT and optional --directory DIR to propose a new pin offline."
         "Use --resolve-update DIR to fetch approved pins and update only the proposed lock after verification."
         "Use --accept-update DIR to verify the update offline and install both files if the project still matches that base."
         "Add --min-age AGE --as-of TIME --observations FILE to check changed pins before installing the update."

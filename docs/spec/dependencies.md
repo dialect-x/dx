@@ -451,6 +451,49 @@ Choose a new directory outside the project.
 The command copies `lib.dx` and any `dx.lock` into both `DIR` and `DIR/base`.
 Edit the copies in `DIR` and keep `base` unchanged.
 
+#### Adding dependencies without fetching
+
+In a development checkout, repeat `--add-path NAME PATH` or `--add-git NAME REPOSITORY COMMIT` after `--prepare-update DIR`.
+A path or relative Git repository starts at the live project's directory.
+Use the same spelling you would put in `lib.dx`, even when the proposal lives elsewhere.
+For a package below a repository root, put `--directory DIR` immediately after its full commit ID.
+The directory starts at the root of the Git tree.
+
+For example, create a command, a local library and a proposal from a common parent directory.
+Choose three unused names.
+
+```sh
+dx new hello
+dx new --lib labels
+dx fetch --workspace . --prepare-update review --add-path words ../labels hello
+dx deps --workspace . --candidate review hello
+dx fetch --workspace . --accept-update review hello
+dx eval --workspace . --project hello --import words/greeting '(greeting/message "Ada")'
+```
+
+The command prints `"Hello, Ada!" : text/T`.
+The dependency nickname selects the library and the final component of the import names the module at the prompt.
+A path dependency can be checked and accepted without a Git lock.
+
+To propose a Git package, choose a checkout with a [package directory](#discovering-packages) and read its full commit ID.
+For a repository named `registry` beside `hello`, use the following commands from their parent.
+
+```sh
+revision=$(git -C registry rev-parse HEAD)
+dx fetch --workspace . --prepare-update packages \
+  --add-git ui ../registry "$revision" --directory stable/graphics/layout hello
+dx fetch --workspace . --plan --candidate packages hello
+```
+
+Only the first line runs Git.
+Review the plan before `dx fetch --workspace . --resolve-update packages hello`.
+The [editor](../../compiler/pin-edit.dx) appends new declarations in argument order and preserves the comments, line endings and spelling of existing fields.
+You can mix additions with `--pin` for existing dependencies in any order.
+Every new nickname must be unused and each new Git alias must request the final revision of that repository and package directory.
+A conflicting commit, repeated nickname or invalid field rejects the entire proposal.
+
+#### Updating existing pins
+
 To change an existing direct Git dependency, pass its nickname and the new full commit ID after the destination.
 
 ```sh

@@ -49,3 +49,63 @@
     (text/= "" (proposed (array/literal _ "--pin" "alias" (text/repeat "f" 39))))
     (text/= "" (proposed (array/literal _ "--pin" "alias" (text/repeat "A" 64))))
     (text/= "" (proposed (array/literal _ "--pin" "alias" "main")))))
+
+(fn add [(input text/T) (args (array/T text/T))] text/T
+  (result/value-or (pin-edit/rewrite input "." args) ""))
+
+(fn aliases [(commit text/T)] text/T
+  (text/format "(library \"app\"\n"
+    "  (depend x (git \"https://example.com/r.git\" \"" commit "\"))\n"
+    "  (depend y (git \"https://example.com/r.git/\" \"" commit "\" \".\"))"))
+
+(fn add-alias [(commit text/T)] text/T
+  (add (text/format (aliases (old)) ")")
+    (array/literal _ "--add-git" "z" "https://example.com/r.git" commit "--directory" "."
+      "--pin" "x" (text/repeat "b" 40)
+      "--add-git" "sub" "https://example.com/r.git" (old) "--directory" "lib")))
+
+(test "new aliases must agree with the final pin while sibling packages can stay on their own revision"
+  (let b (text/repeat "b" 40)
+    (and
+      (text/= (add-alias b)
+        (text/format (aliases b)
+          "\n  (depend z (git \"https://example.com/r.git\" \"" b "\" \".\"))"
+          "\n  (depend sub (git \"https://example.com/r.git\" \"" (old) "\" \"lib\")))"))
+      (text/= (add-alias (old)) ""))))
+
+(test "additions preserve comments and CRLF around a separate closer"
+  (let/* [
+    (head "; 🌱\r\n(library \"app\" ; keep )\r\n  (source \"src\") ; last field")
+    (tail "\r\n) ; final )\r\n")]
+    (text/= (add (text/format head tail)
+      (array/literal _ "--add-path" "shop" "../my \"shop\"" "--add-git" "feed" "../origin" (old)))
+      (text/format head "\r\n  (depend shop (path \"../my \\\"shop\\\"\"))"
+        "\r\n  (depend feed (git \"../origin\" \"" (old) "\"))" tail))))
+
+(test "a longer replacement before the insertion cannot move the written closing delimiter"
+  (let/* [
+    (next (text/repeat "b" 64))
+    (keep (source next next (old)))
+    (expected (text/replace keep "))) ; Keep" "))\r\n  (depend ui (path \"../ui\"))) ; Keep"))]
+    (text/= expected (proposed (array/literal _ "--pin" "alias" next "--add-path" "ui" "../ui")))))
+
+(test "a nickname must be exactly one written symbol"
+  (array/all (array/literal _ "" "std" "true" "2" "a/" "a " "a b" "a ;" "foo (path \"x\")) (depend b" ":b" "[]" "foo\n")
+    (lambda [name]
+      (text/= "" (add "(library \"x\")" (array/literal _ "--add-path" name "one"))))))
+
+(test "invalid or repeated additions cannot leave a partial declaration"
+  (and
+    (text/= "" (proposed (array/literal _ "--add-path" "alias" "one")))
+    (text/= "" (proposed (array/literal _ "--add-path" "dup" "one" "--add-git" "dup" "../repo" (old))))
+    (text/= "" (proposed (array/literal _ "--add-path" "first" "one" "--add-path" "bad" "/two")))
+    (text/= "" (proposed (array/literal _ "--add-git" "new" "../repo" "main")))
+    (text/= "" (proposed (array/literal _ "--add-git" "new" "../repo" (old) "--directory" "../outside")))
+    (text/= "" (add "(library \"app\" (expose net/http))" (array/literal _ "--add-path" "net" "../net")))))
+
+(test "malformed option tuples fail before preparing a draft"
+  (and
+    (text/= "" (proposed (array/literal _ "--add-path")))
+    (text/= "" (proposed (array/literal _ "--add-git" "name" "../repo")))
+    (text/= "" (proposed (array/literal _ "--add-git" "name" "../repo" (old) "--directory")))
+    (text/= "" (proposed (array/literal _ "--add-path" "name" "dir" "--directory" "test")))))

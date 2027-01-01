@@ -148,6 +148,9 @@ Check the status before using the output.
 With dX v0.35.0 or later, start a [paired update](../../../../../docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) with `dx fetch --prepare-update DIR`.
 Repeat `--pin NICKNAME COMMIT` after the directory to update one or more direct Git dependencies.
 The command changes every alias of each selected package and preserves unrelated packages at the same revision.
+When `dx fetch --help` lists [`--add-path`](../../../../../docs/spec/dependencies.md#adding-dependencies-without-fetching), add a local library with `--add-path NAME PATH` or a Git package with `--add-git NAME REPOSITORY COMMIT`.
+Write relative paths from the live project's directory.
+Put `--directory DIR` after the commit for a package inside the repository.
 For other edits, change `DIR/lib.dx` and keep `DIR/base` intact.
 Review the Git requests with `dx fetch --plan --candidate DIR`.
 Run `dx fetch --resolve-update DIR` after approval to replace only the draft lock.

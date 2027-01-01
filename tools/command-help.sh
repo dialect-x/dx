@@ -5,7 +5,8 @@ command_forms() {
   syntax=(
     'dx eval [--compiler FILE.wasm] [--workspace DIR [--project DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--compare FILE | --candidate DIR] | --print-lock [--candidate DIR] | --accept-lock FILE] [DIR]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] (--prepare-update DIR [--pin NICKNAME COMMIT ...] | --resolve-update DIR | --accept-update DIR [--min-age AGE --as-of TIME --observations FILE]) [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --prepare-update DIR [--pin NICKNAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPOSITORY COMMIT [--directory DIR] ...] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] (--resolve-update DIR | --accept-update DIR [--min-age AGE --as-of TIME --observations FILE]) [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [--candidate FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) --candidate FILE [--since-lock FILE] [DIR]'
@@ -151,6 +152,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin.' \
       'Use --prepare-update DIR to copy the project manifest and optional lock into a new directory with a separate base.' \
       'Repeat --pin NICKNAME COMMIT during preparation to change selected Git dependencies and their aliases.' \
+      'Use --add-path NAME PATH during preparation for a library path relative to the project.' \
+      'Use --add-git NAME REPOSITORY COMMIT and optional --directory DIR to propose a new pin offline.' \
       'Use --resolve-update DIR to fetch approved pins and update only the proposed lock after verification.' \
       'Use --accept-update DIR to verify the update offline and install both files if the project still matches that base.' \
       'Add --min-age AGE --as-of TIME --observations FILE to check changed pins before installing the update.' \
@@ -797,7 +800,11 @@ Use --provider-target NAME TARGET to locate builds in a selected editable depend
 The ABI is component or core.
 Each --provider FILE, --feature NAME and --grant NAME adds one item to this comparison.
 Use --select-provider ID to choose one implementation of an imported interface.'
-describe fetch 'Fetch dependencies and check the lockfile.'
+describe fetch 'Fetch dependencies and check the lockfile.' \
+'Use --prepare-update DIR to create an offline proposal with its original files in DIR/base.
+Repeat --pin, --add-path or --add-git to change the proposed manifest.
+Review the plan with --plan --candidate DIR before using --resolve-update DIR.
+Use --accept-update DIR to install the reviewed files offline.'
 describe compose 'Link a client component with provider files without running them.' \
 'Repeat --with for additional providers and use -o - to write the validated component to stdout.
 Match imports by exact name, instantiate each file once and reject unresolved imports.'

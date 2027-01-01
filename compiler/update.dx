@@ -59,12 +59,12 @@
         (result/map-error (cli/replace-file-at 4 (path/resolve dir "dx.lock") (try/result (encode lock)))
           (lambda [why] (text/format "Cannot copy dx.lock: " why)))))))
 
-; Copies the project and an independent baseline into an empty staging directory on grant four.
-(export/fn prepare [(dir text/T) (pins (array/T text/T))] (result/T unit/T text/T)
+; Stages the draft and an independent baseline on grant four without fetching any dependency.
+(export/fn prepare [(dir text/T) (edits (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (files (try/result (read 3 dir "Project ")))
-    (draft (if (= (array/length pins) 0) files
-      (with files {manifest (try/result (pin-edit/rewrite (get files manifest) dir pins))})))]
+    (draft (if (= (array/length edits) 0) files
+      (with files {manifest (try/result (pin-edit/rewrite (get files manifest) dir edits))})))]
     (do
       (match (cli/read-directory-at 4 ".")
         ((Ok (:array)) ())

@@ -66,6 +66,51 @@ mkdir 'work space'
   "$dx" build --target hello-2 -o hello.wasm
   wasmtime run hello.wasm | grep -Fx 'Hello, world!'
 )
+# Add a local library and a package from a nested directory at the same time.
+mkdir -p registry/stable/text
+cp -R 'shared labels' registry/stable/text/words
+(
+  cd registry/stable/text/words
+  printf '%s\n' '(library "words" (expose greeting))' >| lib.dx
+  sed 's/Hello, /Welcome, /' greeting.dx > next
+  mv next greeting.dx
+)
+git -C registry init -q --template=
+git -C registry add stable/text/words/{lib,greeting}.dx
+git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false \
+  -c core.hooksPath=/dev/null commit -qm Words
+revision=$(git -C registry rev-parse HEAD)
+mkdir offline
+printf '%s\n' '#!/bin/sh' 'echo git >> "$HOME/calls"' 'exit 92' > offline/git
+chmod +x offline/git
+online=$PATH
+export PATH=$PWD/offline:$PATH
+"$dx" fetch --workspace . --prepare-update review --add-path labels '../shared labels' \
+  --add-git words ../registry "$revision" --directory stable/text/words hello
+cmp hello/lib.dx review/base/lib.dx
+[[ ! -e review/dx.lock && ! -e hello/dx.lock ]]
+"$dx" fetch --workspace . --plan --candidate review hello > plan
+grep -Fq '"directory":"stable/text/words"' plan
+grep -Fq "$revision" plan
+PATH=$online "$dx" fetch --workspace . --resolve-update review hello
+cmp hello/lib.dx review/base/lib.dx
+[[ ! -e hello/dx.lock && -s review/dx.lock ]]
+cat > hello/consumer.test.dx <<'DX'
+(import labels/greeting :as local)
+(import std/text)
+(import words/greeting :as remote)
+
+(test "use both proposed dependencies"
+  (and (text/= (local/message "Ada") "Hello, Ada!")
+    (text/= (remote/message "Ada") "Welcome, Ada!")))
+DX
+"$dx" test --workspace . --candidate review hello/consumer.test.dx
+"$dx" fetch --workspace . --accept-update review hello
+cmp hello/lib.dx review/lib.dx
+cmp hello/dx.lock review/dx.lock
+"$dx" test --workspace . hello/consumer.test.dx
+export PATH=$online
+
 # A second invocation cannot replace an edited source or turn the library into a command.
 printf '%s\n' '; local edit' >> 'shared labels/greeting.dx'
 reject 1 --name tool 'shared labels'

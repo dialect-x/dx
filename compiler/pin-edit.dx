@@ -1,8 +1,10 @@
 (import lock)
 (import std/array)
+(import std/json)
 (import std/manifest)
 (import std/map)
 (import std/option)
+(import std/reader)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -10,40 +12,92 @@
 (fn key [(pin manifest/Pin)] text/T
   (lock/package-key (get pin repository) (get pin directory)))
 
-; Select by nickname and check for conflicting requests through another name for the same package.
-(fn choose [(args (array/T text/T)) (at i32/T) (names (map/T text/T text/T))
-  (seen (set/T text/T)) (choices (map/T text/T text/T))] (result/T unit/T text/T)
-  (if (= at (array/length args)) (variant _ Ok ())
-    (let/* [
-      (_ (if (or (< (- (array/length args) at) 3) (! (text/= (array/get args at) "--pin")))
-        (raise "Expected --pin NICKNAME COMMIT") ()))
-      (nickname (array/get args (+ at 1)))
-      (commit (array/get args (+ at 2)))
-      (package (try/option (map/get names nickname)
-        :error (text/format "Expected a direct Git dependency named " nickname)))
-      (_ (if (set/insert seen nickname) () (raise (text/format "Repeated --pin for " nickname))))
-      (_ (if (manifest/valid-commit commit) ()
-        (raise (text/format "Expected a full lowercase Git commit for " nickname))))]
-      (do
-        (match (map/get choices package)
-          ((Some earlier) :when (! (text/= earlier commit))
-            (raise (text/format "Conflicting commits for aliases of " nickname)))
-          (_ (map/put choices package commit)))
-        (choose args (+ at 3) names seen choices)))))
+(struct Draft [(names (map/T text/T text/T)) (seen (set/T text/T)) (choices (map/T text/T text/T))
+  (additions text/Builder) (newline text/T)])
 
-; Replaces only selected Git commit literals and their aliases in the original declaration.
-; Preserves every other code unit, including whitespace, comments and escaped paths.
+; Check aliases against one revision per normalized repository and package directory.
+(fn agree [(choices (map/T text/T text/T)) (package text/T) (nickname text/T) (commit text/T)]
+  (result/T unit/T text/T)
+  (match (map/get choices package)
+    ((Some earlier) :when (! (text/= earlier commit))
+      (raise (text/format "Conflicting commits for aliases of " nickname)))
+    (_ (variant _ Ok (map/put choices package commit)))))
+
+(fn pin [(draft Draft) (nickname text/T) (commit text/T)] (result/T unit/T text/T)
+  (let/* [
+    (package (try/option (map/get (get draft names) nickname)
+      :error (text/format "Expected a direct Git dependency named " nickname)))
+    (_ (if (set/insert (get draft seen) nickname) () (raise (text/format "Repeated --pin for " nickname))))
+    (_ (if (manifest/valid-commit commit) ()
+      (raise (text/format "Expected a full lowercase Git commit for " nickname))))]
+    (agree (get draft choices) package nickname commit)))
+
+; Require the entire argument to be one written name before inserting it without quotes.
+(fn append [(draft Draft) (nickname text/T) (source text/T)] (result/T unit/T text/T)
+  (if (and (manifest/valid-name nickname) (! (text/starts-with nickname "-"))
+    (match (reader/read-roots nickname)
+      ((Ok (:array {value (Symbol word)})) (text/= word nickname))
+      (_ false)))
+    (variant _ Ok (text/append (get draft additions)
+      (text/format (get draft newline) "  (depend " nickname " " source ")")))
+    (raise "Expected a dependency nickname")))
+
+(fn change [(draft Draft) (args (array/T text/T)) (at i32/T)] (result/T i32/T text/T)
+  (if (< (- (array/length args) at) 3) (raise "Expected a dependency name and value")
+    (let/* [
+      (name (array/get args (+ at 1)))
+      (value (array/get args (+ at 2)))]
+      (match (array/get args at)
+        ("--pin" (do (try/result (pin draft name value)) (variant _ Ok (+ at 3))))
+        ("--add-path" (do
+          (try/result (append draft name (text/format "(path " (json/quote value) ")")))
+          (variant _ Ok (+ at 3))))
+        ("--add-git"
+          (let/* [
+            (commit (try/option (array/maybe-get args (+ at 3)) :error "Expected a Git commit"))
+            (directory (match (array/maybe-get args (+ at 4))
+              ((Some "--directory") (text/format " " (json/quote
+                (try/option (array/maybe-get args (+ at 5)) :error "Expected a package directory"))))
+              (_ "")))
+            (_ (try/result (append draft name
+              (text/format "(git " (json/quote value) " " (json/quote commit) directory ")"))))]
+            (variant _ Ok (+ at (if (text/= directory "") 4 6)))))
+        (_ (raise "Expected --pin, --add-path or --add-git"))))))
+
+(fn collect [(draft Draft) (args (array/T text/T)) (at i32/T)] (result/T unit/T text/T)
+  (if (= at (array/length args)) (variant _ Ok ())
+    (collect draft args (try/result (change draft args at)))))
+
+; Leave a separate closing line and its indentation after the new fields.
+(fn insertion [(input text/T) (close i32/T)] i32/T
+  (let line (text/scan-back-to-unit input 10 close)
+    (if (and (> line 0) (text/= (text/trim (text/slice-code-units input line close)) ""))
+      (if (and (> line 1) (= (text/code-unit-at input (- line 2)) 13)) (- line 2) (- line 1))
+      close)))
+
+; Validate the complete draft so additions see the final revisions and all exposed namespaces.
+(fn validate [(input text/T) (dir text/T)] (result/T text/T text/T)
+  (let/* [
+    (data (try/result (manifest/read input :directory dir)))
+    (choices ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each (get data git) (lambda [p]
+      (agree choices (key p) (get p nickname) (get p commit))))))]
+    (variant _ Ok input)))
+
+; Replaces selected Git revisions and appends new direct dependencies in request order.
+; Preserves all other code units, including comments and unchanged escape sequences.
 (export/fn rewrite [(input text/T) (dir text/T) (args (array/T text/T))] (result/T text/T text/T)
   (let/* [
-    (root (try/result (manifest/read input :directory dir)))
+    (doc (try/result (reader/read input) :map-error (lambda [e] (reader/format-error "manifest" input e))))
+    (root (try/result (manifest/from-document input doc :directory dir)))
     (pins (get root git))
-    (names ((map/create text/T text/T)))
-    (choices ((map/create text/T text/T)))
-    (_ (array/for-each pins (lambda [pin] (map/put names (get pin nickname) (key pin)))))
-    (_ (try/result (choose args 0 names (set/create) choices)))
+    (draft (new Draft (map/create) (set/create) (map/create) (text/builder)
+      (if (text/contains input "\r\n") "\r\n" "\n")))
+    (_ (array/for-each pins (lambda [p] (map/put (get draft names) (get p nickname) (key p)))))
+    (_ (try/result (collect draft args 0)))
     (out (text/builder))
     (end (try/result (array/try-fold pins 0 (lambda [(at i32/T) (pin manifest/Pin)] (result/T i32/T text/T)
-      (match (map/get choices (key pin))
+      (match (map/get (get draft choices) (key pin))
         ((Some commit) :when (! (text/= commit (get pin commit)))
           (let token (try/option (get pin literal) :error "Expected a written Git commit")
             (do
@@ -51,7 +105,14 @@
               (text/append out (text/format "\"" commit "\""))
               (variant _ Ok (get token end)))))
         (_ (variant _ Ok at)))))))]
-    (if (= end 0) (variant _ Ok input)
-      (do
-        (text/append out (text/slice-code-units input end (text/code-unit-length input)))
-        (variant _ Ok (text/of-builder out))))))
+    (if (= (text/builder-length (get draft additions)) 0)
+      (if (= end 0) (variant _ Ok input)
+        (do
+          (text/append out (text/slice-code-units input end (text/code-unit-length input)))
+          (variant _ Ok (text/of-builder out))))
+      (let at (insertion input (- (get (array/get (get doc roots) 0) end) 1))
+        (do
+          (text/append out (text/slice-code-units input end at))
+          (text/append out (text/of-builder (get draft additions)))
+          (text/append out (text/slice-code-units input at (text/code-unit-length input)))
+          (validate (text/of-builder out) dir))))))

@@ -36,6 +36,15 @@ fixture_git -C ../store commit -qm Rate
 pin=$(git -C ../store rev-parse HEAD)
 project 2 --accept-update
 project 2 --prepare-update "$review" . .
+project 2 --prepare-update "$review" --add-path name
+project 2 --prepare-update "$review" --add-git n ../store "$pin" --directory
+project 2 --prepare-update "$review" --add-git n ../store --pin rates "$pin"
+project 2 --prepare-update "$review" --directory lib
+project 1 --prepare-update "$review" --add-path rates ../local
+project 1 --prepare-update "$review" --add-path words ../local --add-git books ../store "$pin" --directory ../bad
+project 1 --prepare-update "$review" --add-git n ../store "$pin" --directory a --add-path 'bad nickname' ../local
+[[ ! -e $review ]]
+original
 project 0 --prepare-update "$review"
 cmp lib.dx "$review/lib.dx"
 cmp lib.dx "$review/base/lib.dx"

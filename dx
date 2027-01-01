@@ -2933,10 +2933,23 @@ dependencies() {
         update_action=$1
         update_dir=$2
         shift 2
-        while [[ $update_action == --prepare-update && ${1-} == --pin ]]; do
-          [[ -n ${2-} && $2 != -* && -n ${3-} && $3 != -* ]] || { usage; exit 2; }
-          report_options+=(--pin "$2" "$3")
-          shift 3
+        local width argument
+        while [[ $update_action == --prepare-update ]]; do
+          case ${1-} in
+            --pin|--add-path) width=3 ;;
+            --add-git) width=4 ;;
+            *) break ;;
+          esac
+          (( $# >= width )) || { usage; exit 2; }
+          for argument in "${@:2:width-1}"; do
+            [[ -n $argument && $argument != -* ]] || { usage; exit 2; }
+          done
+          if [[ $1 == --add-git && ${5-} == --directory ]]; then
+            [[ -n ${6-} && $6 != -* ]] || { usage; exit 2; }
+            width=6
+          fi
+          report_options+=("${@:1:width}")
+          shift "$width"
         done ;;
       --print-lock) query=fetch-print-lock; shift ;;
       --locked)
