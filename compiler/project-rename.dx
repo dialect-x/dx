@@ -1,10 +1,11 @@
 ; @module
-; Finds written references to an exported function and checks proposed renames across independent entries.
+; Checks references and renames of exported functions and named parameters across independent entries.
 
 (import cache-record)
 (import caller)
 (import example-entry)
 (import module)
+(import parameter)
 (import pipeline)
 (import position)
 (import project)
@@ -28,10 +29,11 @@
 (import std/text)
 (import std/vector)
 
-(struct Target [(path text/T) (name text/T) (location text/T) (implicit bool/T)] :derive [equal/Eq])
+(struct Target [(path text/T) (name text/T) (location text/T) (implicit bool/T)
+  (parameterOf (option/T text/T))] :derive [equal/Eq])
 (struct Changes [(file source/Source) (edits (array/T reader/Form)) (mut examples (option/T (array/T reader/Form)))])
 (struct Request [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)
-  (reviewSha256 (option/T json/T) :json/optional)] :derive [json/Decode])
+  (parameterOf (option/T text/T) :json/optional) (reviewSha256 (option/T json/T) :json/optional)] :derive [json/Decode])
 
 ; Pairs the exact source bytes represented by the preview with their checked replacement.
 (export/struct Revision [(path text/T) (before text/T) (after text/T) (offsets (array/T i32/T))])
@@ -57,7 +59,7 @@
 (fn relative [(path text/T)] text/T
   (if (text/starts-with path "./") (text/slice-code-units path 2 (text/code-unit-length path)) path))
 
-(fn function [(unit source/Unit) (units (array/T source/Unit)) (index symbol/T) (name text/T) (location text/T)]
+(fn declaration [(unit source/Unit) (units (array/T source/Unit)) (index symbol/T) (name text/T) (location text/T)]
   (option/T Target)
   (let/* [
     (file (get unit source))
@@ -71,8 +73,9 @@
           (let automatic (match (array/find units (lambda [other] (ref/same file (get other source))))
             ((Some first) :when (ref/same unit first) (option/is-some (module/implicit-function body form)))
             (_ false))
-            (variant _ Some (new Target path name location automatic))))
-        (_ (variant _ None))))))
+            (variant _ Some (new Target path name location automatic (variant _ None)))))
+        (_ (option/map (parameter/owner unit name location) (lambda [parent]
+          (new Target path name location false (variant _ Some parent)))))))))
 
 (fn selected [(before pipeline/Prepared) (at i32/T) (allow-main bool/T :default false)] (result/T Target text/T)
   (let/* [
@@ -81,10 +84,10 @@
     (name (member (try/result (position/spelling-at graph at))))
     (answer (try/result (position/query-offset graph index at true :cache (get before positions))))
     (units (get graph units))
-    (target (array/find-map units (lambda [unit] (function unit units index name answer))))]
+    (target (array/find-map units (lambda [unit] (declaration unit units index name answer))))]
     (match target
-      ((Some item) :when (or allow-main (! (text/= name "main"))) (variant _ Ok item))
-      (_ (raise "expected an exported dX function or a reference to it")))))
+      ((Some item) :when (or allow-main (option/is-some (get item parameterOf)) (! (text/= name "main"))) (variant _ Ok item))
+      (_ (raise "expected an exported dX function, a named parameter or a reference to either")))))
 
 ; Returns the unqualified name for the editor's rename range.
 (export/fn name-at [(before pipeline/Prepared) (at i32/T)] (result/T text/T text/T)
@@ -93,13 +96,15 @@
 (fn create [(target Target) (name (option/T text/T))] (result/T Plan text/T)
   (let proposal (match name
     ((Some value)
-      (if (or (! (rename/valid-name value)) (text/= value "main")) (raise "expected an unqualified function name other than main")
+      (if (or (! (rename/valid-name value)) (and (option/is-none (get target parameterOf)) (text/= value "main")))
+        (raise (if (option/is-some (get target parameterOf)) "expected an unqualified parameter name"
+          "expected an unqualified function name other than main"))
         (if (text/= value (get target name)) (raise "replacement is the current name")
           (variant (option/T Proposal) Some (new Proposal value (caller/cache))))))
     (_ (variant _ None)))
     (variant _ Ok (new Plan target proposal (map/create) (variant _ None) (caller/cache)))))
 
-; Selects a written function and allows command entry points only for read-only searches.
+; Selects a function or parameter and allows command entry points only for read-only searches.
 (export/fn begin [(before pipeline/Prepared) (anchor pipeline/Anchor) (name (option/T text/T))] (result/T Plan text/T)
   (let/* [
     (at (try/result (pipeline/anchor-offset before anchor)))
@@ -123,7 +128,7 @@
         ((:or (Symbol token) (Keyword token)) (apply matches token))
         (_ false)))))))
 
-; A qualified use replaces only the suffix after its alias.
+; Replace only the suffix after an alias or the name after an argument's colon.
 (fn uses [(plan Plan) (file source/Source) (tokens (array/T reader/Form)) (answers (array/T text/T))] (result/T Uses text/T)
   (let/* [
     (target (get plan target))
@@ -131,6 +136,8 @@
     (hits (array/filter-indexed tokens (lambda [i _] (text/= (array/get answers i) (get target location)))))
     (edits (try/result (array/try-map hits (lambda [form] (result/T reader/Form text/T)
       (match (get form value)
+        ((Keyword token) :when (and (option/is-some (get target parameterOf)) (text/= token (get target name)))
+          (variant _ Ok (with form {start (+ 1 (get form start))})))
         ((Symbol token) :when (text/= (member token) (get target name))
           (variant _ Ok (with form {start (- (get form end) length)})))
         (_ (raise (if (option/is-some (get plan proposal)) "cannot rename an implicit reference" "expected a written reference"))))))))]
@@ -229,7 +236,9 @@
     (revised (try/result (source/reload-entry input entry load true reuse) :map-error source/format-error))
     (after (try/result (pipeline/prepare revised "function" "")))
     (points (try/result (array/try-map all (lambda [item] (revised-points item after delta)))))
-    (answers (try/result (pipeline/definitions-in after points (variant _ Some (get proposal revised)))))]
+    (location (get (get plan target) location))
+    (answers (try/result (pipeline/definitions-in after points (variant _ Some (get proposal revised))
+      :renaming (map/get-or moved location location))))]
     (iter/try-for-each (iter/range 0 (array/length all)) (lambda [i]
       (compare (array/get all i) (array/get answers i) moved)))))
 
@@ -251,14 +260,15 @@
     ; A saved proposal supplies only a candidate identity, never a trusted definition or edit.
     (target (get plan target))
     (actual (array/find-map units (lambda [unit]
-      (function unit units (get before index) (get target name) (get target location)))))
+      (declaration unit units (get before index) (get target name) (get target location)))))
     (_ (match actual
       ((Some found) :when (equal/same found target) ())
-      (_ (raise (text/format "the exported function changed during " (operation plan))))))
+      (_ (raise (text/format (if (option/is-some (get target parameterOf)) "the parameter changed during " "the exported function changed during ") (operation plan))))))
     (tokens (try/result (array/try-map sources (lambda [unit] (candidates plan unit)))))
     (points (array/map-indexed sources (lambda [i unit]
       (new position/Points (get unit source) (array/map (array/get tokens i) (lambda [form] (get form start)))))))
-    (answers (try/result (pipeline/definitions-in before points (variant _ Some (get plan original)))))
+    (answers (try/result (pipeline/definitions-in before points (variant _ Some (get plan original))
+      :renaming (if (option/is-some (get plan proposal)) (get target location) ""))))
     (all (try/result (array/try-map-indexed sources (lambda [i unit]
       (uses plan (get unit source) (array/get tokens i) (array/get answers i))))))
     (_ (try/result (array/try-for-each all (lambda [sites] (agree plan (get sites file) (get sites edits) example)))))]
@@ -298,10 +308,19 @@
     (variant _ Ok (text/format "{\"path\":" (json/quote (relative (get file path)))
       ",\"sha256\":" (json/quote hash) ",\"spans\":[" (text/join spans ",") "]}"))))
 
+; Only a rename edits documentation, once all checked uses have agreed.
+(fn documented [(plan Plan) (item Changes)] Changes
+  (let target (get plan target)
+    (if (and (option/is-some (get plan proposal)) (option/is-some (get target parameterOf))
+      (text/= (get (get item file) path) (get target path)))
+      (let edits (parameter/with-tags (get item file) (get target name) (get target location) (combined item))
+        (new Changes (get item file) edits (variant _ None)))
+      item)))
+
 (fn edited [(plan Plan)] (array/T Changes)
   (array/filter-map (map/keys (get plan files)) (lambda [path]
     (match (map/get (get plan files) path)
-      ((Some item) :when (> (array/length (combined item)) 0) (variant _ Some item))
+      ((Some item) :when (> (array/length (combined item)) 0) (variant _ Some (documented plan item)))
       (_ (variant _ None))))))
 
 ; A nested loose import can succeed in a caller but fail as an independent test entry.
@@ -336,11 +355,14 @@
       (let path (get (get item file) path)
         (if (set/contains allowed path) (describe item (text/code-unit-length name))
           (raise (text/format path ": " (operation plan) " outside the selected project"))))))))
+    (kind (match (get owner parameterOf)
+      ((Some fn-name) (text/format ",\"parameterOf\":" (json/quote fn-name)))
+      (_ "")))
     (fields (match (get plan proposal)
       ((Some proposal) (text/format ",\"original\":" (json/quote name) ",\"replacement\":" (json/quote (get proposal name))
         ",\"implicitWasmExport\":" (if (get owner implicit) "true" "false")))
       (_ (text/format ",\"name\":" (json/quote name)))))]
-    (variant _ Ok (text/format "{\"definition\":" (json/quote (get owner location)) fields
+    (variant _ Ok (text/format "{\"definition\":" (json/quote (get owner location)) kind fields
       ",\"files\":[" (text/join rows ",") "]}"))))
 
 (struct Probe [(path text/T) (value text/T)] :derive [json/Decode json/Encode])
@@ -349,7 +371,7 @@
 
 ; Keeps the other project inputs separate so the launcher can check them on both sides of publication.
 (export/struct Review [(revisions (array/T Revision)) (snapshot text/T)
-  (original text/T) (replacement text/T) (implicitWasmExport bool/T)])
+  (original text/T) (replacement text/T) (implicitWasmExport bool/T) (parameterOf (option/T text/T))])
 
 (fn stamp [(input (result/T text/T text/T))] text/T
   (match input
@@ -450,9 +472,9 @@
     (location (get request definition))
     (original (get request original))
     (path (match (text/split location ":")
-      ((:array file _ _) :when (and (editable file) (! (text/= original "main"))) file)
+      ((:array file _ _) :when (and (editable file) (or (option/is-some (get request parameterOf)) (! (text/= original "main")))) file)
       (_ (raise "invalid rename definition"))))
-    (target (new Target path original location (get request implicitWasmExport)))
+    (target (new Target path original location (get request implicitWasmExport) (get request parameterOf)))
     (name (get request replacement))
     (plan (try/result (create target (variant _ Some name))))
     (checked (try/result (check (relative path) (lambda [_] (variant _ Ok plan)) list read (variant _ None) standard)))
@@ -464,4 +486,4 @@
         (file (get item file))
         (code (get file text))]
         (new Revision (relative (get file path)) code (rename/replace code (combined item) name) (starts (combined item)))))))]
-    (variant _ Ok (new Review revisions (get checked snapshot) original name (get target implicit)))))
+    (variant _ Ok (new Review revisions (get checked snapshot) original name (get target implicit) (get target parameterOf)))))

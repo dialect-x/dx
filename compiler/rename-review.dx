@@ -40,10 +40,13 @@
     (files (array/length items))
     (count (array/fold items 0 (lambda [n item] (+ n (array/length (get item offsets))))))
     (original (terminal/visible (get review original)))
+    (subject (match (get review parameterOf)
+      ((Some parent) (text/format "parameter " original " of " (terminal/visible parent)))
+      (_ original)))
     (replacement (terminal/visible (get review replacement)))
     (out (text/builder))]
     (do
-      (text/append out (text/format "Rename " original " to " replacement "\n"
+      (text/append out (text/format "Rename " subject " to " replacement "\n"
         count (if (= count 1) " edit in " " edits in ") files (if (= files 1) " file" " files")))
       (if (get review implicitWasmExport)
         (text/append out (text/format "\nAutomatic Wasm export changes from " (json/quote original) " to " (json/quote replacement) "."))

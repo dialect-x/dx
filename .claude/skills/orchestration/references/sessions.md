@@ -119,6 +119,9 @@ Change only the second file and require a type error at the original use.
 For a [rename across files](../../../../compiler/project-rename.test.dx), make the second module export both the original and proposed names with the same type and different results.
 Check which declaration the shared call reaches from each root before and after the proposed edits.
 Both programs can still type-check after a shared call silently switches to a different function.
+For named arguments, call a function with `:x x` while `y` holds a different value of the same type.
+Rename the parameter to `y` and check that the argument reads `:y x` and the program returns its original result.
+For record shorthand, include a function that could silently supply the field after a parameter moves and try the reverse capture too.
 Compare the automatic export warning with the actual exports of a module build, including a function in an inline namespace.
 Test the accepted edits in both VS Code hosts and compare them with the CLI preview.
 Include a [marked example](../../../../tests/commands/project-rename.sh) whose only import is inside the fence.

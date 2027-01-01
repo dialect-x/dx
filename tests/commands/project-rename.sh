@@ -346,3 +346,49 @@ DX
   cd "$work"
 }
 marked_examples
+
+# A label and its argument can have the same spelling while only the label follows the parameter.
+named_arguments() {
+  local -a dx=("$BASH" "$repo/dx" rename --workspace .)
+  local -a refs=("$BASH" "$repo/dx" references --workspace . --all)
+  mkdir named
+  cd named
+  cat > offer.dx <<'DX'
+; Returns the supplied value.
+; @param x the original x
+(export/fn echo [(x i32/T)] i32/T x)
+(export "x" echo)
+DX
+  cat > main.dx <<'DX'
+(import offer :as api)
+(import std/cli)
+(import std/text)
+(fn main [] unit/T
+  (let x 1 (let y 2 (cli/println (text/format (api/echo :x x))))))
+DX
+  cp offer.dx saved-offer
+  cp main.dx saved-main
+  "$BASH" "$repo/dx" run main.dx > before
+  printf '1\n' | cmp - before
+  "${refs[@]}" offer.dx 3 19 > refs.json
+  "${refs[@]}" main.dx --select '(atom :x)' | cmp - refs.json
+  grep -Fq '"parameterOf":"echo","name":"x"' refs.json
+  "${dx[@]}" --all offer.dx 3 35 y > plan.json
+  "${dx[@]}" --all main.dx --select '(atom :x)' y | cmp - plan.json
+  "${dx[@]}" --review plan.json > reviewed
+  grep -Fxq 'Rename parameter x of echo to y' reviewed
+  grep -Fxq '4 edits in 2 files' reviewed
+  grep -Fxq '+ ; @param y the original x' reviewed
+  grep -Fq '(api/echo :y x)' reviewed
+  if grep -Fq 'Automatic Wasm export' reviewed; then exit 1; fi
+  sed 's/"parameterOf":"echo"/"parameterOf":"other"/' plan.json > stale.json
+  reject 1 --apply stale.json
+  cmp saved-offer offer.dx
+  cmp saved-main main.dx
+  "${dx[@]}" --apply plan.json | grep -Fx 'Updated 2 files.'
+  sed 's/@param x/@param y/; s/(x i32\/T)/(y i32\/T)/; s/i32\/T x)/i32\/T y)/' saved-offer | cmp - offer.dx
+  sed 's/:x x/:y x/' saved-main | cmp - main.dx
+  "$BASH" "$repo/dx" run main.dx | cmp - before
+  cd "$work"
+}
+named_arguments

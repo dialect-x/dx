@@ -164,8 +164,10 @@ For example, try the two commands below with a current standalone build.
 
 ## Find project references
 
-Use `./dx references --all FILE.dx LINE COLUMN` to find an exported function before choosing a new name.
-Start at the declaration, a separate export or a use of the function.
+Use `./dx references --all FILE.dx LINE COLUMN` to find an exported function or named parameter before choosing a new name.
+For a function, start at the declaration, a separate export or a use of the function.
+For a parameter, start at its declaration, a read in the body or a call label such as `:amount`.
+The report names the enclosing function in `parameterOf` and excludes the colon from each label span.
 Use `--offset N` or `--select QUERY` in place of the coordinates.
 Choose the project with `--workspace DIR` before `--all` or run the command in its root.
 Use `--stdin-file` after `--all` to substitute one unsaved entry.
@@ -183,6 +185,11 @@ Every caller must agree on the binding at each location.
 A failed check, a changed input or a conflicting resolution invalidates the search.
 Use the single-file form for a local binding.
 An exported `main` is searchable but cannot be renamed.
+
+For a [named parameter](../../../../../docs/guide/inspection.md#rename-a-named-parameter), use `dx rename --all` with the same anchor and a new unqualified name.
+This includes matching parameter tags and checked examples in the preview.
+Review both names in a call such as `:amount amount`.
+Only the label changes when the value refers to a separate local binding.
 
 ## Preview an exported function rename
 

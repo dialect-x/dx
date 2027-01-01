@@ -28,6 +28,8 @@ Send [`results`](.claude/skills/dx/references/commands/tests.md#test-sessions) t
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 Both commands include marked `@example` tests in the dX source.
 Use [definition, references or project rename](docs/spec/positions.md) directly on a call inside a marked example.
+On this checkout, [rename a named parameter](docs/guide/inspection.md#rename-a-named-parameter) from its declaration, a body read or a call label.
+Review the labels, checked examples and parameter tags with `dx rename --review` before applying the changes.
 On Linux amd64, a checkout can [run these examples](docs/spec/tests.md#unsaved-native-tests) and [start test sessions](docs/spec/tests.md#resident-test-execution) through Wasmtime while its native tools are out of date.
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
 The same hosts support [loopback clients and servers](docs/spec/network.md#loopback-tcp) with independent grants for each direction.

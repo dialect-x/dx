@@ -306,14 +306,43 @@
     (match (get child leading) ((None) (get wrapper leading)) (_ (get child leading)))
     (match (get child tail) ((None) (get wrapper tail)) (_ (get child tail)))))
 
+(fn children [(s text/T) (at i32/T)] (array/T Declaration)
+  (let out ((vector/create Declaration))
+    (do (collect s at (variant _ None) out) (array/of-vector out))))
+
+(fn contains-offset [(form Declaration) (at i32/T)] bool/T
+  (and (<= (get form start) at) (< at (get form end))))
+
+; Only inspect the headers of enclosing namespaces and export wrappers.
+(fn innermost [(s text/T) (at i32/T) (form Declaration)] Declaration
+  (let/* [
+    (items (fields s (get form start) :limit 4))
+    (head (match items ((:array first :rest) first) (_ (return form))))
+    (kind (field-text s head))
+    (offset (match kind
+      ((:or "export" "export/*") (get head end))
+      ("namespace"
+        (match items
+          ((:array _ _ marker alias) :when (text/= (field-text s marker) ":as") (get alias end))
+          ((:array _ name :rest) (get name end))
+          (_ (return form))))
+      (_ (return form))))
+    (child (array/find (children s offset) (lambda [item] (contains-offset item at))))]
+    (match child
+      ((Some item) (innermost s at (if (text/= kind "export") (attached item form) item)))
+      (_ form))))
+
+; Finds the innermost complete declaration containing a UTF-16 offset.
+; Descends through export forms and inline namespaces while keeping ordinary bodies intact.
+(export/fn maybe-declaration-at [(source text/T) (at i32/T)] (option/T Declaration)
+  (option/map (array/find (declarations source) (lambda [form] (contains-offset form at)))
+    (lambda [form] (innermost source at form))))
+
 (fn direct-entries [(s text/T) (form Declaration) (visit (-> Declaration unit/T))] unit/T
   (match (fields s (get form start) :limit 1)
     ((:array head) :when (or (text/= (field-text s head) "export") (text/= (field-text s head) "export/*"))
-      (let children ((vector/create Declaration))
-        (do
-          (collect s (get head end) (variant _ None) children)
-          (array/for-each (array/of-vector children) (lambda [child]
-            (visit (if (text/= (field-text s head) "export") (attached child form) child)))))))
+      (array/for-each (children s (get head end)) (lambda [child]
+        (visit (if (text/= (field-text s head) "export") (attached child form) child)))))
     (_ (visit form))))
 
 (fn annotated [(s text/T) (forms (array/T Declaration)) (visit (-> Declaration unit/T))] unit/T

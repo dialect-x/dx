@@ -3,6 +3,29 @@
 (import std/option)
 (import std/text)
 
+(test "a declaration offset follows namespaces and export forms but stops before the body"
+  (let/* [
+    (prefix (text/format "; 📦 Exported arithmetic.\r\n(namespace math :as m\r\n"
+      "  (namespace nested (export/*\r\n    ; Neighbor.\r\n    (fn other [] i32/T 0)\r\n"
+      "    ; A sum.\r\n    "))
+    (body "(fn sum [(x i32/T)] i32/T (let y x (+ y 1)))")
+    (code (text/format prefix body ")))\r\n"))
+    (at (text/code-unit-length prefix))
+    (end (+ at (text/code-unit-length body)))
+    (found (lambda [(i i32/T)]
+      (match (comment/maybe-declaration-at code i)
+        ((Some {start first end last leading (Some {markdown "A sum."})}) (and (= first at) (= last end)))
+        (_ false))))]
+    (and (found at) (found (- end 2)) (! (found end))
+      (option/is-none (comment/maybe-declaration-at code -1))
+      (option/is-none (comment/maybe-declaration-at code 2))
+      (option/is-none (comment/maybe-declaration-at code (text/code-unit-length code))))))
+
+(test "a wrapped declaration inherits the documentation of its export"
+  (match (comment/maybe-declaration-at "; Public.\n(export (fn sum [] i32/T 4))\n(fn partial [" 25)
+    ((Some {start 18 leading (Some {markdown "Public."})}) true)
+    (_ false)))
+
 (test "an incomplete export never exposes a private declaration while typing"
   (let/* [
     (s (text/format "(fn hidden [] i32/T 1)\n"

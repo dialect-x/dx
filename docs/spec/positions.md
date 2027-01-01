@@ -69,14 +69,24 @@ The [command checks](../../tests/commands/rename-edits.sh) compare saved and uns
 The [regressions](../../compiler/rename.test.dx) include type-correct capture in both directions, nested closures and shared field shorthand.
 
 The [project reference search](../../.claude/skills/dx/references/commands/types.md#find-project-references) checks the same inventory as `dx check --all`.
-It resolves written references to one exported dX function in each original caller graph.
+It resolves written references to one exported dX function or one named parameter in each original caller graph.
+A checked parameter can belong to a private or exported function, including a generic function.
+The `parameterOf` field identifies that function and `definition` locates the parameter.
+Only a plain parameter name can be used as an argument label.
+A parameter report covers its declaration, body reads and checked labels without the leading colon.
+It excludes positional arguments, omitted inputs and prose.
 The report includes the declaration, separate exports and uses through import aliases.
 Spans cover the unqualified name and exclude quoted labels, comments and unrelated declarations.
 The caller graphs must agree on the spans for each shared file.
 The compiler rechecks the inventory and source inputs before returning any matches.
 A search requires no replacement and produces no review digest.
 
-The [project rename](../../compiler/project-rename.dx) previews an exported function across the same sources.
+The [project rename](../../compiler/project-rename.dx) previews a function or parameter rename across the same sources.
+A [parameter rename](../guide/inspection.md#rename-a-named-parameter) keeps the host name and updates labels independently of argument values.
+It also changes the parameter name in `@param`, `@param-unit`, `@encode` and `@encode-ok` tags attached to the function.
+Tags in fenced examples and matching words in descriptions stay unchanged.
+A record shorthand can hide a read behind the field definition.
+If that read would reach or stop reaching the selected declaration, expand the shorthand before renaming.
 It resolves both spellings before and after the proposed change in each affected entry's import graph.
 Every entry sharing a file must agree on the set of changes to its ordinary source, including an empty set.
 For a file with [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples), the compiler also checks it as a test entry.

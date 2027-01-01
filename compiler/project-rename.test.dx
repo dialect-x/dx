@@ -17,7 +17,7 @@
 (struct File [(path text/T) (spans (array/T (array/T i32/T))) (sha256 text/T)] :derive [json/Decode])
 (struct References [(definition text/T) (name text/T) (files (array/T File))] :derive [json/Decode])
 (struct Preview [(definition text/T) (original text/T) (replacement text/T) (implicitWasmExport bool/T)
-  (files (array/T File))] :derive [json/Decode])
+  (parameterOf (option/T text/T) :json/optional) (files (array/T File))] :derive [json/Decode])
 
 (fn prepare [(path text/T) (load source/Loader)] (result/T pipeline/Prepared text/T)
   (let/* [
@@ -135,17 +135,64 @@
           (_ false)))))
     (and (refused "main.dx" "sub/local.dx") (refused "sub/local.dx" "main.dx"))))
 
-(test "the inventory must include every edited source and the anchor must be an exported function"
+(test "the inventory must include every edited source and the anchor must be an exported function or a named parameter"
   (and
     (match (run store "order.dx" (variant _ Coordinates 2 26) "fee" (array/literal text/T "order.dx"))
       ((Err "cost.dx: rename outside the selected project") true)
       (_ false))
     (result/is-err (run store "order.dx" (variant _ Offset 24) "fee" (array/literal text/T "order.dx")))
-    (result/is-err (run store "cost.dx" (variant _ Coordinates 5 15) "fee" (array/literal text/T "cost.dx")))))
+    (result/is-err (run store "cost.dx" (variant _ Coordinates 5 5) "fee" (array/literal text/T "cost.dx")))
+    (result/is-err (run store "cost.dx" (variant _ Coordinates 6 27) "fee" (array/literal text/T "cost.dx")))))
 
 (fn price-source [(code text/T)] source/Loader
   (lambda [(path text/T)] (result/T text/T text/T)
     (if (text/= path "price.dx") (variant _ Ok code) (raise "not found"))))
+
+(test "a private function parameter can share its name with an exported function"
+  (match (run store "cost.dx" (variant _ Coordinates 5 15) "fee" (array/literal text/T "cost.dx"))
+    ((Ok reply)
+      (match ((json/read-as Preview) reply)
+        ((Ok {definition "cost.dx:5:13" implicitWasmExport false parameterOf (Some "price") files (:array item)})
+          (let code (result/value-or (store "cost.dx") "")
+            (text/= (rewrite item code "fee")
+              (text/replace code "(fn price [(cost i32/T)] i32/T cost)" "(fn price [(fee i32/T)] i32/T fee)"))))
+        (_ false)))
+    (_ false)))
+
+(test "a project rename refuses a record shorthand that would switch between a parameter and a function"
+  (let/* [
+    (attempt (lambda [(field text/T) (body text/T)]
+      (let code (text/format "(fn f [(x (-> i32/T))] Item " body ") (struct Item [(" field " (-> i32/T))]) (fn " field " [] i32/T 3)")
+        (run (price-source code) "price.dx" (variant _ Coordinates 1 9) "y" (array/literal text/T "price.dx")))))
+    (refuses (lambda [(field text/T)]
+      (match (attempt field (text/format "(new Item {:" field "})"))
+        ((Err why) (text/contains why "record shorthand"))
+        (_ false))))]
+    (and (refuses "x") (refuses "y")
+      (result/is-ok (attempt "x" "(let x (lambda [] 2) (new Item {:x}))"))
+      (result/is-ok (attempt "x" "(new Item {x x})")))))
+
+(test "a renamed parameter cannot capture another binding or duplicate another parameter"
+  (let attempt (lambda [(code text/T)]
+    (run (price-source code) "price.dx" (variant _ Coordinates 1 9) "y" (array/literal text/T "price.dx")))
+    (and
+      (result/is-err (attempt "(fn f [(x i32/T)] i32/T (let y 2 x))"))
+      (result/is-err (attempt "(fn f [(x i32/T) (y i32/T)] i32/T x)"))
+      (result/is-ok (attempt "(fn f [(x i32/T)] i32/T (let x 2 x))")))))
+
+(test "only the selected namespace's parameter documentation moves with a generic call label"
+  (let/* [
+    (source (lambda [(name text/T)]
+      (text/format "(namespace math :as m\n"
+        "  ; @param " name " the item\n  (export/fn (echo T) [(" name " T)] T " name "))\n"
+        "; @param x unrelated\n(fn echo [(x i32/T)] i32/T x)\n"
+        "(fn main [] i32/T (if (m/echo :" name " true) (m/echo :" name " 4) (echo :x 0)))")))
+    (code (source "x"))]
+    (match (run (price-source code) "price.dx" (variant _ Coordinates 3 25) "value" (array/literal text/T "price.dx"))
+      ((Ok reply) (match ((json/read-as Preview) reply)
+        ((Ok {files (:array item)}) (text/= (rewrite item code "value") (source "value")))
+        (_ false)))
+      (_ false))))
 
 (test "only ordinary functions in the entry namespace can change automatic Wasm export names"
   (let reports (lambda [(code text/T) (automatic bool/T)]
@@ -259,6 +306,49 @@
       (array/literal text/T "order.dx" "other.dx" "cost.dx" "sales.test.dx")
       (array/literal text/T "order.dx" "other.dx" "cost.dx"))
       (variant _ Ok (array/map names (lambda [path] (new directory/Entry path (variant _ File))))))))
+
+(fn tagged-parameter [(name text/T)] text/T
+  (text/format
+    "; 😀 tax in prose.\r\n; @param " name " tax per unit 😀\r\n; @param-unit\t" name " ms\r\n"
+    "; @encode " name " json\r\n; @encode-ok " name " url\r\n"
+    "; @param taxa untouched\r\n; @returns tax\r\n; ```text\r\n; @param tax inert\r\n; ```\r\n"
+    "; @example\r\n; ```dx\r\n; (test \"tax\" (= (quote 6 :" name " 1) 7))\r\n; ```\r\n"
+    "(export/fn quote [(base i32/T) (" name " i32/T :default 0)] i32/T (+ base " name "))\r\n"
+    "; @param tax untouched\r\n(fn other [(tax i32/T)] i32/T tax)\r\n"))
+
+(test "a rename includes only the target's parameter tags and checked examples in source order"
+  (let/* [
+    (code (tagged-parameter "tax"))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("cost.dx" (variant _ Ok code))
+        ("order.dx" (variant _ Ok (text/format "(import cost :as p)\n(fn sum [(tax i32/T)] i32/T\n"
+          "  (+ (p/quote 4 :tax tax) (p/quote 2)))")))
+        (_ (store path)))))
+    (list (inventory false))
+    (name (variant (option/T text/T) Some "surcharge"))
+    (request (lambda [(path text/T) (line i32/T) (column i32/T) (proposal (option/T text/T))]
+      (project-rename/query path (variant _ Coordinates line column) proposal list load)))
+    (preview (request "order.dx" 3 17 name))]
+    (match preview
+      ((Ok reply)
+        (and
+          (equal/same preview (request "cost.dx" 15 33 name))
+          (equal/same preview (request "cost.dx" 13 28 name))
+          (result/is-err (project-rename/accept (text/replace reply "\"quote\"" "\"other\"") list load))
+          (match (request "cost.dx" 15 33 (variant _ None))
+            ((Ok found) (match ((json/read-as References) found)
+              ((Ok {files (:array a b)}) (and (= 3 (array/length (get a spans))) (= 1 (array/length (get b spans)))))
+              (_ false)))
+            (_ false))
+          (match (project-rename/accept reply list load)
+            ((Ok (:as {revisions (:array a b) parameterOf (Some "quote") implicitWasmExport false} checked))
+              (and
+                (text/starts-with (rename-review/render checked) "Rename parameter tax of quote to surcharge\n8 edits in 2 files")
+                (text/= (get a after) (tagged-parameter "surcharge"))
+                (text/= (get b after) (text/replace (get b before) ":tax tax" ":surcharge tax"))))
+            (_ false))))
+      (_ false))))
 
 (fn marked-source [(name text/T) (owner bool/T)] text/T
   (if owner

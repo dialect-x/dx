@@ -138,6 +138,46 @@ A selector also returns the matching atom’s `start` and `end` offsets.
 ./dx type --with-definition tools/find-files.dx --select '(atom path)'
 ```
 
+## Rename a named parameter
+
+Start in an empty directory with a build whose `dx rename --help` mentions named parameters.
+The library below takes a parameter called `name`.
+Its caller supplies a local variable with the same spelling.
+
+```sh
+dx new --lib labels
+cd labels
+cat > main.dx <<'DX'
+(import greeting)
+(import std/cli)
+
+(fn main [] unit/T
+  (let name "Lin" (cli/println (greeting/message :name name))))
+DX
+dx run main.dx
+dx definition main.dx --select '(atom :name)'
+dx references --all main.dx --select '(atom :name)'
+```
+
+The definition points to the parameter in `greeting.dx`.
+The project report identifies its function with `"parameterOf":"message"`.
+It lists the declaration, the read inside `message` and the label in `main.dx`.
+
+```sh
+dx rename --all main.dx --select '(atom :name)' person > rename.json
+dx rename --review rename.json
+dx rename --apply rename.json
+dx run main.dx
+dx test
+```
+
+The review shows three edits in two files.
+The call becomes `(greeting/message :person name)`.
+The argument still reads the caller’s variable and the program prints `Hello, Lin!` both times.
+The original test passes `"Ada"` positionally and needs no edit.
+The same preview works from the parameter declaration or its use in the body.
+If a field and its value share a shorthand such as `{:name}`, write `{name name}` to separate the two before renaming.
+
 ## Search and edit forms
 
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.

@@ -1,0 +1,82 @@
+; @module
+; Pairs checked parameter definitions with the written function header and its documentation.
+
+(import source)
+(import std/array)
+(import std/comment)
+(import std/iter)
+(import std/line-index)
+(import std/markdown)
+(import std/option)
+(import std/reader)
+(import std/text)
+(import std/vector)
+
+(fn declares [(file source/Source) (params (array/T reader/Form)) (name text/T) (location text/T)] bool/T
+  (array/any params (lambda [param]
+    (match (get param value)
+      ((Group 40 (:array {value (Symbol token) start at} :rest))
+        (and (text/= token name) (text/= location (source/location file at))))
+      (_ false)))))
+
+; Returns the enclosing dX function for a plain parameter, excluding discarded and destructured slots.
+(export/fn owner [(unit source/Unit) (name text/T) (location text/T)] (option/T text/T)
+  (let file (get unit source)
+    (if (or (text/= name "_") (! (text/starts-with location (text/format (get file path) ":")))) (variant _ None)
+      (array/find-map (get (get unit body) declarations) (lambda [form] (option/T text/T)
+        (match (get form value)
+          ((Group 40 (:array {value (Symbol "fn")} head {value (Group 91 params)} :rest))
+            :when (declares file params name location)
+            (match (get head value)
+              ((:or (Symbol parent) (Group 40 (:array {value (Symbol parent)} :rest))) (variant _ Some parent))
+              (_ (variant _ None))))
+          (_ (variant _ None))))))))
+
+; A tag and the whitespace before its parameter use one UTF-16 unit per scalar.
+(fn tag-offset [(line text/T) (name text/T)] (option/T i32/T)
+  (if (! (text/starts-with line "@")) (variant _ None)
+    (match (array/of-iter (iter/take (text/words line) 2))
+      ((:array {value (:or "@param" "@param-unit" "@encode" "@encode-ok")}
+        {value token start i}) :when (text/= name token)
+        (variant _ Some i))
+      (_ (variant _ None)))))
+
+; Recover the original line prefix including indentation without normalizing CRLF.
+(fn tags [(file source/Source) (token reader/Form) (block comment/Block) (name text/T) (out (vector/T reader/Form))] unit/T
+  (let/* [
+    (lines (source/lines file))
+    (code (get file text))
+    (first (get (line-index/utf16-position lines (get block start)) line))]
+    (array/for-each (markdown/parts (get block markdown)) (lambda [part]
+      (match part
+        ((Prose number line)
+          (match (tag-offset line name)
+            ((Some i)
+              (let/* [
+                (raw (option/value-or (line-index/maybe-at lines (+ first (- number 1))) 0))
+                (end (text/line-end code raw))
+                (start (+ (- end (text/code-unit-length line)) i))
+                (stop (+ start (text/code-unit-length name)))]
+                (if (and (>= start raw) (<= stop (get block end))
+                  (text/= name (text/slice-code-units code start stop)))
+                  (vector/push out (with token {start start end stop})) ())))
+            (_ ())))
+        (_ ()))))))
+
+; Adds parameter tags from the defining declaration after its ordinary and example references agree.
+; Prose, fenced code and tags on other declarations remain untouched.
+(export/fn with-tags [(file source/Source) (name text/T) (location text/T) (edits (array/T reader/Form))] (array/T reader/Form)
+  (let/* [
+    (token (match (array/find edits (lambda [form] (text/= (source/location file (get form start)) location)))
+      ((Some target) target)
+      (_ (return edits))))
+    (at (get token start))
+    (out ((vector/create reader/Form)))]
+    (do
+      (match (comment/maybe-declaration-at (get file text) at)
+        ((Some {leading (Some block)}) (tags file token block name out))
+        (_ ()))
+      (if (= (vector/length out) 0) edits
+        (do
+          (vector/append-range out edits 0 (array/length edits))
+          (array/sorted-by (array/of-vector out) (lambda [form] (get form start))))))))

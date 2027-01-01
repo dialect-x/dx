@@ -217,6 +217,7 @@ An unchanged body preserves the exact original text.
 A missing or attached header returns `None`.
 
 Use `comment/declarations` to get top-level forms in source order.
+Use `comment/maybe-declaration-at` with a UTF-16 offset to find a declaration inside an export wrapper or inline namespace.
 Each `Declaration` includes its delimiters in the half-open UTF-16 range `[start, end)`.
 The optional `leading` and `tail` blocks start on the first semicolon and exclude the last line ending.
 The scanner skips quoted delimiters and comments inside forms and stops at malformed top-level input.

@@ -492,11 +492,12 @@ Use --find-library to resolve imports through the closest library inside the wor
 Use --as-module to inspect a named source under its import name in that library."
 type_note='Use --sexp with --select to query written names, spans, types and function results.'
 references_note='Find same-spelling symbols in this file that resolve to the selected definition.
-Use --all to follow an exported function across the current project or --workspace DIR.
+Use --all to follow an exported function or a named parameter across the current project or --workspace DIR.
 Each matching file includes its path, source digest and UTF-16 spans of the unqualified name.'
 rename_note='Preview a rename on stdout without modifying files.
 Use --edits for a local binding to print JSON with original UTF-16 spans and the replacement.
-Use --all for an exported function in the current directory or --workspace DIR.
+Use --all for an exported function or a named parameter in the current directory or --workspace DIR.
+For a parameter, start at the declaration, a body use or a call label such as :amount.
 Each file in the JSON preview includes a source digest and the spans to replace.
 The implicitWasmExport flag warns when the automatic Wasm export name will change.
 Use dx rename --review PLAN.json to see the changed lines without writing files.

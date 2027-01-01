@@ -315,7 +315,7 @@
 ; Checks every requested file and export under a single caller's imports.
 ; An optional scan can omit independent bodies that have already passed and answer no cursors.
 (export/fn definitions-in [(prepared Prepared) (groups (array/T position/Points))
-  (history (option/T caller/Cache) :default (variant _ None))]
+  (history (option/T caller/Cache) :default (variant _ None)) (renaming text/T :default "")]
   (result/T (array/T (array/T text/T)) text/T)
   (let/* [
     (input (get prepared graph))
@@ -323,7 +323,7 @@
     (index (symbol/for-files (get prepared index) requests))
     (scan (option/and-then history (lambda [state] (caller/begin state input index requests))))
     (pass (try/result (check-program input index scan)))
-    (answers (try/result (array/try-map requests (lambda [items] (position/definitions-in input pass items)))))]
+    (answers (try/result (array/try-map requests (lambda [items] (position/definitions-in input pass items :renaming renaming)))))]
     (do
       (match scan
         ((Some current) (caller/commit current (get pass functions)))

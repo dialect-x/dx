@@ -37,7 +37,8 @@
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))])
 
 (struct Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
-  (definition bool/T) (mut answer text/T) (mut binder i32/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))
+  (definition bool/T) (mut answer text/T) (mut binder i32/T) (mut shorthand (Nullable reader/Form))
+  (items (array/T body/Function)) (aliases (map/T i32/T Alias))
   (rows (option/T RowCache))])
 
 (fn offset [(file source/Source) (line i32/T) (column i32/T)] i32/T
@@ -138,7 +139,13 @@
   (if (= i (array/length items)) ()
     (let item (array/get items i)
       (do
-        (match (get item label) ((Some label) (field q label (get item field))) (_ ()))
+        (match (get item label)
+          ((Some label) :when (hit q label)
+            (do
+              (if (= (get label end) (get (get (get item value) form) end))
+                (set q shorthand (ref/nullable label)) ())
+              (field q label (get item field))))
+          (_ ()))
         (if (contains q (get (get item value) form)) (visit q (get item value))
           (initializers q items (+ i 1)))))))
 
@@ -1038,11 +1045,13 @@
     (answers input pass requests rows)))
 
 ; Reads one group of definition answers from the pass that checked its cursors.
-(export/fn definitions-in [(input source/Program) (pass Checked) (requests (array/T symbol/Cursor))]
+(export/fn definitions-in [(input source/Program) (pass Checked) (requests (array/T symbol/Cursor))
+  (renaming text/T :default "")]
   (result/T (array/T text/T) text/T)
-  (result/map-error (answers input pass requests (variant _ None)) signature/format-error))
+  (result/map-error (answers input pass requests (variant _ None) :renaming renaming) signature/format-error))
 
-(fn answers [(input source/Program) (pass Checked) (requests (array/T symbol/Cursor)) (rows (option/T RowCache))]
+(fn answers [(input source/Program) (pass Checked) (requests (array/T symbol/Cursor)) (rows (option/T RowCache))
+  (renaming text/T :default "")]
   (result/T (array/T text/T) signature/Error)
   (let/* [
     (items (get pass functions))
@@ -1057,7 +1066,7 @@
                   (source/location (get cursor source) (get field start)) (get field type)))))
               (_ ())))
           (_ ()))
-        (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor :rows rows))
+        (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor :rows rows :renaming renaming))
           (variant _ Ok (get hit answer))))))))
 
 ; Keep the declaration order and avoid allocating a result for every miss.
@@ -1078,12 +1087,12 @@
 
 (fn resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
   (local (array/T body/Function)) (tests (array/T body/Function)) (cursor symbol/Cursor)
-  (rows (option/T RowCache) :default (variant _ None))] (result/T Resolution signature/Error)
+  (rows (option/T RowCache) :default (variant _ None)) (renaming text/T :default "")] (result/T Resolution signature/Error)
   (let/* [
     (file (get cursor source))
     (at (get cursor at))
     (definition (get cursor definition))
-    (q (new Query index (get input entry) file at cursor definition "" -1 items (map/create) rows))]
+    (q (new Query index (get input entry) file at cursor definition "" -1 (ref/null reader/Form) items (map/create) rows))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (if (ref/same file (get unit source))
@@ -1112,6 +1121,11 @@
                   (visit-body q item)))) ()))))
       (match (get cursor helper)
         ((Some {first item second type}) (reference q file (get item token) type (variant _ Some (new Target item (array/literal _)))))
+        (_ ()))
+      ; A field definition hides the read in a record shorthand, even if another value would still type-check.
+      (match (get q shorthand)
+        ((non-null label) :when (and (! (text/= renaming "")) (text/= (get q answer) renaming))
+          (raise (signature/problem file label "expand the record shorthand before renaming")))
         (_ ()))
       (variant _ Ok (new Resolution
         (if (text/= (get cursor answer) "") (get q answer) (get cursor answer)) (get q binder))))))
