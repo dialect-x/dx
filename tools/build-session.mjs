@@ -1,6 +1,7 @@
 import {once} from 'node:events'
-import {lstatSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {lstatSync, mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join} from 'node:path'
+import {replaceOutput} from './artifact.mjs'
 import {protocolLines, standaloneSession} from './standalone-session.mjs'
 import {checkoutCompiler, printWat, validateWithWasmtime} from './standalone.mjs'
 
@@ -58,7 +59,7 @@ async function build(line) {
         throw new Error('Invalid output path: ' + output)
       }
     }
-    renameSync(path, output)
+    replaceOutput(path, output)
     return {ok: true}
   } finally {
     rmSync(work, {recursive: true, force: true})

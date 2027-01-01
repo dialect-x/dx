@@ -1,10 +1,10 @@
 import {execFileSync} from 'node:child_process'
-import {constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout, toolModule} from './standalone.mjs'
-import {hash} from './artifact.mjs'
+import {hash, replaceOutput} from './artifact.mjs'
 import {transfer} from './transfer.mjs'
 
 const [compiler, workspace, entry, output, requested, target, ...args] = process.argv.slice(2)
@@ -100,7 +100,7 @@ function publish(source) {
   try {
     const file = join(work, 'component.wasm')
     copyFileSync(source, file, constants.COPYFILE_EXCL)
-    renameSync(file, output)
+    replaceOutput(file, output)
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

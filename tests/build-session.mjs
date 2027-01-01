@@ -5,7 +5,7 @@ import {answerScalar, compileStandalone, compilerArgs, definitionPath, sourceLay
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {chmodSync, cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {protocolLines} from '../tools/standalone-session.mjs'
@@ -942,7 +942,32 @@ async function restoredBuild() {
   }
 }
 
+// Shells without a portable session publish through these tools.
+// Both must keep the permissions of an output they replace.
+function fallbackPermissions() {
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  const source = join(cwd, 'permission.dx')
+  const target = join(cwd, 'permission.wasm')
+  writeFileSync(source, '(export/fn f [] i32/T 42)', {flag: 'wx'})
+  const app = join(root, 'tests/fixtures/component/motion')
+  for (const [tool, args, input] of [
+    ['build-session.mjs', [source, target, 'wasm', standalone, '', '', '--module'], 'build\n'],
+    ['component.mjs', [standalone, root, join(app, 'motion.dx'), target, 'component', 'motion', '--',
+      'dx:motion/simulation@0.1.0', join(root, 'wit/motion/0.1.0')], ''],
+  ]) {
+    for (const mode of [0o600, 0o755]) {
+      writeFileSync(target, '')
+      chmodSync(target, mode)
+      const result = spawnSync(process.execPath, [join(root, 'tools', tool), ...args], {input, encoding: 'utf8'})
+      assert.equal(result.status, 0, result.stderr)
+      assert.ok(statSync(target).size, tool + ' ' + result.stdout)
+      assert.equal(statSync(target).mode & 0o777, mode, tool)
+    }
+  }
+}
+
 async function buildSessions() {
+  if (!installed) fallbackPermissions()
   writeFileSync(entry, '(import leaf) (fn main [] unit/T (leaf/go))')
   const simple = '(export/fn go [] unit/T ())'
   writeFileSync(leaf, simple)
