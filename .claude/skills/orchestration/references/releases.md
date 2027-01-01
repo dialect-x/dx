@@ -4,6 +4,9 @@
 
 Check the [editor build inputs](../../../../plugins/vscode/build.sh) before deciding that the last extension version still applies.
 The build also packages the shared Copilot skill, standard library and compiler modules from outside the extension directory.
+Keep the [extension README](../../../../plugins/vscode/README.md) unchanged throughout `npm run package`.
+The server archive includes it before the tests run and the VSIX reads it again afterward.
+If one archive differs across hosts, compare the unpacked entries and rebuild both from the reviewed revision.
 Compare the VSIX and language server with the previous downloads and advance the manifest and lockfile versions together when their contents change.
 Use the [editor workflow](../../../../.github/workflows/vscode.yml) for VSIX changes and follow the [publication checks](../../../../docs/spec/self-checks.md#visual-studio-marketplace) at a milestone.
 An absent listing under one publisher does not establish that the extension name is available.
