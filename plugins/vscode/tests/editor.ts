@@ -35,7 +35,17 @@ export async function run() {
     check(index >= 0, 'Missing editor fixture text ' + text)
     return main.positionAt(index)
   }
-  const execute = vscode.commands.executeCommand
+  // RPC cancellations can lose the request name and stack in the web extension host.
+  async function during<T>(action: string, response: Thenable<T>): Promise<T> {
+    const version = main.version
+    try {
+      return await response
+    } catch (cause) {
+      throw new Error(`${action} failed at main.dx version ${version} with ${String(cause)}`, {cause})
+    }
+  }
+  const execute = <T>(command: string, ...args: unknown[]) =>
+    during(command, vscode.commands.executeCommand<T>(command, ...args))
   const cursor = at('p/cost')
   const hover = await execute<vscode.Hover[]>('vscode.executeHoverProvider', main.uri, cursor)
   const docs = hover.flatMap(h => h.contents).map(c => typeof c === 'string' ? c : c.value).join(' ')
@@ -149,20 +159,20 @@ export async function run() {
   const editBody = async (text: string) => {
     const edit = new vscode.WorkspaceEdit()
     edit.replace(main.uri, main.lineAt(body).range, text)
-    check(await vscode.workspace.applyEdit(edit), 'Could not edit the unsaved function')
+    check(await during('Edit unsaved body', vscode.workspace.applyEdit(edit)), 'Could not edit the unsaved function')
   }
   await editBody('(+ 1 1))')
   const before = await scan()
   check(!before.errors && before.warnings === undefined && !problems().length, 'Unexpected lint by default')
   const unused = () => problems().find(d => d.code === 'unused-local')
-  await lint().update('unusedLocals', true, vscode.ConfigurationTarget.Workspace)
+  await during('Enable unread local warnings', lint().update('unusedLocals', true, vscode.ConfigurationTarget.Workspace))
   await until(() => !!unused(), 'Enabling lint did not check the unsaved function')
   const warning = unused()
   check(warning?.severity === vscode.DiagnosticSeverity.Warning && main.getText(warning.range) === 'x' &&
     warning.tags?.includes(vscode.DiagnosticTag.Unnecessary), 'Expected an unnecessary parameter warning')
   const linted = await scan()
   check(!linted.errors && linted.warnings === 1, 'Incorrect lint summary ' + JSON.stringify(linted))
-  const fixture = async (file: string) => new TextDecoder().decode(await vscode.workspace.fs.readFile(uri(file)))
+  const fixture = async (file: string) => new TextDecoder().decode(await during('Read ' + file, vscode.workspace.fs.readFile(uri(file))))
   const draft = (await fixture('unread.txt')).trimEnd()
   const expected = await fixture('preview.txt')
   const unreadLet = (name: string) => problems().find(d => d.code === 'unused-local' &&
@@ -175,7 +185,8 @@ export async function run() {
       vscode.CodeActionKind.QuickFix.value)
     const discard = actions.find(action => action.title === "Replace unread '" + name + "' with '_'")
     check(discard?.edit, 'Missing the unread let quick fix for ' + name + ' at version ' + main.version)
-    check(await vscode.workspace.applyEdit(discard.edit), 'Could not apply the unread let quick fix for ' + name)
+    check(await during('Discard ' + name, vscode.workspace.applyEdit(discard.edit)),
+      'Could not apply the unread let quick fix for ' + name)
   }
   await editBody(draft)
   await until(both, 'Expected both warnings before requesting the first quick fix')
