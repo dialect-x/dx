@@ -125,6 +125,21 @@ Fetch pinned dependencies once with `dx fetch`.
 The prompt reads the local lock and works offline.
 Without `--workspace`, only standard imports are available.
 
+Select a nested library when one of its dependencies lives beside it.
+For example, move the `offer.dx` file into a new `season` library, then try it from a sibling `shop`.
+
+```sh
+mkdir season shop
+mv offer.dx season/
+printf '%s\n' '(library "catalog" (expose offer))' > season/lib.dx
+printf '%s\n' '(library "store" (depend spring (path "../season")))' > shop/lib.dx
+dx eval --workspace . --project shop --import spring/offer '(offer/today)'
+```
+
+The result is `{:cents 125 :stock 9} : offer/Quote` with the original price.
+Resolve both paths from the current directory, as with `dx check --workspace . --all shop`.
+Drop the expression to keep that project's imports in an interactive session.
+
 ## Native previews on Linux amd64
 
 A single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node, with or without a deadline.

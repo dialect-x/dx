@@ -249,6 +249,7 @@ Start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.m
 Change the price in `offer.dx` and repeat the call.
 The [project evaluator](docs/spec/evaluator.md#project-imports) resolves the current library and lock for each request.
 Only the compiler receives the directory grant.
+Use `--workspace . --project shop` when the caller and its dependency are sibling libraries.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

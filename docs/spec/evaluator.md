@@ -428,6 +428,9 @@ A present payload costs one preview slot and an absent option never reads its pa
 ## Project imports
 
 With [`dx eval --workspace DIR`](../../.claude/skills/dx/references/commands/evaluate.md#try-a-project-module), the compiler receives the workspace and the installed standard library as separate directories.
+Add `--project DIR` after `--workspace DIR` to choose a library inside the workspace.
+The launcher resolves both paths from the caller's directory and checks that the physical project directory stays inside the workspace.
+The evaluator reads its `lib.dx` and follows path dependencies inside the same grant.
 The generated caller lives in memory, so a project module named `eval.dx` remains available.
 Imports name loose files relative to the workspace or use the [library and its dependency aliases](dependencies.md#resolving-dependencies).
 The evaluator accepts slash-separated names whose components begin with a lowercase ASCII letter and continue with lowercase letters, digits or hyphens.

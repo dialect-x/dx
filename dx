@@ -1447,6 +1447,19 @@ physical_directory() {
   root=${root%/}
   [[ $root != *::* ]]
 }
+# Resolve the project and workspace from the caller, then pass a path inside the compiler grant.
+project_entry() {
+  local workspace=$1 requested=$2 project_dir
+  physical_directory "$requested" || { echo "Cannot open project directory: $requested" >&2; exit 1; }
+  project_dir=$root
+  if [[ -n $workspace ]]; then
+    workspace_root "$workspace" || { echo "Cannot open workspace: $workspace" >&2; exit 1; }
+  fi
+  if [[ $project_dir == "$root" ]]; then entry=.
+  elif [[ $project_dir == "${root%/}/"* ]]; then entry=${project_dir#"${root%/}/"}
+  else echo "Expected the project inside the workspace: $root" >&2; exit 1
+  fi
+}
 # Resolve moving branches through Git so packed refs and linked worktrees behave the same.
 changed_commit() {
   local revision=$2
@@ -3437,15 +3450,7 @@ if [[ $mode == check && ${1-} == --all ]]; then
     shift 2
   fi
   [[ $# == 0 || ( $# == 1 && -n $1 && $1 != -* ) ]] || { usage; exit 2; }
-  physical_directory "${1-.}" || { echo "Cannot open project directory: ${1-.}" >&2; exit 1; }
-  project_dir=$root
-  if [[ -n $workspace ]]; then
-    workspace_root "$workspace" || { echo "Cannot open workspace: $workspace" >&2; exit 1; }
-  fi
-  if [[ $project_dir == "$root" ]]; then entry=.
-  elif [[ $project_dir == "${root%/}/"* ]]; then entry=${project_dir#"${root%/}/"}
-  else echo "Expected the project inside the workspace: $root" >&2; exit 1
-  fi
+  project_entry "$workspace" "${1-.}"
   # Pass one optional overlay to the same compiler process that visits every caller.
   set -- --std-preopen --entry "$entry" check -- --all "$root" "$repo"
   if [[ $overlay == --stdio ]]; then

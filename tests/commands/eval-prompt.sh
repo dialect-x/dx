@@ -82,4 +82,25 @@ mv "$project/dx.lock" bad-lock
 quote '{:cents 105 :stock 4}'
 stop_session
 
+# Both directory options start at the caller, including through a link out of the workspace.
+mkdir -p group/season 'group/test shop'
+example dx 'Try a project module' > group/season/offer.dx
+printf '%s\n' '(library "catalog" (expose offer))' > group/season/lib.dx
+printf '%s\n' '(library "store" (depend spring (path "../season")))' > 'group/test shop/lib.dx'
+nested=(--workspace group --project 'group/test shop' --import spring/offer)
+[[ $("$bundle/dx" eval "${nested[@]}" '(offer/today)') == '{:cents 125 :stock 9} : offer/Quote' ]]
+start_timed_session 90 "$bundle/dx" eval "${nested[@]}" --type --stdio
+printf '%s\n' '(offer/today)' >&3
+expect_line '{"ok":true,"type":"offer/Quote"}' 30
+printf '%s\n' '(library "catalog")' >| group/season/lib.dx
+printf '%s\n' '(offer/today)' >&3
+expect_line "{\"ok\":false,\"diagnostic\":\"<eval>:1:1: namespace 'spring/offer' is not exposed by library 'catalog'\"}"
+printf '%s\n' '(library "catalog" (expose offer))' >| group/season/lib.dx
+printf '%s\n' '(offer/today)' >&3
+expect_line '{"ok":true,"type":"offer/Quote"}'
+stop_session
+ln -s "../$project" group/outside
+if "$bundle/dx" eval --workspace group --project group/outside --import offer 0 >| out 2>| err; then exit 1; fi
+[[ ! -s out ]] && grep -Fq 'Expected the project inside the workspace' err || exit 1
+
 [[ ! -e $HOME/calls ]]

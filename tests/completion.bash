@@ -67,6 +67,9 @@ check_launcher '' test --inline --mark
 check_launcher '' test --markdown --in
 check_launcher '' check --find-library --as
 check_launcher '' eval --timeout 10 --ty
+check_launcher '--workspace' eval --wor
+check_launcher '--project' eval --workspace . --pro
+check_launcher 'std/byte-array' eval --workspace . --project shop --import std/byt
 check_launcher '' select --source --js
 check_launcher '--source-map' build --module --sour
 check_launcher '--select-provider --select' deps --select triple profile --sel

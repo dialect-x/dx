@@ -1213,8 +1213,14 @@
 (fn evaluation-workspace [(input Input)] bool/T
   (and (get input separate) (get input library) (option/is-none (get input entry))))
 
-(fn evaluation-resolver [] (result/T (option/T source/Resolver) text/T)
-  (variant _ Ok (option/map (try/result (libraries "<eval>" (variant _ None) :ancestors true)) library/resolver)))
+(fn evaluation-resolver [(root (option/T text/T))] (result/T (option/T source/Resolver) text/T)
+  (let/* [
+    (entry (path/resolve (option/value-or root ".") "<eval>"))
+    (context (try/result (libraries entry (variant _ None) :ancestors true :owner root)))]
+    (match root
+      ((Some dir) :when (option/is-none context)
+        (raise (text/format (path/resolve dir "lib.dx") ": expected a library declaration for --project")))
+      (_ (variant _ Ok (option/map context library/resolver))))))
 
 (fn evaluation-imports [(cache SessionCache) (names (array/T text/T))]
   (result/T (option/T evaluation/Imports) text/T)
@@ -1378,7 +1384,9 @@
 (fn fresh-session [(input Input) (locate (-> text/T text/T)) (test-worker bool/T :default false)] SessionCache
   (let/* [
     (saved (new Revision (variant _ None) (variant _ None) (source/cache) (pipeline/history) (map/create)))
-    (cache (if (evaluation-workspace input) (evaluation/cache :workspace evaluation-resolver) (evaluation/cache)))]
+    (cache (if (evaluation-workspace input)
+      (let root (get input library-root) (evaluation/cache :workspace (lambda [] (evaluation-resolver root))))
+      (evaluation/cache)))]
     (new SessionCache input false saved saved (variant _ None) cache "" (map/create) locate test-worker)))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.

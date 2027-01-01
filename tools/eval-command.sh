@@ -375,7 +375,7 @@ expression_usage() {
 
 expression_query() {
   local terminal_locale=${LC_ALL-}
-  local compiler type= deadline= status=0 work native= portable= root= LC_ALL=C
+  local compiler type= deadline= status=0 work native= portable= root= entry= LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
     if [[ -z ${2-} ]]; then echo '--compiler requires FILE.wasm' >&2; exit 1; fi
@@ -389,8 +389,14 @@ expression_query() {
   fi
   if [[ ${1-} == --workspace ]]; then
     [[ -n ${2-} ]] || expression_usage "$@"
-    physical_directory "$2" || { printf 'Cannot open evaluation workspace: %s\n' "$2" >&2; exit 1; }
-    shift 2
+    if [[ ${3-} == --project ]]; then
+      [[ -n ${4-} ]] || expression_usage "$@"
+      project_entry "$2" "$4"
+      shift 4
+    else
+      physical_directory "$2" || { printf 'Cannot open evaluation workspace: %s\n' "$2" >&2; exit 1; }
+      shift 2
+    fi
   fi
   while (( $# )); do
     case $1 in
@@ -468,6 +474,7 @@ expression_query() {
     if [[ -n $root ]]; then
       grant=(--dir "$root::." --dir "$repo/std::std")
       standard=(--std-preopen --library)
+      if [[ -n $entry ]]; then standard+=(--library-root "$entry"); fi
     else
       grant=(--dir "$repo/std::std")
       standard=(--std)
