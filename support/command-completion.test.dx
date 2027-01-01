@@ -25,6 +25,8 @@
       "build\tDevelop\tBuild.\tdx build --target NAME [--format wasm|wat|native]\tdx build --module --target NAME\n"
       "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run --target NAME\n"
       "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\n"
+      "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\n"
+      "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\n")))
     (menu (new command-completion/Menu (array/literal _ "json-csv" "json-patch") manifest))]
@@ -35,7 +37,7 @@
 
 (test "command names and flags come from the selected command"
   (and
-    (text/= (choices (array/literal _ "")) "test build run deps help skill")
+    (text/= (choices (array/literal _ "")) "test build run deps lint bindings help skill")
     (text/= (choices (array/literal _ "--v")) "--version")
     (text/= (choices (array/literal _ "te")) "test")
     (text/= (choices (array/literal _ "help" "r")) "run")
@@ -59,6 +61,27 @@
     (text/= (choices (array/literal _ "run" "--example" "j")) "json-csv json-patch")
     (text/= (choices (array/literal _ "run" "--example" "json-csv" "--ex")) "")
     (text/= (choices (array/literal _ "run" "--target" "demo" "--ex")) "")))
+
+(test "lint previews and reports offer only compatible rules and flags"
+  (and
+    (text/= (choices (array/literal _ "lint" "--preview-fix" "--")) "--rule --stdin-file")
+    (text/= (choices (array/literal _ "lint" "--preview-fix" "--rule" "")) "unused-local")
+    (text/= (choices (array/literal _ "lint" "--explain" "--rule" "")) "unit encoding flow all")
+    (text/= (choices (array/literal _ "lint" "--sexp" "--p")) "")
+    (text/= (choices (array/literal _ "lint" "--deny-warnings" "--p")) "")
+    (text/= (choices (array/literal _ "lint" "--explain" "--p")) "")
+    (text/= (choices (array/literal _ "lint" "--rule" "all" "--p")) "")
+    (text/= (choices (array/literal _ "lint" "--rule" "unused-local" "--p")) "--preview-fix")
+    (text/= (choices (array/literal _ "lint" "--rule" "unused-local" "--e")) "")
+    (text/= (choices (array/literal _ "lint" "project" "--p")) "")))
+
+(test "inspection modifiers follow the compiler and workspace before the entry"
+  (and
+    (text/= (choices (array/literal _ "lint" "--compiler" "tool" "--w")) "--workspace")
+    (text/= (choices (array/literal _ "lint" "--workspace" "project" "--c")) "")
+    (text/= (choices (array/literal _ "bindings" "--workspace" "project" "--as-module" "--o")) "--origins")
+    (text/= (choices (array/literal _ "bindings" "--origins" "--")) "--stdin-file")
+    (text/= (choices (array/literal _ "bindings" "--stdin-file" "a.dx" "--o")) "")))
 
 (fn library [] text/T
   (text/format "(library \"demo\"\n"

@@ -93,6 +93,13 @@ check_launcher 'wasm wat' build --format w
 check_launcher '--sexp --stdin-file' lint --s
 check_launcher 'unused-local unit' lint --rule un
 check_launcher 'unit' lint --rule uni
+check_launcher '--preview-fix' lint --rule unused-local --p
+check_launcher '' lint --rule flow --p
+check_launcher '' lint --sexp --p
+check_launcher '--stdin-file' lint --preview-fix --s
+check_launcher 'unused-local' lint --preview-fix --rule ''
+check_launcher '--origins' bindings --as-module --o
+check_launcher '--stdin-file' bindings --origins --
 check_launcher '--copilot' skill install --co
 check_launcher 'fish' completion f
 check_launcher '--check' update --ch

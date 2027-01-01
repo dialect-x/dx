@@ -20,6 +20,9 @@ dx completion fish | source
 or exit 1
 check_candidates 'dx te' test
 check_candidates 'dx test --wa' --watch
+check_candidates 'dx lint --rule unused-local --pr' --preview-fix
+check_candidates 'dx lint --preview-fix --s' --stdin-file
+check_candidates 'dx bindings --or' --origins
 check_candidates 'dx test --filter "a b" --wa' --watch
 check_candidates 'dx help std/arr' std/array
 check_candidates 'dx help std/array/maybe' std/array/maybe-get

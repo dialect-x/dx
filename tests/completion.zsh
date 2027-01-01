@@ -53,6 +53,9 @@ editor_checks() {
   zle -N zle-line-init
   check_line 'dx te' 'dx test'
   check_line 'dx test --wa' 'dx test --watch'
+  check_line 'dx lint --rule unused-local --pr' 'dx lint --rule unused-local --preview-fix'
+  check_line 'dx lint --preview-fix --s' 'dx lint --preview-fix --stdin-file'
+  check_line 'dx bindings --or' 'dx bindings --origins'
   check_line 'dx test --filter "a b" --wa ignored' 'dx test --filter "a b" --watch ignored' ' ignored'
   check_line 'dx run --example json-p' 'dx run --example json-patch'
   check_line 'dx help std/arr' 'dx help std/array'

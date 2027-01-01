@@ -92,6 +92,8 @@
       (if (or (set/contains seen "--module") (set/contains seen "--stdio"))
         (array/literal _ "wasm" "wat")
         (array/literal _ "wasm" "wat" "native")))
+    ("--rule" :when (set/contains seen "--preview-fix") (array/literal _ "unused-local"))
+    ("--rule" :when (set/contains seen "--explain") (array/literal _ "unit" "encoding" "flow" "all"))
     ("--rule" (array/literal _ "unused-local" "unit" "encoding" "flow" "all"))
     (_ (array/literal _))))
 
@@ -105,6 +107,22 @@
     ((:or "--forms" "--spans" "--source") :when (text/= name "select") "--json")
     (_ key)))
 
+; Both inspection commands accept the compiler and workspace only before their modifiers.
+(fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
+  (match name
+    ((:or "lint" "bindings")
+      (match key
+        ("--compiler" first)
+        ("--workspace" (or first (and (= (set/size seen) 1) (set/contains seen "--compiler"))))
+        (_ :when (text/= name "bindings") (or (! (set/contains seen "--origins")) (text/= key "--stdin-file")))
+        (_ :when (set/contains seen "--preview-fix") (match key ((:or "--rule" "--stdin-file") true) (_ false)))
+        ("--preview-fix"
+          (! (or (set/contains seen "--sexp") (set/contains seen "--deny-warnings") (set/contains seen "--explain")
+            (and (set/contains seen "--rule") (! (set/contains seen "unused-local"))))))
+        ("--explain" (! (set/contains seen "unused-local")))
+        (_ true)))
+    (_ true)))
+
 (fn flags [(name text/T) (keys (array/T text/T)) (seen (set/T text/T)) (first bool/T)] (array/T text/T)
   (let out ((vector/create text/T))
     (do
@@ -112,7 +130,8 @@
         (do (vector/push out "-h") (vector/push out "--help")) ())
       (if (and first (text/= name "skill")) ()
         (array/for-each keys (lambda [key]
-          (if (or (! (set/contains seen (group name key))) (repeatable name key))
+          (if (and (or (! (set/contains seen (group name key))) (repeatable name key))
+            (allowed name key seen first))
             (vector/push out key) ()))))
       (array/of-vector out))))
 
@@ -139,7 +158,7 @@
       (matching (if (text/starts-with prefix "-") (flags name keys seen (= i 1))
         (positions name names words (get menu names) prefix)) prefix)
       (if (and (text/starts-with word "-") (! (text/= word "-")))
-        (if (! (contains keys word)) (array/literal _)
+        (if (! (and (contains keys word) (allowed name word seen (= i 1)))) (array/literal _)
           (let/* [
             (count (arity topic word))
             (next (+ i (+ count 1)))
@@ -147,6 +166,12 @@
             (if (> next last)
               (if (= (+ i 1) last) (matching (values name word seen menu) prefix) (array/literal _))
               (match word
+                ("--rule" :when (text/= name "lint")
+                  (let rule (array/get words (+ i 1))
+                    (if (contains (values name word seen menu) rule)
+                      (do (set/insert seen rule) (arguments topic names keys words menu seen next))
+                      (array/literal _))))
+                ("--stdin-file" :when (match name ((:or "lint" "bindings") true) (_ false)) (array/literal _))
                 ((:or "--commands" "--targets" "--search" "--list-examples") (array/literal _))
                 ("--list" :when (text/= name "example") (array/literal _))
                 ((:or "--example" "--target") :when (text/= name "run") (array/literal _))
@@ -154,7 +179,7 @@
         (match name
           ("help" :when (and (text/= word "std") (= (+ i 1) last))
             (matching (get menu names) prefix))
-          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example") (array/literal _))
+          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings") (array/literal _))
           ("skill" :when (! (and (= i 1) (text/= word "install"))) (array/literal _))
           (_ (arguments topic names keys words menu seen (+ i 1))))))))
 
