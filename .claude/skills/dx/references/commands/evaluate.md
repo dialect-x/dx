@@ -22,8 +22,8 @@ $ ./dx eval '(array/literal _ (ref/null (array/T i32/T)) (ref/nullable (array/li
 
 ## Explore the prompt
 
-Use the current checkout for the prompt commands in the [v0.46.0 milestone](../../../../../docs/spec/milestones.md#v0460-release-milestone).
-Start `./dx` without arguments in a terminal.
+The [prompt commands](../../../../../docs/spec/evaluator.md#prompt-commands) require dX v0.46.0 or later.
+Start `dx` without arguments in a terminal or run `./dx` in the checkout.
 Enter `:help` to see the commands or `:help eval` to see the options for a new session.
 
 Try splitting text into words.

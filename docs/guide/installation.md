@@ -80,9 +80,8 @@ Run `dx` in a terminal and enter `(+ 20 22)` to see `42 : i32/T`.
 Press Ctrl-D at an empty prompt to leave.
 Use `dx --help` to see the command list.
 
-In the current checkout, run `./dx` and enter [`:help`](../../.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt) to explore standard library functions.
+With v0.46.0 or later, enter [`:help`](../../.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt) to explore standard library functions.
 Try `:import std/text` followed by `:take 2 (text/words "a b c")`.
-These commands are part of the [next milestone](../spec/milestones.md#v0460-release-milestone).
 
 ## Complete commands with Tab
 

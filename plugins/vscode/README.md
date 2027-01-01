@@ -79,7 +79,7 @@ Changing an import, adding a missing manifest or closing an unsaved dependency r
 
 ## Check a call as you type
 
-In the 0.6.0 preview, type a space or comma after a function name or argument to see the signature.
+Starting in 0.6.0, type a space or comma after a function name or argument to see the signature.
 Use **Trigger Parameter Hints** to open it again.
 The editor highlights the current parameter and shows its `@param` documentation when available.
 
