@@ -8,7 +8,7 @@ The entry file exports its public functions by default.
 Use `(module/exports explicit)` to expose only declared exports.
 
 ```sh
-printf '%s\n' '(fn answer [] i32/T 42)' | wasmtime run dx.wasm module | wasm-tools print -
+printf '%s\n' '(export/fn answer [] i32/T 42)' | wasmtime run dx.wasm module | wasm-tools print -
 ```
 
 Run `tests/run-wasm.sh --modules --compiler dx.wasm` to exercise module linking, aliases and exports without functions.
@@ -23,7 +23,7 @@ The command checks the local graph and writes a binary module to stdout only aft
 Inspect the output with `wasm-tools print -` or pipe it directly to a runtime.
 
 ```sh
-printf '%s\n' '(fn double [(x i32/T)] i32/T (* x 2))' |
+printf '%s\n' '(export/fn double [(x i32/T)] i32/T (* x 2))' |
   ./dx run compiler/lookup.dx emit double |
   node -e 'const bytes = require("node:fs").readFileSync(0)
     const module = new WebAssembly.Module(bytes)
