@@ -88,6 +88,8 @@ Check the exact word and line in the opened file because a protocol test can res
 Wait for the client to send an unsaved change before checking the refreshed workspace symbols.
 For a versioned rename, verify the client's advertised `workspace.workspaceEdit.documentChanges` and compare the applied buffers with the terminal preview.
 Check a closed document's null version on the wire because clients can omit null fields when decoding the response.
+When a Neovim script makes several edits in one Lua call, finish each undo block with `vim.cmd("let &g:undolevels = &g:undolevels")` before the next edit.
+Check both the restored lines and their diagnostics after undo and redo.
 When testing cancellation through Neovim, wait for progress to end and the request to leave the pending set.
 Neovim consumes the cancellation response internally, so a synchronous handler can time out even after the server has stopped.
 
