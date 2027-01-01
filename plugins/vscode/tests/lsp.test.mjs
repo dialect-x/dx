@@ -362,6 +362,34 @@ test('standard references agree at the imported call and the installed definitio
   assert.deepEqual(new Set(before), new Set(after))
 })
 
+test('a watcher cannot change the URI of an unsaved definition', async t => {
+  const folder = 'data@staff (current)/'
+  const price = folder + 'price.dx'
+  const main = folder + 'main.dx'
+  const source = '(export/fn price [] i32/T 3)'
+  const use = '(fn total [] i32/T (price/price))'
+  const {open, at, request, uri, notify} = await server(t, {
+    [main]: '(import price)\n' + use, [price]: source
+  })
+  await open(price, '; unsaved\n' + source)
+  await open(main)
+  const escaped = uri(price).replaceAll('@', '%40').replaceAll('(', '%28').replaceAll(')', '%29')
+  assert.notEqual(escaped, uri(price))
+  await notify('workspace/didChangeWatchedFiles', {changes: [{uri: escaped, type: 2}]})
+  const definition = () => request('textDocument/definition', at(main, 1, use.lastIndexOf('price')))
+  const first = await definition()
+  assert.equal(first.range.start.line, 1)
+  assert.equal(first.uri, uri(price))
+
+  await notify('textDocument/didClose', {textDocument: {uri: uri(price)}})
+  await notify('textDocument/didOpen', {textDocument: {
+    uri: escaped, languageId: 'dx', version: 1, text: source
+  }})
+  const reopened = await definition()
+  assert.equal(reopened.range.start.line, 0)
+  assert.equal(reopened.uri, escaped)
+})
+
 test('overlays, closes and watched file changes recheck dependent buffers', {timeout: 15000}, async t => {
   const main = 'main.dx'
   const price = 'price.dx'

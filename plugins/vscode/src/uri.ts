@@ -2,6 +2,10 @@ import {URI} from 'vscode-uri'
 
 type Name = (uri: string) => string
 
+function canonical(uri: string) {
+  try { return URI.parse(uri).toString() } catch { return uri }
+}
+
 // Copy a message because outgoing diagnostics can also belong to a retained workspace report.
 function rewrite(value: unknown, name: Name): unknown {
   if (Array.isArray(value)) return value.map(item => rewrite(item, name))
@@ -23,13 +27,13 @@ function rewrite(value: unknown, name: Name): unknown {
 export class Spellings {
   private readonly known = new Map<string, string>()
 
-  private readonly accept = (uri: string) => {
-    let canonical: string
-    try { canonical = URI.parse(uri).toString() } catch { return uri }
-    const [key, spelling] = [canonical, uri].map(name => name.replace(/\/$/, ''))
-    if (key === spelling) this.known.delete(key)
-    else this.known.set(key, spelling)
-    return canonical
+  private readonly remember = (uri: string) => {
+    const normalized = canonical(uri)
+    const [key, spelling] = [normalized, uri].map(name => name.replace(/\/$/, ''))
+    this.known.delete(key)
+    // An open document can use a different escaping convention from its root.
+    if (this.restore(key) !== spelling) this.known.set(key, spelling)
+    return normalized
   }
 
   // An unopened file uses the client's spelling of its nearest known folder.
@@ -41,13 +45,16 @@ export class Spellings {
     return uri
   }
 
-  /** Converts an incoming message to the server's spelling and remembers the client's choice. */
-  incoming<T>(message: T): T {
-    return rewrite(message, this.accept) as T
+  /** Remembers folder and document spellings without letting file watchers change them. */
+  incoming<T extends object>(message: T): T {
+    const method = 'method' in message && message.method
+    const remember = method === 'initialize' || method === 'workspace/didChangeWorkspaceFolders' ||
+      method === 'textDocument/didOpen'
+    return rewrite(message, remember ? this.remember : canonical) as T
   }
 
   /** Converts an outgoing message to the spelling that the client used. */
   outgoing<T>(message: T): T {
-    return rewrite(message, this.restore) as T
+    return this.known.size ? rewrite(message, this.restore) as T : message
   }
 }

@@ -516,7 +516,8 @@ Keep the extracted `dist/` and `std/` directories together.
 Definitions in the bundled standard library point to ordinary files under `dx-lsp/std/`.
 Keep those files in the same language-server session as the project to find their callers.
 Supply a workspace folder or root URI for project navigation.
-Folder names can contain characters such as `@` and parentheses, and replies keep the URI spelling that your client sent.
+Folder names can contain characters such as `@` and parentheses.
+Replies for open files keep the URI spelling from `textDocument/didOpen` even if a file watcher escapes those characters differently.
 The server uses UTF-16 positions and supports full and incremental document changes.
 Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
 
