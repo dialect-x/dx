@@ -53,7 +53,8 @@
   (let ctx (signature/context index item (get item owner))
     (variant _ Ok (array/map (try/result (members ctx item type)) (lambda [field] (get field type))))))
 
-(fn requested [(item symbol/Definition)] (result/T (array/T reader/Form) signature/Error)
+; Lists the written trait names after `:derive` in declaration order.
+(export/fn requested [(item symbol/Definition)] (result/T (array/T reader/Form) signature/Error)
   (match (get (get item form) value)
     ((Group _ items)
       (let size (array/length items)
