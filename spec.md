@@ -228,32 +228,24 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.48.0](releases/v0.48.0.md), trace time units and repeated encoding across calls in the terminal and your editor.
+With [v0.49.0](releases/v0.49.0.md), try a public function from your project in the terminal or before saving in VS Code.
 Run `dx upgrade` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
 When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
-Try the [job URL](releases/v0.48.0.md#trace-a-job-url) with `dx lint --rule flow --explain job.dx`.
-Follow the declared tags, intermediate reads and receiving call to see why a two-second delay arrives as 2,000 seconds.
-A [parameter unit](docs/spec/bindings.md#flow-analysis) also follows reads inside a function with no callers.
-The [URL example](docs/guide/cli.md#encode-a-url-component-once) follows a successful encoding through `try/result`, `match` or `if/let`.
-In [dialect-X 0.8.0](plugins/vscode/README.md#trace-units-and-repeated-encoding), enable `dx.lint.flow` and follow the same path in **Problems**.
+Save the [offer module](releases/v0.49.0.md#try-an-offer) and start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.md#try-a-project-module).
+Use [`:modules`](docs/spec/evaluator.md#browsing-project-modules) to find `:import offer`.
+Try `:help offer/today` for the [signature and documentation](docs/spec/evaluator.md#looking-up-an-imported-declaration) and call `(offer/today)`.
+Edit the price, save the file and repeat the call in the same prompt.
+Use [`--project shop`](releases/v0.49.0.md#call-a-sibling-library) for libraries beside the caller.
+The [project evaluator](docs/spec/evaluator.md#project-imports) verifies imported sources and locks before reuse.
+Run [`bench/eval.sh --import evaluation`](bench/workloads.md#expression-evaluation) to measure cold calls, changed arguments and repeated requests.
 
-Pipe a draft to [`dx lint --stdin-file FILE.dx`](.claude/skills/dx/references/commands/analysis.md#binding-snapshots) to check it with its usual imports.
-With [`--preview-fix`](docs/spec/bindings.md), print a checked copy with unread direct `let` and `let/*` names replaced by `_`.
-In VS Code, enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.
-Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-working-tree) with `dx lint --workspace . --changed --list --explain` and check them with `dx lint --workspace . --changed --rule all`.
-[Directory checks](bench/queries.md#directory-lint-with-all-rules) share parsed standard modules and verify project sources before reuse.
+In [dialect-X 0.9.0](plugins/vscode/README.md#try-an-expression), use **dX: Try Expression** in `offer.dx` to repeat the call with unsaved edits.
+Use [`dx lint --rule flow --explain job.dx`](releases/v0.48.0.md#trace-a-job-url) or enable `dx.lint.flow` to trace time units and repeated encoding.
+Check [unread names](docs/spec/bindings.md) with `dx lint` or enable `dx.lint.unusedLocals` for checked fixes in the editor.
 
-For the [v0.49.0 milestone](docs/spec/milestones.md#v0490-release-milestone), try a project module in the development checkout.
-Start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.md#try-a-project-module) and type [`:modules`](docs/spec/evaluator.md#browsing-project-modules) to find import paths.
-Try `:import offer` and call `(offer/today)`.
-Use `:search price` to find the quote type and `:help offer/today` for the [signature, documentation and location](docs/spec/evaluator.md#looking-up-an-imported-declaration).
-Change the price in `offer.dx` and repeat the call.
-The [project evaluator](docs/spec/evaluator.md#project-imports) checks its inputs before reusing an import, including the lock and files outside the called module.
-Run [`bench/eval.sh --import evaluation`](bench/workloads.md#expression-evaluation) to compare fresh calls, changed arguments and identical requests on the compiler itself.
-Only the compiler receives the directory grant.
-In the [VS Code preview](plugins/vscode/README.md#try-an-expression), use **dX: Try Expression** in `offer.dx` to repeat the same call before saving.
-Use `--workspace . --project shop` when the caller and its dependency are sibling libraries.
+The [v0.50.0 milestone](docs/spec/milestones.md#v0500-release-milestone) starts a project and tries local and Git dependencies before acceptance.
+Keep the [live project usable](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) while reviewing proposed changes.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

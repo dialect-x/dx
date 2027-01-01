@@ -65,7 +65,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.46.0 | [Explore library calls at the prompt and in the editor](https://github.com/dialect-x/dx/milestone/55) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.46.0) |
 | v0.47.0 | [Find and fix unread names before saving](https://github.com/dialect-x/dx/milestone/56) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.47.0) |
 | v0.48.0 | [Trace unit mismatches and repeated encodings across calls](https://github.com/dialect-x/dx/milestone/57) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.48.0) |
-| v0.49.0 | [Explore project APIs in a running prompt](https://github.com/dialect-x/dx/milestone/58) | [Next release](#v0490-release-milestone) |
+| v0.49.0 | [Explore project APIs in a running prompt](https://github.com/dialect-x/dx/milestone/58) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.49.0) |
+| v0.50.0 | [Start a project and try its first packages before accepting them](https://github.com/dialect-x/dx/milestone/59) | [Next release](#v0500-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1004,6 +1005,27 @@ Try a function from a project, inspect its public API and see how a change affec
   Check unsaved imports, cancellation and recovery with the bundled Wasm compiler.
   Follow a standard definition back to its callers in a second language client.
 - Run the walkthrough with an installed compiler offline, with Node blocked, on Linux amd64, Linux ARM64 and Apple Silicon.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/53165413737) passed on Linux amd64, Linux ARM64 and Apple Silicon.
+The [final tag](https://github.com/dialect-x/dx/actions/runs/53167961465) reproduced all eight files and both public download routes served the same bytes.
+Try the [offer example](../../releases/v0.49.0.md) with a saved edit at the terminal or an unsaved edit in dialect-X 0.9.0.
+
+## v0.50.0 release milestone
+
+[Start a project and try its first packages before accepting them](https://github.com/dialect-x/dx/milestone/59).
+Start with an empty directory, build a command and try a dependency change against it while the saved project still works.
+
+- Create a named command or library with a small module and a runnable test.
+  Show the command in help and shell completion and leave existing directories untouched.
+- Add a local dependency and a Git package to an offline proposal without editing the manifest by hand.
+  Support nested package directories and updates to existing pins in the same proposal.
+  Keep comments and reject conflicting aliases before publishing the draft.
+- Explore the proposed modules at the prompt and in scripts before acceptance.
+  Keep resolution relative to the live project, distinguish a missing draft lock from the saved lock and detect changes between calls.
+- Compare the plan, resolve the proposed dependencies, test a caller and accept the reviewed inputs offline.
+  Reproduce the result from a fresh installation with Git unavailable after transfer.
+- Exercise an independent package collection and the public dX registry with the same commands.
+  Run the installed walkthrough with Node blocked on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone
 
