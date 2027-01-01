@@ -228,22 +228,20 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.45.0 release](releases/v0.45.0.md) helps you find commands, choose a project target and check your installation.
+The [v0.46.0 release](releases/v0.46.0.md) lets you explore standard functions at the [interactive prompt](.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt).
 Run `dx upgrade` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
-Try `dx help --commands --watch` or `dx help --targets DIR` and enable [Tab completion](releases/v0.45.0.md#complete-the-next-argument) in Bash, Zsh or Fish.
-The compiler and launcher share a [manifest reader](std/manifest.dx) for project help and target completion.
-
-Update [dialect-X](plugins/vscode/README.md#rename-an-exported-function) to 0.5.0 to jump to definitions and rename symbols inside runnable documentation.
-Regenerate saved [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) with `dx rename --all` to include [marked examples](.claude/skills/dx/references/commands/tests.md#testing-source-examples) before using `dx rename --review` or `dx rename --apply`.
-Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
-
-The [next milestone](docs/spec/milestones.md#v0460-release-milestone) lets you explore standard functions at the [interactive prompt](.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt).
-In the checkout, start `./dx` and enter `:search Tokenizes text`, `:help std/text/words` and `:import std/text`.
+Start `dx` in a terminal and enter `:search Tokenizes text`, `:help std/text/words` and `:import std/text`.
 Use `:type (text/words "a b c")` to check the iterator and `:take 2 (text/words "a b c")` to inspect its first two items.
 The [terminal protocol](docs/spec/evaluator.md#prompt-commands) leaves piped expressions and JSON streams unchanged.
-The installed guide passed on Linux amd64, [Linux ARM64](https://github.com/dialect-x/dx/actions/runs/53070942184) and [Apple Silicon](https://github.com/dialect-x/dx/actions/runs/53070935954).
-The [0.6.0 editor preview](plugins/vscode/README.md#check-a-call-as-you-type) shows parameter hints using the same labels and pipeline inputs as a checked call.
-Type `:` to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with the bundled language server or an external client.
+
+Update [dialect-X](plugins/vscode/README.md#check-a-call-as-you-type) to 0.6.0 for parameter hints in unfinished calls and pipelines.
+Type `:` to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.
+Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
+
+The [next milestone](docs/spec/milestones.md#v0470-release-milestone) brings [unread name checks](docs/spec/bindings.md) to unsaved files in the terminal and editor.
+Use `dx lint FILE.dx` to check a saved file with the release.
+An unread local can still have an initializer with effects.
+Preserve that expression when replacing a name with `_`.
 
 With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
 [Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.

@@ -62,7 +62,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.43.0 | [Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.43.0) |
 | v0.44.0 | [Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.44.0) |
 | v0.45.0 | [Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.45.0) |
-| v0.46.0 | [Explore library calls at the prompt and in the editor](https://github.com/dialect-x/dx/milestone/55) | [Next release](#v0460-release-milestone) |
+| v0.46.0 | [Explore library calls at the prompt and in the editor](https://github.com/dialect-x/dx/milestone/55) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.46.0) |
+| v0.47.0 | [Find and fix unread names before saving](https://github.com/dialect-x/dx/milestone/56) | [Next release](#v0470-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -934,6 +935,27 @@ Find a function, inspect its parameters while writing a call and try it in a sin
 - Show the [active parameter](../../plugins/vscode/README.md#check-a-call-as-you-type) in unfinished calls and pipelines.
   Offer labels that fit the arguments on both sides of the cursor and follow changes to unsaved imports.
   Test the standalone language server and both VS Code hosts with the shared [LSP library](../../support/vendor/lsp).
+
+The [third candidate](https://github.com/dialect-x/dx/actions/runs/53079494409) passed on native Linux amd64, Linux ARM64 and Apple Silicon after fixing watch scans during saves.
+The [release](https://github.com/dialect-x/dx/actions/runs/53081341859) reproduced all eight files.
+Try the [prompt session and editor walkthrough](../../releases/v0.46.0.md).
+
+## v0.47.0 release milestone
+
+[Find and fix unread names before saving](https://github.com/dialect-x/dx/milestone/56).
+Check the same edit at the command line and in a language client without saving or executing the program.
+
+- Read one unsaved entry at its project path with `dx lint --stdin-file`.
+  Keep the normal imports, rules, exit statuses and source ranges for that revision.
+- Distinguish parameters, direct local bindings and pattern names in checked snapshots.
+  Keep the default report readable by existing clients and share the analysis through `dialect-x/pkg`.
+- Make unread name warnings opt-in for live buffers and workspace checks, including closed files.
+  Cancel stale work when the source, a dependency or the setting changes.
+- Preview a checked change in the terminal and offer a versioned quick fix in the editor.
+  Preserve initializers, labels, type annotations, captured values and patterns.
+  Reject invalid proposals before printing source or sending edits.
+- Compare the packaged CLI and server on the same project with unsaved edits, shadowing and non-ASCII names.
+  Exercise the desktop and web extension hosts and check the installed workflow on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone
 
