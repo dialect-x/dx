@@ -80,8 +80,10 @@
     ((Err _) (fail "Invalid UTF-16 output"))
     ((Ok bytes)
       (match (cli/write-chunk out bytes)
-        ((Err _) (cli/exit 0))
-        ((Ok _) ())))))
+        ((Ok _) ())
+        ; Wasmtime reports a closed pipe as EIO and other hosts use EPIPE.
+        ((Err (:or 29 64)) (cli/exit 0))
+        ((Err code) (fail (text/format "stdout error " code)))))))
 
 (fn (send-rows Item) [(items (array/T Item)) (row (-> Item text/T)) (send (-> text/T unit/T))] unit/T
   (let last (array/fold items (text/builder) (lambda [batch item]

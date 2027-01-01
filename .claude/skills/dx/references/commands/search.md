@@ -203,6 +203,7 @@ The same command accepts directories and searches the visible tree and skills by
 The compiler receives the tool sources and standard library.
 The launcher finishes building before it reads stdin and visits named files in argument order.
 It retains matches printed before a missing file and exits with status 2.
+It also exits with status 2 if it cannot write the matches, unless the reader closed the pipe early.
 On Linux amd64 with wasm-tools and sha256sum, the launcher caches the command in `_build/dx-run-v1/` and checks the selected compiler and all tool inputs before reuse.
 An explicit compiler also works with `--stdio` without Node.
 

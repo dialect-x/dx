@@ -249,3 +249,10 @@ os.close(reader)
 with os.fdopen(writer, 'wb') as stream:
     subprocess.run(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=stream, check=True, timeout=15)
 PY
+# A full device loses matches, so it must not look like a reader that stopped early.
+if [[ -c /dev/full ]]; then
+  status=0
+  "$repo/dx" search "${flags[@]}" needle "$name" </dev/null >/dev/full 2>.checks/full || status=$?
+  [[ $status == 2 ]] || { echo "Expected status 2 from a full device, got $status" >&2; exit 1; }
+  printf 'stdout error 51\n' | cmp - .checks/full
+fi
