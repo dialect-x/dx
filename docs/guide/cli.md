@@ -139,7 +139,7 @@ Use [a workspace grant](../spec/commands.md#checking-a-project) when the project
 
 ### Preview a fix for an unread name
 
-With the development CLI from `main`, try this draft from the `demo` directory.
+With dX v0.47.0 or later, try this draft from the `demo` directory.
 The name `sent` is never read, but the initializer prints a message when the program runs.
 
 ```sh
@@ -162,7 +162,7 @@ ready.dx:43..47 warning [unused-local] No read of 'sent' in this snapshot.
 Neither command writes `ready.dx` or runs the program.
 The [preview](../spec/bindings.md) replaces only unread names bound directly by `let` or `let/*`.
 A caller can use a parameter name as a label, so the preview preserves it.
-In the [VS Code preview](../../plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or all eligible bindings in the open file.
+In [dialect-X 0.7.0 or later](../../plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or all eligible bindings in the open file.
 
 ### Preview the rename across callers
 

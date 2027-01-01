@@ -168,7 +168,7 @@ To [check the whole folder from a terminal](https://github.com/dialect-x/dx/blob
 Callers in the same folder can share checks of unchanged helper functions.
 Each caller still resolves its own imports, including unsaved changes.
 
-In the 0.7.0 preview, a nested module without a manifest can use the folder of a file that imports it.
+Starting in 0.7.0, a nested module without a manifest can use the folder of a file that imports it.
 For example, open the dX checkout and press **F12** on `input/describe` in `examples/shared/csv-input.dx`.
 If two caller folders both supply valid import roots, the editor reports the ambiguity and withholds fixes.
 Open the whole checkout to check all the examples because Dusk also imports `support/vendor/frame`.
@@ -180,7 +180,7 @@ An edit during the scan also stops it before it can publish partial results.
 
 ### Find unread names before saving
 
-In the 0.7.0 preview, turn on `dx.lint.unusedLocals` in Settings to see warnings as you type.
+In 0.7.0 or later, turn on `dx.lint.unusedLocals` in Settings to see warnings as you type.
 This check is disabled by default.
 Try `(fn double [(x i32/T)] i32/T (+ 1 1))` in a new dX file.
 The editor marks `x` with an `unused-local` warning.
@@ -195,12 +195,12 @@ To fix the whole file, run **Source Action** and choose **Replace all unread loc
 The editor checks all replacements together and applies them as one undoable edit.
 The action also responds to **Fix All** requests, including those from a configured save action.
 
-With the matching development CLI, use `dx lint --preview-fix FILE.dx` to print a checked copy with all eligible names replaced.
+With dX v0.47.0 or later, use `dx lint --preview-fix FILE.dx` to print a checked copy with all eligible names replaced.
 Use `dx lint --preview-fix --stdin-file FILE.dx` to try the same edit on an unsaved buffer.
 
 **dX: Check Workspace** also checks closed files and counts warnings separately from errors.
 Use `dx lint FILE.dx` for the same check on disk.
-With a development CLI that supports [unsaved input](https://github.com/dialect-x/dx/blob/main/.claude/skills/dx/references/commands/analysis.md#binding-snapshots), pipe the text to `dx lint --stdin-file FILE.dx`.
+For [unsaved input](https://github.com/dialect-x/dx/blob/v0.47.0/.claude/skills/dx/references/commands/analysis.md#binding-snapshots), pipe the text to `dx lint --stdin-file FILE.dx`.
 
 The warning means that nothing reads this particular binding.
 An initializer can still have effects and callers can use a parameter name as an argument label.
