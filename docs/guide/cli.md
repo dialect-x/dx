@@ -263,6 +263,8 @@ dx run . -l Ada
 
 The command reports `Updated 3 files.` and all four tests still pass.
 The greeting remains `HELLO, Ada!`.
+The rename covers `.dx` files and leaves Markdown pages alone.
+If your project has a guide that names the function, [find and test those pages](../../.claude/skills/dx/references/commands/types.md#check-markdown-pages-after-a-rename) as well.
 If someone adds a caller or changes a file during review, [make a new preview](../../.claude/skills/dx/references/commands/types.md#apply-a-reviewed-rename) before trying again.
 
 ### Try a change before saving

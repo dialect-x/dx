@@ -244,3 +244,18 @@ The [launcher](../../../../../docs/spec/positions.md#applying-reviewed-renames) 
 Wait for other writers to finish and keep a separate backup of important work.
 If you see a recovery directory in the diagnostic, compare its `old` file with your current source before deciding what to restore.
 Run `dx check --all` and your tests after applying the change.
+
+### Check Markdown pages after a rename
+
+`dx rename --all` and `dx references --all` read `.dx` files only.
+They update marked examples in source comments and skip code blocks in Markdown without a warning.
+Search for the old name after applying the rename, then run the [named tests](tests.md) on those pages.
+
+```sh
+dx search greeting/arguments docs README.md
+dx test --markdown docs
+dx test README.md
+```
+
+A test that still uses the old name fails with its position in the page.
+Update examples without a named test by hand, since `dx test` does not run them.
