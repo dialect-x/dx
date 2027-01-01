@@ -1,4 +1,5 @@
 (import batch)
+(import binding)
 (import call)
 (import combined)
 (import lint)
@@ -185,6 +186,67 @@
           (annotations (get item id))))))
         ((Err {file {id 1 path "time.dx"} span {start 42 end 63} message "unknown parameter elapsed"}) true)
         (_ false)))
+    (_ false)))
+
+(fn located [(target call/Declaration)] (result/T (array/T flow/Sourced) flow/Problem)
+  (variant _ Ok (match (get target id)
+    (1 (array/literal flow/Sourced (new flow/Sourced (variant _ ResultUnit "ms") (new binding/Span 2 18))))
+    (2 (array/literal flow/Sourced (new flow/Sourced (variant _ ParameterUnit "delay" "s") (new binding/Span 44 63))))
+    (_ (array/literal flow/Sourced)))))
+
+(test "unit evidence retains both imported tag ranges through a diagnostic round trip"
+  (match (call/try-parse (sources) (report))
+    ((Ok facts)
+      (match (flow/try-prepare-sourced facts located)
+        ((Ok state)
+          (let wire (diagnostic/write (diagnostic/collect state 100 (variant _ Some (variant _ Unit))))
+            (match (diagnostic/try-parse (sources) wire)
+              ((Ok {groups (:array {findings (:array warning :rest)})})
+                (and
+                  (match (diagnostic/evidence state warning)
+                    ((Some {producer {file {id 1} span {start 2 end 18}} consumer {file {path "time.dx"} span {start 44 end 63}}}) true)
+                    (_ false))
+                  (match (diagnostic/evidence state (with warning {slot 0})) ((None) true) (_ false))
+                  (match (diagnostic/evidence state (with warning {primary (new binding/Span 63 69)})) ((None) true) (_ false))
+                  (match (diagnostic/evidence state (with warning {kind (variant _ Budget)})) ((None) true) (_ false))))
+              (_ false))))
+        (_ false)))
+    (_ false)))
+
+(fn problem [(facts call/T) (bad (result/T (array/T flow/Sourced) flow/Problem))] (result/T flow/T flow/AnnotationError)
+  (flow/try-prepare-sourced facts (lambda [target] (if (= 2 (get target id)) bad (located target)))))
+
+(test "the failing tag owns provider, stale name and duplicate errors"
+  (match (call/try-parse (sources) (report))
+    ((Ok facts)
+      (let/* [
+        (start (new binding/Span 44 55))
+        (name (new binding/Span 56 61))
+        (delay (variant flow/Annotation ParameterUnit "delay" "s"))]
+        (and
+          (match (problem facts (variant _ Err (new flow/Problem start "expected a unit")))
+            ((Err {file {id 1} span {start 44 end 55} message "expected a unit"}) true)
+            (_ false))
+          (match (problem facts (variant _ Ok (array/literal flow/Sourced (new flow/Sourced (variant _ ParameterUnit "old" "s") name))))
+            ((Err {file {id 1} span {start 56 end 61} message "unknown parameter old"}) true)
+            (_ false))
+          (match (problem facts (variant _ Ok (array/literal flow/Sourced (new flow/Sourced delay start) (new flow/Sourced delay name))))
+            ((Err {file {id 1} span {start 56 end 61} message "duplicate @param-unit for delay"}) true)
+            (_ false)))))
+    (_ false)))
+
+(test "a provider cannot move a tag or parser error outside the attached block"
+  (match (call/try-parse (sources) (report))
+    ((Ok facts)
+      (array/all (array/literal _ (new binding/Span 42 64) (new binding/Span 41 63) (new binding/Span 45 44) (new binding/Span 44 44))
+        (lambda [span]
+          (and
+            (match (problem facts (variant _ Err (new flow/Problem span "somewhere else")))
+              ((Err {span {start 42 end 63} message "invalid annotation range"}) true)
+              (_ false))
+            (match (problem facts (variant _ Ok (array/literal flow/Sourced (new flow/Sourced (variant _ Decode "url") span))))
+              ((Err {span {start 42 end 63} message "invalid annotation range"}) true)
+              (_ false))))))
     (_ false)))
 
 (test "arithmetic enclosing a call does not forward that call result"

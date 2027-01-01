@@ -13,8 +13,8 @@
   "libraries": {
     "analysis": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "d52cf480523236fc244dd314b9123728e0dd528934a2b2f5242bc72d33f75c91",
-      "digest": "ed3f08fb957d5aeb54feaf905b6ed685e55a25f89ce9fcbac735442323386575",
+      "commit": "06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615",
+      "digest": "b5dcc8ea5b6bafada21e917ba26b7d42081b23ade2a960819e41705e2c3ad47a",
       "files": [
         "batch.dx",
         "batch.test.dx",
@@ -35,8 +35,8 @@
     },
     "documentation": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
-      "digest": "60a8422359f30da012a4d9d1f0cc2ecb133909bb65e7b7635a7927f7b69ced30",
+      "commit": "06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615",
+      "digest": "1054f5629fe76df5b31e9d792e4c373ea29f2907b0cffbf283937425320755b0",
       "files": [
         "check.dx",
         "check.test.dx",

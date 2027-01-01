@@ -24,8 +24,18 @@
 ; Counts known comparisons, inputs with unknown alternatives and inputs with unfinished searches.
 (export/struct Report [(warnings (array/T Mismatch)) (details (array/T Detail)) (checked i32/T) (unknown i32/T) (exhausted i32/T) (indirect i32/T)])
 
-(enum Mark (Measure text/T) (Encoded text/T) (Decoded text/T))
-(struct Model [(parameters (map/T i32/T text/T)) (mut result (option/T Mark))])
+; Selects the unit or encoding interpretation of a checked call.
+(export/enum Rule (Unit) (Encoding))
+
+; Locates an annotation in one verified source revision.
+(export/struct Origin [(file call/File) (span binding/Span)])
+
+; Pairs the annotations behind a result and its receiving parameter.
+(export/struct Evidence [(producer Origin) (consumer Origin)])
+
+(struct Label [(value text/T) (origin Origin)])
+(enum Mark (Measure Label) (Encoded Label) (Decoded Label))
+(struct Model [(parameters (map/T i32/T Label)) (mut result (option/T Mark))])
 (struct Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T))])
 
 ; Keeps a shared call index with separate return summaries for each rule.
@@ -47,28 +57,35 @@
 ; Describes the unit of a result or parameter, a named encoder input or a decoded result.
 (export/enum Annotation (ResultUnit text/T) (ParameterUnit text/T text/T) (Encode text/T text/T) (Decode text/T))
 
-(fn annotate [(units Model) (codec Model) (form reader/Form) (hint Annotation)] (result/T unit/T text/T)
+; Associates a typed annotation with its exact, half-open UTF-16 source range.
+(export/struct Sourced [(hint Annotation) (span binding/Span)])
+
+; Describes a parser error at an annotation in the current declaration.
+(export/struct Problem [(span binding/Span) (message text/T)])
+
+(fn annotate [(units Model) (codec Model) (form reader/Form) (hint Annotation) (origin Origin)] (result/T unit/T text/T)
   (match hint
     ((Encode name label)
       (let slot (try/result (parameter form name))
         (match (get codec result)
           ((Some _) (raise "duplicate encoding result"))
-          (_ (variant _ Ok (do
-            (map/put (get codec parameters) slot label)
-            (set codec result (variant _ Some (variant _ Encoded label)))))))))
+          (_ (let encoded (new Label label origin)
+            (variant _ Ok (do
+              (map/put (get codec parameters) slot encoded)
+              (set codec result (variant _ Some (variant _ Encoded encoded))))))))))
     ((Decode label)
       (match (get codec result)
         ((Some _) (raise "duplicate encoding result"))
-        (_ (variant _ Ok (set codec result (variant _ Some (variant _ Decoded label)))))))
+        (_ (variant _ Ok (set codec result (variant _ Some (variant _ Decoded (new Label label origin))))))))
     ((ResultUnit label)
       (match (get units result)
         ((Some _) (raise "duplicate @returns-unit"))
-        (_ (variant _ Ok (set units result (variant _ Some (variant _ Measure label)))))))
+        (_ (variant _ Ok (set units result (variant _ Some (variant _ Measure (new Label label origin))))))))
     ((ParameterUnit name label)
       (let slot (try/result (parameter form name))
         (if (map/contains (get units parameters) slot)
           (raise (text/format "duplicate @param-unit for " name))
-          (variant _ Ok (map/put (get units parameters) slot label)))))))
+          (variant _ Ok (map/put (get units parameters) slot (new Label label origin))))))))
 
 ; Compute forwarding only after every result annotation is known.
 (fn summarize [(index call/Index) (models (map/T i32/T Model))] Policy
@@ -78,27 +95,42 @@
       (_ false))))
     (new Policy models returns)))
 
+; Identifies the failing annotation, its documentation block or an undocumented declaration.
+(export/struct AnnotationError [(file call/File) (span binding/Span) (message text/T)])
+
+(fn bounds [(item call/Declaration)] binding/Span
+  (match (get item leading)
+    ((Some block) (new binding/Span (get block start) (get block end)))
+    (_ (new binding/Span (get (get item form) start) (get (get item form) end)))))
+
+(fn within [(outer binding/Span) (span binding/Span)] bool/T
+  (and (<= (get outer start) (get span start)) (< (get span start) (get span end)) (<= (get span end) (get outer end))))
+
+(fn failure [(item call/Declaration) (problem Problem)] AnnotationError
+  (let outer (bounds item)
+    (if (within outer (get problem span))
+      (new AnnotationError (get item file) (get problem span) (get problem message))
+      (new AnnotationError (get item file) outer "invalid annotation range"))))
+
 (fn collect [(measures (map/T i32/T Model)) (encodings (map/T i32/T Model))
-  (item call/Declaration) (hints (array/T Annotation))] (result/T unit/T text/T)
+  (item call/Declaration) (hints (array/T Sourced))] (result/T unit/T Problem)
   (let/* [
     (units (new Model (map/create) (variant _ None)))
     (codec (new Model (map/create) (variant _ None)))
-    (_ (try/result (array/try-for-each hints (lambda [hint] (annotate units codec (get item form) hint)))))]
+    (outer (bounds item))
+    (_ (try/result (array/try-for-each hints (lambda [hint]
+      (let span (get hint span)
+        (if (within outer span)
+          (result/map-error (annotate units codec (get item form) (get hint hint) (new Origin (get item file) span))
+            (lambda [why] (new Problem span why)))
+          (variant _ Err (new Problem outer "invalid annotation range"))))))))]
     (variant _ Ok (do
       (map/put measures (get item id) units)
       (map/put encodings (get item id) codec)))))
 
-; Identifies the documentation block or undocumented declaration that supplied an invalid annotation.
-(export/struct AnnotationError [(file call/File) (span binding/Span) (message text/T)])
-
-(fn failure [(item call/Declaration) (message text/T)] AnnotationError
-  (let span (match (get item leading)
-    ((Some block) (new binding/Span (get block start) (get block end)))
-    (_ (new binding/Span (get (get item form) start) (get (get item form) end))))
-    (new AnnotationError (get item file) span message)))
-
-; Validates annotations once per referenced declaration and retains the failing source range.
-(export/fn try-prepare-located [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))]
+; Validates annotations once per target and retains the range of each label or error.
+; Each range must fit in the leading documentation or the declaration if no documentation is attached.
+(export/fn try-prepare-sourced [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Sourced) Problem)))]
   (result/T T AnnotationError)
   (let/* [
     (index (call/index facts))
@@ -114,6 +146,15 @@
             (variant _ Ok count))))))))]
     (variant _ Ok (new T (get facts files) index (summarize index measures) (summarize index encodings) indirect))))
 
+; Validates annotations once per referenced declaration using its entire documentation or declaration range.
+(export/fn try-prepare-located [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))]
+  (result/T T AnnotationError)
+  (try-prepare-sourced facts (lambda [item] (result/T (array/T Sourced) Problem)
+    (let/* [
+      (span (bounds item))
+      (hints (try/result (annotations item) :map-error (lambda [why] (new Problem span why))))]
+      (variant _ Ok (array/map hints (lambda [hint] (new Sourced hint span))))))))
+
 ; Prepares both rules with a printable path and UTF-16 offset on failure.
 (export/fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
   (result/map-error (try-prepare-located facts annotations) (lambda [error]
@@ -124,8 +165,25 @@
     ((Direct item) (map/get models (get item id)))
     (_ (variant _ None))))
 
-(fn expected [(models (map/T i32/T Model)) (consumer call/Site) (slot i32/T)] (option/T text/T)
+(fn expected [(models (map/T i32/T Model)) (consumer call/Site) (slot i32/T)] (option/T Label)
   (option/and-then (lookup models consumer) (lambda [m] (map/get (get m parameters) slot))))
+
+(fn result-of [(models (map/T i32/T Model)) (producer call/Site)] (option/T Mark)
+  (option/and-then (lookup models producer) (lambda [m] (get m result))))
+
+; Resolves the two annotations behind a comparison without rerunning the traversal.
+; Use the full call ranges from a finding on this same snapshot, including both ends of pipeline prefixes.
+(export/fn evidence [(state T) (rule Rule) (producer binding/Span) (consumer binding/Span) (slot i32/T)] (option/T Evidence)
+  (let/* [
+    (index (get state index))
+    (models (get (match rule ((Unit) (get state units)) ((Encoding) (get state encoding))) models))
+    (source (try/option (call/site-at index producer)))
+    (target (try/option (call/site-at index consumer)))
+    (mark (try/option (result-of models source)))
+    (input (try/option (expected models target slot)))]
+    (match mark
+      ((:or (Measure label) (Encoded label) (Decoded label))
+        (variant _ Some (new Evidence (get label origin) (get input origin)))))))
 
 (fn explain [(totals Totals) (input call/Origins) (reason Reason)] unit/T
   (vector/push (get totals details) (new Detail (get input consumer) (get input slot) reason)))
@@ -133,18 +191,18 @@
 (fn compare [(models (map/T i32/T Model)) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
   (match (expected models (get input consumer) (get input slot))
     ((None) ())
-    ((Some wanted)
+    ((Some {value wanted})
       (let unknown (array/fold (get input flows) (match (get input unknown) ((Some _) true) (_ false)) (lambda [gap flow]
-        (match (option/and-then (lookup models (get flow producer)) (lambda [m] (get m result)))
+        (match (result-of models (get flow producer))
           ((None) (do (explain totals input (variant _ Unlabeled flow)) true))
-          ((Some (:or (Encoded other) (Decoded other))) :when (! (text/= other wanted))
+          ((Some (:or (Encoded {value other}) (Decoded {value other}))) :when (! (text/= other wanted))
             (do (explain totals input (variant _ OtherCodec flow other)) true))
           ((Some mark)
             (do
               (set totals checked (+ 1 (get totals checked)))
               (match mark
-                ((Measure actual) :when (! (text/= actual wanted)) (vector/push out (new Mismatch flow actual wanted)))
-                ((Encoded codec) (vector/push out (new Mismatch flow codec wanted)))
+                ((Measure {value actual}) :when (! (text/= actual wanted)) (vector/push out (new Mismatch flow actual wanted)))
+                ((Encoded {value codec}) (vector/push out (new Mismatch flow codec wanted)))
                 (_ ()))
               gap)))))
         (do

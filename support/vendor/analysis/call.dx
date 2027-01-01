@@ -9,6 +9,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/queue)
 (import std/reader)
 (import std/result)
@@ -419,6 +420,10 @@
             ((Indirect head) (map/put callbacks (get item id) (callback aliases head)))
             (_ ())))))
       (new Index ordered results aliases callbacks))))
+
+; Finds a checked call by its exact half-open result range in the entry source.
+(export/fn site-at [(index Index) (span binding/Span)] (option/T Site)
+  (map/get (get index results) (pair/make (get span start) (get span end))))
 
 ; An unused initializer or guard can return before the final expression.
 ; The worklist holds nested forms to inspect and the results are checked together.

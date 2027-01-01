@@ -15,7 +15,7 @@
 (import std/text)
 
 ; Selects the interpretation of a flow report.
-(export/enum Rule (Unit) (Encoding))
+(export/type Rule flow/Rule)
 
 ; Describes a warning or the reason an input could not be checked completely.
 (export/enum Kind (UnitMismatch text/T text/T) (DoubleEncoding text/T)
@@ -46,6 +46,14 @@
 ; Distinguishes a known violation from incomplete coverage.
 (export/fn severity [(kind Kind)] text/T
   (match kind ((:or (UnitMismatch _ _) (DoubleEncoding _)) "warning") (_ "note")))
+
+; Retrieves the annotation pair for a warning on the same prepared snapshot.
+; Coverage notes and missing sites or labels have no pair.
+(export/fn evidence [(state flow/T) (item Finding)] (option/T flow/Evidence)
+  (match (get item kind)
+    ((UnitMismatch _ _) (flow/evidence state (variant _ Unit) (get item primary) (get item consumer) (get item slot)))
+    ((DoubleEncoding _) (flow/evidence state (variant _ Encoding) (get item primary) (get item consumer) (get item slot)))
+    (_ (variant _ None))))
 
 (fn site [(item call/Site)] binding/Span
   (new binding/Span (get (get item form) start) (get (get item form) end)))

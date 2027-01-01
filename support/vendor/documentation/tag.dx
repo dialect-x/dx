@@ -5,6 +5,9 @@
 
 (import std/array)
 (import std/ascii)
+(import std/comment)
+(import std/line-index)
+(import std/result)
 (import std/markdown)
 (import std/text)
 (import std/vector)
@@ -37,3 +40,31 @@
             ((Prose number line) (read-tag out number line))
             (_ ()))))
       (array/of-vector out))))
+
+; Preserves the tag and its half-open UTF-16 range from the @ through the end of the source line.
+(export/struct Located [(tag T) (start i32/T) (end i32/T)])
+
+; Locates tags in an attached comment from the same source revision.
+; Normalized Markdown lines can have different indentation, comment prefixes and line endings in the source.
+(export/fn try-collect-block [(source text/T) (block comment/Block)] (result/T (array/T Located) text/T)
+  (let/* [
+    (first (get block start))
+    (last (get block end))
+    (_ (if (or (< first 0) (> first last) (> last (text/code-unit-length source))) (raise "invalid comment range") ()))
+    (tags (collect (get block markdown)))
+    (_ (if (= (array/length tags) 0) (return (variant _ Ok (array/literal Located))) ()))
+    (index (line-index/create (text/slice source first last)))
+    (lines (text/lines (get block markdown)))]
+    (array/try-map tags (lambda [tag] (result/T Located text/T)
+      (let/* [
+        (line (- (get tag line) 1))
+        (raw (match (line-index/maybe-at index line)
+          ((Some offset) (+ first offset))
+          (_ (raise "missing comment line"))))
+        (end (text/line-end source raw))
+        (content (array/get lines line))
+        (start (- end (text/code-unit-length content)))]
+        (if (or (> end last) (<= start raw) (! (text/= content (text/slice source start end)))
+          (match (text/trim-start (text/slice source raw start)) ((:or ";" "; ") false) (_ true)))
+          (raise "tag does not match comment line")
+          (variant _ Ok (new Located tag start end))))))))

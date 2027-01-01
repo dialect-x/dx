@@ -1,4 +1,5 @@
 (import tag)
+(import std/comment)
 (import std/markdown)
 (import std/text)
 
@@ -19,3 +20,24 @@
   (let tags (tag/collect "```a`b\n@example\n    ~~~\n@custom-tag More.\n@param.x\n @hidden")
     (and (= (array/length tags) 2)
       (text/= (get (array/get tags 1) name) "custom-tag"))))
+
+(test "comment tags use original UTF-16 offsets after mixed breaks, indentation and a fenced copy"
+  (let source "; 🙂 Header.\r\n  ; ```\r; @unit μs\n; ```\r\n \t;@unit μs\n  ; @other 🕰️\r\n(fn clock [] i32/T 1)"
+    (match (comment/declarations source)
+      ((:array {leading (Some block)})
+        (match (tag/try-collect-block source block)
+          ((Ok (:array a b))
+            (and (= (get (get a tag) line) 5) (= (get (get b tag) line) 6)
+              (match (text/last-index-of source "@unit") ((Some offset) (= offset (get a start))) (_ false))
+              (text/= "@unit μs" (text/slice source (get a start) (get a end)))
+              (text/= "@other 🕰️" (text/slice source (get b start) (get b end)))))
+          (_ false)))
+      (_ false))))
+
+(test "a tag from another revision cannot name unrelated or missing text"
+  (let source "; @unit ms"
+    (and
+      (match (tag/try-collect-block source (new comment/Block 0 10 "@unit ns")) ((Err _) true) (_ false))
+      (match (tag/try-collect-block source (new comment/Block 0 10 "First.\n@unit ms")) ((Err _) true) (_ false))
+      (match (tag/try-collect-block ";  @unit ms" (new comment/Block 0 11 "@unit ms")) ((Err _) true) (_ false))
+      (match (tag/try-collect-block source (new comment/Block 0 11 "@unit ms")) ((Err _) true) (_ false)))))
