@@ -686,6 +686,31 @@ test('a successful URL encoding points to its pipeline prefix and vanishes after
   assert.deepEqual((await diagnostics(file, e => e.version === 2)).diagnostics, [])
 })
 
+test('successful URL patterns follow checked reads and drop stale paths on a draft edit', async t => {
+  const file = 'match.dx'
+  const producer = '(url/encode-component "🐾/y")'
+  const pattern = '(Ok value)'
+  const receiver = '(url/encode-component value)'
+  const arm = '    (' + pattern + ' ' + receiver + ')'
+  const header = '  (match ' + producer
+  const text = ['(import std/url)', '(import std/result)', '(fn path [] (result/T text/T url/Error)',
+    header, arm, '    ((Err why) (variant _ Err why))))'].join('\r\n')
+  const {open, change, diagnostics, uri} = await server(t, {[file]: text},
+    {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
+  await open(file)
+  const issues = (await diagnostics(file, e => e.version === 1)).diagnostics
+  assert.deepEqual(issues.map(issue => issue.code), ['double-encoding'])
+  assert.deepEqual(issues[0].range, point(3, header.indexOf(producer), header.length))
+  const location = (name, start) => ({uri: uri(file), range: point(4, start, start + name.length)})
+  assert.deepEqual(issues[0].relatedInformation.slice(1), [
+    {location: location(pattern, arm.indexOf(pattern)), message: 'Matched the Ok payload here.'},
+    {location: location('value', arm.lastIndexOf('value')), message: 'Read here.'},
+    {location: location(receiver, arm.indexOf(receiver)), message: 'Received as parameter 1.'}
+  ])
+  await change(file, 2, {text: text.replace(producer, producer.replace('encode-component', 'decode-component'))})
+  assert.deepEqual((await diagnostics(file, e => e.version === 2)).diagnostics, [])
+})
+
 test('a shared encoder tag appears once and unsaved parser errors select only the failing line', async t => {
   const file = 'draft.dx'
   const source = ['; 🐾 Description.', '; ~~~', '; @encode broken', '; ~~~', '  ;@encode n url',

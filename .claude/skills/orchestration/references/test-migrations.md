@@ -2,6 +2,10 @@
 
 ## Prepare an isolated checkout
 
+Before dispatching [native ARM64 checks](../../../../.github/workflows/command-checks.yml), read the scope column of the [group inventory](../../../../tests/command-groups.txt).
+Select `all` groups on either platform and add `native` groups only with the native host enabled.
+Run `linux-amd64` groups locally on that architecture because one unavailable group rejects the entire request.
+
 Run `node tests/bootstrap.mjs COMPILER.wasm --commands-only GROUP...` to reproduce command failures in the seed-only bootstrap checkout.
 Register script fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies inputs under `tests/fixtures/` and `examples/` even when their extensions differ from the source files.
 For a Node or WASI group the manifest accepts only its own standalone entry point.

@@ -11,6 +11,10 @@ A [packaged example](../../../../tests/commands/vendor.sh) can omit dependency t
 When a vendored enum gains a case, include command fixtures in the search for exhaustive matches.
 For example, `./dx search -l '(Indirect ' tests support` finds the [call snapshot consumer](../../../../tests/fixtures/snapshot/calls.dx) outside the editor and lint suites.
 Run `tests/commands.sh --list --changed` and check each listed consumer after updating the pin.
+For a new record field, search for positional constructors even if named initializers may omit the field.
+
+When keeping a report version, pass a new example through the reader from the previous pin and compare the serialized result.
+A round trip through the new reader alone can hide a change to [the accepted order of spans](../../../../support/vendor/analysis/diagnostic.dx).
 
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../../tests/wasm/adapter.dx).

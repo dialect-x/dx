@@ -228,9 +228,16 @@ Other inputs are checked independently.
 The call table, wire version and default unread-name rule stay unchanged.
 
 For [a URL component](../guide/cli.md#encode-a-url-component-once), the encoding label on `url/encode-component` applies to its successful result.
-The [analysis package](https://github.com/dialect-x/pkg/blob/51c7ca8f6584bb9d4def8503f035541898db899095538d480841429593419b16/incubator/tooling/analysis/README.md#checking-typed-annotations) follows one `try/result` per path, including in pipelines.
-The shared diagnostic format records the implicit `Ok` branch as an `arm`.
+The [analysis package](https://github.com/dialect-x/pkg/blob/efbb02df1b15577dd8a312f33b90e9db2a08174d9e61a26fb3a5c8a35fac14b5/incubator/tooling/analysis/README.md#checking-typed-annotations) follows one `Ok` extraction per path.
+This covers `try/result`, including in pipelines, and checked bindings in `match` and `if/let`.
+The shared diagnostic format records the implicit `Ok` branch of `try/result` as an `arm`.
 The reader locates that branch in the verified source and rejects paths through the error mapper.
+
+For an explicit pattern the checker uses the binding ID to follow only reads of the entire successful payload.
+The [URL fixture](../../tests/fixtures/lint-url.dx) shadows the original parameter in one arm and checks the fallback independently.
+The terminal and editor show both the pattern and read.
+A version 1 report keeps the `read` span and binding ID so an existing reader can follow the path.
+The collected `ReadOk` step also carries the pattern location before serialization.
 [The regression tests](../../support/vendor/analysis/encoding.test.dx) distinguish an intact result from a payload after a branch and a shared alias.
 
 The [analysis library](../../support/vendor/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.

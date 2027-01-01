@@ -293,6 +293,9 @@ A protocol can intentionally carry a JSON string inside another JSON string.
 The [URL example](../docs/guide/cli.md#encode-a-url-component-once) traces `@encode-ok s url` on `url/encode-component` through `try/result`.
 Passing the whole result preserves the distinction between `Ok` and `Err` and leaves the payload label out of that comparison.
 The analysis accepts one extraction per path and ignores the error mapper.
+It also follows an explicit `Ok` binding in `match` and `if/let`.
+The [terminal and editor](flow-trace.dx) link the pattern to its checked read.
+The machine report preserves the binding ID and read range as a version 1 `read`.
 The matching `@decode-ok url` on `url/decode-component` ends the trace at a decoded success.
 A second extraction, an arbitrary transformation or an unknown result leaves the input incomplete.
 The compiler checks each expression independently of its annotations.

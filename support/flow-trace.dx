@@ -44,6 +44,10 @@
       (array/for-each (get item steps) (lambda [step]
         (match step
           ((Read use) (add (get use span) "Read here."))
+          ((ReadOk span use)
+            (do
+              (add span "Matched the Ok payload here.")
+              (add (get use span) "Read here.")))
           ((Applied invocation head slot)
             (do
               (add head (text/format "Passed through lambda parameter " (+ slot 1) "."))

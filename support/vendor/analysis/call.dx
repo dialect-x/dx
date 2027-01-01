@@ -40,7 +40,8 @@
   (parameters (array/T Site) :default (array/literal _))])
 
 ; Describes the path to an argument, distinguishing an extracted Ok payload from an unchanged result.
-(export/enum Step (Read binding/Read) (Returned binding/Span i32/T) (Success binding/Span)
+; ReadOk carries the Ok pattern and the checked read of its payload.
+(export/enum Step (Read binding/Read) (ReadOk binding/Span binding/Read) (Returned binding/Span i32/T) (Success binding/Span)
   (Applied binding/Span binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
 
 ; Retains a shortest explanation in producer-to-consumer order.
@@ -452,6 +453,10 @@
     (_ (match (resolve (get (get search index) aliases) value)
       ((Some {read use local {initial (Some init)}})
         (enqueue work payload init (list/prepend (variant Step Read use) steps)))
+      ((Some {read use local {payload (Some {pattern pattern subject subject})}})
+        :when (and (get search success) (! payload)
+          (<= (get pattern end) (get value start)) (<= (get subject end) (get value start)))
+        (enqueue work true subject (list/prepend (variant Step ReadOk pattern use) steps)))
       ((Some {read use}) :when (from-parameter search work payload use steps) ())
       (_
         (match (if (and (get search success) (! payload))
@@ -667,7 +672,7 @@
 ; Optional return summaries come from returned-slots for the same snapshot.
 ; A shared budget is spent in consumer source order and then written argument order.
 ; Unknown or exhausted alternatives do not discard producers already found.
-; @param success Allows a single Success step per path for consumers that distinguish Ok payloads.
+; @param success Allows one Success or ReadOk step per path for consumers that distinguish Ok payloads.
 ; @param parameters Selects checked entry parameters to treat as producers at their first read.
 (export/fn origins [(index Index) (budget i32/T)
   (returns (option/T (map/T i32/T i32/T)) :default (variant _ None))

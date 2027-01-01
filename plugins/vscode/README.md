@@ -278,6 +278,7 @@ The guide includes a checked edit for both problems.
 
 In [the URL example](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#encode-a-url-component-once), follow the first call through `escaped` and `try/result` to the second encoder.
 The `@encode-ok` link in `std/url` describes the encoded payload on success.
+If you unpack the result with `match` or `if/let`, the related locations include both the `Ok` pattern and the read that sends its value to the encoder.
 Returning the first result preserves any error and clears the warning.
 
 ## Run tests

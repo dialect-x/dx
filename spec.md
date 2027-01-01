@@ -248,7 +248,7 @@ Use the one-based line and column in `--explain` to follow a link from the termi
 The [workspace checks](docs/spec/editor-reuse.md#unit-and-encoding-warnings) can include closed files and group invalid annotations at the failing tag.
 The development command [groups directory checks](bench/queries.md#directory-lint-with-all-rules) for all rules.
 Try [a JSON timestamp](docs/guide/cli.md#check-a-json-timestamp) with standard annotations to see why a one-second delay can print as 1,000 seconds with extra quotes.
-Follow a [URL component](docs/guide/cli.md#encode-a-url-component-once) through `try/result` to find the call that escaped a percent sign twice.
+Follow a [URL component](docs/guide/cli.md#encode-a-url-component-once) through `try/result`, `match` or `if/let` to find the call that escaped a percent sign twice.
 Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-working-tree) with `dx lint --workspace . --changed --list` and check them with `dx lint --workspace . --changed --rule all`.
 Add `--explain` to the preview to see which input selected each path.
 [Selection](bench/queries.md#lint-after-a-library-edit) shares parsed standard library imports within each batch.

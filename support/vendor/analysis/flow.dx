@@ -59,7 +59,7 @@
     (_ (raise "expected a named function parameter"))))
 
 ; Describes the unit of a result or parameter, a named encoder input or a decoded result.
-; EncodeOk and DecodeOk label only the Ok payload reached through try/result.
+; EncodeOk and DecodeOk label the Ok payload extracted by try/result or a successful pattern.
 (export/enum Annotation (ResultUnit text/T) (ParameterUnit text/T text/T)
   (Encode text/T text/T) (Decode text/T) (EncodeOk text/T text/T) (DecodeOk text/T))
 
@@ -256,7 +256,7 @@
     (_ (let/* [
       (model (try/option (lookup (get policy models) (get path producer))))
       (payload (and (get policy payloads) (list/any (get path steps) (lambda [step]
-        (match step ((Success _) true) (_ false))))))]
+        (match step ((:or (Success _) (ReadOk _ _)) true) (_ false))))))]
       (if (bool/= payload (get model payload)) (get model result) (variant _ None))))))
 
 (fn compare [(policy Policy) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T

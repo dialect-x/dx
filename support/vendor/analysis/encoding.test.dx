@@ -158,3 +158,88 @@
           ((Err "expected the operand of try/result") true)
           (_ false))))
     (_ false)))
+
+; Captured with dx calls --bindings on the exact source text.
+(fn pattern-files [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "paths-pattern.dx" (text/format
+        "(import std/result)\n"
+        "(import std/text)\n"
+        "(type/alias R (result/T text/T text/T))\n"
+        "(fn encode [(x text/T)] R (variant _ Ok x))\n"
+        "(fn retry [(x text/T) (done bool/T)] R\n"
+        "  (match (encode x)\n"
+        "    ((Ok x) :when done (variant _ Ok x))\n"
+        "    ((:as (Ok _) whole)\n"
+        "      (let alias whole\n"
+        "        (if/let (Ok x) alias (encode x) (encode x))))\n"
+        "    ((Err x) (encode x))))\n"
+        "(fn guarded [(x text/T) (done bool/T)] R\n"
+        "  (match (encode x)\n"
+        "    ((Ok (:as _ y)) :when done (encode y))\n"
+        "    ((:or (Ok x) (Err x)) (encode x))))\n"))
+      files)))
+
+(fn pattern-calls [] text/T
+  (text/format
+    "(calls 1 (file 0 \"paths-pattern.dx\" \"sha256:0be6f2b52f566f961cc036bf0c5ede98662f766e3ac91dfd9d4e635a08d6b48a\")"
+    " (decl 0 0 78 121 82 88) (call 0 170 180 (direct 0) (arg 0 178 179))"
+    " (call 1 336 346 (direct 0) (arg 0 344 345)) (call 2 309 319 (direct 0) (arg 0 317 318))"
+    " (call 3 298 308 (direct 0) (arg 0 306 307)) (call 4 400 410 (direct 0) (arg 0 408 409))"
+    " (call 5 480 490 (direct 0) (arg 0 488 489)) (call 6 442 452 (direct 0) (arg 0 450 451))"
+    " (bindings 1 (file \"paths-pattern.dx\" \"sha256:0be6f2b52f566f961cc036bf0c5ede98662f766e3ac91dfd9d4e635a08d6b48a\")"
+    " (bind 0 \"x\" 91 92) (read 0 118 119) (bind 1 \"x\" 134 135) (bind 2 \"done\" 145 149) (bind 3 \"x\" 190 191)"
+    " (bind 4 \"whole\" 239 244) (bind 5 \"x\" 333 334) (read 1 178 179) (read 5 344 345)"
+    " (bind 6 \"alias\" 257 262) (bind 7 \"x\" 289 290) (read 6 292 297) (read 1 317 318) (read 7 306 307)"
+    " (read 4 263 268) (read 3 218 219) (read 2 199 203) (bind 8 \"x\" 364 365) (bind 9 \"done\" 375 379)"
+    " (bind 10 \"y\" 427 428) (bind 11 \"x\" 468 469) (read 8 408 409) (read 11 488 489) (read 10 450 451)"
+    " (read 9 437 441)))"))
+
+(fn patterns [] (result/T flow/T text/T)
+  (flow/try-prepare (try/result (call/try-parse (pattern-files) (pattern-calls))) stage-hints))
+
+(test "successful pattern bindings distinguish a retry from its fallback and error arms"
+  (match (patterns)
+    ((Ok state)
+      (match (flow/encoding state (call/default-budget))
+        ({checked 2 unknown 5 exhausted 0 warnings (:array
+          {flow {producer {id 0} consumer {id 3} steps (Link (Read {id 4}) (Link (Read {id 6})
+            (Link (ReadOk {start 285 end 291} {id 7}) (Empty))))}}
+          {flow {producer {id 4} consumer {id 6} steps (Link (ReadOk {start 416 end 430} {id 10}) (Empty))}})} true)
+        (_ false)))
+    (_ false)))
+
+(test "a successful pattern charges one visit for the read and one for its subject"
+  (match (call/try-parse (pattern-files) (pattern-calls))
+    ((Ok facts)
+      (let/* [
+        (index (call/index facts))
+        (select (lambda [(site call/Site) (_ i32/T)] (= (get site id) 3)))
+        (trace (lambda [(n i32/T) (payload bool/T)] (call/origins index n :include (variant _ Some select) :success payload)))]
+        (and
+          (match (apply trace 10 false)
+            ((:array {flows (:array) unknown (Some {span {start 306 end 307}}) exhausted false}) true)
+            (_ false))
+          (match (apply trace 3 true)
+            ((:array {flows (:array) unknown (None) exhausted true}) true)
+            (_ false))
+          (match (apply trace 4 true)
+            ((:array {flows (:array {producer {id 0}}) unknown (None) exhausted false}) true)
+            (_ false)))))
+    (_ false)))
+
+(test "version 1 preserves each successful read with its original binding identity"
+  (match (patterns)
+    ((Ok state)
+      (let/* [
+        (wire (diagnostic/write (diagnostic/collect state 100 :rule (variant _ Some (variant _ Encoding)))))
+        (forged (text/replace wire "(read 306 307 7)" "(read 263 268 4)"))]
+        (and
+          (text/contains wire "(via (read 263 268 4) (read 292 297 6) (read 306 307 7))")
+          (text/contains wire "(via (read 450 451 10))")
+          (match (diagnostic/try-parse (pattern-files) wire)
+            ((Ok report) (text/= (diagnostic/write report) wire))
+            (_ false))
+          (result/is-err (diagnostic/try-parse (pattern-files) forged)))))
+    (_ false)))

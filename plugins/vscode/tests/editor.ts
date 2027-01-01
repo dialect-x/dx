@@ -336,8 +336,17 @@ export async function run() {
     success && main.getText(success.location.range) === '(try/result escaped)' &&
     receiver && main.getText(receiver.location.range) === '(url/encode-component (try/result escaped))',
     'Expected a read, the extracted Ok payload and a second call')
+  const matched = new vscode.WorkspaceEdit()
+  matched.replace(main.uri, receiver.location.range, '(if/let (Ok value) escaped (url/encode-component value) escaped)')
+  check(await vscode.workspace.applyEdit(matched), 'Cannot replace the propagation with a conditional binding')
+  await until(() => problems().length === 1 && problems()[0].code === 'double-encoding' &&
+    problems()[0].relatedInformation?.length === 5, 'Expected a warning through the successful binding')
+  const links = problems()[0].relatedInformation!.slice(1)
+  check(links.every(link => link.location.uri.toString() === main.uri.toString()) &&
+    links.map(link => main.getText(link.location.range)).join('|') === 'escaped|(Ok value)|value|(url/encode-component value)',
+    'Expected the checked subject, pattern, read and receiver in that order')
   await replaceDraft('once.txt')
   await until(() => !problems().length, 'Returning the first result should clear the warning')
-  console.log('dX followed URL encoding through try/result and cleared the warning')
+  console.log('dX followed URL encoding through try/result and if/let and cleared the warning')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

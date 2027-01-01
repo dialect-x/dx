@@ -356,6 +356,8 @@ The server would read the identifier as `x%2Fy`.
 
 The development checker follows the [encoder](../../std/url.dx) through the read of `escaped` to the successful payload of `try/result`.
 If encoding fails, the error returns immediately and the second call never runs.
+Using `(if/let (Ok value) escaped (url/encode-component value) escaped)` also encodes the successful value twice.
+In that case `--explain` points to the `Ok` pattern and the use of `value` at the second call.
 To keep the first result, including its error, replace the `let` with its initializer.
 
 ```sexp

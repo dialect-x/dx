@@ -20,9 +20,13 @@
 ; Version 1 snapshots leave this information unknown.
 (export/enum Origin (Unknown) (Parameter) (Let) (Pattern) :derive [equal/Eq])
 
+; Identifies an Ok pattern and the result expression that supplied its entire payload.
+(export/struct Payload [(pattern Span) (subject reader/Form)])
+
 ; Associates a snapshot-local ID with the name and location of its declaration.
+; A successful projection has a payload link and no whole-value initializer.
 (export/struct Local [(id i32/T) (name text/T) (span Span) (initial (option/T reader/Form))
-  (origin Origin :default (variant _ Unknown))])
+  (origin Origin :default (variant _ Unknown)) (payload (option/T Payload) :optional)])
 
 ; Links a source occurrence to the declaration selected by the checker.
 (export/struct Read [(id i32/T) (span Span)])
@@ -30,7 +34,7 @@
 ; Groups declarations and reads for one checked revision of the entry file.
 (export/struct T [(path text/T) (revision text/T) (locals (array/T Local)) (reads (array/T Read))])
 
-(struct Initial [(value reader/Form) (origin Origin)])
+(struct Initial [(value reader/Form) (origin Origin) (pattern (option/T Span))])
 (struct State [(tokens (map/T i32/T reader/Form)) (values (map/T i32/T Initial)) (origins bool/T) (ids (map/T i32/T Local))
   (sites (set/T i32/T)) (locals (vector/T Local)) (reads (vector/T Read))])
 
@@ -62,11 +66,13 @@
 
 ; A pattern constructor can itself be named let.
 ; Use the checked role to reject a syntactic initializer from a different construct.
-(fn initializer [(state State) (start i32/T) (kind Origin)] (option/T reader/Form)
-  (match (map/get (get state values) start)
+(fn checked-local [(state State) (id i32/T) (name text/T) (span Span) (kind Origin)] Local
+  (match (map/get (get state values) (get span start))
     ((Some item) :when (or (! (get state origins)) (equal/same kind (get item origin)))
-      (variant _ Some (get item value)))
-    (_ (variant _ None))))
+      (match (get item pattern)
+        ((Some pattern) (new Local id name span (variant _ None) kind (variant _ Some (new Payload pattern (get item value)))))
+        (_ (new Local id name span (variant _ Some (get item value)) kind (variant _ None)))))
+    (_ (new Local id name span (variant _ None) kind (variant _ None)))))
 
 (fn collect [(state State) (row reader/Form)] (result/T unit/T text/T)
   (match (get row value)
@@ -76,7 +82,7 @@
         (span (try/result (site state first last)))
         (_ (try/result (verify state span name)))
         (kind (try/result (origin state parts)))
-        (local (new Local id name span (initializer state (get span start) kind) kind))]
+        (local (checked-local state id name span kind))]
         (if (map/contains (get state ids) id) (raise (text/format "duplicate binding " id))
           (do (map/put (get state ids) id local)
             (variant _ Ok (vector/push (get state locals) local))))))
@@ -88,9 +94,19 @@
     (_ (raise (text/format "invalid binding row at " (get row start))))))
 
 (fn remember [(values (map/T i32/T Initial)) (binder reader/Form) (value reader/Form)] unit/T
-  (match (get binder value)
-    ((Symbol _) (map/put values (get binder start) (new Initial value (variant _ Let))))
-    ((Group 40 (:array (:as {value (Symbol _)} name) _)) (map/put values (get name start) (new Initial value (variant _ Let))))
+  (match binder
+    ((:or (:as {value (Symbol _)} name) {value (Group 40 (:array (:as {value (Symbol _)} name) _))})
+      (map/put values (get name start) (new Initial value (variant _ Let) (variant _ None))))
+    (_ ())))
+
+; A name or alias of the entire payload preserves it through the successful branch.
+(fn payload-names [(values (map/T i32/T Initial)) (child reader/Form) (item Initial)] unit/T
+  (match (get child value)
+    ((Symbol name) :when (! (text/= name "_")) (map/put values (get child start) item))
+    ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol _)} name)))
+      (do
+        (map/put values (get name start) item)
+        (payload-names values inner item)))
     (_ ())))
 
 ; An outer alias names the whole subject even if its child takes it apart.
@@ -98,8 +114,11 @@
 (fn aliases [(values (map/T i32/T Initial)) (pattern reader/Form) (subject reader/Form)] unit/T
   (match (get pattern value)
     ((Group 40 (:array {value (Keyword "as")} child (:as {value (Symbol _)} name)))
-      (do (map/put values (get name start) (new Initial subject (variant _ Pattern)))
+      (do (map/put values (get name start) (new Initial subject (variant _ Pattern) (variant _ None)))
         (aliases values child subject)))
+    ((Group 40 (:array {value (Symbol "Ok")} child))
+      (payload-names values child (new Initial (snapshot/unannotated subject) (variant _ Pattern)
+        (variant _ Some (new Span (get pattern start) (get pattern end))))))
     (_ ())))
 
 ; A projection does not preserve the initializer's whole value.

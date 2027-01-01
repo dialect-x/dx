@@ -100,7 +100,8 @@
 
 (fn step [(item call/Step)] text/T
   (match item
-    ((Read use) (text/format " (read " (span (get use span)) " " (get use id) ")"))
+    ; Version 1 identifies explicit payload reads by the same span and binding ID as other reads.
+    ((:or (Read use) (ReadOk _ use)) (text/format " (read " (span (get use span)) " " (get use id) ")"))
     ((Applied s head slot) (text/format " (applied " (span s) " " (span head) " " slot ")"))
     ((Returned s slot) (text/format " (returned " (span s) " " slot ")"))
     ((Then s) (text/format " (then " (span s) ")"))
@@ -247,7 +248,7 @@
 ; An alias moves from its initializer to a later read while other steps wrap the prior value.
 (fn advance [(tokens snapshot/Index) (prior binding/Span) (item call/Step)] (result/T binding/Span text/T)
   (match item
-    ((Read use)
+    ((:or (Read use) (ReadOk _ use))
       (let s (get use span)
         (if (<= (get prior end) (get s start)) (variant _ Ok s) (raise "out of order diagnostic read"))))
     ((Success s)

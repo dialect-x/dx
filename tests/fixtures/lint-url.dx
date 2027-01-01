@@ -26,3 +26,25 @@
 ; Only this final pipeline escapes an already encoded value.
 (fn propagation [(s text/T)] Component
   (|> s url/encode-component (try/result :map-error (lambda [why] why)) url/encode-component))
+
+; Both successful patterns preserve the encoded payload even if the name hides the input.
+(fn reencode [(name text/T)] Component
+  (match (url/encode-component name)
+    ((Ok name) (url/encode-component name))
+    ((Err why) (variant _ Err why))))
+
+(fn retry [(name text/T)] Component
+  (let escaped (url/encode-component name)
+    (if/let (Ok value) escaped
+      (url/encode-component value)
+      (url/encode-component name))))
+
+; Decoding cancels the encoding and a nested result still needs a separate extraction.
+(fn safe [(name text/T)] Component
+  (do
+    (if/let (Ok plain) (url/decode-component name)
+      (url/encode-component plain)
+      (url/encode-component name))
+    (match (nest (url/encode-component name))
+      ((Ok (Ok inner)) (url/encode-component inner))
+      (_ (url/encode-component name)))))

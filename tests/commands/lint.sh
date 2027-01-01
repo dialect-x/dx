@@ -80,12 +80,20 @@ sed 's/limit ms/missing ms/' tests/fixtures/lint-parameter.dx |
   dx lint --rule encoding --deny-warnings --stdin-file tests/fixtures/lint-parameter.dx > "$work/encoder"
 grep -Fxq 'encoding checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0' "$work/encoder"
 
-# A mapper handles only the error and the last pipeline still encodes its successful payload twice.
+# The same encoder can flow through a pipeline, a match arm or a conditional binding.
 expect_status 3 dx lint --rule encoding --explain --deny-warnings tests/fixtures/lint-url.dx > "$work/url"
-[[ $(grep -c 'warning \[' "$work/url") == 1 ]]
+[[ $(grep -c 'warning \[' "$work/url") == 3 ]]
 grep -Fq 'lint-url.dx:28:7 warning [double-encoding]' "$work/url"
 grep -Fq 'lint-url.dx:28:7 Extracted the Ok payload here.' "$work/url"
-grep -Fxq 'encoding checked 2, unknown inputs 9, exhausted inputs 0, indirect calls 0' "$work/url"
+grep -Fq 'lint-url.dx:32:10 warning [double-encoding]' "$work/url"
+grep -Fq 'lint-url.dx:33:6 Matched the Ok payload here.' "$work/url"
+grep -Fq 'lint-url.dx:33:38 Read here.' "$work/url"
+grep -Fq 'lint-url.dx:37:16 warning [double-encoding]' "$work/url"
+grep -Fq 'lint-url.dx:38:13 Matched the Ok payload here.' "$work/url"
+grep -Fq 'lint-url.dx:39:29 Read here.' "$work/url"
+grep -Fxq 'encoding checked 5, unknown inputs 17, exhausted inputs 0, indirect calls 0' "$work/url"
+dx lint --rule encoding tests/fixtures/lint-url.dx | grep -F ' via Ok pattern at ' > "$work/brief"
+[[ $(wc -l < "$work/brief") == 2 ]]
 
 # Rechecking the edited file alone cannot detect a read rebound to the outer cost.
 (

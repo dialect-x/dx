@@ -32,6 +32,7 @@
 (fn describe [(step call/Step)] text/T
   (match step
     ((Read use) (via "" (get use span)))
+    ((ReadOk span use) (text/format (via "Ok pattern at " span) (via "" (get use span))))
     ((Applied invocation head slot)
       (let label (via (text/format "lambda slot " slot " at ") head)
         (if (<= (get head end) (get invocation start))
