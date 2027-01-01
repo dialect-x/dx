@@ -162,6 +162,7 @@ Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and na
 To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
 `--commands-only` uses the supplied compiler directly.
 When a command group needs syntax added since the pinned seed, obtain `FILE.wasm` from `node tools/local-compiler.mjs` or a clean bootstrap of the same checkout.
+Passing `lib/dx.wasm` from an updated checkout can also fail without naming the compiler, such as `Missing reply` from `checkout-build`, so repeat the group without `--compiler` before debugging it.
 When a test reads a new fixture or helper, check the copy filter in [tests/bootstrap.mjs](../../../../../tests/bootstrap.mjs).
 Include files outside the copied extensions in `hostChecks` and verify the affected group in a clean bootstrap.
 When changing distribution inputs, check the exact compiler and library file lists in `tests/launcher.mjs` and run these groups before full integration.
