@@ -53,11 +53,38 @@
     ((Ok source) :when (text/= source (get edit source)) ())
     (_ (fail "write" (text/format (get edit label) ": file changed during edit")))))
 
+(fn encoded [(source text/T)] byte-array/T
+  (match (utf8/encode source) ((Ok data) data) (_ (trap))))
+
+; A failed overwrite can stop inside a UTF-8 scalar.
+; Only retry the original path if the same file still holds a prefix of this revision.
+(fn restore [(edit Edit) (before cli/FileInfo) (bytes byte-array/T)] text/T
+  (let/* [
+    (dir (get edit fd))
+    (path (get edit path))
+    (original (encoded (get edit source)))]
+    (match (cli/inspect-at dir path)
+      ((Ok current) :when (cli/same-file before current)
+        (match (cli/read-file-bytes-at dir path (byte-array/length bytes) :follow false)
+          ((Ok partial) :when (revision/partial-write partial bytes original)
+            (match (cli/overwrite-file-at dir path original)
+              ((Ok _) ", restored its source")
+              ((Err code) (text/format ", cannot restore its source (errno " code ")"))))
+          (_ "")))
+      (_ ""))))
+
 (fn save [(edit Edit)] unit/T
-  (let bytes (match (utf8/encode (get edit result)) ((Ok data) data) (_ (trap)))
-    (match (cli/overwrite-file-at (get edit fd) (get edit path) bytes)
-      ((Ok _) ())
-      ((Err code) (fail "write" (text/format (get edit label) ": cannot write file (errno " code ")"))))))
+  (let/* [
+    (dir (get edit fd))
+    (path (get edit path))
+    (bytes (encoded (get edit result)))]
+    (match (cli/inspect-at dir path)
+      ((Err _) (fail "write" (text/format (get edit label) ": file changed during edit")))
+      ((Ok before)
+        (match (cli/overwrite-file-at dir path bytes)
+          ((Ok _) ())
+          ((Err code) (fail "write" (text/format (get edit label) ": cannot write file (errno " code ")"
+            (restore edit before bytes)))))))))
 
 (fn check-entry [(fd i32/T) (base text/T) (path text/T) (mode text/T) (edits (vector/T Edit))] text/T
   (let label (repository-path/label base path)

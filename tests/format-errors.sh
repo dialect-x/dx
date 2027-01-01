@@ -165,13 +165,51 @@ for mode in write check; do
   printf %s "$before" | cmp - valid.dx
 done
 
-# Fill a private filesystem so the longer revision cannot fit and the source must survive.
-if [[ $OSTYPE == linux* ]] && unshare -rm true 2>/dev/null; then
+if [[ $OSTYPE == linux* ]]; then
   nested=$'(f'
   for ((i = 0; i < 600; i++)); do nested+=$'\n(g'; done
   for ((i = 0; i <= 600; i++)); do nested+=')'; done
   printf %s "$nested" >nested.dx
-  # Seventeen paths select file staging and two select the in-memory batch.
+  # Bound destination writes even on runners without private mounts.
+  # Let Wasmtime stage complete revisions and keep the limit when it writes a directory directly.
+  export FORMAT_ENGINE FORMAT_LIMIT
+  FORMAT_ENGINE=$(type -P wasmtime)
+  FORMAT_LIMIT=$(ulimit -S -f)
+  cat > bin/wasmtime <<'SH'
+#!/usr/bin/env bash
+set -eu
+if [[ " $* " != *' format-trees '* ]]; then ulimit -S -f "$FORMAT_LIMIT"; fi
+exec "$FORMAT_ENGINE" "$@"
+SH
+  chmod +x bin/wasmtime
+  mkdir limited
+  cp nested.dx limited/0.dx
+  chmod +x limited/0.dx
+  ln limited/0.dx original-link
+  (
+    trap '' XFSZ
+    ulimit -S -f 64
+    run 1 limited
+    grep -Eq '^limited/0\.dx: cannot write file \(errno [0-9]+\), restored its source$' err || { cat err >&2; exit 1; }
+    [[ limited/0.dx -ef original-link && -x limited/0.dx ]] || exit 1
+    cmp nested.dx original-link
+    paths=(limited/0.dx)
+    for count in 1 2 17; do
+      while (( ${#paths[@]} < count )); do
+        path=limited/${#paths[@]}.dx
+        cp nested.dx "$path"
+        paths+=("$path")
+      done
+      run 1 "${paths[@]}"
+      grep -Fxq 'Cannot write limited/0.dx, restored its source' err || { cat err >&2; exit 1; }
+      for path in "${paths[@]}"; do cmp nested.dx "$path"; done
+    done
+  )
+fi
+
+# Fill a private filesystem when possible to check actual allocation failures too.
+if [[ $OSTYPE == linux* ]] && unshare -rm true 2>/dev/null; then
+  # Seventeen paths select file staging and two select the in-memory batch without a native host.
   for count in 1 2 17; do
     # shellcheck disable=SC2016
     unshare -rm bash -euc '

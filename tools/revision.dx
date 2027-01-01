@@ -3,6 +3,18 @@
 (import std/text)
 (import std/utf8)
 
+(fn matches [(part byte-array/T) (bytes byte-array/T) (at i32/T)] bool/T
+  (or (= at (byte-array/length part))
+    (and (= (byte-array/get part at) (byte-array/get bytes at)) (matches part bytes (+ at 1)))))
+
+; Recognizes a strict prefix of the revision that differs from the saved source.
+; The prefix can be empty or end inside a UTF-8 scalar.
+(export/fn partial-write [(part byte-array/T) (bytes byte-array/T) (source byte-array/T)] bool/T
+  (and
+    (< (byte-array/length part) (byte-array/length bytes))
+    (matches part bytes 0)
+    (or (!= (byte-array/length part) (byte-array/length source)) (! (matches part source 0)))))
+
 ; Reports the byte count separately so the host can reject a partial revision.
 (export/fn stage [(source text/T) (result text/T)] unit/T
   (if (text/= result source) (cli/eprintln "unchanged")

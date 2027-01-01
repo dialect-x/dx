@@ -15,7 +15,11 @@ Use `dx fmt DIR...` to write changes in one or more directory trees.
 Write mode takes directories separately from explicit files so it never needs to grant access to their siblings.
 The formatter validates every source and rechecks the contents of each changed file before the first write.
 It overwrites existing files in place, preserving executable permissions and hard links.
-It rejects final symlinks but cannot prevent edits after validation or roll back a failed write.
+It rejects final symlinks.
+After a failed directory write, the formatter checks whether the same file still holds a strict byte prefix of the revision.
+If that prefix differs from the saved source, it tries to restore the original bytes and reports the outcome.
+It leaves a complete revision or unrelated content alone.
+Concurrent changes after validation and failures during restoration can still leave a file changed.
 The combined repository checker also enforces dX file naming conventions.
 Use `tools/check-docs.sh --source` to check formatting before public documentation in one [dX command](../../support/check-source.dx) built by the checkout compiler.
 When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.
@@ -46,7 +50,8 @@ The native host holds open descriptors from capture through publication and reje
 It opens every changed destination through its original descriptor and writes each repeated spelling once.
 The check cannot prevent concurrent edits after validation or roll back earlier writes if a later write fails.
 A failed write retries the full revision through that descriptor.
-If the retry also fails, for example on a full disk, the formatter puts the source of that file back and exits with status 1.
+If the retry also fails, for example on a full disk, the formatter tries to restore the saved source, reports whether it succeeded and exits with status 1.
+Earlier successful writes in the batch remain in place.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
 `dx fmt` checks every input before writing changes.
