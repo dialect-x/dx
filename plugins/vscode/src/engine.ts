@@ -4,6 +4,7 @@ import {unpack} from './kit'
 import {protocol, type Buffer, type Report} from './document'
 import type {Assets, BufferInput, Details, ExpressionReply, Hit, Installed, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
 
+type ImportChoice = {target: string, alias: string, member: string, at: number, text: string}
 type ParameterHint = {start: number, label: string, insert: string}
 
 interface Editor {
@@ -31,6 +32,7 @@ interface Editor {
   'has-test'(source: Ref): number
   'affected-tests'(revision: Ref, file: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
+  'import-choices'(source: Ref, at: number): Ref
   'call-at'(source: Ref, offset: number): Ref | null
   'call-suffix'(site: Ref): Ref
   'signature-help'(input: Ref, site: Ref): Ref
@@ -232,6 +234,10 @@ export function language(assets: Assets | Installed) {
 
   return {
     documents, prepare, standard, symbols, testSource,
+    /** Returns candidate imports for the written call at the start of a qualified name. */
+    importChoices(source: string, at: number): ImportChoice[] {
+      return JSON.parse(text(api['import-choices'](pack(source), at)))
+    },
     /** Avoids project reads until the reader has located a call. */
     callAt(source: string, at: number) {
       const content = pack(source)

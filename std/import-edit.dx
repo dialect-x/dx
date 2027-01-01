@@ -77,7 +77,7 @@
 
 ; Scan all direct bindings, including those that appear after the first use.
 (fn position [(forms (array/T reader/Form)) (i i32/T) (target text/T) (name text/T)
-  (anchor i32/T) (present bool/T)] (result/T (option/T i32/T) text/T)
+  (only-new bool/T) (anchor i32/T) (present bool/T)] (result/T (option/T i32/T) text/T)
   (if (= i (array/length forms))
     (variant _ Ok (if present (variant _ None) (variant _ Some anchor)))
     (let form (array/get forms i)
@@ -85,20 +85,23 @@
         ((Group _ (:as (:array {value (Symbol (:as (:or "import" "namespace") tag))} :rest) items))
           (match (declaration/maybe-import items)
             ((Some binding)
-              (let same (text/= (get binding alias) name)
-                (if (and same (or (text/= tag "namespace") (get binding file) (! (text/= (get binding target) target))))
+              (let/* [
+                (same (text/= (get binding alias) name))
+                (module (and (text/= tag "import") (! (get binding file)) (text/= (get binding target) target)))]
+                (if (and same (! module))
                   (variant _ Err (text/format "import name '" name "' is already in use"))
-                  (position forms (+ i 1) target name (if (text/= tag "import") (get form end) anchor)
-                    (or present same)))))
+                  (position forms (+ i 1) target name only-new (if (text/= tag "import") (get form end) anchor)
+                    (or present same (and only-new module))))))
             (_ (variant _ Err "invalid import declaration"))))
         ((Group _ (:array {value (Symbol (:or "module/name" "module/exports"))} :rest))
-          (position forms (+ i 1) target name (get form end) present))
-        (_ (position forms (+ i 1) target name anchor present))))))
+          (position forms (+ i 1) target name only-new (get form end) present))
+        (_ (position forms (+ i 1) target name only-new anchor present))))))
 
 ; Plans one file-level import, returning None when the same path already supplies the requested name.
 ; An empty alias selects the final path component.
 ; A different binding under that name, a malformed source or an invalid spelling yields an error.
-(export/fn plan [(source text/T) (target text/T) (alias text/T :default "")] (result/T (option/T Insertion) text/T)
+; @param only-new Also returns None if another alias already imports the requested module.
+(export/fn plan [(source text/T) (target text/T) (alias text/T :default "") (only-new bool/T :default false)] (result/T (option/T Insertion) text/T)
   (let/* [
     ; Moving an invalid byte order mark into the body would hide the compiler's diagnostic.
     (_ (if (text/starts-with source "\ufeff") (raise "unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM.") ()))
@@ -110,7 +113,7 @@
       (raise (text/format "invalid import alias '" name "'")) ()))
     (forms (try/result (reader/read-roots source)
       :map-error (lambda [error] (reader/error-message error))))
-    (anchor (match (try/result (position forms 0 target name 0 false))
+    (anchor (match (try/result (position forms 0 target name only-new 0 false))
       ((Some at) at)
       (_ (return (variant _ Ok (variant _ None))))))
     (line (text/format "(import " target (if (text/= name base) "" (text/format " :as " name)) ")"))

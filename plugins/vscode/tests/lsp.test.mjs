@@ -1856,6 +1856,121 @@ test('argument label completion stays inside a marked example and uses its own i
   assert.equal(list[0].textEdit.range.end.character, prefix.length + 3)
 })
 
+test('missing import fixes validate both providers against the unsaved caller', async t => {
+  const file = 'main.dx'
+  const dep = 'cli.dx'
+  const source = '; @module\r\n; Logs a message. 🐾\r\n\r\n; Starts here.\r\n(fn main [] unit/T (cli/println "hello"))\r\n'
+  const caps = {workspace: {workspaceEdit: {documentChanges: true}}}
+  const {open, request, id, change, diagnostics, at} = await server(t, {
+    [file]: '(fn main [] unit/T ())', [dep]: '(fn println [(s text/T)] unit/T ())'
+  }, caps)
+  const actions = (error, range = error.range, only = ['quickfix']) => request('textDocument/codeAction',
+    {textDocument: id(file), range, context: {diagnostics: [error], only}})
+  const next = async version => (await diagnostics(file, e => e.version === version)).diagnostics
+  await open(file, source)
+  const [error] = await next(1)
+  assert.match(error.message, /unbound name 'cli\/println'/)
+  assert.deepEqual((await actions(error)).map(a => a.title), ['Import std/cli'])
+  await open(dep, '(export/fn println [(s text/T)] unit/T ())')
+  const fixes = await actions(error)
+  assert.deepEqual(fixes.map(a => a.title), ['Import cli', 'Import std/cli'])
+  const pos = {line: 3, character: 0}
+  for (const [i, target] of ['cli', 'std/cli'].entries()) {
+    const edit = {range: {start: pos, end: pos}, newText: '(import ' + target + ')\r\n\r\n'}
+    assert.deepEqual(fixes[i], {title: 'Import ' + target, kind: 'quickfix', diagnostics: [error],
+      edit: {documentChanges: [{textDocument: {...id(file), version: 1}, edits: [edit]}]}})
+  }
+  assert.deepEqual(await actions({...error, message: 'old error'}), [])
+  assert.deepEqual(await actions(error, {start: pos, end: pos}), [])
+  assert.deepEqual(await actions(error, error.range, ['refactor']), [])
+  await change(dep, 2, {text: '(export/fn println [(x i32/T)] unit/T ())'})
+  const current = await actions(error)
+  assert.deepEqual(current.map(a => a.title), ['Import std/cli'])
+  const [edit] = current[0].edit.documentChanges[0].edits
+  await change(file, 2, {range: edit.range, text: edit.newText})
+  assert.deepEqual(await next(2), [])
+  assert.deepEqual(await actions(error), [])
+  const definition = await request('textDocument/definition', at(file, 6, 25))
+  assert.equal(definition.uri, standard('cli.dx'))
+})
+
+test('missing import fixes need versioned edits and do not add a second name for a module', async t => {
+  const file = 'main.dx'
+  const source = '(fn main [] unit/T (cli/println "hello"))'
+  const inspect = async (text, capabilities) => {
+    const {open, request, id, diagnostics} = await server(t, {[file]: text}, capabilities)
+    await open(file)
+    const [error] = (await diagnostics(file, e => e.version === 1)).diagnostics
+    assert.match(error.message, /unbound name 'cli\/println'/)
+    return request('textDocument/codeAction', {
+      textDocument: id(file), range: error.range, context: {diagnostics: [error], only: ['quickfix']}
+    })
+  }
+  assert.deepEqual(await inspect(source, {}), [])
+  assert.deepEqual(await inspect('(import std/cli :as c)\n' + source, {workspace: {workspaceEdit: {documentChanges: true}}}), [])
+})
+
+test('missing import completion names both sources and edits only the member and header', async t => {
+  const file = 'main.dx'
+  const source = '(import std/text) ; output 🐾\n\n(fn main [] unit/T (cli/priOld "hello"))\n'
+  const {open, request, change, at, diagnostics, uri} = await server(t, {
+    [file]: source,
+    'cli.dx': '; Prints locally.\n(export/fn println [(s text/T)] unit/T ())\n(fn private [] unit/T ())'
+  }, {textDocument: {completion: {completionItem: {labelDetailsSupport: true}}}})
+  const line = source.split('\n')[2]
+  const start = {line: 2, character: line.indexOf('priOld')}
+  const end = {...start, character: start.character + 'priOld'.length}
+  await open(file)
+  const items = await request('textDocument/completion', at(file, 2, start.character + 3))
+  const lines = items.filter(i => i.label === 'println')
+  assert.deepEqual(lines.map(i => i.labelDetails.description), ['cli', 'std/cli'])
+  assert.ok(!items.some(i => i.label === 'private'))
+  assert.match(lines[0].documentation, /Prints locally/)
+  const insert = {line: 0, character: source.indexOf('\n')}
+  for (const [i, target] of ['cli', 'std/cli'].entries()) {
+    assert.deepEqual(lines[i].textEdit, {newText: 'println', range: {start, end}})
+    assert.deepEqual(lines[i].additionalTextEdits, [{newText: '\n(import ' + target + ')', range: {start: insert, end: insert}}])
+  }
+  const edits = [lines[0].textEdit, ...lines[0].additionalTextEdits]
+  await change(file, 2, ...edits.map(edit => ({range: edit.range, text: edit.newText})))
+  assert.deepEqual((await diagnostics(file, e => e.version === 2)).diagnostics, [])
+  const result = await request('textDocument/definition', at(file, 3, start.character))
+  assert.equal(result.uri, uri('cli.dx'))
+})
+
+test('missing import completion reads the live project and respects explicit aliases and non-code', async t => {
+  const file = 'shop/src/menu/order.dx'
+  const dep = 'shop/src/price.dx'
+  const source = '(fn cost [] i32/T (price/'
+  const {open, request, change, at} = await server(t, {
+    'shop/lib.dx': '(library "shop" (source "src"))',
+    [dep]: '(export/fn stale [] i32/T 3)',
+    'shop/src/empty.dx': '(fn secret [] i32/T 9)', [file]: source
+  })
+  await open(file)
+  await open(dep, '(export/fn live [] i32/T 42)')
+  const complete = (text, row = 0) => request('textDocument/completion', at(file, row, text.lastIndexOf('/') + 1))
+  const items = await complete(source)
+  assert.deepEqual(items.map(i => i.label), ['live'])
+  assert.ok(!('labelDetails' in items[0]))
+  assert.match(items[0].detail, /^\(import price\)/)
+  assert.equal(items[0].additionalTextEdits[0].newText, '(import price)\n\n')
+  const cli = '(fn main [] unit/T (cli/'
+  await change(file, 2, {text: '(import empty :as cli)\n' + cli})
+  assert.deepEqual(await complete(cli, 1), [])
+  const example = '(fn f [] text/T "(cli/")'
+  await change(file, 3, {text: example})
+  assert.deepEqual(await complete(example), [])
+  const comment = '; (cli/'
+  await change(file, 4, {text: comment})
+  assert.deepEqual(await complete(comment), [])
+  await change(file, 5, {text: '(import std/cli :as output)\n' + cli})
+  assert.deepEqual(await complete(cli, 1), [])
+  const param = '(fn f [(value (price/'
+  await change(file, 6, {text: param})
+  assert.deepEqual(await complete(param), [])
+})
+
 test('completion respects visibility even while typing and links to bundled standard sources', {timeout: 15000}, async t => {
   const file = 'menu.dx'
   const {open, request, at, change} = await server(t, {

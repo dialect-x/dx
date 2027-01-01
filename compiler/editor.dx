@@ -3,6 +3,7 @@
 (import editor-call)
 (import editor-expression)
 (import editor-hint)
+(import editor-import)
 (import editor-symbol)
 (import loose-module)
 (import project)
@@ -452,6 +453,7 @@
 (export "pack" adapter/pack) ; Seals a well-formed UTF-16 string.
 (export "length" transfer/unit-count) ; Counts result units.
 (export "copy-text" transfer/write-text) ; Copies one output page.
+(export "import-choices" editor-import/choices) ; Plans imports for a qualified call at its written name.
 (export "symbols" editor-symbol/describe-source) ; Describes complete top-level declarations.
 (export "parameter" editor-symbol/describe-parameter) ; Describes the parameter at a checked definition.
 (export "call-at" editor-call/locate) ; Finds a direct call before requesting imports.

@@ -151,6 +151,25 @@ Changes to either setting invalidate cached reports and cancel unfinished scans.
 The [standalone server tests](../../plugins/vscode/tests/lsp.test.mjs) cover independent settings, edited imports and closed callers.
 Both [extension hosts](../../plugins/vscode/tests/editor.ts) compare warning locations, local reads and receiving calls against the same unsaved CLI input.
 
+## Missing imports
+
+The [editor reader](../../compiler/editor-import.dx) recognizes the head of a qualified call in a function or test body.
+It shares the signature help check for open declaration headers and the [insertion planner](../../std/import-edit.dx) used by [`dx fix --import`](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import).
+For `price/cost`, the server tries `price` and `std/price` independently.
+A binding named `price` rules out both guesses.
+A module imported under another name rules out only that path.
+
+The server reads available modules through the same project and open buffers used for navigation.
+It offers only exported functions and keeps both providers when the names match.
+The [completion encoder](../../support/editor-protocol.dx) validates the member replacement and import insertion against the original UTF-16 snapshot.
+The server includes the path in the item detail and in the label description when the client supports it.
+An unfinished call may need its closing delimiters before the file checks.
+
+A Quick Fix needs a current dX error at the requested range and a client that supports versioned document changes.
+The editor checks the revised caller with the chosen import before offering the edit.
+The [server tests](../../plugins/vscode/tests/lsp.test.mjs) cover stale diagnostics, conflicting aliases and unsaved declarations.
+The [extension host tests](../../plugins/vscode/tests/editor.ts) compare both kinds of edit with the CLI preview and navigate from the unsaved buffer.
+
 ## Signature help in unfinished calls
 
 The [editor](../../plugins/vscode/README.md#check-a-call-as-you-type) requests the enclosing direct call at a UTF-16 cursor.

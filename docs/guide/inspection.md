@@ -229,6 +229,7 @@ The paths after `--` are relative to `std`.
 For a [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) that reuses the original argument, try `./dx select --check '(rewrite (form cli/println) (cli/eprintln (:use 1)) :expect 1)' examples/hello.dx`.
 If you wrote `cli/println` before importing its module, preview the [checked import](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `./dx fix --import std/cli main.dx`.
 Use `./dx fix --import std/cli --write main.dx` to apply it after checking the preview.
+In [the editor built from this checkout](../../plugins/vscode/README.md#add-a-missing-import), choose **Import std/cli** on the call or complete `cli/pri` to insert both the function name and its import.
 For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.
 
 ## Test a module before saving it

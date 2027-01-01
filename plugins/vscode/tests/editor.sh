@@ -51,6 +51,10 @@ if [[ ${1-} != --testing ]]; then
     { sed '$d' main.dx; cat unread.txt; } | "$cli" lint --preview-fix --stdin-file main.dx > preview.txt
     grep -Fxq '(let/* [(hold (lambda [] i32/T x)) (_ (p/cost)) (_ 1)] (hold)))' preview.txt
     grep -Fxq '(+ x x))' main.dx
+    printf '%s\n' '; Returns a price. 🐾' '(fn amount [] i32/T (tax/cost))' > need-tax.txt
+    "$cli" fix --import tax --stdin-file main.dx < need-tax.txt > with-tax.txt
+    { cat with-tax.txt; printf '\n%s\n' '(fn main [] unit/T (cli/println "hello"))'; } > need-cli.txt
+    "$cli" fix --import std/cli --stdin-file main.dx < need-cli.txt > with-cli.txt
     cat > flow.txt <<'DX'
 ; @returns-unit ms
 ; @encode value url

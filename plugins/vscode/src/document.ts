@@ -1,10 +1,10 @@
 import type {
-  AnnotatedTextEdit, CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, DidChangeTextDocumentParams,
+  AnnotatedTextEdit, CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, CompletionItem, DidChangeTextDocumentParams,
   Diagnostic, InlayHint, Position, PublishDiagnosticsParams, Range, SignatureHelp, TextDocumentEdit, TextDocumentItem, TextEdit
 } from 'vscode-languageserver'
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {exchange, type Ref} from './bridge'
-import type {Edge, Problem} from './protocol'
+import type {Edge, Problem, SymbolInfo} from './protocol'
 
 interface Protocol {
   open(uri: Ref, language: Ref, version: number, content: Ref): Ref
@@ -19,6 +19,7 @@ interface Protocol {
   calls(sources: Ref, report: Ref): Ref
   hierarchy(sites: Ref, incoming: boolean): Ref
   'signature-help'(input: Ref, offsets: boolean): Ref
+  'import-completions'(file: Ref, cursor: number, start: number, end: number, input: Ref): Ref
   'argument-hints'(file: Ref, input: Ref): Ref
   'argument-labels'(input: Ref): Ref
   'local-lint'(file: Ref, report: Ref): Ref
@@ -120,6 +121,12 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return report ? JSON.parse(answer(api['signature-help'](pack(report), offsets))) : null
   }
 
+  function importCompletions(file: Buffer, cursor: number, start: number, end: number,
+      provider: {target: string, at: number, text: string, functions: SymbolInfo[]}): CompletionItem[] {
+    const input = pack(JSON.stringify(provider))
+    return JSON.parse(answer(api['import-completions'](file.snapshot, cursor, start, end, input)))
+  }
+
   function argumentHints(file: Buffer, hints: {start: number, label: string, insert: string}[]): InlayHint[] {
     return hints.length ? JSON.parse(answer(api['argument-hints'](file.snapshot, pack(JSON.stringify(hints))))) : []
   }
@@ -155,5 +162,5 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     if (!findings.length || removed?.length === 0) return []
     return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
   }
-  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, argumentHints, lint, reports}
+  return {open, change, offset, replacements, calls, incoming, outgoing, signature, importCompletions, argumentLabels, argumentHints, lint, reports}
 }

@@ -35,16 +35,21 @@
       ; Only the group directly inside a pipeline receives its previous result.
       ((:array _ {value (Group 40 (:array {value (Symbol "|>")} input :rest))} :rest)
         (ref/nullable (new Site name (call/stage args input) false groups (ending source groups at))))
-      ((:array _ {value (Group 91 _)} {value (Group 40 (:array {value (Symbol "let/*")}))} :rest)
-        (ref/null Site))
       (_ (ref/nullable (new Site name args (= last 0) groups (ending source groups at)))))))
 
 (fn header [(form reader/Form)] bool/T
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol (:or "fn" "export/fn"))} :rest) items))
       (< (array/length items) 4))
-    ((Group 40 (:array {value (Symbol "lambda")})) true)
+    ((Group 40 (:array {value (Symbol (:or "lambda" "test"))})) true)
     (_ false)))
+
+; Excludes open declaration headers and the bindings themselves in a sequential let.
+; The reader lists the prospective call first and its enclosing forms after it.
+(export/fn can-call [(groups (array/T reader/Form))] bool/T
+  (match groups
+    ((:array _ {value (Group 91 _)} {value (Group 40 (:array {value (Symbol "let/*")}))} :rest) false)
+    (_ (! (array/any groups header)))))
 
 ; Locates a direct call at a UTF-16 cursor without loading any project files.
 ; A final placeholder must survive the reader at its exact offset, outside comments and strings.
@@ -53,7 +58,7 @@
     (_ (if (or (<= at 0) (> at (text/code-unit-length source))) (return (ref/null Site)) ()))
     (prefix (text/format (text/slice-code-units source 0 at) " 0"))
     (groups (match (reader/read-open-groups prefix) ((Ok forms) forms) (_ (return (ref/null Site)))))
-    (_ (if (array/any groups header) (return (ref/null Site)) ()))]
+    (_ (if (can-call groups) () (return (ref/null Site))))]
     (match groups
       ((:array {value (Group 40 items)} :rest) :when (> (array/length items) 1)
         (match (array/get items (- (array/length items) 1))

@@ -1,0 +1,45 @@
+(import editor-call)
+(import std/array)
+(import std/import-edit)
+(import std/json)
+(import std/option)
+(import std/path)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+(struct Choice [(target text/T) (alias text/T) (member text/T) (at i32/T) (text text/T)] :derive [json/Encode])
+
+; Only a written call head can request an import, including the head of a generic application.
+; The parser keeps text in comments and strings out of the candidates.
+(fn callee [(source text/T) (at i32/T)] (option/T text/T)
+  (let/* [
+    (_ (if (or (< at 0) (>= at (text/code-unit-length source))) (return (variant _ None)) ()))
+    (end (reader/atom-end source at))
+    (groups (match (reader/read-open-groups (text/slice-code-units source 0 end))
+      ((Ok forms) forms)
+      (_ (return (variant _ None)))))]
+    (match groups
+      ((:array {value (Group 40 (:array {start start end limit value (Symbol name)}))} _ :rest)
+        :when (and (= start at) (= limit end) (editor-call/can-call groups))
+        (match (get (array/get groups (- (array/length groups) 1)) value)
+          ((Group 40 (:array {value (Symbol (:or "fn" "export/fn" "test"))} :rest)) (variant _ Some name))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+; Suggests unbound module names for a qualified call in a complete or repaired editor buffer.
+; Each choice still needs its public member resolved in the current project.
+(export/fn choices [(source text/T) (at i32/T)] text/T
+  (let/* [
+    (name (match (callee source at) ((Some value) value) (_ (return "[]"))))
+    (slash (text/scan-to-unit name 47))
+    (_ (if (or (= slash 0) (= slash (text/code-unit-length name))) (return "[]") ()))
+    (alias (text/slice-code-units name 0 slash))
+    (member (text/slice-code-units name (+ slash 1) (text/code-unit-length name)))
+    (_ (if (and (path/is-module alias) (reader/is-symbol alias)) () (return "[]")))
+    (targets (array/literal text/T alias (text/format "std/" alias)))
+    (edits (array/filter-map targets (lambda [target]
+      (match (import-edit/plan source target :only-new true)
+        ((Ok (Some edit)) (variant (option/T Choice) Some (new Choice target alias member (get edit at) (get edit text))))
+        (_ (variant _ None))))))]
+    (result/value-or (json/write edits) "[]")))

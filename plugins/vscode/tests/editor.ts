@@ -467,5 +467,49 @@ export async function run() {
   await tryCall(125)
   await tryCall(220)
   console.log('dX tried a public call, its type and its signature before and after an unsaved change')
+
+  const setCaller = async (text: string) => {
+    const change = new vscode.WorkspaceEdit()
+    change.replace(main.uri, new vscode.Range(main.positionAt(0), main.positionAt(main.getText().length)), text)
+    check(await vscode.workspace.applyEdit(change) && main.isDirty, 'Expected an unsaved caller')
+  }
+  const saved = await fixture('main.dx')
+  await setCaller((await fixture('need-tax.txt')).replace('tax/cost', 'tax/coOld'))
+  const point = at('coOld').translate(0, 2)
+  const completions = await execute<vscode.CompletionList>('vscode.executeCompletionItemProvider', main.uri, point)
+  const taxCost = completions.items.find(item => (typeof item.label === 'string' ? item.label : item.label.label) === 'cost')
+  const name = taxCost?.insertText ?? taxCost?.textEdit?.newText
+  const word = taxCost?.range instanceof vscode.Range ? taxCost.range : taxCost?.range?.replacing ?? taxCost?.textEdit?.range
+  check(word && main.getText(word) === 'coOld' && name === 'cost' && taxCost?.additionalTextEdits?.length === 1 &&
+    taxCost.detail?.includes('(import tax)'), 'Expected the public tax/cost completion and one import')
+  const complete = new vscode.WorkspaceEdit()
+  complete.set(main.uri, [vscode.TextEdit.replace(word, name), ...taxCost.additionalTextEdits])
+  check(await vscode.workspace.applyEdit(complete) && main.getText() === await fixture('with-tax.txt'),
+    'The completed call and import differ from the CLI preview')
+  const [target] = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', main.uri, at('tax/cost'))
+  check(target?.uri.toString() === uri('tax.dx').toString(), 'Expected the completed call to resolve to tax.dx')
+
+  await setCaller(await fixture('need-cli.txt'))
+  const missing = () => vscode.languages.getDiagnostics(main.uri).find(d => d.message.includes("unbound name 'cli/println'"))
+  await until(() => !!missing(), 'No diagnostic for the missing standard import')
+  const problem = missing()!
+  const version = main.version
+  let add: vscode.WorkspaceEdit | undefined
+  await until(async () => {
+    const fixes = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, problem.range,
+      vscode.CodeActionKind.QuickFix.value)
+    check(main.version === version, 'The caller changed while resolving the standard import')
+    if (!fixes.length) return false
+    const action = fixes.find(f => f.title === 'Import std/cli')
+    check(action?.edit && action.edit.size === 1 && action.edit.get(main.uri).length === 1,
+      'Expected one standard import for the current document')
+    add = action.edit
+    return true
+  }, 'The import Quick Fix did not appear')
+  check(add && await vscode.workspace.applyEdit(add) && main.getText() === await fixture('with-cli.txt'),
+    'The import Quick Fix differs from the checked CLI preview')
+  await until(() => !missing(), 'The missing import diagnostic did not clear')
+  check(main.isDirty && await fixture('main.dx') === saved, 'The import edit wrote to disk')
+  console.log('dX matched both import previews and resolved the completed call without saving')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

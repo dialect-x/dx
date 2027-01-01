@@ -6,7 +6,7 @@ import {
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {URI} from 'vscode-uri'
 import type {Buffer} from './document'
-import {language} from './engine'
+import {InputLimitError, language} from './engine'
 import {compiler} from './kit'
 import {hierarchy, location, prepareCalls, range, references, word} from './navigation'
 import {Project} from './project'
@@ -66,6 +66,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   let versionedEdits = false
   let annotations = false
   let labelOffsets = false
+  let labelDetails = false
   let parameterNames: 'none' | 'literals' | 'all' = 'literals'
   let refreshSupport = false
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -98,6 +99,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const edits = params.capabilities.workspace?.workspaceEdit
     const signatures = params.capabilities.textDocument?.signatureHelp?.signatureInformation
     labelOffsets = signatures?.parameterInformation?.labelOffsetSupport === true
+    labelDetails = params.capabilities.textDocument?.completion?.completionItem?.labelDetailsSupport === true
     versionedEdits = edits?.documentChanges === true
     annotations = !!edits?.changeAnnotationSupport && params.capabilities.textDocument?.rename?.honorsChangeAnnotations === true
     const assets: Assets | Installed = local?.assets ?? params.initializationOptions?.assets
@@ -348,6 +350,28 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const call = await callAt(file, token, at, project.engine.testSource(file.getText(), at))
     return call ? call.snapshot.signature(call.site, labelOffsets) : null
   }))
+  // Resolve the two possible imports as independent revisions, including unsaved project modules.
+  // An absent local module or an oversized graph must not hide a usable standard function.
+  async function* importedCalls(file: Buffer, source: string, start: number, check: () => void) {
+    if (project.standardPath(file.uri)) return
+    for (const choice of project.engine.importChoices(source, start)) {
+      const {at, text, alias, target} = choice
+      if (target.startsWith('std/') ? !project.engine.standard.has(target + '.dx') : !project.root(file.uri)) continue
+      if (source.slice(0, at) !== file.getText().slice(0, at)) continue
+      check()
+      const edit = {range: range(file, at, at), newText: text}
+      const proposed = source.slice(0, at) + text + source.slice(at)
+      try {
+        const prepared = await project.prepare(file, proposed)
+        check()
+        const functions = prepared.members(alias).filter(s => s.kind === 'fn' || s.kind === 'import/fn')
+        if (functions.length) yield {choice, edit, prepared, functions}
+      } catch (reason) {
+        if (!(reason instanceof InputLimitError)) throw reason
+      }
+    }
+  }
+
   connection.onCompletion(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = project.engine.documents.offset(file, position)
     const example = project.engine.testSource(file.getText(), at)
@@ -366,13 +390,30 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const slash = prefix.indexOf('/')
     const alias = slash < 0 ? '' : prefix.slice(0, slash)
     const replace = range(file, start + slash + 1, end)
+    const item = (s: SymbolInfo) => ({
+      label: s.name, kind: completion(s), detail: '(' + s.signature + ')', documentation: s.docs,
+      textEdit: {range: replace, newText: s.name}
+    })
     const fixed = alias && project.engine.repair(source)
     const symbols = alias ?
       (await project.prepare(file, fixed === source ? example : fixed)).members(alias) : project.engine.symbols(source)
-    return symbols.filter(s => s.kind !== 'test' && s.kind !== 'library').map(s => ({
-      label: s.name, kind: completion(s), detail: '(' + s.signature + ')', documentation: s.docs,
-      textEdit: {range: replace, newText: s.name}
-    }))
+    if (!alias || symbols.length || example !== undefined || fixed.slice(0, end) !== source.slice(0, end)) {
+      return symbols.filter(s => s.kind !== 'test' && s.kind !== 'library').map(item)
+    }
+
+    const result = []
+    const member = prefix.slice(slash + 1)
+    for await (const {choice, functions} of importedCalls(file, fixed, start, project.checkpoint(token))) {
+      const matches = functions.filter(fn => fn.name.startsWith(member))
+      if (!matches.length) continue
+      const items = project.engine.documents.importCompletions(file, at, start + slash + 1, end, {...choice, functions: matches})
+      for (const completion of items) {
+        completion.kind = CompletionItemKind.Function
+        if (!labelDetails) delete completion.labelDetails
+        result.push(completion)
+      }
+    }
+    return result
   }))
   connection.onDocumentFormatting(({textDocument}, token) => revision(textDocument.uri, token, file => {
     try {
@@ -398,14 +439,32 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
 
     if (!versionedEdits) return actions
     const check = project.checkpoint(token)
+    function append(action: CodeAction, edits: TextEdit[]) {
+      const change = {textDocument: {uri: file.uri, version: file.version}, edits}
+      actions.push({...action, edit: {documentChanges: [change]}})
+    }
     async function offer(action: CodeAction, changes: TextEdit[], example = false) {
       if (!changes.length || token.isCancellationRequested) return
       const proposed = TextDocument.applyEdits(file, changes)
       const source = example ? project.engine.testSource(proposed) : proposed
       if (source === undefined || (await project.prepare(file, source)).problem()) return
       check()
-      const change = {textDocument: {uri: file.uri, version: file.version}, edits: changes}
-      actions.push({...action, edit: {documentChanges: [change]}})
+      append(action, changes)
+    }
+
+    const nearby = errors.filter(d => compare(d.range.start, range.end) <= 0 && compare(range.start, d.range.end) <= 0)
+    if (nearby.length && !project.standardPath(file.uri)) {
+      const current = await project.prepare(file)
+      check()
+      const issue = current.problem()
+      const error = issue && problem(project, file, issue)
+      if (error && !error.relatedInformation && nearby.some(d => sameRange(d.range, error.range) && d.message === error.message)) {
+        const start = cursor(file, error.range.start)
+        for await (const {choice, edit, prepared, functions} of importedCalls(file, file.getText(), start, check)) {
+          if (!functions.some(fn => fn.name === choice.member) || prepared.problem()) continue
+          append({title: 'Import ' + choice.target, kind: CodeActionKind.QuickFix, diagnostics: [error]}, [edit])
+        }
+      }
     }
 
     // Avoid preparing a second program on every cursor move.

@@ -1,0 +1,69 @@
+(import editor-import)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(struct Choice [(target text/T) (alias text/T) (member text/T) (at i32/T) (text text/T)] :derive [json/Decode])
+
+(fn plans [(s text/T) (token text/T)] text/T
+  (editor-import/choices s (option/value-or (text/index-of s token) -1)))
+
+(test "the project and standard choices name their modules and preserve the header"
+  (let/* [
+    (header "; @module\r\n; Counts items 🛒\r\n\r\n")
+    (s (text/format header "; Gets a count.\r\n(export/fn n [] i32/T (cart/size))\r\n"))]
+    (match ((json/read-as (array/T Choice)) (plans s "cart/"))
+      ((Ok (:array local standard))
+        (and
+          (text/= (get local target) "cart")
+          (text/= (get standard target) "std/cart")
+          (text/= (get local alias) "cart")
+          (text/= (get standard member) "size")
+          (= (get local at) (text/code-unit-length header))
+          (= (get standard at) (get local at))
+          (text/= (get local text) "(import cart)\r\n\r\n")
+          (text/= (get standard text) "(import std/cart)\r\n\r\n")))
+      (_ false))))
+
+(test "a slash can start completion in a repaired call and generic calls retain the member"
+  (and
+    (text/contains (plans "(fn f [] unit/T (cli/))" "cli/") "\"member\":\"\"")
+    (text/contains (plans "(test \"id\" (= ((id/same i32/T) 3) 3))" "id/") "\"member\":\"same\"")
+    (text/contains (plans "(fn f [] i32/T (|> 42 (id/same)))" "id/") "\"alias\":\"id\"")))
+
+(test "comments, strings, import paths and partial names do not request imports"
+  (and
+    (text/= (plans "(fn f [] unit/T () ; (cli/println 1)\n)" "cli/") "[]")
+    (text/= (plans "(fn f [] text/T \"(cli/println)\")" "cli/") "[]")
+    (text/= (plans "(import std/text)" "std/") "[]")
+    (text/= (plans "(fn f [] i32/T (mycart/get))" "cart/") "[]")
+    (text/= (plans "(fn f [] i32/T (../get))" "../") "[]")
+    (text/= (plans "(fn f [] i32/T (get))" "get") "[]")
+    (text/= (editor-import/choices "" -1) "[]")
+    (text/= (editor-import/choices "()" 9) "[]")))
+
+(test "type constructors, formal names and binding names do not name calls"
+  (and
+    (text/= (plans "(fn (cli/count T) [] i32/T 1)" "cli/") "[]")
+    (text/= (plans "(export/fn f [(c (cli/Channel text/T))] i32/T 0)" "cli/") "[]")
+    (text/= (plans "(fn f [] (cli/List text/T) 0)" "cli/") "[]")
+    (text/= (plans "(fn f [] unit/T (lambda [(x (cli/List text/T))] ()))" "cli/") "[]")
+    (text/= (plans "(fn f [] i32/T (let/* [(cli/total 0)] 0))" "cli/") "[]")
+    (text/= (plans "(test (cli/title) true)" "cli/") "[]")))
+
+(test "an explicit alias blocks a duplicate path but leaves the other provider available"
+  (let/* [
+    (s "(import std/cli :as c)\n(fn f [] unit/T (cli/println 1))")
+    (choices (plans s "cli/"))]
+    (match ((json/read-as (array/T Choice)) choices)
+      ((Ok (:array choice)) (text/= (get choice target) "cli"))
+      (_ false))))
+
+(test "a binding under the same name blocks both guesses even when its module has no members"
+  (let body "(fn f [] unit/T (cli/println))"
+    (and
+      (text/= (plans (text/format "(import std/cli)\n" body) "cli/") "[]")
+      (text/= (plans (text/format body "\n(import another :as cli)") "cli/") "[]")
+      (text/= (plans (text/format "(namespace cli)\n" body) "cli/") "[]")
+      (text/= (plans (text/format "(import \"names.json\" :as cli)\n" body) "cli/") "[]"))))

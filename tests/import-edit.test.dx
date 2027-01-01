@@ -72,6 +72,15 @@
     (adds "(import std/text)" "(import std/text)\n(import std/text :as t)" "t")
     (match (import-edit/plan "(import std/text :as text)" "std/text") ((Ok (None)) true) (_ false))))
 
+(test "automatic suggestions skip an existing path and still check for name conflicts"
+  (let s "(import std/text :as t)"
+    (and
+      (match (import-edit/plan s "std/text" :only-new true) ((Ok (None)) true) (_ false))
+      (match (import-edit/plan s "text" :only-new true) ((Ok (Some _)) true) (_ false))
+      (match (import-edit/plan (text/format s "\n(import custom/text)") "std/text" :only-new true)
+        ((Err _) true)
+        (_ false)))))
+
 (test "the source and each inserted symbol must be complete"
   (and
     (rejects "\ufeff(fn main [] unit/T ())")

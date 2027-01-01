@@ -123,6 +123,29 @@ Each file read from disk is limited to 2 MiB.
 The server reuses checked references and call sites across edits to unrelated files.
 Changing an import, adding a missing manifest or closing an unsaved dependency refreshes the affected callers.
 
+## Add a missing import
+
+In a build from this checkout, open a folder and save a public function in `price.dx`.
+
+```dx
+; Returns the price in cents.
+(export/fn cost [] i32/T 42)
+```
+
+In a second file, type `(fn total [] i32/T (price/co` and request completion.
+Choose **cost** from **price**.
+The editor finishes the name and adds `(import price)` in one step.
+Close the two parentheses and use **Go to Definition** on `price/cost` to inspect the function before saving.
+
+For a complete call such as `(fn main [] unit/T (cli/println "Hello"))`, open **Quick Fix** on `cli/println` and choose **Import std/cli**.
+A fix appears only if the revised file checks with the current unsaved modules.
+If both `cli.dx` in your project and the standard library supply a suitable function, choose the module by its import path.
+
+This works on qualified calls in a function or test body.
+An existing alias stays in effect.
+The editor skips private functions, strings, comments and examples inside comments.
+Suggestions use the project's available sources and the bundled standard library without downloading packages or changing a manifest.
+
 ## Try an expression
 
 In [dialect-X 0.9.0 or later](#install), open `order.dx` from [Navigate code](#navigate-code) in a trusted folder.
@@ -511,6 +534,8 @@ tar -xzf dx-lsp.tar.gz
 node /path/to/dx-lsp/dist/server.js --stdio
 ```
 
+The server built from this checkout supports [missing imports](#add-a-missing-import) through `textDocument/completion` and `textDocument/codeAction`.
+Enable `workspace.workspaceEdit.documentChanges` for versioned Quick Fixes.
 The preview supports [signature help](#check-a-call-as-you-type) through `textDocument/signatureHelp`.
 It accepts clients with either text labels or UTF-16 label offsets.
 A development server returns [argument labels](#insert-an-argument-label) through `textDocument/inlayHint`.
