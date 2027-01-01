@@ -58,18 +58,20 @@
       (array/init (+ count 1) (lambda [i] (if (= i count) name (array/get modules i)))))))
 
 ; Lists each active module as an import declaration.
-(export/fn displayed-imports [(names (array/T text/T))] text/T
-  (if (= (array/length names) 0) "No standard imports."
+(export/fn displayed-imports [(names (array/T text/T)) (workspace bool/T :default false)] text/T
+  (if (= (array/length names) 0) (if workspace "No imports." "No standard imports.")
     (text/join (array/map names (lambda [name] (text/format "(import " name ")"))) "\n")))
 
 ; Lists the commands available at the terminal prompt.
-(export/fn help [(limit i32/T)] text/T
+(export/fn help [(limit i32/T) (workspace bool/T :default false)] text/T
   (text/format
     ":type EXPR        Check an expression without running it.\n"
     ":take N EXPR      Collect up to N iterator items, from 0 to " limit ".\n"
     ":search TERM      Find standard library names and documentation.\n"
     ":help NAME        Look up a command or a standard module or function.\n"
-    ":import std/NAME  Add a standard module to this session.\n"
+    (if workspace
+      ":import NAME      Add a project or standard module to this session.\n"
+      ":import std/NAME  Add a standard module to this session.\n")
     ":imports          Show the current imports.\n"
     ":reset            Restore the starting imports.\n"
     ":cancel           Discard an unfinished expression.\n"

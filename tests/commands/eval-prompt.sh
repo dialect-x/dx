@@ -5,8 +5,7 @@ unset CDPATH
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
 source "$repo/tools/scratch.sh"
 work=$(scratch_directory eval-prompt)
-work=$(cd -P -- "$work" && pwd)
-trap 'rm -rf -- "$work"' EXIT
+source "$repo/tests/stdio-session.sh"
 
 [[ $# == 2 ]] || exit 2
 case $1 in
@@ -24,16 +23,63 @@ printf '%s\n' '#!/bin/sh' 'echo node >> "$HOME/calls"' 'exit 99' > "$work/bin/no
 chmod +x "$work/bin/node"
 export PATH="$work/bin:$PATH"
 cd "$work"
-"$bundle/dx" run "$repo/tools/release-example.dx" console 1 'Explore the prompt' \
-  < "$repo/.claude/skills/dx/references/commands/evaluate.md" > session
+guide=$repo/.claude/skills/dx/references/commands/evaluate.md
+example() {
+  "$bundle/dx" run "$repo/tools/release-example.dx" "$1" 1 "$2" < "$guide"
+}
+replay() {
+  local name=$1
+  shift
+  # Drive the host one line per prompt so pasted input cannot hide a missing reply.
+  sed -n 's/^dx> //p' "$name" > "$name.in"
+  [[ $(tail -n 1 "$name.in") == :quit ]]
+  if ! python3 -IS "$repo/tests/terminal.py" "$bundle/dx" --replay "$@" < "$name.in" > "$name.out"; then
+    diff -u "$name" "$name.out" >&2 || :
+    exit 1
+  fi
+  diff -u "$name" "$name.out"
+}
+example console 'Explore the prompt' > session
+replay session
 
-# Drive the host one line per prompt so pasted input cannot hide a missing reply.
-sed -n 's/^dx> //p' session > commands
-[[ $(tail -n 1 commands) == :quit ]]
-if ! python3 -IS "$repo/tests/terminal.py" "$bundle/dx" --replay < commands > actual; then
-  diff -u session actual >&2 || :
-  exit 1
-fi
-diff -u session actual
+project='shop floor'
+mkdir "$project" "$project/std"
+printf '%s\n' 'invalid' > "$project/std/iter.dx"
+example dx 'Try a project module' > "$project/offer.dx"
+example console 'Try a project module' > project-session
+replay project-session eval --workspace "$project"
+eval_offer=("$bundle/dx" eval --workspace "$project" --import offer)
+[[ $("${eval_offer[@]}" '(get (offer/today) cents)') == '125 : i32/T' ]]
+[[ $("${eval_offer[@]}" --type '(offer/today)') == 'offer/Quote' ]]
+if (cd "$project" && "$bundle/dx" eval --import offer 0) > out 2> err; then exit 1; fi
+[[ ! -s out ]] && grep -Fq 'standard library namespace' err || exit 1
+if "$bundle/dx" eval --workspace "$project" --import ../offer 0 >| out 2>| err; then exit 1; fi
+[[ ! -s out ]] && grep -Fq 'expects a module name' err || exit 1
+
+# Keep the type and expression fixed while changing the declaration order and both values.
+start_timed_session 90 "${eval_offer[@]}" --stdio
+quote() {
+  printf '%s\n' '(offer/today)' >&3
+  expect_line "{\"ok\":true,\"type\":\"offer/Quote\",\"truncated\":false,\"value\":\"$1\"}" 30
+}
+quote '{:cents 125 :stock 9}'
+printf '%s\n' '(export/struct Quote [(stock i32/T) (cents i32/T)])' \
+  '(export/fn today [] Quote (new Quote 8 140))' >| "$project/offer.dx"
+quote '{:stock 8 :cents 140}'
+printf '%s\n' '(get (offer/today) cents)' >&3
+expect_line '{"ok":true,"type":"i32/T","value":"140"}'
+
+# A new source root takes effect even when the former module remains unchanged.
+mkdir "$project/src"
+printf '%s\n' '(export/struct Quote [(cents i32/T) (stock i32/T)])' \
+  '(export/fn today [] Quote (new Quote 105 4))' > "$project/src/offer.dx"
+printf '%s\n' '(library "store" (source "src"))' > "$project/lib.dx"
+quote '{:cents 105 :stock 4}'
+printf '%s\n' '{}' > "$project/dx.lock"
+printf '%s\n' '(offer/today)' >&3
+expect_line '{"ok":false,"diagnostic":"dx.lock: remove stale dx.lock after removing the last Git dependency"}'
+mv "$project/dx.lock" bad-lock
+quote '{:cents 105 :stock 4}'
+stop_session
 
 [[ ! -e $HOME/calls ]]

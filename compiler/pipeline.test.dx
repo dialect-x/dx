@@ -4023,6 +4023,49 @@
             ((Err "expected a standard library namespace such as std/path") true)
             (_ false)))))))
 
+(test "evaluation resolves the current project and keeps the same imports for generated accessors"
+  (let/* [
+    (folder (array/literal _ "cents"))
+    (reads (array/literal _ 0))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("lib.dx" (do
+          (array/set reads 0 (+ 1 (array/get reads 0)))
+          (variant _ Ok (text/format "(library \"shop\" (source \"" (array/get folder 0) "\"))"))))
+        ("cents/checkout.dx" (variant _ Ok "(import eval) (export/fn total [] text/T (eval/value))"))
+        ("cents/eval.dx" (variant _ Ok "(export/fn value [] text/T \"42\")"))
+        ("units/checkout.dx" (variant _ Ok "(export/fn total [] i32/T 42)"))
+        ("host/checkout.dx" (variant _ Ok (text/format "(export/import/fn poll \"host\" \"poll\" [] i32/T) "
+          "(export/fn total [] i32/T (poll))")))
+        (_ (raise file)))))
+    (resolve (lambda [] (result/T (option/T source/Resolver) text/T)
+      (variant _ Ok (variant _ Some (library/resolver (try/result (library/resolve "." load)))))))
+    (sources (new evaluation/Imports (array/literal _ "checkout") load (evaluation/cache :workspace resolve)))
+    (imports (variant (option/T evaluation/Imports) Some sources))
+    (query (lambda [(dir text/T)]
+      (do
+        (array/set folder 0 dir)
+        (evaluation/type "(checkout/total)" :imports imports))))]
+    (and
+      (match (evaluation/evaluate "(checkout/total)" :imports imports)
+        ((Ok (Compiled "text/T" (Leaf "text/T") {strings true})) true)
+        (_ false))
+      (= (array/get reads 0) 1)
+      (! (evaluation/current sources))
+      (match (query "units") ((Ok "i32/T") true) (_ false))
+      (match (query "host") ((Err why) (text/contains why "cannot verify :effects []")) (_ false))
+      (match (query "cents") ((Ok "text/T") true) (_ false)))))
+
+(test "evaluation rejects malformed project names before opening any files"
+  (let/* [
+    (cache (evaluation/cache :workspace (lambda [] (trap))))
+    (load (lambda [(file text/T)] (result/T text/T text/T) (trap)))]
+    (array/all (array/literal _ "" "." ".." "/a" "a/" "std" "std/a/b" "a/.b" "a/../b" "a//b" "a/0" "a b" "a\nb" "a)(import b")
+      (lambda [name]
+        (match (evaluation/type "0" :imports (variant _ Some (new evaluation/Imports (array/literal _ name) load cache)))
+          ((Err "expected a module name such as clock or tools/clock") true)
+          (_ false))))))
+
 (test "evaluation snapshots read once for display and invalidate transitive effects"
   (let/* [
     (reads (array/literal _ 0))

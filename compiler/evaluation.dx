@@ -29,8 +29,9 @@
 (fn fresh-prefix [(expression text/T) (prefix text/T)] text/T
   (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
 
-; Keeps one prepared standard library graph per evaluator session.
-(export/struct/opaque Cache [(documents source/Cache) (mut previous (option/T Snapshot))])
+; Keeps one prepared import graph per evaluator session.
+(export/struct/opaque Cache [(documents source/Cache) (mut previous (option/T Snapshot))
+  (workspace (option/T (-> (result/T (option/T source/Resolver) text/T))))])
 
 (struct Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)
   (wrappers source/Cache) (mut aggregate (option/T Aggregate))])
@@ -39,24 +40,33 @@
 (struct Aggregate [(prefix text/T) (result signature/Type) (plan preview/Plan) (helper text/T)])
 
 ; Creates an empty cache for a new evaluator session.
-(export/fn cache [] Cache (new Cache (source/cache) (variant _ None)))
+; @param workspace Reads the current library manifest and lock inside a granted workspace.
+(export/fn cache [(workspace (option/T (-> (result/T (option/T source/Resolver) text/T))) :optional)] Cache
+  (new Cache (source/cache) (variant _ None) workspace))
 
-; Supplies the standard sources and cache for one expression.
+; Supplies the imported sources and cache for one expression.
 (export/struct Imports [(names (array/T text/T)) (load source/Loader) (cache Cache)])
 
-; Each namespace must be a single standard module name before it enters generated source.
-(fn standard-name [(name text/T) (i i32/T)] bool/T
-  (if (= i (text/code-unit-length name)) (> i 4)
+; Accept only lowercase module components before inserting a name into generated source.
+(fn component [(name text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length name)) (> i 0)
     (match (text/code-unit-at name i)
-      ((:range 97 122) (standard-name name (+ i 1)))
-      ((:or 45 (:range 48 57)) :when (> i 4) (standard-name name (+ i 1)))
+      ((:range 97 122) (component name (+ i 1)))
+      ((:or 45 (:range 48 57)) :when (> i 0) (component name (+ i 1)))
       (_ false))))
+
+(fn standard [(name text/T)] bool/T
+  (and (text/starts-with name "std/") (component (text/slice name 4 (text/code-unit-length name)) 0)))
 
 (fn import-header [(imports Imports)] (result/T text/T text/T)
   (let lines (try/result (array/try-map (get imports names) (lambda [name] (result/T text/T text/T)
-    (if (and (text/starts-with name "std/") (standard-name name 4))
-      (variant _ Ok (text/format "(import " name ")\n"))
-      (raise "expected a standard library namespace such as std/path")))))
+    (let project (option/is-some (get (get imports cache) workspace))
+      (if (or (standard name)
+        (and project (! (text/= name "std")) (! (text/starts-with name "std/"))
+          (array/all (text/split name "/") (lambda [part] (component part 0)))))
+        (variant _ Ok (text/format "(import " name ")\n"))
+        (raise (if project "expected a module name such as clock or tools/clock"
+          "expected a standard library namespace such as std/path")))))))
     (variant _ Ok (text/join lines ""))))
 
 ; Limits source retention and literal tracking in native evaluation streams.
@@ -930,7 +940,7 @@
 (fn unchanged-library [(graph source/Program) (load source/Loader)] bool/T
   (array/all (get graph units) (lambda [unit]
     (let file (get unit source)
-      (or (text/= (get file path) "eval.dx")
+      (or (text/= (get file path) "<eval>")
         (match (apply load (get file path))
           ((Ok content) (text/= content (get file text)))
           (_ false)))))))
@@ -938,7 +948,7 @@
 ; Checks the import names and every dependency of the last prepared evaluation snapshot.
 (export/fn current [(sources Imports)] bool/T
   (match (get (get sources cache) previous)
-    ((Some snapshot)
+    ((Some snapshot) :when (option/is-none (get (get sources cache) workspace))
       (match (import-header sources)
         ((Ok header) (and (text/= header (get snapshot imports))
           (unchanged-library (get (get snapshot prepared) graph) (get sources load))))
@@ -952,7 +962,7 @@
   (let/* [
     (graph (get prior graph))
     (units (get graph units))
-    (root (try/result (source/single (source/create "eval.dx" wrapper) :owner (get graph entry) :reuse reuse)
+    (root (try/result (source/single (source/create "<eval>" wrapper) :reuse reuse :resolver (get graph resolver))
       :map-error source/format-error))
     (updated (with root {units (array/init (array/length units) (lambda [i]
       (if (= i 0) (array/get (get root units) 0) (array/get units i))))}))
@@ -965,20 +975,22 @@
   (name text/T) (same-request bool/T) (hint (option/T Aggregate))] (result/T pipeline/Prepared text/T)
   (let/* [
     (cache (get sources cache))
+    (workspace (get cache workspace))
     (load (lambda [(file text/T)] (result/T text/T text/T)
-      (if (text/= file "eval.dx") (variant _ Ok wrapper)
-        (if (text/starts-with file "std/") (apply (get sources load) file)
-          (raise "only standard library imports are available")))))
+      (if (or (option/is-some workspace) (text/starts-with file "std/")) (apply (get sources load) file)
+        (raise "only standard library imports are available"))))
     (_ (match (get cache previous)
       ((Some snapshot) :when (and (text/= declarations (get snapshot imports))
-        (or same-request (unchanged-library (get (get snapshot prepared) graph) load)))
+        (or same-request (and (option/is-none workspace) (unchanged-library (get (get snapshot prepared) graph) load))))
         (let input (match hint
           ((Some saved) (text/format wrapper (get (get saved plan) source)))
           (_ wrapper))
           (return (replace-expression (get snapshot prepared) input name
             (if (or same-request (option/is-some hint)) (variant _ Some (get snapshot wrappers)) (variant _ None))))))
       (_ ())))
-    (input (try/result (source/load-entry "eval.dx" load true (variant _ None) (variant _ None)
+    ; A manifest or lock edit can change resolution even when every previous source file is identical.
+    (resolver (match workspace ((Some resolve) (try/result (apply resolve))) (_ (variant _ None))))
+    (input (try/result (source/single (source/create "<eval>" wrapper) :read load :resolver resolver
       :reuse (variant _ Some (get cache documents))) :map-error source/format-error))
     (prepared (try/result (pipeline/prepare input "function" name)))]
     (do
@@ -1026,7 +1038,7 @@
     (wrapper (text/format header expression tail "\n)\n" helpers))
     ; Library tokens belong to their own files and generated helper tokens lie outside the expression.
     (report (lambda [(problem signature/Error)] text/T
-      (if (text/starts-with (get (get problem source) path) "std/") (signature/format-error problem)
+      (if (! (text/= (get (get problem source) path) "<eval>")) (signature/format-error problem)
         (let/* [
           (at (- (get (get problem token) start) (text/code-unit-length header)))
           (offset (if (or (< at 0) (> at (text/code-unit-length expression))) 0 at))

@@ -76,6 +76,55 @@ Use `:quit` or Ctrl-D at an empty prompt to leave.
 Only the interactive prompt accepts these commands, except for `:cancel` in plain multiline input.
 Use [command options](#compiler-selection-and-type-queries) for pipes and JSON clients.
 
+## Try a project module
+
+In a development checkout, save this module as `offer.dx` in an empty directory.
+
+```dx
+(import std/iter)
+
+; Describes a price in cents and how many items are available.
+(export/struct Quote [(cents i32/T) (stock i32/T)])
+
+; Returns the current offer.
+(export/fn today [] Quote (new Quote 125 9))
+
+; Lists the quantities a customer can order.
+(export/fn quantities [] (iter/T i32/T)
+  (iter/range 1 (+ 1 (get (today) stock))))
+```
+
+Start `dx eval --workspace .` in that directory.
+Use the module name without the `.dx` extension.
+
+```console
+dx> :import offer
+(import offer)
+dx> :type (offer/today)
+offer/Quote
+dx> (offer/today)
+{:cents 125 :stock 9} : offer/Quote
+dx> :take 3 (offer/quantities)
+[1 2 3] : (array/T i32/T)
+dx> :imports
+(import offer)
+dx> :reset
+No imports.
+dx> :quit
+```
+
+Try changing the price in `offer.dx` before you reset the session.
+Save it and call `(offer/today)` again to see the new price.
+For one call from the shell, use `dx eval --workspace . --import offer '(get (offer/today) cents)'`.
+Use the same options with `--type` to skip execution or `--stdio` to receive one JSON reply per input line.
+
+The compiler can read the directory you chose.
+Expressions still run without host access.
+If the directory contains a [library declaration](../../../../../docs/spec/dependencies.md#checking-a-library-declaration), use the same imports as a caller in that library.
+Fetch pinned dependencies once with `dx fetch`.
+The prompt reads the local lock and works offline.
+Without `--workspace`, only standard imports are available.
+
 ## Native previews on Linux amd64
 
 A single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node, with or without a deadline.
@@ -198,8 +247,9 @@ Use builtins and local bindings within an expression.
 The session keeps the compiler alive and starts each expression with fresh bindings and a fresh Wasm instance.
 Syntax errors, type errors and Wasm traps leave the next request usable.
 The default interactive compiler can read the bundled standard library.
-Piped input, single expressions and explicitly selected compilers need a startup `--import std/NAME` for this access.
-Workspace imports and host calls are unavailable and the evaluator rejects Wasm imports.
+Use `--import std/NAME` to include a standard module in piped input, single expressions or sessions with an explicit compiler.
+Use [`--workspace DIR`](#try-a-project-module) to give the compiler access to project imports as well.
+The evaluator rejects host calls and Wasm imports.
 Run only trusted expressions because compilation, memory and output size remain unbounded.
 
 ## Execution deadlines

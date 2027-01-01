@@ -375,7 +375,7 @@ expression_usage() {
 
 expression_query() {
   local terminal_locale=${LC_ALL-}
-  local compiler type= deadline= status=0 work native= portable= LC_ALL=C
+  local compiler type= deadline= status=0 work native= portable= root= LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
     if [[ -z ${2-} ]]; then echo '--compiler requires FILE.wasm' >&2; exit 1; fi
@@ -386,6 +386,11 @@ expression_query() {
     case $2 in /*) compiler=$2 ;; *) compiler=$PWD/${2#./} ;; esac
     shift 2
   elif [[ -z $local_seed || $OSTYPE != linux* ]]; then return 0
+  fi
+  if [[ ${1-} == --workspace ]]; then
+    [[ -n ${2-} ]] || expression_usage "$@"
+    physical_directory "$2" || { printf 'Cannot open evaluation workspace: %s\n' "$2" >&2; exit 1; }
+    shift 2
   fi
   while (( $# )); do
     case $1 in
@@ -399,7 +404,12 @@ expression_query() {
         deadline=$2
         shift ;;
       --import)
-        if [[ ! ${2-} =~ ^std/[a-z][a-z0-9-]*$ ]]; then
+        if [[ -n $root && ${2-} != std/* ]]; then
+          if [[ ${2-} == std || ! ${2-} =~ ^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$ ]]; then
+            echo '--import expects a module name such as clock or tools/clock' >&2
+            exit 2
+          fi
+        elif [[ ! ${2-} =~ ^std/[a-z][a-z0-9-]*$ ]]; then
           echo '--import expects a standard library namespace such as std/path' >&2
           exit 2
         fi
@@ -449,14 +459,19 @@ expression_query() {
     fi
   fi
   # Let the bundled compiler read installed modules when the user imports them at the prompt.
-  if (( ${#imports[@]} )) || [[ -n $terminal && ( $compiler_choice == default ||
+  if [[ -n $root ]] || (( ${#imports[@]} )) || [[ -n $terminal && ( $compiler_choice == default ||
       ( $OSTYPE == darwin* && -f $repo/tools/bootstrap.sh && -n $checkout_command && $compiler == "$checkout_command" ) ) ]]; then
     # Linked entry points can resolve the bundled library from another installation.
     [[ $repo != *::* && ! -L $repo/tools/eval.mjs && ! -L $repo/tools/standalone-session.mjs &&
        ! -L $repo/tools/standalone.mjs ]] &&
       (cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]]) 2>/dev/null || return 0
-    grant=(--dir "$repo/std::std")
-    standard=(--std)
+    if [[ -n $root ]]; then
+      grant=(--dir "$root::." --dir "$repo/std::std")
+      standard=(--std-preopen --library)
+    else
+      grant=(--dir "$repo/std::std")
+      standard=(--std)
+    fi
   fi
   type -P wasmtime >/dev/null || return 0
   local -a eval_engine=("${compiler_runner[@]}" -O gc-heap-initial-size=33554432)

@@ -296,9 +296,9 @@ Other commands take effect only at an empty prompt.
 Pipes and `--stdio` retain their own [input rules](#input-and-replies).
 
 The [launcher](../../tools/eval-command.sh) gives the default interactive compiler read access to the installed standard directory so it can resolve a new import.
-An explicit compiler selected by `--compiler` or `DX_COMPILER` needs a startup `--import std/NAME` for that grant.
+An explicit compiler selected by `--compiler` or `DX_COMPILER` needs a startup `--import std/NAME` or `--workspace DIR` for that grant.
 Expression modules receive no directory grant.
-`:import std/NAME` checks the entire proposed list before committing it and ignores duplicates.
+`:import NAME` checks the entire proposed list before committing it and ignores duplicates.
 `:imports` displays the list in insertion order.
 `:reset` restores the startup list.
 
@@ -424,6 +424,22 @@ The host reads only the selected branch.
 The evaluator displays standard options as `(Some value)` or `(None)`, including options nested in arrays.
 Try `dx eval --import std/path '(path/maybe-relative "a" "b")'` to see `(Some "../b") : (std/option/T text/T)`.
 A present payload costs one preview slot and an absent option never reads its payload.
+
+## Project imports
+
+With [`dx eval --workspace DIR`](../../.claude/skills/dx/references/commands/evaluate.md#try-a-project-module), the compiler receives the workspace and the installed standard library as separate directories.
+The generated caller lives in memory, so a project module named `eval.dx` remains available.
+Imports name loose files relative to the workspace or use the [library and its dependency aliases](dependencies.md#resolving-dependencies).
+The evaluator accepts slash-separated names whose components begin with a lowercase ASCII letter and continue with lowercase letters, digits or hyphens.
+The `std/` prefix always selects a single installed standard module.
+The compiler checks the spelling before generating a declaration.
+It checks visibility and the expression's empty effect bound before executing anything.
+
+Every project query resolves the current manifest and lock before reading imported sources.
+The same request uses one snapshot to infer the type and generate its display code.
+The next request checks the project again even when the expression and the printed type stay identical.
+A failed import leaves the active list unchanged.
+A broken project can be repaired on disk while the session remains open.
 
 ## Reusing checked expressions and imports
 

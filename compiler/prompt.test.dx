@@ -38,6 +38,8 @@
     (and
       (text/= (prompt/displayed-imports initial) "(import std/text)")
       (text/= (prompt/displayed-imports again) "(import std/text)\n(import std/iter)")
+      (text/= (prompt/displayed-imports (array/literal _) :workspace true) "No imports.")
+      (text/contains (prompt/help 7 :workspace true) ":import NAME ")
       (text/contains (prompt/help 7) "from 0 to 7."))))
 
 (test "bad command arity reports the original word"

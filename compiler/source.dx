@@ -259,17 +259,19 @@
 ; Parses an in-memory source and collects its inline namespaces.
 ; A supplied loader resolves imports from the workspace root and standard library.
 ; @param reuse Shares unchanged syntax across successful revisions of the in-memory source.
+; @param resolver Binds imports in a generated source under the selected library.
 (export/fn single [(source Source) (owner text/T :default "") (read (option/T Loader) :optional)
-  (reuse (option/T Cache) :default (variant _ None))] (result/T Program Error)
+  (reuse (option/T Cache) :default (variant _ None)) (resolver (option/T Resolver) :default (variant _ None))]
+  (result/T Program Error)
   (let/* [
     (revision (begin-revision reuse))
-    (state (new-state (match read ((Some _) true) (_ false)) (variant _ None) revision))
+    (state (new-state (match read ((Some _) true) (_ false)) resolver revision))
     (entry (try/result (register state source owner)))
     (_ (match read
       ((Some load) (try/result (dependencies state "" load owner entry)))
       (_ ())))]
     (variant _ Ok (new Program owner (array/of-vector (get state units)) (get entry document)
-      (variant _ None) (publish revision) false))))
+      resolver (publish revision) false))))
 
 (struct Frame [(unit Unit) (next i32/T)])
 

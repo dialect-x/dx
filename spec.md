@@ -244,8 +244,11 @@ In VS Code, enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](do
 Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-working-tree) with `dx lint --workspace . --changed --list --explain` and check them with `dx lint --workspace . --changed --rule all`.
 [Directory checks](bench/queries.md#directory-lint-with-all-rules) share parsed standard modules and verify project sources before reuse.
 
-The [v0.49.0 milestone](docs/spec/milestones.md#v0490-release-milestone) will bring project modules to the interactive prompt.
-The goal is to find a public function, try a call and see a saved edit on the next request.
+For the [v0.49.0 milestone](docs/spec/milestones.md#v0490-release-milestone), try a project module in the development checkout.
+Start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.md#try-a-project-module), type `:import offer` and call `(offer/today)`.
+Change the price in `offer.dx` and repeat the call.
+The [project evaluator](docs/spec/evaluator.md#project-imports) resolves the current library and lock for each request.
+Only the compiler receives the directory grant.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

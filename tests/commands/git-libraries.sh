@@ -253,6 +253,10 @@ assert sys.argv[2].split('/') in paths, sources
 PY
   check 0 run "$entry"
   printf 'pinned 🙂\n' | cmp - ../out
+  # The generated caller can see the public API and its locked data while Git is offline.
+  check 0 eval --workspace . --import n/api '(api/message)'
+  printf '"pinned 🙂" : text/T\n' | cmp - ../out
+  reject "namespace 'n/value' is not exposed" eval --workspace . --import n/value '(value/get-message)'
   check 0 test app.test.dx
   grep -Fq '1 passed' ../out
 

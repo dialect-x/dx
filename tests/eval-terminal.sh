@@ -194,7 +194,7 @@ check_value_session() {
   printf ':import std/text\r' >&3
   expect_reply $':import std/text\r\n(import std/text)\r\ndx> '
   printf ':import std/missing\r' >&3
-  expect_reply $':import std/missing\r\neval.dx:2:1: std/missing.dx: not found\r\ndx> '
+  expect_reply $':import std/missing\r\n<eval>:2:1: std/missing.dx: not found\r\ndx> '
   printf ':imports\r' >&3
   expect_reply $':imports\r\n(import std/text)\r\ndx> '
   printf ':take 2 (text/words "a b c")\r' >&3

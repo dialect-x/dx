@@ -61,10 +61,12 @@ try:
     # Give Readline a stable width even on hosts with no parent terminal.
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
     env = dict(os.environ, TERM="dumb", INPUTRC="/dev/null")
-    child = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave,
+    replaying = sys.argv[2:3] == ["--replay"]
+    args = [sys.argv[1], *sys.argv[3:]] if replaying else [sys.argv[1]]
+    child = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave,
                              env=env, start_new_session=True)
     try:
-        if sys.argv[2:] == ["--replay"]:
+        if replaying:
             replay(master, child)
         else:
             greeting = read_prompt(master)

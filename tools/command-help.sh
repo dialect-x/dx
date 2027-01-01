@@ -3,7 +3,7 @@ command_forms() {
   local mode
   local -a forms
   syntax=(
-    'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
+    'dx eval [--compiler FILE.wasm] [--workspace DIR] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--compare FILE | --candidate DIR] | --print-lock [--candidate DIR] | --accept-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] (--prepare-update DIR [--pin NICKNAME COMMIT ...] | --resolve-update DIR | --accept-update DIR [--min-age AGE --as-of TIME --observations FILE]) [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [--candidate FILE] [DIR]'
@@ -131,6 +131,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'In a terminal, use :help for commands and :search TERM to find standard library functions.' \
       'Try :import std/NAME, :type EXPR to check an expression or :take N EXPR to see iterator items.' \
       'Repeat --import std/NAME to use standard library functions in each expression.' \
+      'With --workspace DIR the compiler can also read project modules and locked imports.' \
       'Use --type to check the expression and print its type without running it.' \
       'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
     fetch) printf '%s\n' \

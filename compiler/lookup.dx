@@ -1210,12 +1210,21 @@
     (let field (text/format ",\"textLimit\":" (preview/text-limit) ",\"reader\":\"" (base64/encode (text-op/text-reader)) "\"")
       (do (set cache text-reader field) field))))
 
+(fn evaluation-workspace [(input Input)] bool/T
+  (and (get input separate) (get input library) (option/is-none (get input entry))))
+
+(fn evaluation-resolver [] (result/T (option/T source/Resolver) text/T)
+  (variant _ Ok (option/map (try/result (libraries "<eval>" (variant _ None) :ancestors true)) library/resolver)))
+
 (fn evaluation-imports [(cache SessionCache) (names (array/T text/T))]
   (result/T (option/T evaluation/Imports) text/T)
   (if (= (array/length names) 0) (variant _ Ok (variant _ None))
-    (if (and (get (get cache input) standard) (! (get (get cache input) separate)))
-      (variant _ Ok (variant _ Some (new evaluation/Imports names (standard-loader cache) (get cache evaluation))))
-      (raise "evaluation imports require the standard library directory"))))
+    (let/* [
+      (input (get cache input))
+      (load (if (evaluation-workspace input) (lambda [file] (read true file))
+        (if (and (get input standard) (! (get input separate))) (standard-loader cache)
+          (raise "evaluation imports require the standard library directory"))))]
+      (variant _ Ok (variant _ Some (new evaluation/Imports names load (get cache evaluation)))))))
 
 (fn preview-reply [(cache SessionCache) (type text/T) (shape preview/Shape)
   (module evaluation/ExpressionModule)] byte-array/T
@@ -1367,8 +1376,10 @@
 
 ; Keeps validated replies and checked bodies local to one session.
 (fn fresh-session [(input Input) (locate (-> text/T text/T)) (test-worker bool/T :default false)] SessionCache
-  (let saved (new Revision (variant _ None) (variant _ None) (source/cache) (pipeline/history) (map/create))
-    (new SessionCache input false saved saved (variant _ None) (evaluation/cache) "" (map/create) locate test-worker)))
+  (let/* [
+    (saved (new Revision (variant _ None) (variant _ None) (source/cache) (pipeline/history) (map/create)))
+    (cache (if (evaluation-workspace input) (evaluation/cache :workspace evaluation-resolver) (evaluation/cache)))]
+    (new SessionCache input false saved saved (variant _ None) cache "" (map/create) locate test-worker)))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.
 (fn send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T) (host suite/Retained)] (result/T (array/T json/T) text/T)
@@ -2111,21 +2122,23 @@
 
 ; Commands use the reply channel even in a value session that normally sends a module first.
 (fn prompt-reply [(stream EvaluationStream) (command prompt/Command)] (result/T text/T text/T)
-  (let modules (get stream modules)
+  (let/* [
+    (modules (get stream modules))
+    (workspace (evaluation-workspace (get (get stream cache) input)))]
     (match command
-      ((Help "") (variant _ Ok (text/format "+" (prompt/help (preview/limit)))))
+      ((Help "") (variant _ Ok (text/format "+" (prompt/help (preview/limit) :workspace workspace))))
       ((Search term) (variant _ Ok (text/format "/" term)))
       ((Help name)
         (if (match (text/code-unit-at name 0) ((:range 97 122) true) (_ false))
           (variant _ Ok (text/format "@" name))
           (raise "expected a command or standard library name after :help")))
       ((Quit) (variant _ Ok "!"))
-      ((Imports) (variant _ Ok (text/format "+" (prompt/displayed-imports modules))))
+      ((Imports) (variant _ Ok (text/format "+" (prompt/displayed-imports modules :workspace workspace))))
       ((Reset)
         (do
           (set stream modules (get stream initial))
           (set stream last (variant _ None))
-          (variant _ Ok (text/format "+" (prompt/displayed-imports (get stream modules))))))
+          (variant _ Ok (text/format "+" (prompt/displayed-imports (get stream modules) :workspace workspace)))))
       ((Import name)
         (let/* [
           (updated (prompt/add-module modules name))
