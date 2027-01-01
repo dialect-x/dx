@@ -298,6 +298,14 @@ SH
   done
   rm "$work/bin/wasmtime"
 fi
+# A first import needs the checkout compiler before the macOS guard blocks rebuilds.
+printf '%s\n' '(fn main [] unit/T (cli/println "hello"))' > missing-import
+printf '%s\n' '(import std/cli)' '' | cat - missing-import > checked-import
+check_import_preview() {
+  DX_CACHE_DIR="$work/first import" "$dx" fix --import std/cli --stdin-file greeting.dx < missing-import | cmp - checked-import
+  [[ ! -e greeting.dx ]] || exit 1
+}
+check_import_preview
 # A checkout query may build its own tools after a build has primed the command cache.
 printf '%s\n' '(export/fn answer [] i32/T 42)' > answer.dx
 "$dx" build --module answer.dx -o answer.wasm
@@ -395,11 +403,8 @@ if [[ -n ${DX_QUERY_BUILDS-} ]]; then
   printf '%s\n' component-report.dx component-report.dx | cmp - "$DX_QUERY_BUILDS"
   unset DX_QUERY_BUILDS
 fi
-# An import needs the checkout compiler even when the seed can build the planner alone.
-printf '%s\n' '(fn main [] unit/T (cli/println "hello"))' > missing-import
-printf '%s\n' '(import std/cli)' '' | cat - missing-import > checked-import
-DX_CACHE_DIR="$work/first import" "$dx" fix --import std/cli --stdin-file greeting.dx < missing-import | cmp - checked-import
-[[ ! -e greeting.dx ]] || exit 1
+# Repeat the preview with the compiler rebuild guard active on macOS.
+check_import_preview
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
 printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
 if [[ $OSTYPE == linux* ]]; then

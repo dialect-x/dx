@@ -73,6 +73,9 @@ Check that both archives fail and name the directory.
 For [concurrent packaging](../../../../tools/distribute.sh), pause one build until the other finishes and check that the destination is still absent.
 Let each build fail in turn and verify cleanup waits for the other one.
 
+In [portable checkout checks](../../../../tests/checkout-portable.sh), exercise a fresh compiler cache before installing the macOS Wasmtime wrapper that rejects compiler rebuilds.
+Repeat the same command under the wrapper with that cache to check reuse.
+
 Run [archive checks](../../../../tests/release.sh) from a clean copy of the artifact's revision when editing package tests.
 The runner loads child scripts as it goes and a newer test can call a helper missing from the archive.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
