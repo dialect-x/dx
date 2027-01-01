@@ -23,7 +23,10 @@ The [command input list](../../tests/command-inputs.txt) maps an exact repositor
 For a standalone Node or WASI test, list the entry point only after verifying that no other group imports or runs it.
 For example, editing `tests/dx-test.mjs` selects `dx-test`.
 The launcher sends the entire selection to the mixed runner once if it includes such a group.
-Unlisted JavaScript files still select the full suite.
+Outside the [VS Code extension](../../plugins/vscode/README.md#build-from-source), unlisted JavaScript files still select the full suite.
+Run `npm test` in `plugins/vscode` for editor changes.
+The command selector still checks the extension guide with `guide-examples` and the installable dX skill with `guide-examples` and `offline-help`.
+Deleting a listed input still requires the full command suite.
 An edit to `verify/help.dx` selects `offline-help` so expected output changes can be checked independently.
 Edits to `verify/array-law.dx` select `array-law` and edits to `verify/option-law.dx` select `list-law`.
 For example, editing `support/vendor/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
@@ -122,6 +125,8 @@ Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.
 For example, changing `tests/wasm/cli-recovery-input/run.sh` alongside a fixture under `tests/wasm/cli-indirect-recovery/` selects both groups from the [Wasm inventory](../../tests/wasm-groups.txt).
 A shared helper such as `tests/focused.mjs` still triggers the full suite.
+Edits under `plugins/vscode` and `plugins/dx-language` select Wasm groups only through the [fixture input list](../../tests/wasm/inputs.txt).
+The same change can still select other groups through files outside those directories.
 
 The [mixed runner](../../tests/focused.mjs) reserves up to three workers for `wasm-interface`.
 When there are too few slots to run the reader and driver pools together, it gives the independent drivers the full job limit once the readers finish.

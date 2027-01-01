@@ -280,7 +280,9 @@ if [[ -n $changed ]]; then
     done < "$repo/tests/command-inputs.txt"
     if ! "$matched"; then
       case $path in
-        spec.md|AGENTS.md|README.md|examples/README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
+        # The editor tests its own files independently of the CLI.
+        plugins/vscode/*|spec.md|AGENTS.md|README.md|examples/README.md|docs/*.md|.claude/skills/*.md)
+          "$listed" || continue ;;
       esac
       printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
       if "$preview"; then list_groups; exit 0; fi

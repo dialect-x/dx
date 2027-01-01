@@ -161,6 +161,8 @@ Compare both locks with the original.
 
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 Read the selection from `tests/commands.sh --list --changed` before scheduling the run.
+For changes under `plugins/vscode`, run the [editor checks](../../../plugins/vscode/README.md#build-from-source) separately even if the CLI and Wasm selections are empty.
+Verify host behavior with the packaged VSIX in both the desktop and web extension hosts.
 If a shared input selects the full suite, name the groups for the affected behavior during iteration and keep the full run for integration.
 
 ## Sample quality

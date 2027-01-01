@@ -132,7 +132,11 @@ if [[ ${1-} == --changed ]]; then
       *)
         while read -r -a row; do
           if [[ ${row[0]} == "$path" ]]; then consumers+=("${row[@]:1}"); fi
-        done < tests/wasm/inputs.txt ;;
+        done < tests/wasm/inputs.txt
+        # Plugin edits only affect Wasm groups that list them as inputs.
+        if (( ! ${#consumers[@]} )); then
+          case $path in plugins/vscode/*|plugins/dx-language/*) continue ;; esac
+        fi ;;
     esac
     if (( ${#consumers[@]} )); then
       complete=yes

@@ -356,6 +356,10 @@ check_change_discovery() (
   mkdir -p docs/guide
   : >docs/guide/example.md
   echo 'docs/guide/example.md second first' >>tests/command-inputs.txt
+  mkdir -p plugins/vscode/src plugins/dx-language/skills/dx
+  : >plugins/vscode/README.md
+  : >plugins/dx-language/skills/dx/SKILL.md
+  printf '%s\n' 'plugins/vscode/README.md first' 'plugins/dx-language/skills/dx/SKILL.md second' >>tests/command-inputs.txt
   mkdir tests/fixtures
   : >tests/fixtures/existing.dx
   : >tests/fixtures/shared.dx
@@ -380,6 +384,7 @@ check_change_discovery() (
   : >tests/wasm/cli-sample/run.sh
   : >tests/wasm/cli-sample/input.wat
   printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
+  echo 'plugins/vscode/sample.dx bytes' >>tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
   git add -f .
   git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
@@ -391,6 +396,25 @@ check_change_discovery() (
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]] || exit 1
+  # The editor runs its own tests, but an explicitly mapped input still selects its consumers.
+  : >plugins/vscode/src/editor.ts
+  bash "$runner" --list --changed | cmp - ../empty
+  bash "$wasm" --list --changed | cmp - ../empty
+  echo edited >>plugins/dx-language/skills/dx/SKILL.md
+  echo edited >>plugins/vscode/README.md
+  bash "$runner" --list --changed | cmp - <(printf 'second\nfirst\n')
+  bash "$wasm" --list --changed | cmp - ../empty
+  rm plugins/vscode/README.md
+  bash "$runner" --list --changed 2> ../missing-editor | cmp - ../portable
+  grep -Fq 'plugins/vscode/README.md' ../missing-editor
+  git restore plugins/vscode/README.md plugins/dx-language/skills/dx/SKILL.md
+  : >plugins/vscode/sample.dx
+  bash "$wasm" --adapter "$candidate" --list --changed | cmp - <(printf 'bytes\n')
+  rm plugins/vscode/sample.dx
+  : >shared.dx
+  bash "$runner" --list --changed 2> ../editor-shared | cmp - ../portable
+  bash "$wasm" --list --changed 2> ../wasm-shared | grep -qx '@full'
+  rm shared.dx plugins/vscode/src/editor.ts
   # Editing a browser asset selects the test that packages it.
   echo edited >>host/drawing.dx
   bash "$runner" --list --changed | cmp - <(printf 'before\n')
