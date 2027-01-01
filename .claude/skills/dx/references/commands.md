@@ -26,6 +26,7 @@
 - [Structural queries and selector sessions](commands/selectors.md)
 - [Finding headings and code in Markdown](commands/markdown.md)
 - [Applying patches and repairing missing closers](commands/patch.md)
+- [Adding a checked import](commands/patch.md#add-a-checked-import)
 - [Wrapping matches and inserting siblings](commands/rewrite.md)
 - [Structural edits in dX and JSON-RPC](commands/patch-api.md)
 - [Typed tables, data queries and literal search](commands/search.md)

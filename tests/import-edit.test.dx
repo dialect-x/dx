@@ -1,0 +1,89 @@
+(import std/import-edit)
+(import std/option)
+(import std/reader)
+(import std/text)
+
+; Repeating a proposal on the new source must leave it untouched.
+(fn adds [(s text/T) (expected text/T) (alias text/T :default "")] bool/T
+  (match (import-edit/plan s "std/text" alias)
+    ((Ok (Some edit))
+      (let revised (import-edit/insert s edit)
+        (and (text/= revised expected)
+          (match (reader/read-roots revised) ((Ok _) true) (_ false))
+          (match (import-edit/plan revised "std/text" alias) ((Ok (None)) true) (_ false)))))
+    (_ false)))
+
+(fn rejects [(s text/T) (target text/T :default "std/text") (alias text/T :default "")] bool/T
+  (match (import-edit/plan s target alias) ((Err _) true) (_ false)))
+
+(test "the first import goes before a declaration and its attached documentation"
+  (let s "; Gives the answer.\n(export/fn answer [] i32/T 42)"
+    (and
+      (adds "" "(import std/text)\n")
+      (adds s (text/format "(import std/text)\n\n" s))
+      (adds s (text/format "(import std/text :as t)\n\n" s) "t"))))
+
+(test "headers and scripts stay first with their original line endings"
+  (let/* [
+    (header "; @module\r\n; 📦 Use the tools.\r\n\r\n")
+    (script "#!/usr/bin/env dx\r")
+    (s "; Reads the value.\r\n(fn read [] i32/T 1)\r\n")]
+    (and
+      (adds (text/format header s) (text/format header "(import std/text)\r\n\r\n" s))
+      (adds (text/format script "(main)") (text/format script "(import std/text)\r\r(main)"))
+      (adds "; @module\n; 📦" "; @module\n; 📦\n\n(import std/text)")
+      (adds "; Copyright\n\n; Names A.\n(fn a [] unit/T ())"
+        "; Copyright\n\n(import std/text)\n\n; Names A.\n(fn a [] unit/T ())"))))
+
+(test "an import keeps its trailing comment and the next declaration keeps its own comment"
+  (let/* [
+    (a "(import std/cli) ; output 💡")
+    (b "\r\n\r\n; Says hello.\r\n(fn main [] unit/T (cli/println \"hi\"))\r\n")]
+    (and
+      (adds (text/format a b) (text/format a "\r\n(import std/text)" b))
+      (adds "(import std/cli)" "(import std/cli)\n(import std/text)")
+      (adds "(import std/cli) (f)" "(import std/cli) (import std/text) (f)")
+      (adds "(module/exports explicit)\n\n(fn main [] unit/T ())"
+        "(module/exports explicit)\n(import std/text)\n\n(fn main [] unit/T ())"))))
+
+(test "the insertion offset counts UTF-16 units and cannot split an existing line break"
+  (let lead "(import std/cli) ; 💡"
+    (match (import-edit/plan (text/format lead "\r\n") "std/text")
+      ((Ok (Some {at i text t})) (and (= i (text/code-unit-length lead)) (text/= t "\r\n(import std/text)")))
+      (_ false))))
+
+(test "data imports and inline namespaces own their local names"
+  (and
+    (rejects "(import \"labels.csv\" :as text)")
+    (rejects "(import \"names.json\" :as t)" :alias "t")
+    (rejects "(namespace local/text)")
+    (rejects "(namespace price (export/fn value [] i32/T 42))" "price")
+    (rejects "(namespace math :as label)" :alias "label")
+    (rejects "(import std/text)\n(import app/text)")))
+
+(test "a nested or commented import cannot bind a name in the enclosing file"
+  (let s (text/format "; (import std/text)\n(namespace nested (import std/text))\n"
+    "(fn message [] text/T \"(import std/text)\")\n")
+    (adds s (text/format "(import std/text)\n\n" s))))
+
+(test "the same target under a different alias can be brought into scope again"
+  (and
+    (adds "(import std/text :as t)" "(import std/text :as t)\n(import std/text)")
+    (adds "(import std/text)" "(import std/text)\n(import std/text :as t)" "t")
+    (match (import-edit/plan "(import std/text :as text)" "std/text") ((Ok (None)) true) (_ false))))
+
+(test "the source and each inserted symbol must be complete"
+  (and
+    (rejects "\ufeff(fn main [] unit/T ())")
+    (rejects "(fn incomplete")
+    (rejects "(import price :as)")
+    (rejects "" "../another")
+    (rejects "" "a//b")
+    (rejects "" "x) (import y")
+    (rejects "" "std/text ; comment")
+    (rejects "" "true")
+    (rejects "" :alias "x y")
+    (rejects "" :alias ":as")
+    (rejects "" :alias "x;y")
+    (rejects "" :alias "x/y")
+    (rejects "" :alias "x) (import y")))

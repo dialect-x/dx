@@ -1,0 +1,120 @@
+; @module
+; Plans a single file-level import for dX tools.
+;
+; The plan describes a UTF-16 insertion in the original source.
+; It does not open the target or decide which package supplies it.
+; Check the revised entry in its project before applying a proposed edit.
+;
+; @example
+; ```dx
+; (test "import a library under a shorter name"
+;   (let code "(fn total [] i32/T (p/cost))"
+;     (match (plan code "store/price" :alias "p")
+;       ((Ok (Some edit)) (text/= (insert code edit) (text/format "(import store/price :as p)\n\n" code)))
+;       (_ false))))
+; ```
+
+(import std/array)
+(import std/declaration)
+(import std/option)
+(import std/path)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Inserts text before the UTF-16 code unit at the given offset.
+(export/struct Insertion [(at i32/T) (text text/T)])
+
+; Applies an insertion to the exact source it was planned against.
+(export/fn insert [(source text/T) (edit Insertion)] text/T
+  (text/format (text/slice-code-units source 0 (get edit at)) (get edit text)
+    (text/slice-code-units source (get edit at) (text/code-unit-length source))))
+
+; A path from a command argument must occupy exactly one written symbol.
+(fn symbol [(s text/T)] bool/T
+  (match (reader/read-one s)
+    ((Ok (Some {value (Symbol token)})) (text/= s token))
+    (_ false)))
+
+(fn next-line [(source text/T) (end i32/T)] i32/T
+  (if (= end (text/code-unit-length source)) end
+    (if (and (= (text/code-unit-at source end) 13) (< (+ end 1) (text/code-unit-length source))
+      (= (text/code-unit-at source (+ end 1)) 10)) (+ end 2) (+ end 1))))
+
+(fn newline [(s text/T)] text/T
+  (let end (text/line-end s 0)
+    (if (= end (text/code-unit-length s)) "\n" (text/slice-code-units s end (next-line s end)))))
+
+; Keep a shebang and detached headers in front of the import.
+; Leave the leading comment on the first declaration attached to that declaration.
+(fn preamble [(source text/T) (limit i32/T) (at i32/T) (anchor i32/T)] i32/T
+  (if (>= at limit) anchor
+    (let/* [
+      (end (text/line-end source at))
+      (_ (if (> end limit) (return anchor) ()))
+      (next (next-line source end))
+      (blank (text/= (text/trim (text/slice-code-units source at end)) ""))]
+      (preamble source limit next (if (or blank (and (= at 0) (text/starts-with source "#!"))) next anchor)))))
+
+(fn before [(source text/T) (forms (array/T reader/Form)) (line text/T) (nl text/T)] Insertion
+  (let/* [
+    (size (text/code-unit-length source))
+    (first (match forms ((:array form :rest) (get form start)) (_ size)))
+    (start (if (= first size) size (preamble source first 0 0)))]
+    (if (< start size) (new Insertion start (text/format line nl nl))
+      (if (= size 0) (new Insertion 0 (text/format line nl))
+        (if (text/ends-with source nl) (new Insertion size (text/format nl line nl))
+          (new Insertion size (text/format nl nl line)))))))
+
+; Put the new line after a trailing comment, without moving a second form on the same line.
+(fn after [(source text/T) (at i32/T) (line text/T) (nl text/T)] Insertion
+  (let/* [
+    (end (text/line-end source at))
+    (tail (text/trim-start (text/slice-code-units source at end)))]
+    (if (or (text/= tail "") (text/starts-with tail ";"))
+      (new Insertion end (text/format nl line))
+      (new Insertion at (text/format " " line)))))
+
+; Scan all direct bindings, including those that appear after the first use.
+(fn position [(forms (array/T reader/Form)) (i i32/T) (target text/T) (name text/T)
+  (anchor i32/T) (present bool/T)] (result/T (option/T i32/T) text/T)
+  (if (= i (array/length forms))
+    (variant _ Ok (if present (variant _ None) (variant _ Some anchor)))
+    (let form (array/get forms i)
+      (match (get form value)
+        ((Group _ (:as (:array {value (Symbol (:as (:or "import" "namespace") tag))} :rest) items))
+          (match (declaration/maybe-import items)
+            ((Some binding)
+              (let same (text/= (get binding alias) name)
+                (if (and same (or (text/= tag "namespace") (get binding file) (! (text/= (get binding target) target))))
+                  (variant _ Err (text/format "import name '" name "' is already in use"))
+                  (position forms (+ i 1) target name (if (text/= tag "import") (get form end) anchor)
+                    (or present same)))))
+            (_ (variant _ Err "invalid import declaration"))))
+        ((Group _ (:array {value (Symbol (:or "module/name" "module/exports"))} :rest))
+          (position forms (+ i 1) target name (get form end) present))
+        (_ (position forms (+ i 1) target name anchor present))))))
+
+; Plans one file-level import, returning None when the same path already supplies the requested name.
+; An empty alias selects the final path component.
+; A different binding under that name, a malformed source or an invalid spelling yields an error.
+(export/fn plan [(source text/T) (target text/T) (alias text/T :default "")] (result/T (option/T Insertion) text/T)
+  (let/* [
+    ; Moving an invalid byte order mark into the body would hide the compiler's diagnostic.
+    (_ (if (text/starts-with source "\ufeff") (raise "unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM.") ()))
+    (_ (if (and (path/is-module target) (symbol target)) ()
+      (raise (text/format "invalid import path '" target "'"))))
+    (base (option/value-or (path/file-name target) target))
+    (name (if (text/= alias "") base alias))
+    (_ (if (or (text/contains name "/") (and (! (text/= alias "")) (! (symbol name))))
+      (raise (text/format "invalid import alias '" name "'")) ()))
+    (forms (try/result (reader/read-roots source)
+      :map-error (lambda [error] (reader/error-message error))))
+    (anchor (match (try/result (position forms 0 target name 0 false))
+      ((Some at) at)
+      (_ (return (variant _ Ok (variant _ None))))))
+    (line (text/format "(import " target (if (text/= name base) "" (text/format " :as " name)) ")"))
+    (nl (newline source))]
+    (variant _ Ok (variant _ Some (if (= anchor 0)
+      (before source forms line nl)
+      (after source anchor line nl))))))

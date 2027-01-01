@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
-`dx fix`, `dx fmt` and the repository formatting check use [std/formatter](../../.claude/skills/dx/references/standard-library/source.md#source-formatting).
+Delimiter repair, `dx fmt` and the repository formatting check use [std/formatter](../../.claude/skills/dx/references/standard-library/source.md#source-formatting).
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
 An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or lists of regular files.
 The launcher can use this command for `.dx` and `.md` files, `lib.dx` manifests, `.sexp` files and [extensionless scripts](launcher.md#loose-scripts) beginning with `#!`.
@@ -75,6 +75,11 @@ A keyword inside braces can depend on the enclosing form, so ambiguous shorthand
 The full preview, the list and `--write` use the same scanner and original source offsets.
 An invalid proposal produces a diagnostic without a partial list.
 A readable source produces an empty list.
+
+[`dx fix --import MODULE`](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import) plans a single file-level insertion with [`std/import-edit`](../../std/import-edit.dx).
+This mode requires a complete source and checks the entire revision with the compiler before printing or writing it.
+It checks an existing binding too, so an unrelated type error prevents even an unchanged preview.
+A saved path or `--stdin-file FILE` preserves the entry name for module lookup.
 
 `dx fix --write` and `dx select --write` stage edits beside a regular file with one link.
 They preserve its read, write and execute permissions even under a restrictive umask.

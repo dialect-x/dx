@@ -3065,6 +3065,13 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['fix', '--edits', '-'], {...auto, input: fixed}), '')
   assert.equal(readFileSync(join(app, name), 'utf8'), input)
   assert.equal(invoke(['fix', '-'], {...auto, input}), fixed)
+  const greeting = '(fn main [] unit/T (cli/println "hello"))\r\n'
+  const addCli = ['fix', '--import', 'std/cli']
+  const withCli = '(import std/cli)\r\n\r\n' + greeting
+  assert.equal(invoke([...addCli, '-'], {...auto, input: greeting}), withCli)
+  assert.equal(invoke([...addCli, '--stdin-file', name], {...auto, input: greeting}), withCli)
+  assert.equal(readFileSync(join(app, name), 'utf8'), input)
+  assert.match(invoke([...addCli, name], {...auto, status: 1}), /unexpected byte order mark/)
   assert.equal(invoke(['fmt', '-'], {...auto, input: '\ufeff(export/fn f [] i32/T\n1)\r\n'}), '\ufeff(export/fn f [] i32/T\n  1)\r\n')
   const invalid = {...auto, status: 1}
   const unformatted = '(export/fn f [] i32/T\n1)\n'

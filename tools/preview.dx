@@ -131,6 +131,7 @@
       (batch "stage" (source-batch/read labels :frames true)))
     ((:array "stages" :rest args) :when (>= (array/length args) 2)
       (batch "stage" (source-batch/read args)))
+    ((:array "stage-import" label target alias) (repair/run "stage-import" label target alias))
     ((:array (:as (:or "fix" "edits" "stage-fix") mode) label) (repair/run mode label))
     ((:array (:as (:or "fmt" "check" "stage") mode) label)
       (match (cli/read-stdin-text)

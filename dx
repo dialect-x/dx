@@ -1418,20 +1418,6 @@ run_checkout_command() {
 load_stream_tools() {
   [[ -f $repo/tools/stream.sh && -r $repo/tools/stream.sh ]] && source "$repo/tools/stream.sh"
 }
-if [[ $mode == fix ]]; then
-  selected=
-  if [[ ${1-} == --compiler && -n ${2-} ]]; then selected=$2; shift 2; fi
-  preview=fix
-  case ${1-} in
-    --edits) preview=edits; shift ;;
-    --write) preview=stage-fix; shift ;;
-  esac
-  [[ $# == 1 && -n $1 && $1 != --* ]] || { command_help synopsis fix >&2; exit 1; }
-  type -P wasmtime >/dev/null || { echo 'dx fix requires Wasmtime.' >&2; exit 1; }
-  load_stream_tools || { echo 'Missing tools/stream.sh for dx fix.' >&2; exit 1; }
-  if [[ $preview == stage-fix ]]; then repair_file "$selected" "$1"; fi
-  repair_input "${selected:-$repo/lib/dx.wasm}" "$preview" "$1"
-fi
 if [[ $mode == search ]]; then
   search_usage() {
     echo 'Usage: dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]' >&2
@@ -1888,6 +1874,23 @@ if [[ $mode == test && $listing != run ]]; then
   else list_input
   fi
   test_fallback
+fi
+if [[ $mode == fix ]]; then
+  selected=
+  if [[ ${1-} == --compiler && -n ${2-} ]]; then selected=$2; shift 2; fi
+  type -P wasmtime >/dev/null || { echo 'dx fix requires Wasmtime.' >&2; exit 1; }
+  load_stream_tools || { echo 'Missing tools/stream.sh for dx fix.' >&2; exit 1; }
+  if [[ ${1-} == --import || ${1-} == --workspace || ( ${1-} == --write && ${2-} == --import ) ]]; then
+    import_edit "$selected" "$@"
+  fi
+  preview=fix
+  case ${1-} in
+    --edits) preview=edits; shift ;;
+    --write) preview=stage-fix; shift ;;
+  esac
+  [[ $# == 1 && -n $1 && $1 != --* ]] || { command_help synopsis fix >&2; exit 1; }
+  if [[ $preview == stage-fix ]]; then repair_file "$selected" "$1"; fi
+  repair_input "${selected:-$repo/lib/dx.wasm}" "$preview" "$1"
 fi
 if [[ $mode == select ]]; then
   load_stream_tools || { echo 'Missing tools/stream.sh for dx select.' >&2; exit 2; }

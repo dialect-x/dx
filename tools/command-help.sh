@@ -43,6 +43,7 @@ command_forms() {
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio [DIR ...]'
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio DIR -- PATH [PATH ...]'
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
+    'dx fix [--compiler FILE.wasm] --import MODULE [--as NAME] [--workspace DIR] [--find-library | --as-module] ([--write] FILE | - | --stdin-file FILE)'
     'dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx | --against-module FILE.dx | --test-module FILE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}'
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
     'dx fmt [--compiler FILE.wasm] (FILE... | DIR... | --check PATH... | [--check] -)'
@@ -308,7 +309,7 @@ if [[ $1 == complete ]]; then
         if [[ $requested == example ]]; then example_inventory list; else example_inventory commands; fi ;;
       help:std) list_modules bare ;;
       help:*) if [[ ${!#} == std/* && ${!#} != std/*/* ]]; then list_modules words; fi ;;
-      eval:--import) list_modules words ;;
+      eval:--import|fix:--import) list_modules words ;;
     esac
   } | "${plain_compiler[@]}" ${grant[@]+"${grant[@]}"} "$reader" complete "$@"
   exit
@@ -841,8 +842,11 @@ Add --explain to either preview to show the reason for each path on standard err
 A failed check exits with status 1 even when --deny-warnings would otherwise return 3.
 Use --sexp for a versioned report with the source revision.
 With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'
-describe fix 'Preview or apply delimiter repairs.' \
-'Use --edits to list missing closers at their original lines and columns.'
+describe fix 'Repair delimiters or add a checked import.' \
+'Use --edits to list missing closers at their original lines and columns.
+Use --import to add a module to the file and check the complete result.
+Use --as to choose a local name and --write to apply the change.
+Use --find-library for a named entry or --as-module for an imported module.'
 describe search 'Find literal text in files with optional case folding (-i).' \
 'Use --stdio to send one literal term per line and read one JSON reply per request.
 Use --stdio DIR -- PATH ... to search relative paths within a directory grant.

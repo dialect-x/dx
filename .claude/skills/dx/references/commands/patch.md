@@ -64,6 +64,33 @@ Use `--stdio` for repeated previews or `--write` with a single regular file for 
 
 See the [dX and JSON-RPC patch API](patch-api.md) to apply a patch in a script or preview edits in an unsaved buffer.
 
+## Add a checked import
+
+When a call uses `cli/println` and its module is missing, preview `./dx fix --import std/cli main.dx`.
+The command prints the complete source only if the revised file passes type checking.
+Inspect the preview before running `./dx fix --import std/cli --write main.dx`.
+
+Try it on a pipe without writing any files.
+
+```sh
+printf '%s\n' '(fn main [] unit/T (out/println "hello"))' |
+  ./dx fix --import std/cli --as out -
+```
+
+The new line reads `(import std/cli :as out)`.
+An existing import with the same path and local name leaves the source unchanged and still checks the file.
+A different import, data file or namespace with that name blocks the edit.
+The [insertion](../standard-library/source.md#planning-an-import) keeps the script header, leading documentation and line endings intact.
+
+Use a path such as `store/price` without a file extension for a local module.
+Supply `--workspace DIR` to check dependencies in a workspace.
+For an unsaved file, pipe its text to `./dx fix --import store/price --workspace . --stdin-file cmd/order.dx`.
+Use `--find-library` for an entry in a library or `--as-module` to give it its import name.
+A plain `-` has no file name and needs `--workspace DIR` for local imports.
+Only a saved file accepts `--write`.
+A failed check leaves stdout empty and the original file untouched.
+The command never changes a library manifest, installs a dependency or repairs missing delimiters during an import.
+
 ## Repairing missing closers
 
 Use `./dx fix --edits FILE` for a short list of proposed insertions.

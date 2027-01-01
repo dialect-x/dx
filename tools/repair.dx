@@ -1,26 +1,37 @@
 (import revision)
 (import std/cli)
 (import std/formatter)
+(import std/import-edit)
 (import std/reader)
 (import std/text)
 
 (fn fail [(mode text/T) (message text/T)] unit/T
-  (do (cli/eprintln message) (cli/exit (if (text/= mode "stage-fix") 3 1))))
+  (do (cli/eprintln message) (cli/exit (if (text/starts-with mode "stage-") 3 1))))
 
-; Reads a source from stdin and emits a validated repair, an edit list or a staged revision.
-(export/fn run [(mode text/T) (label text/T)] unit/T
+(fn repair [(mode text/T) (label text/T) (source text/T)] unit/T
+  (match (if (text/= mode "edits")
+    (formatter/try-repair-report label source)
+    (formatter/try-repair source))
+    ((Ok result) (if (text/= mode "stage-fix") (revision/stage source result) (revision/send (cli/stdout) result)))
+    ((Err error) (fail mode (reader/diagnostic label source (get error offset) (get error message))))))
+
+; Reads a source from stdin and emits a delimiter repair, an edit list or a staged revision.
+; The host checks the staged import in its original workspace before showing or publishing it.
+(export/fn run [(mode text/T) (label text/T) (target text/T :default "") (alias text/T :default "")] unit/T
   (match (cli/read-stdin-text)
     ((Err (InvalidUtf8 _)) (fail mode "The encoded data was not valid for encoding utf-8"))
     ((Err _) (fail mode "cannot read source"))
     ((Ok source)
-      (match (if (text/= mode "edits")
-        (formatter/try-repair-report label source)
-        (formatter/try-repair source))
-        ((Ok result) (if (text/= mode "stage-fix") (revision/stage source result) (revision/send (cli/stdout) result)))
-        ((Err error) (fail mode (reader/diagnostic label source (get error offset) (get error message))))))))
+      (if (text/= mode "stage-import")
+        (match (import-edit/plan source target alias)
+          ((Err reason) (fail mode (text/format label ": " reason)))
+          ((Ok (None)) (revision/stage source source))
+          ((Ok (Some edit)) (revision/stage source (import-edit/insert source edit))))
+        (repair mode label source)))))
 
-; Runs delimiter repair independently when the checkout preview command cannot build.
+; Runs source repairs independently when the checkout preview command cannot build.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "stage-import" label target alias) (run "stage-import" label target alias))
     ((:array (:as (:or "fix" "edits" "stage-fix") mode) label) (run mode label))
-    (_ (fail "" "Expected fix, edits or stage-fix and a source label"))))
+    (_ (fail "" "Expected fix, edits, stage-fix or stage-import and a source label"))))

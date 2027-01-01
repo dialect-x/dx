@@ -66,6 +66,7 @@ Use `./dx select '(rewrite (form old) (new (:use 1)))' FILE` to [reuse the writt
 Use `(splice (form fn answer) [(:use) (test "answer" (= (answer) 42))] :expect 1)` to [insert a sibling](.claude/skills/dx/references/commands/rewrite.md#insert-sibling-forms) without copying the matched declaration.
 Use `./dx select --check --write QUERY FILE` to type-check a single-file source patch before applying it.
 Use `./dx select --source QUERY FILE | ./dx fmt -` to inspect formatted revisions without writing scratch files.
+Preview a [checked import](.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `./dx fix --import MODULE FILE` before adding `--write`.
 If a missing closer blocks formatting, use `./dx fix --edits FILE` to locate each insertion.
 Inspect `./dx fix FILE` for the full proposal before writing it.
 

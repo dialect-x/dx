@@ -126,6 +126,10 @@ check_launcher 'wasm wat' build --format w
 check_launcher '--sexp --stdin-file' lint --s
 check_launcher 'unused-local unit' lint --rule un
 check_launcher 'unit' lint --rule uni
+check_launcher '--import' fix --im
+check_launcher 'std/byte-array' fix --import std/byt
+check_launcher '--as --as-module' fix --import lib/cart --as
+check_launcher '--stdin-file' fix --import std/text --std
 check_launcher '--preview-fix' lint --rule unused-local --p
 check_launcher '' lint --rule flow --p
 check_launcher '' lint --sexp --p

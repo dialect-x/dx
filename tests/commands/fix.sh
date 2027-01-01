@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks delimiter repair on files, stdin and closed output pipes.
+# Checks delimiter repairs and verified imports on files and input streams.
 set -euo pipefail
 source "$(dirname -- "$0")/edit-fixture.sh"
 fix=(fix --compiler "$compiler")
@@ -29,6 +29,62 @@ printf %s "$broken" | cmp - code.dx
 invoke 0 '' /dev/null "${fix[@]}" --write code.dx
 cmp repaired code.dx
 invoke 0 "$fixed" /dev/null "${fix[@]}" code.dx
+
+# Keep the project root for an unsaved caller and validate the exact bytes before publishing.
+mkdir -p 'store/lib' 'store/cmd'
+printf '%s\n' '(library "store" (expose lib/cart))' >store/lib.dx
+printf '%s\n' '(export/fn price [] i32/T 42)' > store/lib/cart.dx
+client=$'; Returns the total. 💡\r\n(fn total [] i32/T (c/price))\r\n'
+added=$'(import lib/cart :as c)\r\n\r\n'"$client"
+bind=("${fix[@]}" --import lib/cart --as c --workspace store --find-library)
+printf %s "$client" > draft
+invoke 0 "$added" draft "${bind[@]}" --stdin-file store/cmd/total.dx
+[[ ! -e store/cmd/total.dx ]]
+invoke 0 "$added" draft "${fix[@]}" --import lib/cart --as c --workspace store -
+invoke 0 "$added" draft "${fix[@]}" --import lib/cart --as c --workspace store --as-module --stdin-file store/cmd/total.dx
+invoke 2 '' draft "${fix[@]}" --import lib/cart --as c --workspace store --stdin-file store/cmd/total.dx
+grep -Fq 'lib/cart.dx: not found' err
+cp draft store/cmd/total.dx
+chmod 751 store/cmd/total.dx
+invoke 0 "$added" /dev/null "${bind[@]}" store/cmd/total.dx
+cmp draft store/cmd/total.dx
+invoke 0 '' /dev/null "${bind[@]}" --write store/cmd/total.dx
+printf %s "$added" | cmp - store/cmd/total.dx
+[[ -x store/cmd/total.dx ]]
+ln store/cmd/total.dx unchanged
+invoke 0 '' /dev/null "${bind[@]}" --write store/cmd/total.dx
+[[ unchanged -ef store/cmd/total.dx ]]
+rm unchanged
+invoke 1 '' /dev/null "${fix[@]}" --import std/cli --as c --write store/cmd/total.dx
+grep -Fq "import name 'c' is already in use" err
+invoke 2 '' /dev/null "${fix[@]}" --import missing --workspace store --find-library --write store/cmd/total.dx
+grep -Fq 'missing.dx: not found' err
+printf %s "$added" | cmp - store/cmd/total.dx
+
+# An inline namespace with the same spelling does not import the requested file.
+printf '%s\n' '(namespace price (export/fn value [] i32/T 42))' > namespace.dx
+invoke 1 '' /dev/null "${fix[@]}" --import price --write namespace.dx
+grep -Fq "import name 'price' is already in use" err
+printf '%s\n' '(namespace price (export/fn value [] i32/T 42))' | cmp - namespace.dx
+
+# A correct alias cannot make the wrong type valid.
+printf %s "${client/i32/bool}" > store/cmd/broken.dx
+invoke 2 '' /dev/null "${bind[@]}" --write store/cmd/broken.dx
+grep -Fq 'function result expects bool/T, got i32/T' err
+printf %s "${client/i32/bool}" | cmp - store/cmd/broken.dx
+ln -s broken.dx store/cmd/link.dx
+invoke 2 '' /dev/null "${bind[@]}" --write store/cmd/link.dx
+grep -Fq 'Cannot open fix path' err
+[[ -L store/cmd/link.dx && -z $(find store -name '.dx-fix-*' -print -quit) ]]
+invoke 1 '' draft "${bind[@]}" --write -
+grep -Fq 'Usage: dx fix' err
+invoke 1 '' draft "${bind[@]}" --write --stdin-file store/cmd/total.dx
+grep -Fq 'Usage: dx fix' err
+
+# A direct standard import needs no workspace, even for a standalone pipe.
+say='(fn main [] unit/T (cli/println "hello"))'
+printf %s "$say" > greeting
+invoke 0 $'(import std/cli)\n\n'"$say" greeting "${fix[@]}" --import std/cli -
 
 # Interrupt the process removing the repair directory after replacement.
 (

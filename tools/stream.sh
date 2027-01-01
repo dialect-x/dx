@@ -711,14 +711,14 @@ edit_path() {
 }
 edit_layout() {
   local label resolved root
-  edit_path "$1" || { echo "Cannot open select path: $1" >&2; exit 2; }
+  edit_path "$1" || { echo "Cannot open $mode path: $1" >&2; exit 2; }
   label=$resolved
   if [[ -n $workspace ]]; then
-    workspace_root "$workspace" || { echo "Cannot prepare selector workspace: $workspace" >&2; exit 2; }
+    workspace_root "$workspace" || { echo "Cannot prepare $edit_label workspace: $workspace" >&2; exit 2; }
     [[ $label == "${root%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; exit 2; }
     workspace=$root
   fi
-  inspection_file "$workspace" "${2-}" || { echo "Cannot check selector source: $label" >&2; exit 2; }
+  inspection_file "$workspace" "${2-}" || { echo "Cannot check $edit_label source: $label" >&2; exit 2; }
 }
 # Check the staged bytes in the original namespace without caching an unsaved source.
 check_edit() {
@@ -731,8 +731,8 @@ check_edit() {
     edit_layout "$1"
   fi
   if [[ -z $selector_compiler && -f $repo/tools/bootstrap.sh ]]; then
-    compiler=$work/dx.wasm
-    cached_checkout "$compiler" 2>/dev/null || { echo 'Cannot prepare selector compiler' >&2; exit 2; }
+    # A source repair can run from the seed before any checkout compiler has been cached.
+    checkout_for_query
   fi
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
@@ -817,8 +817,10 @@ stage_edit() {
     } < "$work/report"
     return 0
   fi
-  if [[ $mode == fix ]]; then request=stage-fix; fi
-  bytes=$("${plain_compiler[@]}" "$run_module" "$request" "$1" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
+  if [[ $mode == fix ]]; then
+    if [[ $# == 3 ]]; then request=stage-import; else request=stage-fix; fi
+  fi
+  bytes=$("${plain_compiler[@]}" "$run_module" "$request" "$@" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
   if [[ $status == 3 && -n $bytes ]]; then printf '%s\n' "$bytes" >&2; exit 1; fi
   if [[ $status == 0 ]]; then publish_edit "$1" "$bytes"; fi
   if [[ $mode == fmt ]]; then echo 'Invalid formatter response' >&2; exit 1; fi
@@ -835,33 +837,67 @@ format_file() {
   fi
   release_stream_tool
 }
+import_usage() {
+  command_help synopsis fix >&2
+  exit 1
+}
+# Stage an explicit import through the checked single-file edit path.
+import_edit() {
+  local selector_compiler=$1 work= run_module workspace= checked=source action=check
+  local name= path= adjacent=1 find_library=0 library_option=
+  local -a consumers=()
+  shift
+  trap 'exit 130' INT
+  while [[ $# -gt 1 ]]; do
+    case $1 in
+      --import) [[ -z $path && -n $2 && $2 != --* ]] || import_usage; path=$2; shift 2 ;;
+      --as) [[ -z $name && -n $2 && $2 != --* ]] || import_usage; name=$2; shift 2 ;;
+      --workspace) [[ -z $workspace && -n $2 && $2 != --* ]] || import_usage; workspace=$2; shift 2 ;;
+      --find-library|--as-module) [[ -z $library_option ]] || import_usage; library_option=$1; shift ;;
+      --write) [[ $checked == source ]] || import_usage; checked=write; shift ;;
+      --stdin-file) [[ $# == 2 && $checked == source && $2 != - && ! -d /dev/stdin ]] || import_usage
+        action=check-buffer; shift ;;
+      *) import_usage ;;
+    esac
+  done
+  [[ -n $path && $# == 1 && -n $1 && $1 != --* && ( $checked != write || $1 != - ) ]] || import_usage
+  if [[ -n $library_option ]]; then
+    [[ $1 != - ]] || import_usage
+    enable_library_search "$library_option"
+  fi
+  prepare_formatter "$selector_compiler" repair || exit 1
+  stage_file_edit "$1" "$path" "$name"
+}
 # Keep publication in the launcher so cancellation cannot leave a writer behind.
-select_edit() {
+stage_file_edit() {
   local prepared=$work
   local work= failure=2 root template= target=$1 entry dir compiler=${selector_compiler:-$repo/lib/dx.wasm} heap
   local -a source=()
+  local edit_label=selector
+  if [[ $mode == fix ]]; then edit_label=import; fi
   if [[ $action == check-buffer ]]; then
     [[ $checked == preview || $checked == source ]] || exit 2
-    stream_work || { echo "Cannot stage selector edit: $1" >&2; exit 2; }
+    stream_work || { echo "Cannot stage $edit_label edit: $1" >&2; exit 2; }
   elif [[ $1 == - ]]; then
     [[ -n $checked && $checked != write && ! -d /dev/stdin ]] || exit 2
-    stdin_workspace "$workspace" || { echo "Cannot prepare selector workspace: ${workspace:-stdin}" >&2; exit 2; }
+    stdin_workspace "$workspace" || { echo "Cannot prepare $edit_label workspace: ${workspace:-stdin}" >&2; exit 2; }
   else
-    [[ -f $1 && ! -L $1 && -r $1 ]] || { echo "Cannot open select path: $1" >&2; exit 2; }
+    [[ -f $1 && ! -L $1 && -r $1 ]] || { echo "Cannot open $mode path: $1" >&2; exit 2; }
     if [[ $checked != preview && $checked != source ]]; then
       if [[ $target == -* || $target != */* ]]; then target=./$target; fi
-      template=${target%/*}/.dx-select-XXXXXXXX
+      template=${target%/*}/.dx-$mode-XXXXXXXX
     fi
-    stream_work "$template" || { echo "Cannot stage selector edit: $1" >&2; exit 2; }
+    stream_work "$template" || { echo "Cannot stage $edit_label edit: $1" >&2; exit 2; }
   fi
   if [[ -n $prepared ]]; then cleanup_on_exit "$work" "$prepared"; fi
   if [[ $action == check-buffer ]]; then edit_layout "$1" --skip-size; fi
   if [[ $action == check-buffer || $1 == - ]]; then
     stage_edit "$@" 3<&0
   else
-    if ! { exec 3< "$1"; } 2>/dev/null; then echo "Cannot open select path: $1" >&2; exit 2; fi
+    if ! { exec 3< "$1"; } 2>/dev/null; then echo "Cannot open $mode path: $1" >&2; exit 2; fi
     stage_edit "$@"
   fi
+  if [[ $mode == fix ]]; then echo "Cannot publish repair: $1" >&2; exit 1; fi
   echo 'Invalid selector response' >&2
   exit 2
 }
@@ -932,5 +968,5 @@ select_plan() {
   (( $# == 1 )) || exit 2
   if [[ $view == json ]]; then detail=json; fi
   if [[ -n $work && -f $work/lookup.wasm ]]; then selector_compiler=$work/lookup.wasm; fi
-  select_edit "$1" "$query"
+  stage_file_edit "$1" "$query"
 }
