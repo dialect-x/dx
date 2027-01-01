@@ -35,10 +35,14 @@ def finish(master, child):
             if time.monotonic() >= deadline:
                 raise TimeoutError("Launcher did not exit after the last command")
             if select.select([master], [], [], 0.05)[0]:
-                output.extend(os.read(master, 4096))
+                # A macOS terminal can stay readable at EOF until the parent closes it.
+                part = os.read(master, 4096)
+                if not part:
+                    break
+                output.extend(part)
                 if output.endswith(b"dx> ") or len(output) > 4096:
                     raise AssertionError("Unexpected output after the last command")
-        if child.returncode != 0:
+        if child.wait(timeout=max(0, deadline - time.monotonic())) != 0:
             raise AssertionError(f"Prompt exited with status {child.returncode}")
     finally:
         sys.stdout.buffer.write(output.replace(b"\r\n", b"\n"))
