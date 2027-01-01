@@ -17,6 +17,7 @@ Start here when a change touches the boundary with the operating system and use 
 | Does a command wait on a special file? | Pass a named pipe as each output path and run the command under `timeout`, as in the [build checks](../../../../../tests/commands/checkout-build.sh). |
 | Can other users read the result? | Run under `umask 027` and compare the mode of each new file across every route that writes it. |
 | Does a tool depend on how a path is spelled? | Run its existing tests in an [unusual directory](#rename-the-test-directory). |
+| Does a Bash script find its own files? | Export `CDPATH=.` and start it through a relative path such as `tools/check-docs.sh`, since an absolute path or a leading `./` hides the problem. |
 | Does a host handle a rare system call error? | Preload a library that returns the error once and then calls the real function. |
 
 Try every command that shares the boundary before fixing the first failure.
