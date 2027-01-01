@@ -1,3 +1,4 @@
+(import parameter)
 (import std/array)
 (import std/comment)
 (import std/declaration)
@@ -15,17 +16,42 @@
     ((Some block) (get block markdown))
     (_ (match (get form tail) ((Some block) (get block markdown)) (_ "")))))
 
+(fn render [(tag text/T) (name text/T) (start i32/T) (end i32/T) (token comment/Field) (signature text/T) (docs text/T)] text/T
+  (text/format "{\"kind\":" (json/quote tag)
+    ",\"name\":" (json/quote name)
+    ",\"start\":" start ",\"end\":" end
+    ",\"at\":" (get token start) ",\"to\":" (get token end)
+    ",\"signature\":" (json/quote (text/prefix-code-units signature 512))
+    ",\"docs\":" (json/quote docs) "}"))
+
 (fn describe [(out (vector/T text/T)) (s text/T) (form comment/Declaration)
   (name comment/Field) (fields (array/T comment/Field))] unit/T
+  (let tag (declaration/exported-tag (field s (array/get fields 0)))
+    (vector/push out (render tag (field s name) (get form start) (get form end) name
+      (comment/compact-signature s fields) (documentation form)))))
+
+; Describes a checked parameter definition without adding it to the document outline.
+; Only the exact start of a parameter name selects its signature and documentation.
+(export/fn describe-parameter [(s text/T) (at i32/T)] text/T
   (let/* [
-    (tag (declaration/exported-tag (field s (array/get fields 0))))
-    (signature (text/prefix-code-units (comment/compact-signature s fields) 512))]
-    (vector/push out (text/format "{\"kind\":" (json/quote tag)
-      ",\"name\":" (json/quote (field s name))
-      ",\"start\":" (get form start) ",\"end\":" (get form end)
-      ",\"at\":" (get name start) ",\"to\":" (get name end)
-      ",\"signature\":" (json/quote signature)
-      ",\"docs\":" (json/quote (documentation form)) "}"))))
+    (form (match (comment/maybe-declaration-at s at)
+      ((Some item) item)
+      (_ (return ""))))
+    (group (match (comment/fields s (get form start) :limit 3)
+      ((:array head _ params) :when (and (text/= (declaration/exported-tag (field s head)) "fn")
+        (< (get params start) at) (< at (get params end))) params)
+      (_ (return ""))))
+    (entry (match (array/find (comment/fields s (get group start))
+      (lambda [item] (and (< (get item start) at) (< at (get item end)))))
+      ((Some item) item)
+      (_ (return ""))))
+    (fields (comment/fields s (get entry start)))
+    (token (match fields
+      ((:array first _ :rest) :when (and (= at (get first start)) (! (text/= (field s first) "_"))) first)
+      (_ (return ""))))
+    (name (field s token))]
+    (render "parameter" name (get entry start) (get entry end) token
+      (comment/compact-fields s fields) (parameter/documentation (documentation form) name))))
 
 (fn local [(out (vector/T text/T)) (s text/T) (form comment/Declaration)] unit/T
   (let fields (comment/fields s (get form start) :limit 4)

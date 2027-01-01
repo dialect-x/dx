@@ -159,6 +159,18 @@
         (_ false)))
     (_ false)))
 
+(test "a short parameter description follows the name when it supplies the function documentation"
+  (let/* [
+    (code "(fn cost [(tax i32/T)] i32/T tax) ; @param tax extra tax 😀\r\n")
+    (preview (run (price-source code) "price.dx" (variant _ Coordinates 1 12) "fee" (array/literal text/T "price.dx")))]
+    (match preview
+      ((Ok reply)
+        (match ((json/read-as Preview) reply)
+          ((Ok {files (:array item)})
+            (text/= (rewrite item code "fee") "(fn cost [(fee i32/T)] i32/T fee) ; @param fee extra tax 😀\r\n"))
+          (_ false)))
+      (_ false))))
+
 (test "a project rename refuses a record shorthand that would switch between a parameter and a function"
   (let/* [
     (attempt (lambda [(field text/T) (body text/T)]

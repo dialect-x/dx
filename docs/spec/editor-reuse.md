@@ -173,6 +173,11 @@ A later positional argument must still fit the slot after that label.
 An unnamed parameter cannot supply a label.
 The completion edit replaces the entire word, including any suffix after the cursor.
 
+On a complete call the compiler also connects each label to its [parameter definition](positions.md).
+The [editor](../../compiler/editor-symbol.dx) looks up the corresponding parameter in the unsaved declaration for hover and references.
+Parameters stay out of the document outline.
+Hover shows the written parameter, its type at the call and its own `@param` description.
+
 The [protocol adapter](../../support/editor-protocol.dx) attaches matching parameter documentation outside code fences.
 The [signature library](../../support/vendor/lsp/signature.dx) checks the spans of the displayed parameters before sending the reply.
 A client that advertises label offsets gets a half-open UTF-16 range for each parameter.

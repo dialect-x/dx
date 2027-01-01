@@ -247,27 +247,38 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const at = cursor(file, position)
     const current = await project.prepareAt(file, at)
     const end = word(file, at).end
-    if (current.local(at)) return range(file, at, end)
-    if (!versionedEdits || !project.root(file.uri)) return null
-    const name = current.functionName(at)
-    return name ? range(file, end - name.length, end) : null
+    const name = current.projectName(at)
+    if (!name) return current.local(at) ? range(file, at, end) : null
+    if (!project.root(file.uri) || (!versionedEdits && !current.local(at))) return null
+    return range(file, end - name.length, end)
   }))
   connection.onRenameRequest(({textDocument, position, newName}, token, progress) => revision(textDocument.uri, token, async file => {
     try {
       const at = cursor(file, position)
       const current = await project.prepareAt(file, at)
-      if (current.local(at)) {
+      // A parameter is also a local binder, but callers can refer to it through a label.
+      if (!current.projectName(at) && current.local(at)) {
         const result = current.rename(at, newName)
         const change = project.engine.documents.replacements(file, result.spans, result.replacement, true)
         return {changes: {[file.uri]: change.edits}}
       }
-      if (!versionedEdits) throw new Error('Renaming a dX function requires versioned document changes')
-      const preview = await project.renameFunction(file, at, newName, token, async large => {
+      const requireVersions = 'A project rename requires versioned document changes'
+      if (!versionedEdits && !current.local(at)) throw new Error(requireVersions)
+      const preview = await project.renameInProject(file, at, newName, token, async large => {
         if (!large || !WorkDoneProgressReporter.isNullInstance(progress)) return progress
         // Some clients can display server progress but omit a work token on F2.
         return connection.window.createWorkDoneProgress().catch(() => progress)
       })
-      const label = 'Rename ' + preview.original + ' to ' + preview.replacement +
+      if (!versionedEdits) {
+        // Older clients can still accept a checked parameter edit confined to the requesting buffer.
+        const [only] = preview.files
+        if (!preview.parameterOf || preview.files.length !== 1 || !only.opened || only.file.uri !== file.uri)
+          throw new Error(requireVersions)
+        const change = project.engine.documents.replacements(file, only.spans, preview.replacement, true)
+        return {changes: {[file.uri]: change.edits}}
+      }
+      const subject = preview.parameterOf ? 'parameter ' + preview.original + ' of ' + preview.parameterOf : preview.original
+      const label = 'Rename ' + subject + ' to ' + preview.replacement +
         (preview.implicitWasmExport ? ' (including its automatic Wasm export)' : '')
       const description = preview.implicitWasmExport ?
         'Building ' + preview.definition.replace(/:\d+:\d+$/, '') + ' as a Wasm module also changes its automatic export from ' +

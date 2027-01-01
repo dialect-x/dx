@@ -22,6 +22,7 @@ interface Editor {
   'check-lint'(scan: Ref, revision: Ref, input: Ref, calls: boolean): Ref
   context(revision: Ref): Ref
   symbols(content: Ref, published: boolean): Ref
+  parameter(content: Ref, at: number): Ref
   'test-source'(content: Ref): Ref
   'test-source-at'(content: Ref, at: number): Ref
   'test-list'(content: Ref): Ref
@@ -53,6 +54,7 @@ interface Preview {
   original: string
   replacement: string
   implicitWasmExport: boolean
+  parameterOf?: string
   files: {path: string, spans: [number, number][]}[]
 }
 
@@ -73,8 +75,11 @@ export function language(assets: Assets | Installed) {
   const session = api.session()
   for (const [name, source] of standard) api.standard(session, pack(name), pack(source))
 
+  function declarations(content: Ref, published: boolean): SymbolInfo[] {
+    return JSON.parse(text(api.symbols(content, published)))
+  }
   function symbols(source: string, published = false): SymbolInfo[] {
-    return JSON.parse(text(api.symbols(pack(source), published)))
+    return declarations(pack(source), published)
   }
 
   // A position restricts the test view to a cursor inside a marked example.
@@ -181,8 +186,13 @@ export function language(assets: Assets | Installed) {
       const found = locate(info.definition)
       if (!found) return {type: info.type}
       const {target, content} = found
-      const symbol = symbols(content, projectPath(target.path) !== input.entry)
+      const source = pack(content)
+      let symbol = declarations(source, projectPath(target.path) !== input.entry)
         .find(s => s.at <= target.offset && target.offset < s.to)
+      if (!symbol) {
+        const parameter = text(api.parameter(source, target.offset))
+        if (parameter) symbol = JSON.parse(parameter)
+      }
       return {type: info.type, definition: info.definition, target, symbol}
     }
     return {
@@ -202,7 +212,7 @@ export function language(assets: Assets | Installed) {
       local: (at: number) => Boolean(api.local(prepared, at)),
       rename: (at: number, name: string): {spans: [number, number][], replacement: string} =>
         JSON.parse(answer(api.rename(prepared, at, pack(name)))),
-      functionName: (at: number) => text(api['rename-name'](prepared, at)),
+      projectName: (at: number) => text(api['rename-name'](prepared, at)),
       beginRename: (at: number, name: string) => api['rename-begin'](prepared, at, pack(name)),
       async visitRename(plan: Ref) {
         const failure = text(await resume(ref => api['rename-visit'](plan, ref, prepared)))

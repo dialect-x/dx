@@ -1232,6 +1232,79 @@ const renameClient = {
   textDocument: {rename: {prepareSupport: true, honorsChangeAnnotations: true}}
 }
 
+test('parameter navigation and rename follow labels across open and closed callers', async t => {
+  const signature = '(export/fn quote [(base i32/T) (tax i32/T :default 0)] i32/T (+ base tax))'
+  const use = '(fn cost [(tax i32/T)] i32/T (p/quote 3 :tax tax))'
+  const sale = '(test "📦" (= (price/quote :tax 1 :base 4) 5))'
+  const disk = {
+    'price.dx': signature,
+    'order.dx': '(import price :as p)\n' + use,
+    'sale.test.dx': '(import price)\n' + sale,
+    'other.dx': signature + '\n(fn other [] i32/T (quote 5 :tax 3))'
+  }
+  const {open, request, at, change, uri} = await server(t, disk, renameClient)
+  await open('order.dx')
+  const label = at('order.dx', 1, use.indexOf(':tax') + 2)
+  const column = signature.indexOf('tax')
+  const declaration = line => ({uri: uri('price.dx'), range: {
+    start: {line, character: column}, end: {line, character: column + 3}
+  }})
+  assert.deepEqual(await request('textDocument/definition', label), declaration(0))
+  await open('price.dx')
+  const docs = '; 📦 Order total.\r\n; @param tax Added tax.\r\n; @param base Initial price.\r\n'
+  await change('price.dx', 3, {text: docs + signature})
+  const name = at('price.dx', 3, column + 1)
+  const read = at('price.dx', 3, signature.lastIndexOf('tax'))
+  assert.deepEqual(await request('textDocument/definition', label), declaration(3))
+  const hover = await request('textDocument/hover', label)
+  assert.match(hover.contents.value, /tax i32\/T :default 0/)
+  assert.match(hover.contents.value, /Added tax\./)
+  assert.doesNotMatch(hover.contents.value, /Initial price|Order total/)
+  const local = await request('textDocument/definition', at('order.dx', 1, use.lastIndexOf('tax')))
+  assert.equal(local.uri, uri('order.dx'))
+  const refs = async point => {
+    const found = await request('textDocument/references', {...point, context: {includeDeclaration: false}})
+    return found.map(({uri, range}) => [uri, range.start.line, range.start.character]).sort()
+  }
+  const expected = [[uri('order.dx'), 1, use.indexOf(':tax')], [uri('price.dx'), 3, signature.lastIndexOf('tax')],
+    [uri('sale.test.dx'), 1, sale.indexOf(':tax')]]
+  for (const point of [name, read, label]) assert.deepEqual(await refs(point), expected)
+  const range = await request('textDocument/prepareRename', label)
+  assert.deepEqual(range, {start: {line: 1, character: use.indexOf(':tax') + 1},
+    end: {line: 1, character: use.indexOf(':tax') + 4}})
+  const rename = point => request('textDocument/rename', {...point, newName: 'rate'})
+  const preview = await rename(label)
+  assert.deepEqual(await rename(name), preview)
+  assert.deepEqual(await rename(read), preview)
+  assert.equal(preview.changeAnnotations.rename.label, 'Rename parameter tax of quote to rate')
+  assert.deepEqual(preview.documentChanges.map(({textDocument, edits}) => {
+    const positions = edits.map(({range: {start, end}, newText, annotationId}) => {
+      assert.equal(newText, 'rate')
+      assert.equal(annotationId, 'rename')
+      assert.deepEqual(end, {...start, character: start.character + 3})
+      return [start.line, start.character]
+    })
+    return [textDocument.uri, textDocument.version, positions]
+  }), [
+    [uri('order.dx'), 1, [[1, use.indexOf(':tax') + 1]]],
+    [uri('price.dx'), 3, [[1, 9], [3, column], [3, signature.lastIndexOf('tax')]]],
+    [uri('sale.test.dx'), null, [[1, sale.indexOf(':tax') + 1]]]
+  ])
+  await assert.rejects(request('textDocument/rename', {...label, newName: 'base'}), /duplicate/)
+  await change('price.dx', 4, {text: signature})
+  assert.deepEqual(await request('textDocument/definition', label), declaration(0))
+  assert.doesNotMatch((await request('textDocument/hover', label)).contents.value, /Added tax/)
+})
+
+test('an unversioned parameter edit cannot leave an unopened caller behind', async t => {
+  const {open, request, at} = await server(t, {
+    'echo.dx': '(export/fn echo [(x i32/T)] i32/T x)',
+    'use.dx': '(import echo)\n(fn call [] i32/T (echo/echo :x 1))'
+  })
+  await open('echo.dx')
+  await assert.rejects(request('textDocument/rename', {...at('echo.dx', 0, 18), newName: 'y'}), /versioned/)
+})
+
 test('a client without change annotations sees the automatic Wasm name and the module that defines it', async t => {
   const source = '(export/fn cost [] i32/T 5)'
   const {open, request, at, messages, change, uri} = await server(t, {

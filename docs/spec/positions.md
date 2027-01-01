@@ -75,7 +75,7 @@ The `parameterOf` field identifies that function and `definition` locates the pa
 Only a plain parameter name can be used as an argument label.
 A parameter report covers its declaration, body reads and checked labels without the leading colon.
 It excludes positional arguments, omitted inputs and prose.
-The report includes the declaration, separate exports and uses through import aliases.
+For a function, the report includes the declaration, separate exports and uses through import aliases.
 Spans cover the unqualified name and exclude quoted labels, comments and unrelated declarations.
 The caller graphs must agree on the spans for each shared file.
 The compiler rechecks the inventory and source inputs before returning any matches.
@@ -87,7 +87,7 @@ It also changes the parameter name in `@param`, `@param-unit`, `@encode` and `@e
 Tags in fenced examples and matching words in descriptions stay unchanged.
 A record shorthand can hide a read behind the field definition.
 If that read would reach or stop reaching the selected declaration, expand the shorthand before renaming.
-It resolves both spellings before and after the proposed change in each affected entry's import graph.
+The compiler resolves both spellings before and after the proposed change in each affected entry's import graph.
 Every entry sharing a file must agree on the set of changes to its ordinary source, including an empty set.
 For a file with [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples), the compiler also checks it as a test entry.
 Only that entry exposes the examples, so their imports stay local to the test graph.
@@ -102,6 +102,8 @@ The [project tests](../../compiler/project-rename.test.dx) cover same-type captu
 An incomplete graph, an edit outside the project or a changed input invalidates the whole preview.
 The [terminal preview](../../.claude/skills/dx/references/commands/types.md#preview-an-exported-function-rename) records the digest of each edited source and flags automatic Wasm export name changes.
 The [language server](../../plugins/vscode/README.md#rename-an-exported-function) returns versioned edits for the same spans.
+A [named parameter](../../plugins/vscode/README.md#rename-a-named-parameter) uses the project preview even when the cursor is on a local read in the function body.
+For a client without versioned edits, a rename starting on the local binding or a read can proceed only if the checked edits all belong to the requesting buffer.
 An explicit host label stays unchanged even when the dX function named by the export changes.
 
 The self-hosted `dx references` command finds symbols and labels in the entry file that share a name and definition.

@@ -33,16 +33,26 @@
           (_ (variant _ None))))))))
 
 ; A tag and the whitespace before its parameter use one UTF-16 unit per scalar.
-(fn tag-offset [(line text/T) (name text/T)] (option/T i32/T)
+(fn tag-offset [(line text/T) (name text/T) (description bool/T :default false)] (option/T i32/T)
   (if (! (text/starts-with line "@")) (variant _ None)
     (match (array/of-iter (iter/take (text/words line) 2))
-      ((:array {value (:or "@param" "@param-unit" "@encode" "@encode-ok")}
-        {value token start i}) :when (text/= name token)
+      ((:array {value (:as (:or "@param" "@param-unit" "@encode" "@encode-ok") tag)}
+        {value token start i}) :when (and (text/= name token) (or (! description) (text/= tag "@param")))
         (variant _ Some i))
       (_ (variant _ None)))))
 
+; Returns the selected parameter's own description outside any fenced examples.
+(export/fn documentation [(body text/T) (name text/T)] text/T
+  (option/value-or (array/find-map (markdown/parts body) (lambda [part]
+    (match part
+      ((Prose _ line)
+        (option/map (tag-offset line name :description true) (lambda [start]
+          (text/trim-start (text/slice-code-units line (+ start (text/code-unit-length name)) (text/code-unit-length line))))))
+      (_ (variant _ None))))) ""))
+
 ; Recover the original line prefix including indentation without normalizing CRLF.
-(fn tags [(file source/Source) (token reader/Form) (block comment/Block) (name text/T) (out (vector/T reader/Form))] unit/T
+(fn tags [(file source/Source) (token reader/Form) (block comment/Block) (name text/T)
+  (out (vector/T reader/Form)) (tail bool/T :default false)] unit/T
   (let/* [
     (lines (source/lines file))
     (code (get file text))
@@ -50,7 +60,7 @@
     (array/for-each (markdown/parts (get block markdown)) (lambda [part]
       (match part
         ((Prose number line)
-          (match (tag-offset line name)
+          (match (tag-offset line name :description tail)
             ((Some i)
               (let/* [
                 (raw (option/value-or (line-index/maybe-at lines (+ first (- number 1))) 0))
@@ -75,6 +85,8 @@
     (do
       (match (comment/maybe-declaration-at (get file text) at)
         ((Some {leading (Some block)}) (tags file token block name out))
+        ; A lone tail can supply documentation, while the flow checker reads leading annotations only.
+        ((Some {tail (Some block)}) (tags file token block name out :tail true))
         (_ ()))
       (if (= (vector/length out) 0) edits
         (do

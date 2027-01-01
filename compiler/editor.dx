@@ -269,7 +269,7 @@
     (file (get (array/get (get (get before graph) units) 0) source))]
     (edit/preview-prepared before (get file path) true (variant _ Offset at) name :edits true)))
 
-; Returns the exported function name to select after an import alias or empty text.
+; Returns the function or parameter name to select after an import alias or a colon.
 (export/fn rename-name [(input (result/T pipeline/Prepared text/T)) (at i32/T)] text/T
   (match input
     ((Ok before) (result/value-or (project-rename/name-at before at) ""))
@@ -440,6 +440,7 @@
 (export "length" transfer/unit-count) ; Counts result units.
 (export "copy-text" transfer/write-text) ; Copies one output page.
 (export "symbols" editor-symbol/describe-source) ; Describes complete top-level declarations.
+(export "parameter" editor-symbol/describe-parameter) ; Describes the parameter at a checked definition.
 (export "call-at" editor-call/locate) ; Finds a direct call before requesting imports.
 (export "call-suffix" editor-call/suffix) ; Completes only the input used for signature help.
 (export "references" adapter/references-offset) ; Lists references in the entry.

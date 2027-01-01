@@ -458,6 +458,21 @@
         ((Ok report) (and (text/contains report "price.dx") (text/contains report "tax.dx")))
         (_ false)))))
 
+(test "only the checked parameter token receives its signature and tag outside fences"
+  (let/* [
+    (prefix (text/format "(namespace inner :as p\r\n  ; A value.\r\n  ; ```text\r\n  ; @param x ignored\r\n"
+      "  ; ```\r\n  ; @param x supplied 📦\r\n  ; @param y fallback\r\n  (export/fn (echo T) [("))
+    (at (text/code-unit-length prefix))
+    (source (text/format prefix "x T) (y T)] T x))"))
+    (reply (editor-symbol/describe-parameter source at))]
+    (and
+      (text/contains reply "\"kind\":\"parameter\",\"name\":\"x\"")
+      (text/contains reply "\"signature\":\"x T\",\"docs\":\"supplied 📦\"")
+      (text/= (editor-symbol/describe-parameter source (+ at 2)) "")
+      (text/= (editor-symbol/describe-parameter source (- (text/code-unit-length source) 3)) "")
+      (text/= (editor-symbol/describe-parameter "(fn f [(_ i32/T)] i32/T 0)" 8) "")
+      (! (text/contains (editor-symbol/describe-source source false) "\"kind\":\"parameter\"")))))
+
 (test "a named argument follows the imported parameter and skips the local value"
   (let/* [
     (code "(import price :as p)\n(fn total [(tax i32/T)] i32/T (p/cost :tax tax))")

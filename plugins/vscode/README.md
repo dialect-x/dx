@@ -108,7 +108,7 @@ Save the caller in `order.dx`.
 - Use **Go to Symbol in Workspace** to find `cost` by name, including declarations in unopened files.
   The search matches part of a top-level name regardless of case and includes unsaved changes.
 - Type `p/` for public members or open the document outline to see local declarations.
-- Use **Rename Symbol** on a local binding or [an exported function](#rename-an-exported-function).
+- Use **Rename Symbol** on a local binding, [a named parameter](#rename-a-named-parameter) or [an exported function](#rename-an-exported-function).
   The compiler refuses a rename that changes what a reference means.
 - Use **Format Document** for dX indentation.
   A quick fix can insert missing delimiters when the dX reader accepts the repair.
@@ -217,6 +217,24 @@ Cancelling the check discards the whole preview.
 The server refuses a partial rename when a caller cannot be checked, the folder changes during analysis or an edit would redirect a reference.
 Other language clients need support for versioned document edits.
 Check callers outside the folder separately.
+
+## Rename a named parameter
+
+With a development build, [create a library](#start-a-project) called `labels` and open its folder.
+In `greeting.test.dx`, replace `(greeting/message "Ada")` with `(let name "Ada" (greeting/message :name name))`.
+Leave the change unsaved.
+
+Press **F12** on `:name` to see the parameter in `greeting.dx`.
+Press **F12** on the following `name` to see the local variable in the test.
+Hover over the label to see the type expected at the call and any matching `@param` description.
+**Find All References** on the label shows the parameter, its body reads and calls that name it.
+
+Press **F2** on the label or the parameter and enter `person`.
+The declaration and the greeting change together.
+The call becomes `(greeting/message :person name)` and the test still greets Ada.
+The preview includes attached parameter tags and calls in [test examples](#run-tests).
+Positional calls and Wasm export names stay the same.
+You can also [review these edits in a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/inspection.md#rename-a-named-parameter).
 
 ## Check a project before saving
 

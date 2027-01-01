@@ -252,6 +252,38 @@ export async function run() {
   const renamed = await scan()
   check(renamed?.checked === fileCount && !renamed.errors && !renamed.skipped, 'The accepted rename broke a caller')
   console.log('dX renamed an exported function across an unsaved source, two callers and a marked example')
+  {
+    const caller = '\n(fn subtotal [(tax i32/T)] i32/T (p/quote 12 :tax tax))\n'
+    const signature = '\n; Returns the total.\n; @param tax Extra cents.\n' +
+      '(export/fn quote [(base i32/T) (tax i32/T :default 0)] i32/T (+ base tax))\n'
+    const append = new vscode.WorkspaceEdit()
+    append.insert(main.uri, main.positionAt(main.getText().length), caller)
+    append.insert(price.uri, price.positionAt(price.getText().length), signature)
+    check(await vscode.workspace.applyEdit(append), 'Could not add unsaved named arguments')
+    const label = at(':tax tax').translate(0, 1)
+    const target = price.positionAt(price.getText().indexOf('tax i32'))
+    const jump = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', main.uri, label)
+    check(jump.length === 1 && jump[0].uri.toString() === price.uri.toString() &&
+      jump[0].range.start.isEqual(target) && price.getText(jump[0].range) === 'tax', 'Wrong parameter definition')
+    const refs = await execute<vscode.Location[]>('vscode.executeReferenceProvider', price.uri, target)
+    const calls = refs.filter(ref => ref.uri.toString() === main.uri.toString())
+    check(calls.length === 1 && main.getText(calls[0].range) === ':tax', 'Expected just the label in the caller')
+    const rename = (file: vscode.Uri, point: vscode.Position) =>
+      execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', file, point, 'rate')
+    const plan = await rename(main.uri, label)
+    const fromParameter = await rename(price.uri, target)
+    check(plan.size === 2 && changes(plan) === changes(fromParameter) && plan.get(price.uri).length === 3 &&
+      plan.get(main.uri).length === 1 && main.getText(plan.get(main.uri)[0].range) === 'tax',
+      'Expected the same four edits from either side of the named call')
+    const accepted = new vscode.WorkspaceEdit()
+    for (const [file, edits] of plan.entries()) accepted.set(file, edits)
+    check(await vscode.workspace.applyEdit(accepted), 'Could not accept the reviewed parameter rename')
+    check(main.getText().includes('(p/quote 12 :rate tax)') && price.getText().includes('@param rate Extra cents.'),
+      'The accepted parameter rename changed the caller value or missed the parameter documentation')
+    const verified = await scan()
+    check(verified.checked === fileCount && !verified.errors, 'The renamed parameter broke the workspace')
+    console.log('dX followed and renamed a named argument across unsaved files without changing the value')
+  }
   const nested = await vscode.workspace.openTextDocument(uri('shop/sub/total.dx'))
   await vscode.window.showTextDocument(nested)
   await lint().update('unusedLocals', true, vscode.ConfigurationTarget.Workspace)

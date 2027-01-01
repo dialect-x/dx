@@ -603,11 +603,11 @@ export class Project {
   }
 
   /** Checks every entry in one trusted folder and returns the exact reviewed documents for a versioned edit. */
-  async renameFunction(document: Buffer, at: number, name: string, token: CancellationToken,
+  async renameInProject(document: Buffer, at: number, name: string, token: CancellationToken,
       monitor: (large: boolean) => Promise<RenameProgress>) {
     const current = this.checkpoint(token)
     const root = this.root(document.uri)
-    if (!root) throw new Error('Open a trusted workspace folder to rename an exported function')
+    if (!root) throw new Error('Open a trusted workspace folder to rename a dX function or parameter')
     if ([...this.roots.values()].some(other => other !== root && (within(other, root) || within(root, other)))) {
       throw new Error('Open a single folder to rename across overlapping dX workspace roots')
     }
@@ -629,7 +629,7 @@ export class Project {
 
   private async renameEntries(document: Buffer, at: number, name: string, root: URI, uris: string[],
       check: () => void, progress: WorkDoneProgressReporter) {
-    const inputs = new Inputs('rename a dX function')
+    const inputs = new Inputs('rename a dX function or parameter')
     inputs.entries = uris
     // A previous navigation request may predate an unwatched change to a closed file.
     const before = await this.prepare(document, document.getText(), inputs)
