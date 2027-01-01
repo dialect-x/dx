@@ -4743,6 +4743,19 @@ mapped_compile() {
     [[ $framed == true && $1 == --stream && -z $trace_base ]] || return 1
   fi
 }
+# A new file uses the caller's mask, even when its bytes came from a private cache.
+# Replacements inherit only the existing read, write and execute bits.
+set_output_mode() {
+  local source=$1 destination=$2 permissions
+  if [[ ! -f $destination ]]; then chmod =rw "$source"; return; fi
+  if apple_tools; then
+    permissions=$(stat -f %Lp "$destination") || return 1
+  else
+    permissions=$(stat -c %a -- "$destination") || return 1
+  fi
+  if [[ ${#permissions} == 4 ]]; then permissions=${permissions:1}; fi
+  chmod "$permissions" "$source"
+}
 # Keep both artifacts in the same physical directory during publication.
 publish_mapped_pair() (
   local stage=$work parent=$output_parent path
@@ -4766,6 +4779,8 @@ publish_mapped_pair() (
     fi
     check_destination "$path" || exit 1
   done
+  set_output_mode "$stage/map" "$parent/$leaf.map" || exit 1
+  set_output_mode "$stage/module" "$parent/$leaf" || exit 1
   if [[ -n $identity && ! $output_parent -ef . ]]; then exit 1; fi
   if [[ -n $trace_base ]]; then save_trace "$trace_base" 2>/dev/null || :; fi
   rename_output "$stage/map" "$parent/$leaf.map" &&
@@ -5106,15 +5121,8 @@ replace_core() {
   if [[ $format == native ]]; then
     if ! native_destination "$destination"; then echo "Invalid output path: $output" >&2; exit 2; fi
     chmod -- 755 "$source" || exit 1
-  elif [[ -f $destination ]]; then
-    if apple_tools; then
-      local permissions
-      permissions=$(stat -f %Lp "$destination") && chmod "$permissions" "$source" || exit 1
-    else chmod --reference="$destination" -- "$source" || exit 1
-    fi
   else
-    # Cached modules are private, so let the caller's umask choose the mode of a new file.
-    chmod =rw "$source" || exit 1
+    set_output_mode "$source" "$destination" || exit 1
   fi
   if [[ -n $build_candidate ]]; then
     publish_preview "$source" "$destination"

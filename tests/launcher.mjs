@@ -1228,7 +1228,10 @@ function checkDirectBuilds() {
           assert.ok(report.endsWith('dX source locations\n  0: ' + location + '\n'), report)
         }
         // A module built from the same file must bypass the cached command and keep its own exports.
+        const modes = [0o600, 0o640]
+        pair.forEach((file, i) => chmodSync(file, modes[i]))
         const library = referencePair(path, '--module')
+        assert.deepEqual(pair.map(file => lstatSync(file).mode & 0o777), modes)
         for (const file of pair) rmSync(file)
         assert.equal(invoke(['build', '--module', path, '--source-map', '-o', output], {selected: ''}), '')
         assert.deepEqual(pair.map(file => readFileSync(file)), library)

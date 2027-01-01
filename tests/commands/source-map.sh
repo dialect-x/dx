@@ -59,10 +59,14 @@ cp inputs/module-helper support.dx
 module module '$example'
 # Reuse the same paths and cache across command and module builds.
 cp inputs/switch "$file"
+# A command, a module and a cached command must keep each output's own permissions.
+chmod 600 "$wasm"
+chmod 640 "$map"
 for kind in command exports command; do
   flags=()
   if [[ $kind == exports ]]; then flags=(--module); fi
-  "$repo/dx" build ${flags[@]+"${flags[@]}"} --source-map "$file" -o "$wasm"
+  (umask 022; "$repo/dx" build ${flags[@]+"${flags[@]}"} --source-map "$file" -o "$wasm")
+  [[ $(find "$wasm" -perm 600) == "$wasm" && $(find "$map" -perm 640) == "$map" ]]
   check "$kind"
 done
 module direct '$direct'

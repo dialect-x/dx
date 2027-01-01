@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
+import {chmodSync, lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -446,8 +446,12 @@ function mapCommand(compiler, work, root, input, destination, checkout) {
     if (!split || split === pair.length) throw new Error('Invalid mapped build response')
     writeFileSync(join(temp, 'map'), pair.subarray(0, split), {flag: 'wx'})
     writeFileSync(join(temp, 'module'), pair.subarray(split), {flag: 'wx'})
-    renameSync(join(temp, 'map'), destination + '.map')
-    renameSync(join(temp, 'module'), destination)
+    const files = [[join(temp, 'map'), destination + '.map'], [join(temp, 'module'), destination]]
+    for (const [file, target] of files) {
+      const previous = lstatSync(target, {throwIfNoEntry: false})
+      if (previous?.isFile()) chmodSync(file, previous.mode & 0o777)
+    }
+    for (const [file, target] of files) renameSync(file, target)
   } finally {
     rmSync(temp, {recursive: true, force: true})
   }

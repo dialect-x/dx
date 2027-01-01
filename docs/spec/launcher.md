@@ -352,7 +352,8 @@ The publisher validates Wasm and checks output aliases on every request.
 It rejects hard links to loaded files and reserves the entry library's lockfile path even when the lockfile is absent.
 
 On Linux amd64, one-shot core Wasm and WAT file builds publish by rename inside the destination directory.
-The launcher stages a complete artifact before replacing a writable regular file and preserves its permission bits.
+A new file uses mode `0666` filtered by the caller's umask, including on a cache hit.
+The launcher stages a complete artifact before replacing a writable regular file and preserves its read, write and execute bits.
 It rejects symlink destinations, nonregular files and aliases of the entry or selected compiler.
 An existing reader keeps the previous file while a new reader opens the replacement.
 Other hard links to a replaced output retain the previous bytes.

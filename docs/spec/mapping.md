@@ -19,6 +19,9 @@ Run `tests/commands.sh source-map` to [compare stripped modules](../../tests/com
 The [dX checks](../../tests/fixtures/source-map/check.dx) compare decoded positions with offsets from `wasm-tools print --print-offsets`.
 The first byte after a mapped function must start a gap even when it is the last segment of the map.
 A mapped module keeps its ordinary exports and bypasses the command trace cache.
+A new module or map follows the caller's umask.
+When rebuilding, the launcher preserves the read, write and execute permissions of each existing file independently.
+It sets both modes before replacing either file.
 With `./dx build FILE --source-map`, [nested divisions](../../tests/fixtures/source-map/division.dx) have distinct locations even when the two Wasm opcodes are consecutive.
 Run `tests/commands.sh arithmetic-map` to compare [Wasmtime backtraces](../../tests/commands/arithmetic-map.sh) with the actual instruction listing.
 The [locator comparison](../../tests/fixtures/source-map/location.dx) expands the raw deltas independently and checks every byte against `./dx locate`.

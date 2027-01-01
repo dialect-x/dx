@@ -104,6 +104,7 @@ for kind in plain mapped; do
   (umask 027; "$query_dx" build "${arguments[@]}" loose/command.dx -o "loose/$kind.wasm" </dev/null)
   [[ -z $(find "loose/$kind.wasm" ! -perm 640) ]]
 done
+[[ $(find loose/mapped.wasm.map -perm 640) == loose/mapped.wasm.map ]]
 chmod 604 loose/plain.wasm
 printf '(fn main [] unit/T (trap))\n' >loose/command.dx
 "$query_dx" build loose/command.dx -o loose/plain.wasm </dev/null
