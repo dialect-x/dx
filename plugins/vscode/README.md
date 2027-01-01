@@ -167,6 +167,12 @@ An ordinary module named `lib.dx` counts as a source.
 To [check the whole folder from a terminal](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#check-all-callers-before-saving), use `dx check --all` with dX v0.40.0 or later.
 Callers in the same folder can share checks of unchanged helper functions.
 Each caller still resolves its own imports, including unsaved changes.
+
+In the 0.7.0 preview, a nested module without a manifest can use the folder of a file that imports it.
+For example, open the dX checkout and press **F12** on `input/describe` in `examples/shared/csv-input.dx`.
+If two caller folders both supply valid import roots, the editor reports the ambiguity and withholds fixes.
+Open the whole checkout to check all the examples because Dusk also imports `support/vendor/frame`.
+
 The first error per entry appears at its source, so callers that share a broken import produce one report for that error.
 The summary counts unreadable or oversized entries as skipped and includes an error for each in **Problems**.
 Cancel a long check from the notification.

@@ -698,6 +698,42 @@ test('a long workspace check processes cancellation before starting another file
   assert.equal((await Array.fromAsync(project.checks(() => {}))).length, 3)
 })
 
+test('repeat checks reuse a loose module until a caller appears or disappears', async () => {
+  const {Project, engine} = await projectHost()
+  const folder = URI.parse('file:///project')
+  const source = 'sub/m.dx'
+  const files = new Map([
+    [source, '(import sub/n) (export/fn read [] i32/T (n/one))'],
+    ['sub/n.dx', '(export/fn one [] i32/T 1)']
+  ])
+  const prepared = []
+  const prepare = engine.prepare
+  engine.prepare = async (input, ...options) => {
+    prepared.push(input.entry)
+    return prepare(input, ...options)
+  }
+  let lists = 0
+  const project = new Project(engine, {
+    list: async () => { lists++; return [...files.keys()] },
+    read: async (_, path) => files.has(path) ? {content: files.get(path)} : {error: 'not found'}
+  }, true)
+  project.roots.set(folder.toString(), folder)
+  async function check(expected, errors) {
+    const entries = await Array.fromAsync(project.checks(() => {}))
+    assert.equal(lists, 1)
+    lists = 0
+    assert.equal(entries.filter(e => e.error).length, errors)
+    assert.deepEqual(prepared.splice(0).sort(), [...expected].sort())
+  }
+  await check(files.keys(), 1)
+  await check([], 1)
+  files.set('run.dx', '(import sub/m)')
+  await check(['run.dx', source], 0)
+  await check([], 0)
+  files.delete('run.dx')
+  await check([source], 1)
+})
+
 test('a repeat workspace check prepares only callers of changed inputs', {timeout: 8000}, async () => {
   // Count compiler requests independently of reads that revalidate closed files on disk.
   const {Project, engine} = await projectHost()

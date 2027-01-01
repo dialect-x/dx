@@ -122,7 +122,7 @@ export async function run() {
   const unopened = () => vscode.languages.getDiagnostics(order).filter(d => d.source === 'dX')
   const scan = () => execute<{checked: number, errors: number, warnings?: number, skipped: number}>('dx.checkWorkspace')
   const broken = await scan()
-  const fileCount = 16
+  const fileCount = 19
   check(broken?.checked === fileCount && broken.errors === 2 && broken.skipped === 0,
     'Incorrect check summary ' + JSON.stringify(broken))
   await until(() => unopened().some(d => d.message.includes('bool/T')), 'Missing unopened caller diagnostic')
@@ -227,5 +227,24 @@ export async function run() {
   const renamed = await scan()
   check(renamed?.checked === fileCount && !renamed.errors && !renamed.skipped, 'The accepted rename broke a caller')
   console.log('dX renamed an exported function across an unsaved source, two callers and a marked example')
+  const nested = await vscode.workspace.openTextDocument(uri('shop/sub/total.dx'))
+  await vscode.window.showTextDocument(nested)
+  await lint().update('unusedLocals', true, vscode.ConfigurationTarget.Workspace)
+  const proposed = await fixture('loose.txt')
+  const replace = new vscode.WorkspaceEdit()
+  replace.replace(nested.uri, new vscode.Range(nested.positionAt(0), nested.positionAt(nested.getText().length)), proposed)
+  check(await vscode.workspace.applyEdit(replace), 'Could not open an unsaved loose module')
+  const spare = () => vscode.languages.getDiagnostics(nested.uri).find(d => d.code === 'unused-local')
+  await until(() => !!spare(), 'Missing unread binding in a module with a loose caller')
+  const unit = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', nested.uri,
+    nested.positionAt(proposed.indexOf('units/one') + 'units/'.length))
+  check(unit.length === 1 && unit[0].uri.toString() === uri('shop/sub/units.dx').toString(),
+    'The nested module should resolve its import through shop/run.dx')
+  const fixes = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', nested.uri, spare()!.range, kind.value)
+  const discard = fixes.find(a => a.kind?.value === kind.value)
+  check(discard?.edit && await vscode.workspace.applyEdit(discard.edit), 'Expected the loose module fix')
+  check(nested.isDirty && nested.getText() === await fixture('loose-preview.txt'), 'The loose module preview differs from the CLI')
+  await until(() => !spare(), 'The nested discard should clear the warning')
+  console.log('dX resolved a loose caller for navigation and matched the CLI discard in an unsaved module')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

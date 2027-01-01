@@ -668,6 +668,51 @@ test('workspace checks follow the creation, editing and removal of inputs', {tim
   await check(2, 0)
 })
 
+test('a loose caller enables navigation and checked discards until another root also imports the module',
+    {timeout: 15000}, async t => {
+  const module = 'shop/sub/m.dx'
+  const source = '(import sub/n) (export/fn cost [] i32/T (let spare (n/one) 7))'
+  const files = {
+    [module]: source,
+    'shop/main.dx': '(import sub/m)',
+    'shop/sub/n.dx': '(export/fn one [] i32/T 1)',
+    'sub/n.dx': '(export/fn one [] i32/T 2)'
+  }
+  const caps = {workspace: {workspaceEdit: {documentChanges: true}}}
+  const {request, diagnostics, uri, id, open, at, notify, events} = await server(t, files, caps, {lint: {unusedLocals: true}})
+  const check = async (checked, errors, warnings) => assert.deepEqual(await request('workspace/executeCommand',
+    {command: 'dx.checkWorkspace'}), {checked, errors, warnings, skipped: 0})
+  const warning = async () => (await diagnostics(module, e => e.diagnostics[0]?.code === 'unused-local')).diagnostics[0]
+  const conflict = () => diagnostics(module, e => e.diagnostics[0]?.message.includes('different import roots'))
+  await check(4, 0, 1)
+  await warning()
+  await open(module)
+  const {range} = await warning()
+  const target = await request('textDocument/definition', at(module, 0, source.indexOf('n/one') + 3))
+  assert.equal(target.uri, uri('shop/sub/n.dx'))
+  const actions = () => request('textDocument/codeAction',
+    {textDocument: id(module), range, context: {only: ['source.fixAll.dx'], diagnostics: []}})
+  const [fix] = await actions()
+  assert.deepEqual(fix.edit.documentChanges, [{textDocument: {...id(module), version: 1}, edits: [{range, newText: '_'}]}])
+  const other = '(import shop/sub/m)'
+  await open('other.dx', other)
+  await conflict()
+  assert.deepEqual(await actions(), [])
+  await notify('textDocument/didClose', {textDocument: id('other.dx')})
+  await warning()
+  await check(4, 0, 1)
+
+  // Revalidate the caller list for a new file on disk without a watched-file notification.
+  events.length = 0
+  await writeFile(new URL(uri('other.dx')), other, {flag: 'wx'})
+  assert.deepEqual(await actions(), [])
+  await check(5, 1, 0)
+  await conflict()
+  await rm(new URL(uri('other.dx')))
+  await check(4, 0, 1)
+  await warning()
+})
+
 test('a loose module tracks both its caller and a separate local import root', {timeout: 15000}, async t => {
   const files = {
     'z.dx': '(import sub/m) (fn value [] i32/T (m/cost))',

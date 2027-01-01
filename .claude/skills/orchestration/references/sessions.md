@@ -26,6 +26,10 @@ Reproduce the result by blocking a later read, changing an earlier dependency an
 Check the obsolete value on the previous build, then require a content change error and a fresh result on the next request.
 The [worker tests](../../../../plugins/vscode/tests/runtime.test.mjs) exercise this without a timing threshold.
 
+For an editor query that depends on a directory listing, [count compiler preparations](../../../../plugins/vscode/tests/runtime.test.mjs) on an unchanged second pass.
+Add and remove a caller between checks without sending a file notification.
+Check that a changed listing refreshes the module while unrelated entries retain their previous results.
+
 For an affected test preview, ask the reviewer to change an excluded suite into a caller before the first compile.
 Delay the filesystem notification and check that the old selection stops and a new selection includes the caller.
 Also add a new suite to check the inventory separately from the contents of existing files.
@@ -60,7 +64,9 @@ When changing workers, check cancellation during startup and exercise a real nes
 Keep its script URL alive through disposal because the host can load it after construction.
 
 For editor builds, run the [packaged host checks](../../../../plugins/vscode/tests/editor.sh) with `--testing` on desktop and web.
-Set `DX_VSCODE_ARCHIVE` to the trusted toolchain being checked.
+For `--testing`, set `DX_VSCODE_ARCHIVE` only for a trusted archive with a [stable version](../../../../plugins/vscode/src/release.ts).
+An archive marked `unreleased` can supply the ordinary CLI comparison.
+Unset the variable for Test Explorer on development builds to use the [same fixture as CI](../../../../.github/test-vscode.sh).
 Verify the exact caller ranges in the [greeting project](../../../../examples/greet/main.dx) and compare all four saved builds across both tools before and after the rename.
 For development runs, use the checkout compiler for the preview even when the editor build fixture still uses an older seed.
 Include `wasm-tools` when the [editor workflow](../../../../.github/workflows/vscode.yml) builds the checkout's test discovery helpers.

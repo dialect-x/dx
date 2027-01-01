@@ -48,6 +48,13 @@ if [[ ${1-} != --testing ]]; then
     { sed '$d' main.dx; cat unread.txt; } | "$cli" lint --preview-fix --stdin-file main.dx > preview.txt
     grep -Fxq '(let/* [(hold (lambda [] i32/T x)) (_ (p/cost)) (_ 1)] (hold)))' preview.txt
     grep -Fxq '(+ x x))' main.dx
+    mkdir -p shop/sub
+    printf '%s\n' '(import sub/total)' > shop/run.dx
+    printf '%s\n' '(export/fn one [] i32/T 1)' > shop/sub/units.dx
+    printf '%s\n' '(import sub/units)' '(export/fn total [] i32/T (units/one))' > shop/sub/total.dx
+    printf '%s\n' '(import sub/units)' '(export/fn total [] i32/T (let spare (units/one) 2))' > loose.txt
+    "$cli" lint --workspace . --preview-fix --stdin-file shop/sub/total.dx < loose.txt > loose-preview.txt
+    grep -Fxq '(export/fn total [] i32/T (let _ (units/one) 2))' loose-preview.txt
   )
   cp ../../tests/fixtures/tcp-interim.dx "$job/workspace/reply.dx"
   printf '%s\r\n' '; @example' '; ```dx' '; (import price :as shop)' '; (test "📦" (= (shop/cost) 12))' \
@@ -76,6 +83,10 @@ if [[ ${1-} == --testing ]]; then
   if [[ -n ${DX_VSCODE_ARCHIVE-} ]]; then
     cp "$DX_VSCODE_ARCHIVE" "$job/extension/test.tar.gz"
     tar -xzf "$job/extension/test.tar.gz" -C "$job" dx-tools
+    if [[ $(< "$job/dx-tools/tools/version.txt") == unreleased ]]; then
+      echo 'Test Explorer needs a versioned archive. Unset DX_VSCODE_ARCHIVE to test the development seed.' >&2
+      exit 1
+    fi
     cli="$job/dx-tools/dx"
   else
     cli=$(cd ../.. && pwd)/dx

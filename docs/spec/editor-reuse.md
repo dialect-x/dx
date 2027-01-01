@@ -71,6 +71,13 @@ When enabled, each source entry uses the compiler's [binding report](../../compi
 A compiler error takes precedence over warnings for that entry.
 Project metadata still follows the ordinary check path.
 
+For a [loose module](bindings.md) with a missing direct import, the compiler requests candidate imports before asking the host for a directory listing.
+A request ending in `/` asks for direct filenames only.
+The host includes unsaved callers and limits the search to the current trusted folder.
+Workspace checks and renames reuse their existing list of project files.
+Creating or removing a caller can change the answer, so the editor tracks each directory it consulted as well as each file.
+The [standalone server test](../../plugins/vscode/tests/lsp.test.mjs) also checks a new caller on disk without a file notification.
+
 The [protocol adapter](../../support/editor-protocol.dx) verifies that the snapshot matches the document, including its line endings.
 It converts half-open UTF-16 spans to LSP ranges and marks each `unused-local` warning as unnecessary.
 The name `_` is exempt.

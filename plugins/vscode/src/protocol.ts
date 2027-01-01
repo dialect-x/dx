@@ -99,6 +99,7 @@ export interface Edge {
 
 /** Connects the protocol server to a trusted workspace or an editor's virtual filesystem. */
 export interface Files {
-  list(root: string): Promise<string[]>
+  /** Lists workspace paths recursively or just the .dx filenames in one relative directory. */
+  list(root: string, directory?: string): Promise<string[]>
   read(root: string, path: string): Promise<Source>
 }

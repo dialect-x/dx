@@ -5,6 +5,7 @@ import {createConnection, PortMessageReader, PortMessageWriter} from 'vscode-lan
 import {URI} from 'vscode-uri'
 import {serve} from './server'
 import {inputPath, inputLimit, searchLimit, skipped} from './worker'
+import {projectPath} from './bridge'
 import type {Files} from './protocol'
 
 function directory(root: string) {
@@ -29,11 +30,11 @@ const files: Files = {
       return {error: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'cannot read source'}
     }
   },
-  async list(root) {
+  async list(root, parent) {
     const names: string[] = []
     const visit = async (folder: string, prefix: string) => {
       for (const item of await fs.readdir(folder, {withFileTypes: true})) {
-        if (item.isDirectory() && !skipped.includes(item.name)) {
+        if (parent === undefined && item.isDirectory() && !skipped.includes(item.name)) {
           await visit(join(folder, item.name), prefix + item.name + '/')
         } else if (item.isFile() && item.name.endsWith('.dx')) {
           names.push(prefix + item.name)
@@ -41,7 +42,14 @@ const files: Files = {
         }
       }
     }
-    await visit(directory(root), '')
+    let start = directory(root)
+    if (parent) {
+      for (const part of projectPath(parent).split('/')) {
+        start = join(start, part)
+        if (!(await fs.lstat(start)).isDirectory()) throw new Error('Expected a project directory')
+      }
+    }
+    await visit(start, '')
     return names.sort()
   }
 }

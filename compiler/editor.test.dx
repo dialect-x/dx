@@ -26,6 +26,29 @@
         ((Err message) (and (text/= message (editor/problem invalid input)) (text/contains message "missing")))
         (_ false)))))
 
+(test "a loose module asks for a caller only after its candidate imports resolve"
+  (let/* [
+    (module (editor/begin (editor/session) "sub/m.dx"
+      "(import sub/n) (export/fn cost [] i32/T (let spare (n/one) 7))"))
+    (attempt (lambda [] (result/is-ok (editor/prepare module))))]
+    (do
+      (editor/supply module "sub/lib.dx" false "not found")
+      (editor/supply module "lib.dx" false "not found")
+      (editor/supply module "sub/sub/n.dx" false "not found")
+      (and
+        (! (attempt))
+        (text/= (editor/pending module) "sub/n.dx")
+        (text/= (editor/pending module 1) "")
+        (do (editor/supply module "sub/n.dx" true "(export/fn one [] i32/T 1)") (! (attempt)))
+        (text/= (editor/pending module) "./")
+        (do (editor/supply module "./" true "main.dx") (! (attempt)))
+        (text/= (editor/pending module) "main.dx")
+        (do (editor/supply module "main.dx" true "(import sub/m)") (attempt))
+        (text/= (editor/pending module) "")
+        (match (editor/binding-report module (editor/prepare module))
+          ((Ok report) (text/contains report "\"spare\""))
+          (_ false))))))
+
 (test "a failed editor rename cannot leak partial edits into a later request"
   (let/* [
     (session (editor/session))

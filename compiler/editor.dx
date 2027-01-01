@@ -2,6 +2,7 @@
 (import caller)
 (import editor-call)
 (import editor-symbol)
+(import loose-module)
 (import project)
 (import project-rename)
 (import pipeline)
@@ -13,6 +14,7 @@
 (import test-case)
 (import std/array)
 (import std/comment)
+(import std/directory)
 (import std/formatter)
 (import std/json)
 (import std/line-index)
@@ -41,6 +43,7 @@
   (map/put (get session standard) path content))
 
 ; Records a source or a read failure before retrying discovery.
+; For a directory ending in / supply its direct .dx filenames separated by newlines.
 (export/fn supply [(revision Revision) (file text/T) (found bool/T) (content text/T)] unit/T
   (map/put (get revision files) file (if found (variant _ Ok content) (variant _ Err content))))
 
@@ -73,6 +76,14 @@
             (if (text/= (pending revision) "") (vector/push (get revision pending) file) ())
             (raise "source not supplied")))))))
 
+(fn callers [(revision Revision) (directory text/T)] (option/T (array/T directory/Entry))
+  ; Defer a listing until the imports from this root have actually resolved.
+  (if (! (text/= (pending revision) "")) (variant _ None)
+    (match (read revision (text/format directory "/"))
+      ((Ok names)
+        (variant _ Some (array/map (text/split names "\n") (lambda [name] (new directory/Entry name (variant _ File))))))
+      (_ (variant _ None)))))
+
 ; Records only reads from the current resolution pass, including absent metadata.
 (struct Watch [(file text/T) (mut found bool/T)])
 
@@ -98,9 +109,15 @@
     (input (match loaded
       ((Ok program) program)
       ((Err why)
-        (do
-          (set revision relative (project/needs-caller entry graph why))
-          (raise (source/format-error why))))))]
+        (let resolved (if (and (option/is-none watch) (option/is-none graph))
+          (try/result (loose-module/resolve entry why probe (lambda [root] (callers revision root))))
+          (variant _ None))
+          (match resolved
+            (_ :when (! (text/= (pending revision) "")) (raise "waiting for loose callers"))
+            ((Some recovered) recovered)
+            (_ (do
+              (set revision relative (project/needs-caller entry graph why))
+              (raise (source/format-error why)))))))))]
     (do
       (set session cache (source/fork-cache (get revision cache)))
       (set revision graph (variant _ Some input))

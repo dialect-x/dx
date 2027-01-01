@@ -81,7 +81,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const assets: Assets | Installed = local?.assets ?? params.initializationOptions?.assets
     if ('kit' in assets) kit = assets.kit
     const files: Files = local?.files ?? {
-      list: root => connection.sendRequest('dx/list', {root}),
+      list: (root, directory) => connection.sendRequest('dx/list', {root, directory}),
       read: (root, path) => connection.sendRequest('dx/read', {root, path})
     }
     project = new Project(language(assets), files, !!local || params.initializationOptions?.trusted === true, local?.root)

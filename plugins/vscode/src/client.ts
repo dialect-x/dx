@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import type {BaseLanguageClient} from 'vscode-languageclient'
 import type {Source} from './protocol'
 import {inputLimit, inputPath, searchLimit, skipped} from './worker'
+import {projectPath} from './bridge'
 
 function folder(root: string) {
   if (!vscode.workspace.isTrusted) return
@@ -28,9 +29,22 @@ async function read({root, path}: {root: string, path: string}): Promise<Source>
   }
 }
 
-async function list({root}: {root: string}) {
+async function list({root, directory}: {root: string, directory?: string}) {
   const selected = folder(root)
   if (!selected) return []
+  if (directory !== undefined) {
+    let start = selected.uri
+    if (directory) {
+      for (const part of projectPath(directory).split('/')) {
+        start = vscode.Uri.joinPath(start, part)
+        if ((await vscode.workspace.fs.stat(start)).type !== vscode.FileType.Directory) throw new Error('Expected a project directory')
+      }
+    }
+    const files = await vscode.workspace.fs.readDirectory(start)
+    const names = files.filter(([name, kind]) => kind === vscode.FileType.File && name.endsWith('.dx'))
+    if (names.length > searchLimit) throw new Error('Open a smaller workspace to search dX callers')
+    return names.map(([name]) => name).sort()
+  }
   const include = new vscode.RelativePattern(selected, '**/*.dx')
   const paths = await vscode.workspace.findFiles(include, '**/{' + skipped.join(',') + '}/**', searchLimit + 1)
   if (paths.length > searchLimit) throw new Error('Open a smaller workspace to search dX callers')

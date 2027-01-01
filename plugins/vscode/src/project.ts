@@ -33,8 +33,27 @@ interface TestSelection {
 class Inputs {
   readonly stamp = Symbol()
   readonly values = new Map<string, SavedInput>()
+  entries?: Iterable<string>
+  readonly directories = new Map<string, string[]>()
 
   constructor(private readonly operation?: string, private remaining = budget) {}
+
+  // Retain only queried direct children under the same budget as ordinary dependencies.
+  children(parent: string) {
+    const prior = this.directories.get(parent)
+    if (prior) return prior
+    const names: string[] = []
+    for (const uri of this.entries ?? []) {
+      if (uri.endsWith('.dx') && parentOf(uri) === parent) names.push(projectPath(Utils.basename(URI.parse(uri))))
+    }
+    names.sort()
+    const units = names.reduce((total, name) => total + name.length + 32, parent.length + 64)
+    if (units <= this.remaining) {
+      this.remaining -= units
+      this.directories.set(parent, names)
+    }
+    return names
+  }
 
   async read(uri: string, path: string, load: () => Promise<Source>) {
     const prior = this.values.get(uri)
@@ -64,6 +83,15 @@ interface Indexed extends Checked {
   source: string
   dependencies: Set<string>
   units: number
+}
+
+function parentOf(uri: string) {
+  return uri.slice(0, uri.lastIndexOf('/') + 1)
+}
+
+// A new .dx file can supply a caller even when that path has never been read.
+function dependsOn(inputs: Set<string> | undefined, uri: string) {
+  return inputs?.has(uri) || (uri.endsWith('.dx') && inputs?.has(parentOf(uri)))
 }
 
 function within(uri: URI, root: URI) {
@@ -113,7 +141,7 @@ export class Project {
     if (changed) {
       this.checkedInputs?.values.delete(changed)
       for (const [uri, entry] of this.index) {
-        if (uri !== changed && !entry.dependencies.has(changed)) continue
+        if (uri !== changed && !dependsOn(entry.dependencies, changed)) continue
         this.indexUnits -= entry.units
         this.index.delete(uri)
       }
@@ -128,7 +156,7 @@ export class Project {
       this.outlines.clear()
     }
     for (const [uri, document] of this.open) {
-      if (changed && uri !== changed && !this.dependencies.get(uri)?.has(changed)) continue
+      if (changed && uri !== changed && !dependsOn(this.dependencies.get(uri), changed)) continue
       this.prepared.delete(uri)
       this.dependencies.delete(uri)
       this.versions.set(uri, this.revision)
@@ -181,6 +209,23 @@ export class Project {
     return source
   }
 
+  // Workspace checks and renames already have a complete list, including unsaved files.
+  private async callers(root: URI, directory: string, dependencies: Set<string>, inputs?: Inputs) {
+    const parent = (directory ? Utils.joinPath(root, directory) : root).toString().replace(/\/$/, '') + '/'
+    dependencies.add(parent)
+    if (inputs?.entries) return inputs.children(parent)
+    const names = new Set<string>()
+    for (const name of await this.files.list(root.toString(), directory)) {
+      if (!name.includes('/') && name.endsWith('.dx')) names.add(projectPath(name))
+    }
+    for (const uri of this.open.keys()) {
+      if (uri.endsWith('.dx') && parentOf(uri) === parent && this.root(uri) === root) {
+        names.add(projectPath(Utils.basename(URI.parse(uri))))
+      }
+    }
+    return [...names].sort()
+  }
+
   /** Opens a protocol document with a matching dX index. */
   buffer(item: TextDocumentItem) {
     if (item.text.length > maxSource) throw new Error('The file exceeds the dX editor size limit')
@@ -216,7 +261,8 @@ export class Project {
       uri, entry: entry(URI.parse(uri), root), stamp: this.version(uri), source: source ?? document.getText()
     }
     // A navigation request may reuse a graph first loaded for diagnostics.
-    const pending = this.engine.prepare(input, path => this.read(root, path, dependencies, inputs))
+    const pending = this.engine.prepare(input, path => this.read(root, path, dependencies, inputs),
+      root && (directory => this.callers(root, directory, dependencies, inputs)))
       .then(compiler => ({...compiler, dependencies}))
     if (reuse) {
       this.prepared.set(uri, pending)
@@ -341,6 +387,12 @@ export class Project {
     const root = this.root(file.uri)
     for (const uri of prior.dependencies) {
       if (this.open.has(uri)) continue
+      if (uri.endsWith('/')) {
+        const saved = before.directories.get(uri)
+        const current = inputs.children(uri)
+        if (!saved || current.length !== saved.length || current.some((name, i) => name !== saved[i])) return false
+        continue
+      }
       const saved = before.values.get(uri)
       if (!saved) return false
       const source = await this.read(root, saved.path, undefined, inputs)
@@ -557,6 +609,7 @@ export class Project {
   private async renameEntries(document: Buffer, at: number, name: string, root: URI, uris: string[],
       check: () => void, progress: WorkDoneProgressReporter) {
     const inputs = new Inputs('rename a dX function')
+    inputs.entries = uris
     // A previous navigation request may predate an unwatched change to a closed file.
     const before = await this.prepare(document, document.getText(), inputs)
     check()
@@ -611,6 +664,7 @@ export class Project {
     if (!this.roots.size) throw new Error('Open a workspace folder to check dX files')
     const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
     const inputs = new Inputs()
+    inputs.entries = uris
     // Keep at most one folder's checks alive and discard them on cancellation or completion.
     let folder: URI | undefined
     let scan: Ref | undefined
@@ -650,6 +704,7 @@ export class Project {
     // Process edits and cancellation queued during the last file before publishing results.
     await new Promise(resolve => setTimeout(resolve, 0))
     check()
+    inputs.entries = undefined
     this.checkedInputs = inputs
   }
 

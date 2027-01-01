@@ -44,6 +44,7 @@ interface Editor {
 }
 
 type Read = (file: string) => Promise<Source>
+type List = (directory: string) => Promise<string[]>
 
 interface Preview {
   definition: string
@@ -87,7 +88,7 @@ export function language(assets: Assets | Installed) {
     return rows.map(([name, start, end]) => ({name, start, end}))
   }
 
-  async function resolve(input: BufferInput, read: Read, query: (revision: Ref) => Ref) {
+  async function resolve(input: BufferInput, read: Read, query: (revision: Ref) => Ref, list?: List) {
     const revision = api.begin(session, pack(input.entry), pack(input.source))
     const files = new Map([[input.entry, input.source]])
     let remaining = 8 * 1024 * 1024 - input.source.length
@@ -108,13 +109,18 @@ export function language(assets: Assets | Installed) {
         const pending = [...paths]
         for (let i = 0; i < pending.length; i += 8) {
           const batch = pending.slice(i, i + 8)
-          const replies = await Promise.all(batch.map(path => read(projectPath(path))))
+          const replies = await Promise.all(batch.map(async (path): Promise<Source> => {
+            if (!path.endsWith('/')) return read(projectPath(path))
+            if (!list) return {error: 'caller discovery unavailable'}
+            const parent = path === './' ? '' : projectPath(path.slice(0, -1))
+            return {content: (await list(parent)).join('\n')}
+          }))
           for (const [j, path] of batch.entries()) {
             const reply = replies[j]
             if ('content' in reply) {
               remaining -= reply.content.length
               if (remaining < 0) throw new InputLimitError('The dX project exceeds the source size limit')
-              files.set(projectPath(path), reply.content)
+              if (!path.endsWith('/')) files.set(projectPath(path), reply.content)
               api.supply(revision, pack(path), true, pack(reply.content))
             } else {
               api.supply(revision, pack(path), false, pack(reply.error))
@@ -127,8 +133,8 @@ export function language(assets: Assets | Installed) {
     return {files, revision, prepared: await resume(query), resume}
   }
 
-  async function prepare(input: BufferInput, read: Read) {
-    const {files, revision, prepared, resume} = await resolve(input, read, ref => api.prepare(ref))
+  async function prepare(input: BufferInput, read: Read, list?: List) {
+    const {files, revision, prepared, resume} = await resolve(input, read, ref => api.prepare(ref), list)
 
     function locate(location: string | null) {
       const match = location?.match(/^(.+):(\d+):(\d+)$/)
