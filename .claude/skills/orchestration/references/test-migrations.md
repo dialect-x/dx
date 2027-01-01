@@ -18,6 +18,8 @@ When the direct launcher and the fallback use separate caches, exercise both rou
 
 Before running Git in a [disposable repository](../../../../tests/script-runner.sh), clear inherited repository variables listed by `git rev-parse --local-env-vars`.
 Verify isolation with a temporary `GIT_INDEX_FILE` and compare its bytes before and after the fixture runs.
+For a negative control, save the change with `git diff --output=FILE` and reverse it with `git apply -R` in place of `git stash`.
+Worktrees share one stash list and `git stash push` succeeds when there is nothing to save, so the next `git stash pop` can apply work from another worktree.
 For Node-free resident builds on Linux amd64, copy the matching `lib/build-host` executable into the private checkout as a regular file.
 The launcher skips symlinks on this path, so run a command companion with Node blocked to verify the setup.
 For groups that need native test sessions on Linux amd64, run `tools/test-host.sh` in the private checkout to build the test host and its Wasm helpers.
@@ -53,6 +55,8 @@ Also run the groups together to exercise [shared helper builds](../../../../test
 Send shell tracing to a separate descriptor with `BASH_XTRACEFD` so tracing leaves captured diagnostics unchanged.
 When sampling a long command log under `pipefail`, let the reader consume all the output with a filter such as `sed -n '1,10p'`.
 An early exit can interrupt the command with SIGPIPE and produce status 141.
+Save the complete log of a full command run and check the runner’s own status before reporting a pass.
+The last line can report a passing test after an earlier `GROUP failed (1)`, and a later command in the same shell can replace the failing status.
 When tracing [scalar evaluation](../../../../tools/scalar-exchange.sh), send that descriptor through a pipe to a separate writer because the evaluator limits the size of files it can write.
 When [sourced scripts](../../../../tests/wasm/cli-recovery-pipeline/run.sh) share a work directory, give each case a distinct output prefix and run the whole group with exclusive writes enabled.
 
