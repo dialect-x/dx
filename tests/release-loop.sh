@@ -1165,15 +1165,15 @@ check_factory_example() (
   expect '(reports
   (report "quote" (effects))
   (report "publish" (effects
-    (import/fn "wasi_snapshot_preview1" "fd_write" (path "publish" "pipe/apply-both" "report" "cli/println" "cli/write" "cli/write-stream" "cli/chunks" "cli/flush" "cli/fd-write"))
-    (import/fn "wasi_snapshot_preview1" "proc_exit" (path "publish" "pipe/apply-both" "report" "cli/println" "cli/write" "cli/exit")))))' \
+    (import/fn "wasi_snapshot_preview1" "fd_write" (path "publish" "pipe/apply-both" "report" "cli/println" "cli/output" "cli/chunks" "cli/flush" "cli/fd-write"))
+    (import/fn "wasi_snapshot_preview1" "proc_exit" (path "publish" "pipe/apply-both" "report" "cli/println" "cli/output" "cli/exit")))))' \
     dx effects --workspace . shop/order.dx quote publish
   dx run --workspace . shop/order.dx > actual
   cmp expected actual
   sed 's/^[(]export\/fn publish .*$/& :effects []/' shop/order.dx > shop/denied.dx
   if dx check --workspace . shop/denied.dx > out 2> error; then exit 1; fi
   [[ ! -s out ]] || exit 1
-  grep -Fq 'shop/denied.dx:21:42: cannot verify :effects []: publish -> pipe/apply-both -> report -> cli/println -> cli/write -> cli/exit -> wasi_snapshot_preview1.proc_exit' error
+  grep -Fq 'shop/denied.dx:21:42: cannot verify :effects []: publish -> pipe/apply-both -> report -> cli/println -> cli/output -> cli/exit -> wasi_snapshot_preview1.proc_exit' error
 )
 
 # Compare a command built with the bundled compiler and the standalone download.
