@@ -1,0 +1,80 @@
+(import editor-symbol)
+(import evaluation)
+(import source)
+(import terminal)
+(import std/array)
+(import std/comment)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/text)
+(import std/unicode)
+(import std/vector)
+
+(fn matches [(name text/T) (query text/T)] bool/T
+  (or (text/= name query) (text/starts-with query (text/format name "/"))))
+
+; Both the import path and the name used at a call identify the same module.
+(fn local-name [(modules (array/T text/T)) (query text/T)] (option/T text/T)
+  ; Prefer a full import path over a shorter module that shares its prefix.
+  (let path (array/fold modules "" (lambda [best name]
+    (if (and (> (text/code-unit-length name) (text/code-unit-length best)) (matches name query)) name best)))
+    (if (text/= path "")
+      (array/find-map modules (lambda [name] (option/T text/T)
+        (if (matches (try/option (path/file-name name)) query) (variant _ Some query) (variant _ None))))
+      (variant _ Some (text/format (try/option (path/file-name path))
+        (text/slice-code-units query (text/code-unit-length path) (text/code-unit-length query)))))))
+
+(fn overview [(name text/T) (docs text/T)] text/T
+  (let summary (match (text/index-of docs "\n")
+    ((Some end) (text/slice-code-units docs 0 end))
+    (_ docs))
+    (terminal/visible (if (text/= summary "") name (text/format name "  " summary)))))
+
+(fn describe [(out (vector/T text/T)) (file source/Source) (alias text/T) (query text/T) (search bool/T)] unit/T
+  (let code (get file text)
+    (comment/for-each-public code (lambda [form token fields]
+      (let/* [
+        (at (get token start))
+        (name (text/format alias "/" (text/slice-code-units code at (get token end))))
+        (docs (editor-symbol/documentation form))]
+        (match search
+          (true :when (text/contains (unicode/lowercase (text/format name " " docs)) query)
+            (vector/push out (overview name docs)))
+          (false :when (text/= query alias) (vector/push out (overview name docs)))
+          (false :when (text/= query name)
+            (vector/push out (text/format
+              (terminal/visible (text/format name "  " (source/location file at))) "\n("
+              (terminal/visible (comment/compact-signature code fields)) ")"
+              (if (text/= docs "") "" (text/format "\n\n" (text/join (array/map (text/lines docs) terminal/visible) "\n"))))))
+          (_ ())))))))
+
+; Looks up public members of directly imported project modules in their current sources.
+; Returns no answer when the installed command or standard library index should handle the query.
+(export/fn answer [(imports evaluation/Imports) (term text/T) (search bool/T)]
+  (result/T (option/T text/T) text/T)
+  (let/* [
+    (modules (array/filter (get imports names) (lambda [name] (! (text/starts-with name "std/")))))
+    (_ (if (= (array/length modules) 0) (return (variant _ Ok (variant _ None))) ()))
+    (query (if search (unicode/lowercase term)
+      (match (local-name modules term)
+        ((Some name) name)
+        (_ (return (variant _ Ok (variant _ None)))))))
+    (graph (try/result (evaluation/imported-program imports)))
+    (units (get graph units))
+    (entry (get (array/get units 0) body))
+    (out ((vector/create text/T)))]
+    (do
+      (array/for-each (get entry imports) (lambda [binding]
+        (let/* [
+          (target (get binding target))
+          (alias (get binding alias))]
+          (if (and (! (text/starts-with target "std/")) (or search (matches alias query)))
+            (match (array/find units (lambda [unit] (text/= (get (get unit body) owner) target)))
+              ((Some unit) (describe out (get unit source) alias query search))
+              (_ ()))
+            ()))))
+      (if (= (vector/length out) 0)
+        (if search (variant _ Ok (variant _ None))
+          (raise (text/format "no public declaration for '" (terminal/visible term) "'")))
+        (variant _ Ok (variant _ Some (text/join (array/of-vector out) "\n")))))))

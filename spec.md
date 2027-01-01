@@ -246,6 +246,7 @@ Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-work
 
 For the [v0.49.0 milestone](docs/spec/milestones.md#v0490-release-milestone), try a project module in the development checkout.
 Start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.md#try-a-project-module), type `:import offer` and call `(offer/today)`.
+Use `:search price` to find the quote type and `:help offer/today` for the [signature, documentation and location](docs/spec/evaluator.md#looking-up-an-imported-declaration).
 Change the price in `offer.dx` and repeat the call.
 The [project evaluator](docs/spec/evaluator.md#project-imports) resolves the current library and lock for each request.
 Only the compiler receives the directory grant.

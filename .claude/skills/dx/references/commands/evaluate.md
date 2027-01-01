@@ -53,6 +53,7 @@ dx> :quit
 `:search TERM` passes the rest of the line to `dx help --search` as a single phrase.
 Omit shell quotes.
 `:help NAME` reads the installed help for a command, standard module or member.
+A [project session](#try-a-project-module) checks its active project imports first.
 Neither command changes the imports.
 
 `:import std/NAME` makes one standard module available to later expressions.
@@ -100,6 +101,13 @@ Use the module name without the `.dx` extension.
 ```console
 dx> :import offer
 (import offer)
+dx> :search Price in cents
+offer/Quote  Describes a price in cents and how many items are available.
+dx> :help offer/today
+offer/today  offer.dx:7:12
+(fn today [] Quote)
+
+Returns the current offer.
 dx> :type (offer/today)
 offer/Quote
 dx> (offer/today)
@@ -112,6 +120,11 @@ dx> :reset
 No imports.
 dx> :quit
 ```
+
+Use `:help offer` to list the module's public names.
+`:help offer/today` shows the source location, signature and documentation for one name.
+`:search` looks for a phrase in public names and documentation in your project imports.
+If none match, it searches the standard library.
 
 Try changing the price in `offer.dx` before you reset the session.
 Save it and call `(offer/today)` again to see the new price.
@@ -139,6 +152,7 @@ dx eval --workspace . --project shop --import spring/offer '(offer/today)'
 The result is `{:cents 125 :stock 9} : offer/Quote` with the original price.
 Resolve both paths from the current directory, as with `dx check --workspace . --all shop`.
 Drop the expression to keep that project's imports in an interactive session.
+Both `:help spring/offer/today` and `:help offer/today` find the definition in `season/offer.dx`.
 
 ## Native previews on Linux amd64
 

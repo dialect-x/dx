@@ -1,0 +1,90 @@
+(import evaluation)
+(import library)
+(import project-help)
+(import source)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn imports [(names (array/T text/T)) (load source/Loader)] evaluation/Imports
+  (new evaluation/Imports names load
+    (evaluation/cache :workspace (lambda [] (variant _ Ok (variant _ None))))))
+
+(test "command and standard help do not need a working project"
+  (let/* [
+    (load (lambda [_] (result/T text/T text/T) (trap)))
+    (active (imports (array/literal _ "std/iter" "order") load))]
+    (and
+      (match (project-help/answer active "std/iter" false) ((Ok (None)) true) (_ false))
+      (match (project-help/answer active "check" false) ((Ok (None)) true) (_ false))
+      (match (project-help/answer (imports (array/literal _ "std/iter") load) "filter" true)
+        ((Ok (None)) true) (_ false)))))
+
+(test "project help follows exports, hides bodies and skips indirect imports"
+  (let/* [
+    (code (text/format "(import internal)\n(fn secret [] i32/T 123)\n"
+      "; Reads an order.\n(fn count [] i32/T (secret))\n(export count)\n"
+      "(export/*\n  (fn total [] i32/T 456) ; Charges the account.\n)"))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("order.dx" (variant _ Ok code))
+        ("internal.dx" (variant _ Ok "; Reads the ledger.\n(export/fn price [] i32/T 1)"))
+        (_ (raise path)))))
+    (active (imports (array/literal _ "order") load))]
+    (and
+      (match (project-help/answer active "order" false)
+        ((Ok (Some message)) (text/= message "order/count  Reads an order.\norder/total  Charges the account."))
+        (_ false))
+      (match (project-help/answer active "order/count" false)
+        ((Ok (Some message)) (text/= message "order/count  order.dx:4:5\n(fn count [] i32/T)\n\nReads an order."))
+        (_ false))
+      (match (project-help/answer active "order/secret" false)
+        ((Err "no public declaration for 'order/secret'") true)
+        (_ false))
+      (match (project-help/answer active "READS" true)
+        ((Ok (Some "order/count  Reads an order.")) true)
+        (_ false))
+      (match (project-help/answer active "secret" true) ((Ok (None)) true) (_ false)))))
+
+(test "the longest imported path identifies a module in either order"
+  (let load (lambda [(path text/T)] (result/T text/T text/T)
+    (match path
+      ("shop.dx" (variant _ Ok "(export/fn rate [] i32/T 2)"))
+      ("shop/rate.dx" (variant _ Ok "(export/fn today [] i32/T 5)"))
+      (_ (raise path))))
+    (array/all (array/literal _ (array/literal _ "shop" "shop/rate") (array/literal _ "shop/rate" "shop"))
+      (lambda [modules]
+        (let active (imports modules load)
+          (and
+            (match (project-help/answer active "shop/rate" false) ((Ok (Some "rate/today")) true) (_ false))
+            (match (project-help/answer active "shop/rate/today" false)
+              ((Ok (Some message)) (text/contains message "(fn today [] i32/T)"))
+              (_ false))))))))
+
+(test "project help resolves dependency nicknames and rereads documentation after an edit"
+  (let/* [
+    (docs (array/literal _ "Returns a café order."))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("lib.dx" (variant _ Ok "(library \"store\" (depend batch (path \"data\")))"))
+        ("data/lib.dx" (variant _ Ok "(library \"catalog\" (expose order))"))
+        ("data/order.dx" (variant _ Ok (text/format "; " (array/get docs 0) "\n(export/fn current [] i32/T 42)")))
+        (_ (raise path)))))
+    (resolve (lambda [] (result/T (option/T source/Resolver) text/T)
+      (variant _ Ok (variant _ Some (library/resolver (try/result (library/resolve "." load)))))))
+    (active (new evaluation/Imports (array/literal _ "batch/order") load (evaluation/cache :workspace resolve)))
+    (help (lambda [(name text/T)] (project-help/answer active name false)))]
+    (and
+      (match (project-help/answer active "CAFÉ" true)
+        ((Ok (Some "order/current  Returns a café order.")) true)
+        (_ false))
+      (match (help "batch/order/current")
+        ((Ok (Some message)) (text/starts-with message "order/current  data/order.dx:2:12"))
+        (_ false))
+      (do
+        (array/set docs 0 "Counts \u0000 orders.\n; Reads a \\ marker.")
+        (match (help "order/current")
+          ((Ok (Some message)) (text/ends-with message "Counts \\u0000 orders.\nReads a \\\\ marker."))
+          (_ false)))
+      (match (project-help/answer active "café" true) ((Ok (None)) true) (_ false)))))

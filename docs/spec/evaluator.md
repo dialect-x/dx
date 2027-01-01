@@ -444,6 +444,21 @@ The next request checks the project again even when the expression and the print
 A failed import leaves the active list unchanged.
 A broken project can be repaired on disk while the session remains open.
 
+### Looking up an imported declaration
+
+`:help MODULE` lists public names from a directly imported project module in declaration order.
+`:help MODULE/NAME` displays the declaration's path, one-based line and column, signature and documentation.
+The module can be its full import path or its local name in an expression.
+When several imported paths share a prefix, the longest matching path wins.
+A private declaration, unimported dependency or function body contributes no help text.
+
+`:search TERM` compares the lowercase phrase with lowercase qualified names and documentation.
+The results show the local names used at call sites and the first line of each description.
+If no project member matches, the launcher searches the installed standard library.
+Command help and explicit `std/` lookups remain available independently of project errors.
+Lookups refresh the source and its imports without emitting or executing a program.
+The terminal renders control characters in paths, signatures and documentation as visible escapes.
+
 ## Reusing checked expressions and imports
 
 A resident evaluator reuses the expanded standard library while the imports and dependency contents stay unchanged.

@@ -1,0 +1,20 @@
+(import std/hex)
+(import std/text)
+
+; Escapes terminal controls, directional formatting and literal escape prefixes.
+(fn append-visible [(out text/Builder) (s text/T) (start i32/T) (at i32/T)] unit/T
+  (if (= at (text/code-unit-length s)) (text/append out (text/slice-code-units s start at))
+    (let unit (text/code-unit-at s at)
+      (match unit
+        ((:or 92 (:range 0 31) (:range 127 159) 0x061c 0x200e 0x200f (:range 0x2028 0x202e) (:range 0x2066 0x206f))
+          (do
+            (text/append out (text/slice-code-units s start at))
+            (text/append out (if (= unit 92) "\\\\"
+              (text/format "\\u" (hex/encode (byte-array/literal (i32/>>> unit 8) (i32/& unit 255))))))
+            (append-visible out s (+ at 1) (+ at 1))))
+        (_ (append-visible out s start (+ at 1)))))))
+
+; Renders a terminal line with visible escapes for control characters.
+(export/fn visible [(s text/T)] text/T
+  (let out (text/builder)
+    (do (append-visible out s 0 0) (text/of-builder out))))

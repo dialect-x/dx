@@ -29,6 +29,7 @@
 (import build)
 (import evaluation)
 (import prompt)
+(import project-help)
 (import pipeline)
 (import project)
 (import project-check)
@@ -2135,11 +2136,20 @@
     (workspace (evaluation-workspace (get (get stream cache) input)))]
     (match command
       ((Help "") (variant _ Ok (text/format "+" (prompt/help (preview/limit) :workspace workspace))))
-      ((Search term) (variant _ Ok (text/format "/" term)))
-      ((Help name)
-        (if (match (text/code-unit-at name 0) ((:range 97 122) true) (_ false))
-          (variant _ Ok (text/format "@" name))
-          (raise "expected a command or standard library name after :help")))
+      ((:or (Search name) (Help name))
+        (let/* [
+          (search (match command ((Search _) true) (_ false)))
+          (answer (if workspace
+            (match (try/result (prompt-imports stream modules))
+              ((Some imports) (try/result (project-help/answer imports name search)))
+              (_ (variant _ None)))
+            (variant _ None)))]
+          (match answer
+            ((Some reply) (variant _ Ok (text/format "+" reply)))
+            (_ :when search (variant _ Ok (text/format "/" name)))
+            (_ :when (match (text/code-unit-at name 0) ((:range 97 122) true) (_ false))
+              (variant _ Ok (text/format "@" name)))
+            (_ (raise "expected a command or standard library name after :help")))))
       ((Quit) (variant _ Ok "!"))
       ((Imports) (variant _ Ok (text/format "+" (prompt/displayed-imports modules :workspace workspace))))
       ((Reset)

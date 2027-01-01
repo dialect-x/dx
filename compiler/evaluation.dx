@@ -970,28 +970,39 @@
       :map-error (lambda [error] (pipeline/explain "function" name error))))]
     (variant _ Ok (with prior {graph updated index index}))))
 
+; A manifest or lock edit can change resolution even when every previous source file is identical.
+(fn load-graph [(sources Imports) (wrapper text/T)] (result/T source/Program text/T)
+  (let/* [
+    (cache (get sources cache))
+    (workspace (get cache workspace))
+    (resolver (match workspace ((Some resolve) (try/result (apply resolve))) (_ (variant _ None))))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (if (or (option/is-some workspace) (text/starts-with file "std/")) (apply (get sources load) file)
+        (raise "only standard library imports are available"))))]
+    (result/map-error (source/single (source/create "<eval>" wrapper) :read load :resolver resolver
+      :reuse (variant _ Some (get cache documents))) source/format-error)))
+
+; Resolves the active modules for documentation without checking or executing an expression.
+(export/fn imported-program [(sources Imports)] (result/T source/Program text/T)
+  (load-graph sources (try/result (import-header sources))))
+
 ; Accessors belong to the same request and must see exactly the sources used to infer the type.
 (fn evaluation-input [(sources Imports) (declarations text/T) (wrapper text/T)
   (name text/T) (same-request bool/T) (hint (option/T Aggregate))] (result/T pipeline/Prepared text/T)
   (let/* [
     (cache (get sources cache))
     (workspace (get cache workspace))
-    (load (lambda [(file text/T)] (result/T text/T text/T)
-      (if (or (option/is-some workspace) (text/starts-with file "std/")) (apply (get sources load) file)
-        (raise "only standard library imports are available"))))
     (_ (match (get cache previous)
       ((Some snapshot) :when (and (text/= declarations (get snapshot imports))
-        (or same-request (and (option/is-none workspace) (unchanged-library (get (get snapshot prepared) graph) load))))
+        (or same-request (and (option/is-none workspace)
+          (unchanged-library (get (get snapshot prepared) graph) (get sources load)))))
         (let input (match hint
           ((Some saved) (text/format wrapper (get (get saved plan) source)))
           (_ wrapper))
           (return (replace-expression (get snapshot prepared) input name
             (if (or same-request (option/is-some hint)) (variant _ Some (get snapshot wrappers)) (variant _ None))))))
       (_ ())))
-    ; A manifest or lock edit can change resolution even when every previous source file is identical.
-    (resolver (match workspace ((Some resolve) (try/result (apply resolve))) (_ (variant _ None))))
-    (input (try/result (source/single (source/create "<eval>" wrapper) :read load :resolver resolver
-      :reuse (variant _ Some (get cache documents))) :map-error source/format-error))
+    (input (try/result (load-graph sources wrapper)))
     (prepared (try/result (pipeline/prepare input "function" name)))]
     (do
       (set cache previous (variant _ Some (new Snapshot declarations prepared (graph/dependency-cache) (effect/closed) (source/cache) (variant _ None))))
