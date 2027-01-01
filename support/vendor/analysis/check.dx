@@ -1,5 +1,5 @@
 ; @module
-; Reads a checked snapshot from stdin and compares it with a supplied source file.
+; Compares checked binding snapshots with supplied source files.
 
 (import batch)
 (import binding)
@@ -10,6 +10,23 @@
 (import std/result)
 (import std/text)
 
+(fn verify [(source text/T) (report text/T) (label text/T)] (result/T lint/Report text/T)
+  (let facts (try/result (binding/try-parse source report))
+    (variant _ Ok (new lint/Report label (get facts revision) (lint/unused facts)))))
+
+(fn warned [(report lint/Report)] bool/T
+  (> (array/length (get report findings)) 0))
+
+(fn print-report [(report lint/Report) (sexp bool/T) (multiple bool/T)] unit/T
+  (let/* [
+    (label (get report path))
+    (findings (get report findings))]
+    (if sexp
+      (let line (lint/write (get report revision) label findings)
+        (cli/println (if multiple (batch/write label line) line)))
+      (array/for-each findings (lambda [item]
+        (cli/println (lint/format label item)))))))
+
 (fn run [(file text/T) (label text/T) (sexp bool/T) (multiple bool/T) (preview bool/T)] (result/T bool/T text/T)
   (let/* [
     (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
@@ -17,35 +34,45 @@
     (if preview
       (let proposed (try/result (lint/preview-discards source report))
         (do (cli/print proposed) (variant _ Ok false)))
-      (diagnose source report label sexp multiple))))
+      (let checked (try/result (verify source report label))
+        (do (print-report checked sexp multiple) (variant _ Ok (warned checked)))))))
 
-(fn diagnose [(source text/T) (report text/T) (label text/T) (sexp bool/T) (multiple bool/T)] (result/T bool/T text/T)
-  (let/* [
-    (facts (try/result (binding/try-parse source report)))
-    (findings (lint/unused facts))
-    (_ (if sexp (let line (lint/write (get facts revision) label findings)
-      (cli/println (if multiple (batch/write label line) line)))
-      (array/for-each findings (lambda [item]
-        (cli/println (lint/format label item))))))]
-    (variant _ Ok (> (array/length findings) 0))))
+(fn group [(paths (array/T text/T)) (sexp bool/T)] (result/T bool/T text/T)
+  (let reports (try/result (batch/try-map-inputs paths
+    (lambda [path snapshot label] (result/T lint/Report text/T)
+      (let/* [
+        (source (try/result (cli/read-file-text path :follow false) :map-error (lambda [_] "cannot read source file")))
+        (report (try/result (cli/read-file-text snapshot :follow false) :map-error (lambda [_] "cannot read snapshot")))]
+        (verify source report label)))))
+    (do
+      (array/for-each reports (lambda [report]
+        (print-report report sexp true)))
+      (variant _ Ok (array/any reports warned)))))
 
-; Reports unread names without executing the checked program.
+; Reports unread names from standard input or a group of saved binding snapshots.
 (fn main [] unit/T
-  (let args (cli/parse "check" "Check a dx bindings snapshot from stdin."
-    (array/literal _ (argument/flag "sexp" :help "Write a versioned lint report.")
-      (argument/flag "preview-fix" :help "Print the source with unread direct let names replaced by _.")
-      (argument/flag "batch" :help "Wrap the report with its command-line path.")
-      (argument/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
-      (argument/required "file" "Source path under the granted directory.")
-      (argument/optional "label" "Original path to display for a staged source.")))
-    (let/* [
-      (file (argument/expect-value args "file"))
-      (sexp (argument/has args "sexp"))
-      (multiple (argument/has args "batch"))
-      (deny (argument/has args "deny-warnings"))
-      (preview (argument/has args "preview-fix"))
-      (_ (if (and preview (or sexp multiple deny))
-        (do (cli/eprintln "Use --preview-fix without reporting flags.") (cli/exit 2)) ()))]
-      (match (run file (match (argument/value args "label") ((Some name) name) (_ file)) sexp multiple preview)
-        ((Ok warned) (if (and warned deny) (cli/exit 3) ()))
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))))
+  (let/* [
+    (args (cli/parse "check" "Check bindings against their original sources."
+      (array/literal _
+        (argument/flag "sexp" :help "Write a versioned lint report.")
+        (argument/flag "preview-fix" :help "Print the source with unread direct let names replaced by _.")
+        (argument/flag "batch" :help "Wrap the report with its command-line path.")
+        (argument/flag "group" :help "Check each SOURCE SNAPSHOT LABEL triple before printing any reports.")
+        (argument/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
+        (argument/rest "file" "Source and optional label, or triples with --group." :required true))))
+    (files (argument/values args "file"))
+    (sexp (argument/has args "sexp"))
+    (multiple (argument/has args "batch"))
+    (grouped (argument/has args "group"))
+    (deny (argument/has args "deny-warnings"))
+    (preview (argument/has args "preview-fix"))
+    (_ (if (and preview (or sexp multiple grouped deny))
+      (do (cli/eprintln "Use --preview-fix without reporting flags.") (cli/exit 2)) ()))
+    (_ (if (and (! grouped) (> (array/length files) 2))
+      (do (cli/eprintln "Expected one source and an optional label.") (cli/exit 2)) ()))
+    (result (if grouped (group files sexp)
+      (let file (array/get files 0)
+        (run file (if (= (array/length files) 2) (array/get files 1) file) sexp multiple preview))))]
+    (match result
+      ((Ok found) (if (and found deny) (cli/exit 3) ()))
+      ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

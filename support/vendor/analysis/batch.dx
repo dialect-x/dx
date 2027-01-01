@@ -7,6 +7,18 @@
 (import std/result)
 (import std/text)
 
+; Maps successive source paths, snapshot paths and display labels in argument order.
+; Rejects an incomplete list or an empty field before calling `read`.
+; The caller controls file access and can defer publication until every read succeeds.
+(export/fn (try-map-inputs A) [(paths (array/T text/T)) (read (-> text/T text/T text/T (result/T A text/T)))]
+  (result/T (array/T A) text/T)
+  (let n (array/length paths)
+    (if (or (= n 0) (!= (i32/% n 3) 0) (array/any paths (lambda [path] (text/= path ""))))
+      (raise "expected source, snapshot and label for each input")
+      (array/try-init (i32// n 3) (lambda [i]
+        (let at (* i 3)
+          (read (array/get paths at) (array/get paths (+ at 1)) (array/get paths (+ at 2)))))))))
+
 ; Retains the supplied path separately from compiler-relative names in the report.
 (export/struct Item [(path text/T) (report text/T)])
 

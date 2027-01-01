@@ -1,6 +1,40 @@
 (import batch)
 (import std/array)
+(import std/result)
 (import std/text)
+
+(test "staged inputs preserve repeated sources, display labels and snapshot names"
+  (let/* [
+    (paths (array/literal text/T "a b.dx" "report-0" "λ\n=λ.dx" "a b.dx" "other.txt" "second"))
+    (load (lambda [(source text/T) (report text/T) (label text/T)] (result/T text/T text/T)
+      (variant _ Ok (text/format source "|" report "|" label))))]
+    (match (batch/try-map-inputs paths load)
+      ((Ok (:array "a b.dx|report-0|λ\n=λ.dx" "a b.dx|other.txt|second")) true)
+      (_ false))))
+
+(test "a malformed group fails before any input is read"
+  (array/all (array/literal _
+    (array/literal text/T)
+    (array/literal text/T "a" "b")
+    (array/literal text/T "a" "b" "c" "d")
+    (array/literal text/T "a" "b" "c" "" "e" "f")
+    (array/literal text/T "a" "" "c")
+    (array/literal text/T "a" "b" ""))
+    (lambda [bad]
+      (match (batch/try-map-inputs bad (lambda [_ _ _] (result/T bool/T text/T)
+        (raise "unexpected read")))
+        ((Err "expected source, snapshot and label for each input") true)
+        (_ false)))))
+
+(test "a failure after a warning discards earlier results and stops the group"
+  (let paths (array/literal text/T "a" "1" "A" "b" "2" "B" "c" "3" "C")
+    (match (batch/try-map-inputs paths (lambda [_ report _] (result/T bool/T text/T)
+      (match report
+        ("1" (variant _ Ok true))
+        ("2" (raise "stale snapshot"))
+        (_ (trap)))))
+      ((Err "stale snapshot") true)
+      (_ false))))
 
 (test "batch records retain quoted paths and the original nested report"
   (let/* [
