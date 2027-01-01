@@ -3,7 +3,7 @@ command_forms() {
   local mode
   local -a forms
   syntax=(
-    'dx eval [--compiler FILE.wasm] [--workspace DIR [--project DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]'
+    'dx eval [--compiler FILE.wasm] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--compare FILE | --candidate DIR] | --print-lock [--candidate DIR] | --accept-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --prepare-update DIR [--pin NICKNAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPOSITORY COMMIT [--directory DIR] ...] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] (--resolve-update DIR | --accept-update DIR [--min-age AGE --as-of TIME --observations FILE]) [DIR]'
@@ -139,7 +139,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'With --workspace DIR the compiler can also read project modules and locked imports.' \
       'Use :modules to discover available import paths before adding a module.' \
       'Add --project DIR to choose a library inside the workspace.' \
-      'Both paths start at the current directory.' \
+      'Use --candidate DIR to try a proposed lib.dx and its optional dx.lock before acceptance.' \
+      'All three paths start at the current directory.' \
       'Use --type to check the expression and print its type without running it.' \
       'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
     fetch) printf '%s\n' \
@@ -608,6 +609,7 @@ Try dx eval --import std/path '(path/resolve \"src/lib\" \"../main.dx\")' to use
 Repeat --import for more standard modules.
 Use dx eval --workspace DIR and :modules to browse local modules and exposed dependencies.
 Add --project DIR to select a library inside the workspace.
+Use --candidate DIR to try a proposed lib.dx and its optional dx.lock before acceptance.
 Only the compiler can read project files and expressions cannot call the host.
 Use --type to check an expression and print its inferred type without running it.
 Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.

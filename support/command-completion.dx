@@ -47,7 +47,7 @@
 (fn repeatable [(name text/T) (key text/T)] bool/T
   (match key
     ("--select" (text/= name "deps"))
-    ((:or "--affected" "--against" "--against-module" "--allow-run" "--env" "--feature"
+    ((:or "--add-git" "--add-path" "--affected" "--against" "--against-module" "--allow-run" "--env" "--feature"
       "--from" "--grant" "--import" "--pin" "--pin-group" "--provider" "--provider-dependency"
       "--provider-target" "--select-provider" "--test" "--test-module" "--with") true)
     (_ false)))
@@ -65,8 +65,8 @@
   (match key
     ((:or "--export-pinned-provider" "--import-pinned-provider" "--publish-pinned-provider") 6)
     ((:or "--check-provider-artifacts" "--publish-provider") 4)
-    ((:or "--build-provider" "--compose-providers" "--plan-provider-build" "--provider-variants") 3)
-    ((:or "--artifacts" "--compare-plan" "--pin" "--plan-providers" "--provider-target" "--resolve" "--stdin-import"
+    ((:or "--add-git" "--build-provider" "--compose-providers" "--plan-provider-build" "--provider-variants") 3)
+    ((:or "--add-path" "--artifacts" "--compare-plan" "--pin" "--plan-providers" "--provider-target" "--resolve" "--stdin-import"
       "--unpack" "--unpack-tree") 2)
     ("--source" :when (text/= (get topic name) "locate") 2)
     ("--select" :when (text/= (get topic name) "deps") 2)
@@ -107,13 +107,24 @@
     ((:or "--forms" "--spans" "--source") :when (text/= name "select") "--json")
     (_ key)))
 
-; Both inspection commands accept the compiler and workspace only before their modifiers.
+; Keep the compiler and workspace ahead of the command-specific options.
 (fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
   (match name
-    ((:or "lint" "bindings")
+    ((:or "lint" "bindings" "eval" "fetch")
       (match key
         ("--compiler" first)
         ("--workspace" (or first (and (= (set/size seen) 1) (set/contains seen "--compiler"))))
+        (_ :when (text/= name "eval")
+          (match key
+            ((:or "--project" "--candidate")
+              (and (set/contains seen "--workspace") (! (set/contains seen "--candidate"))
+                (! (set/contains seen "--import")) (! (set/contains seen "--type"))))
+            (_ true)))
+        (_ :when (text/= name "fetch")
+          (match key
+            ("--directory" (set/contains seen "--add-git"))
+            ((:or "--add-git" "--add-path" "--pin") (set/contains seen "--prepare-update"))
+            (_ (! (set/contains seen "--prepare-update")))))
         (_ :when (text/= name "bindings") (or (! (set/contains seen "--origins")) (text/= key "--stdin-file")))
         (_ :when (set/contains seen "--preview-fix") (match key ((:or "--rule" "--stdin-file") true) (_ false)))
         ("--base" (set/contains seen "--changed"))
@@ -168,6 +179,9 @@
           (let/* [
             (count (arity topic word))
             (next (+ i (+ count 1)))
+            ; Only the immediately preceding Git addition can take a package directory.
+            (_ (if (text/= name "fetch")
+              (set/remove seen (if (text/= word "--add-git") "--directory" "--add-git")) false))
             (_ (set/insert seen (group name word)))]
             (if (> next last)
               (if (= (+ i 1) last) (matching (values name word seen menu) prefix) (array/literal _))
@@ -177,6 +191,7 @@
                     (if (contains (values name word seen menu) rule)
                       (do (set/insert seen rule) (arguments topic names keys words menu seen next))
                       (array/literal _))))
+                ("--stdio" :when (text/= name "eval") (array/literal _))
                 ("--stdin-file" :when (match name ((:or "lint" "bindings") true) (_ false)) (array/literal _))
                 ((:or "--commands" "--targets" "--search" "--list-examples") (array/literal _))
                 ("--list" :when (text/= name "example") (array/literal _))

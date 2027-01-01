@@ -385,6 +385,10 @@ Use `dx deps --candidate DIR` to see all proposed libraries, including editable 
 Add `--json` before `--candidate` for the same [graph format](#resolving-dependencies) as an ordinary request.
 Pass a lock file or `-` in place of the directory to keep the current manifest and preview only the new pins.
 
+In a development checkout, use [`dx eval --workspace . --candidate ../proposal`](evaluator.md#trying-a-proposed-package) to browse proposed modules with `:modules` and try them with `:import`.
+To use a nested project, run `dx eval --workspace . --project shop --candidate review`.
+The evaluator accepts a directory so the input stream stays available for expressions.
+
 For example, review the direct dependency named `billing` and the caller under the proposed graph.
 
 ```sh

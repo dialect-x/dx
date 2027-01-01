@@ -445,6 +445,21 @@ The next request checks the project again even when the expression and the print
 A failed import leaves the active list unchanged.
 A broken project can be repaired on disk while the session remains open.
 
+### Trying a proposed package
+
+In a development checkout, add `--candidate DIR` after the workspace and optional project.
+Use a [prepared directory](dependencies.md#checking-the-proposal-offline) with a `lib.dx` and the matching `dx.lock` if the proposal includes Git dependencies.
+The directory is relative to the caller and can live outside the workspace.
+Only the compiler receives the extra directory.
+It reads the two named files without following a final symbolic link.
+The evaluator never falls back to the project lock when the proposal has none.
+
+The project still determines the source directory, relative dependency paths and snapshot cache location under the proposed manifest.
+The compiler watches the staged declaration and lock independently of project sources.
+It compares bytes even after a same-size edit and remembers an absent lock so adding one also invalidates the result.
+A failed read or resolution can be retried in the same session.
+Use [the proposed dependency example](../../.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) to try a call or inspect its type and documentation before accepting the change.
+
 ### Expressions in the editor
 
 [Try Expression](../../plugins/vscode/README.md#try-an-expression) uses the [open module](../../compiler/editor-expression.dx) as the only explicit import.

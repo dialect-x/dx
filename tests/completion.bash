@@ -72,11 +72,20 @@ check_launcher '' check --find-library --as
 check_launcher '' eval --timeout 10 --ty
 check_launcher '--workspace' eval --wor
 check_launcher '--project' eval --workspace . --pro
+check_launcher '' eval --cand
+check_launcher '--candidate' eval --workspace . --cand
+check_launcher '--candidate' eval --workspace . --project shop --cand
+check_launcher '' eval --workspace . --candidate review --cand
+check_launcher 'std/byte-array' eval --workspace . --project shop --candidate review --import std/byt
 check_launcher 'std/byte-array' eval --workspace . --project shop --import std/byt
 check_launcher '' select --source --js
 check_launcher '--source-map' build --module --sour
 check_launcher '--select-provider --select' deps --select triple profile --sel
+check_launcher '' fetch --add
 check_launcher '--add-path --add-git' fetch --prepare-update proposal --add
+check_launcher '' fetch --prepare-update proposal --add-path ui ../ui --dir
+check_launcher '--add-path --add-git' fetch --prepare-update proposal --add-path ui ../ui --add
+check_launcher '--directory' fetch --prepare-update proposal --add-git ui repo rev --directory sub --add-git api repo rev --dir
 check_launcher '--directory' fetch --prepare-update proposal --add-git ui repo commit --dir
 check_launcher '' fetch --locked --unpack nickname --ca
 check_launcher '' test --filter --wa

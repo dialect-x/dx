@@ -77,6 +77,8 @@ Use one `contains` assertion per syntax line because it checks terms in order af
 Run `tests/commands.sh offline-help` to compare `dx help COMMAND` and `dx COMMAND --help`.
 
 After editing [completion rules](../../../../support/command-completion.dx), test `support/command-completion.test.dx` and [regenerate the pinned reader](compiler.md#command-help-and-self-hosting) before checking the launcher.
+For nested options, check the same prefix before its prerequisite, after the prerequisite and after an option that ends the group.
+For a repeatable group, complete a second occurrence after supplying every value of the first.
 Run `tests/commands.sh completion offline-help` to compare the checkout suggestions and the packaged help text.
 
 ## Portable tools and native runners

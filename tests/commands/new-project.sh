@@ -95,6 +95,11 @@ grep -Fq "$revision" plan
 PATH=$online "$dx" fetch --workspace . --resolve-update review hello
 cmp hello/lib.dx review/base/lib.dx
 [[ ! -e hello/dx.lock && -s review/dx.lock ]]
+preview=(--workspace . --project hello --candidate review)
+[[ $("$dx" eval "${preview[@]}" --import labels/greeting '(greeting/message "Ada")') == '"Hello, Ada!" : text/T' ]] || exit 1
+[[ $("$dx" eval "${preview[@]}" --import words/greeting '(greeting/message "Ada")') == '"Welcome, Ada!" : text/T' ]] || exit 1
+cmp hello/lib.dx review/base/lib.dx
+[[ ! -e hello/dx.lock ]] || exit 1
 cat > hello/consumer.test.dx <<'DX'
 (import labels/greeting :as local)
 (import std/text)

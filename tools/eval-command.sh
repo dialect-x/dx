@@ -376,7 +376,8 @@ expression_usage() {
 expression_query() {
   local terminal_locale=${LC_ALL-}
   local compiler type= deadline= status=0 work native= portable= root= entry= LC_ALL=C
-  local -a imports=() grant=() standard=()
+  local -a imports=() grant=() standard=() review=()
+  local proposal= workspace=
   if [[ ${1-} == --compiler ]]; then
     if [[ -z ${2-} ]]; then echo '--compiler requires FILE.wasm' >&2; exit 1; fi
     if [[ ! -f $2 || ! -r $2 ]]; then
@@ -395,6 +396,15 @@ expression_query() {
       shift 4
     else
       physical_directory "$2" || { printf 'Cannot open evaluation workspace: %s\n' "$2" >&2; exit 1; }
+      shift 2
+    fi
+    if [[ ${1-} == --candidate ]]; then
+      [[ -n ${2-} && $2 != - ]] || expression_usage "$@"
+      workspace=$root
+      physical_directory "$2" || { printf 'Cannot open evaluation proposal directory: %s\n' "$2" >&2; exit 1; }
+      proposal=$root
+      root=$workspace
+      review=(--proposal)
       shift 2
     fi
   fi
@@ -492,6 +502,7 @@ expression_query() {
       grant=(--dir "$root::." --dir "$repo/std::std")
       standard=(--std-preopen --library)
       if [[ -n $entry ]]; then standard+=(--library-root "$entry"); fi
+      if [[ -n $proposal ]]; then grant+=(--dir "$proposal::proposal"); fi
     else
       grant=(--dir "$repo/std::std")
       standard=(--std)
@@ -543,7 +554,7 @@ expression_query() {
     fi
   fi
   local -a run=("${eval_engine[@]}" ${grant[@]+"${grant[@]}"} "$compiler" \
-    ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})
+    ${standard[@]+"${standard[@]}"} "$query" -- ${review[@]+"${review[@]}"} "$1" ${imports[@]+"${imports[@]}"})
   if [[ -n $terminal ]]; then
     expression_terminal ${runtime[@]+"${runtime[@]}"} "${run[@]}"
     rm -rf -- "$work"

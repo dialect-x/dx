@@ -117,4 +117,62 @@ ln -s "../$project" group/outside
 if "$bundle/dx" eval --workspace group --project group/outside --import offer 0 >| out 2>| err; then exit 1; fi
 [[ ! -s out ]] && grep -Fq 'Expected the project inside the workspace' err || exit 1
 
+# The proposal lives outside the workspace and has a plausible sibling of its own.
+mkdir group/summer group/winter summer
+for library in group/summer group/winter summer; do
+  printf '%s\n' '(library "sale" (expose offer))' > "$library/lib.dx"
+done
+sed 's/125 9/100 3/' group/season/offer.dx > group/summer/offer.dx
+sed 's/125 9/200 4/' group/season/offer.dx > group/winter/offer.dx
+sed 's/125 9/300 5/' group/season/offer.dx > summer/offer.dx
+"$bundle/dx" fetch --workspace group --prepare-update 'review draft' --add-path sale ../summer 'group/test shop'
+example console 'Try a proposed dependency' > candidate-session
+preview=(--workspace group --project 'group/test shop' --candidate 'review draft')
+replay candidate-session eval "${preview[@]}"
+proposal=("${preview[@]}" --import sale/offer)
+[[ $("$bundle/dx" eval "${proposal[@]}" --type '(offer/today)') == 'offer/Quote' ]] || exit 1
+start_timed_session 90 "$bundle/dx" eval "${proposal[@]}" --stdio
+quote '{:cents 100 :stock 3}'
+quote '{:cents 100 :stock 3}'
+manifest='review draft/lib.dx'
+cp -p "$manifest" saved-manifest
+sed 's/summer/winter/' saved-manifest >| "$manifest"
+touch -r saved-manifest "$manifest"
+quote '{:cents 200 :stock 4}'
+printf '%s\n' '{}' > 'review draft/dx.lock'
+printf '%s\n' '(offer/today)' >&3
+expect_line '{"ok":false,"diagnostic":"candidate: test shop/dx.lock: remove stale dx.lock after removing the last Git dependency"}'
+mv 'review draft/dx.lock' stale-lock
+quote '{:cents 200 :stock 4}'
+mv "$manifest" withdrawn
+printf '%s\n' '(offer/today)' >&3
+expect_line '{"ok":false,"diagnostic":"candidate lib.dx: not found"}'
+mv saved-manifest "$manifest"
+quote '{:cents 100 :stock 3}'
+stop_session
+cmp 'group/test shop/lib.dx' 'review draft/base/lib.dx'
+[[ $("$bundle/dx" eval "${nested[@]}" '(offer/today)') == '{:cents 125 :stock 9} : offer/Quote' ]] || exit 1
+
+# A proposal requires a workspace and a directory with its own regular inputs.
+reject_preview() {
+  local code=$1 reason=$2 status=0
+  shift 2
+  "$bundle/dx" eval "$@" >| out 2>| err || status=$?
+  [[ $status == "$code" && ! -s out ]] && grep -Fq -- "$reason" err || { cat out err >&2; exit 1; }
+}
+reject_preview 2 'Usage: dx eval' --candidate 'review draft' 0
+reject_preview 2 'Usage: dx eval' --workspace group --candidate -
+reject_preview 2 'Usage: dx eval' "${preview[@]}" --candidate other 0
+reject_preview 1 'Cannot open evaluation proposal directory' --workspace group --candidate "$manifest" 0
+# Project grants never extend to a function called from an expression.
+printf '%s\n' '(import std/cli)' '(export/fn send [] unit/T (cli/println "unreachable"))' >| group/summer/offer.dx
+reject_preview 1 'cannot verify :effects []' "${proposal[@]}" '(offer/send)'
+# Keep the link targets inside the proposal so crossing the grant boundary cannot explain rejection.
+mv stale-lock 'review draft/original-lock'
+ln -s original-lock 'review draft/dx.lock'
+reject_preview 1 'candidate dx.lock:' "${proposal[@]}" '(offer/today)'
+mv 'review draft/dx.lock' bad-link
+mv "$manifest" 'review draft/original'
+ln -s original "$manifest"
+reject_preview 1 'candidate lib.dx:' "${proposal[@]}" '(offer/today)'
 [[ ! -e $HOME/calls ]]

@@ -27,6 +27,8 @@
       "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\n"
       "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
+      "eval\tDevelop\tTry.\tdx eval [--compiler FILE] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]\n"
+      "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\n")))
     (menu (new command-completion/Menu (array/literal _ "json-csv" "json-patch") manifest))]
@@ -37,7 +39,7 @@
 
 (test "command names and flags come from the selected command"
   (and
-    (text/= (choices (array/literal _ "")) "test build run deps lint bindings help skill")
+    (text/= (choices (array/literal _ "")) "test build run deps lint bindings eval fetch help skill")
     (text/= (choices (array/literal _ "--v")) "--version")
     (text/= (choices (array/literal _ "te")) "test")
     (text/= (choices (array/literal _ "help" "r")) "run")
@@ -88,6 +90,27 @@
     (text/= (choices (array/literal _ "lint" "--rule" "unused-local" "--p")) "--preview-fix")
     (text/= (choices (array/literal _ "lint" "--rule" "unused-local" "--e")) "")
     (text/= (choices (array/literal _ "lint" "project" "--p")) "")))
+
+(test "evaluation chooses the project and proposal before importing modules"
+  (and
+    (text/= (choices (array/literal _ "eval" "--pro")) "")
+    (text/= (choices (array/literal _ "eval" "--cand")) "")
+    (text/= (choices (array/literal _ "eval" "--workspace" "." "--pro")) "--project")
+    (text/= (choices (array/literal _ "eval" "--workspace" "." "--project" "lib" "--can")) "--candidate")
+    (text/= (choices (array/literal _ "eval" "--workspace" "." "--candidate" "preview" "--pro")) "")
+    (text/= (choices (array/literal _ "eval" "--workspace" "." "--import" "sample" "--can")) "")
+    (text/= (choices (array/literal _ "eval" "--workspace" "." "--timeout" "40" "--can")) "")
+    (text/= (choices (array/literal _ "eval" "--workspace" "." "--stdio" "--")) "")))
+
+(test "only the last Git addition can select a directory during preparation"
+  (let suggest (lambda [(line text/T)] (choices (text/split line " ")))
+    (and
+      (text/= (apply suggest "fetch --add") "")
+      (text/= (apply suggest "fetch --prepare-update draft --dir") "")
+      (text/= (apply suggest "fetch --prepare-update draft --add-git a repo rev --directory stable --dir") "")
+      (text/= (apply suggest "fetch --prepare-update draft --add-git a repo rev --directory stable --add-git b repo rev --dir") "--directory")
+      (text/= (apply suggest "fetch --prepare-update draft --add-git a repo rev --add-path b path --dir") "")
+      (text/= (apply suggest "fetch --prepare-update draft --add-git a repo rev --add-path b path --") "--pin --add-path --add-git"))))
 
 (test "inspection modifiers follow the compiler and workspace before the entry"
   (and

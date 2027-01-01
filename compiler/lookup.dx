@@ -158,7 +158,7 @@
 
 (struct Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
   (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T) (candidate (option/T library-input/Candidate))
-  (sibling (option/T text/T))])
+  (sibling (option/T text/T)) (evaluation-proposal bool/T)])
 
 ; Listings report decoding errors against the stream even when imports have a named entry.
 (fn stream-source [(input Input)] (result/T text/T text/T)
@@ -1216,18 +1216,33 @@
 (fn evaluation-workspace [(input Input)] bool/T
   (and (get input separate) (get input library) (option/is-none (get input entry))))
 
+; Reopen the proposal on each resolution so a prompt can survive edits and repairs.
+(fn evaluation-input [(input Input)] (result/T Input text/T)
+  (if (get input evaluation-proposal)
+    (let/* [
+      (root (option/value-or (get input library-root) "."))
+      (review (try/result (library-input/proposal 5)))]
+      (variant _ Ok (with input {library-root (variant _ Some root) candidate (variant _ Some review)})))
+    (variant _ Ok input)))
+
 (fn evaluation-libraries [(input Input) (files (option/T (vector/T InputFile)))] (result/T (option/T library/Graph) text/T)
   (let/* [
     (root (get input library-root))
     (entry (path/resolve (option/value-or root ".") "<eval>"))
-    (context (try/result (libraries entry files :ancestors true :owner root)))]
+    (context (try/result (libraries entry files :ancestors true :owner root :candidate (get input candidate))
+      :map-error (lambda [why] (if (get input evaluation-proposal) (text/format "candidate: " why) why))))]
     (match root
       ((Some dir) :when (option/is-none context)
-        (raise (text/format (path/resolve dir "lib.dx") ": expected a library declaration for --project")))
+        (if (get input evaluation-proposal) (raise "candidate lib.dx: expected a library declaration")
+          (raise (text/format (path/resolve dir "lib.dx") ": expected a library declaration for --project"))))
       (_ (variant _ Ok context)))))
 
-(fn evaluation-resolver [(input Input)] (result/T evaluation/Workspace text/T)
+(fn proposal-watch [(path text/T) (content (option/T text/T))] Watched
+  (new Watched 5 path (option/map content (lambda [value] (cli/file-content (encoded value)))) false))
+
+(fn evaluation-resolver [(request Input)] (result/T evaluation/Workspace text/T)
   (let/* [
+    (input (try/result (evaluation-input request)))
     (files ((vector/create InputFile)))
     (context (try/result (evaluation-libraries input (variant _ Some files))))
     ; Discovery reads lib.dx without following its final component.
@@ -1235,7 +1250,16 @@
     (capture (lambda [(graph source/Program)]
       (let/* [
         (observed ((vector/create Watched)))
-        (_ (vector/for-each files (lambda [file] (vector/push observed (input-watch selection file)))))
+        ; The graph records the proposed manifest under the live path so its relative imports stay local.
+        (manifest (source/local-path (path/resolve (option/value-or (get input library-root) ".") "lib.dx")))
+        (_ (match (get input candidate)
+          ((Some review) (do
+            (vector/push observed (proposal-watch "lib.dx" (get review manifest)))
+            (vector/push observed (proposal-watch "dx.lock" (get review lock)))))
+          (_ ())))
+        (_ (vector/for-each files (lambda [file]
+          (if (and (get input evaluation-proposal) (text/= (get file path) manifest)) ()
+            (vector/push observed (input-watch selection file))))))
         ; Keep the actual source read even if library resolution also inspected the same path.
         (_ (array/for-each (get graph units) (lambda [unit]
           (let file (get unit source)
@@ -1942,6 +1966,10 @@
     (match names
       ((:array "--table" :rest rest) :when (match query ((Tests) true) (_ false))
         (dispatch (with entry {table true}) owner query rest))
+      ((:array "--proposal" :rest rest) :when (match query ((:or (EvaluationOnce) (EvaluationType)) true) (_ false))
+        (if (evaluation-workspace entry)
+          (dispatch (with entry {evaluation-proposal true}) owner query rest)
+          (cli/exit 2)))
       (_ (dispatch entry owner query names)))))
 
 ; A missing result names the file exactly as the caller wrote it.
@@ -2176,7 +2204,8 @@
       ((Modules _) :when (! workspace) (raise "start dx eval with --workspace DIR to browse project modules"))
       ((Modules path)
         (let/* [
-          (libraries (try/result (evaluation-libraries (get (get stream cache) input) (variant _ None))))
+          (input (try/result (evaluation-input (get (get stream cache) input))))
+          (libraries (try/result (evaluation-libraries input (variant _ None))))
           (choices (try/result (project-help/modules libraries path cli/read-directory)))]
           (variant _ Ok (text/format "+" choices))))
       ((Imports) (variant _ Ok (text/format "+" (prompt/displayed-imports modules :workspace workspace))))
@@ -2899,7 +2928,7 @@
         (match (match options ((:array "--library-root" _ :rest names) names) (_ options))
           ((:array "session" (:as (:or "inspect" "publish") mode) root standard)
             (session (new Input (variant _ Some entry) true true false library false (variant _ None)
-              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner false (variant _ None) (variant _ None))
+              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner false (variant _ None) (variant _ None) false)
               (array/literal text/T mode root standard)))
           (_ (cli/exit 2)))))
     (_ (cli/exit 2))))
@@ -2917,7 +2946,7 @@
             (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
             (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
             (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false
-              (variant _ None) (variant _ None) false (variant _ None) false (variant _ None) (variant _ None))))
+              (variant _ None) (variant _ None) false (variant _ None) false (variant _ None) (variant _ None) false)))
           (command/flag "as-module" :help "Resolve the entry under its library import name.")
           (command/option "sibling-import" "" "NAME" "Resolve this import beside a generated entry.")
           (lambda [input named sibling] (with input {as-module named sibling sibling})))

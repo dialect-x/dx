@@ -53,6 +53,28 @@ check_evaluation_refresh() (
   cp "$client/dx.lock" dx.lock
   query_message 9
   stop_session
+
+  # Exercise the staged lock without changing the project that supplied the snapshots.
+  mkdir proposal
+  cp lib.dx dx.lock proposal/
+  start_timed_session 90 "$repo/dx" eval ${compiler[@]+"${compiler[@]}"} --workspace . --candidate proposal --import n/api --stdio
+  query_message 9
+  mv proposal/dx.lock original
+  printf '%s\n' '(text/code-unit-length (api/message))' >&3
+  expect_line '{"ok":false,"diagnostic":"candidate: dx.lock: missing dx.lock for the Git dependencies in lib.dx"}'
+  cp -p original proposal/dx.lock
+  query_message 9
+  sed '1s/^{/!/' original > proposal/dx.lock
+  touch -r original proposal/dx.lock
+  printf '%s\n' '(text/code-unit-length (api/message))' >&3
+  expect_line '{"ok":false,"diagnostic":"candidate: dx.lock: invalid JSON"}'
+  (cd proposal && plan "$second")
+  cp "$client/../second-$format" proposal/dx.lock
+  query_message 3
+  cp lib.dx dx.lock proposal/
+  query_message 9
+  stop_session
+  cmp dx.lock original
 )
 
 # Recreate the earlier inventory at the same revision by leaving out just the header.

@@ -181,6 +181,48 @@ Dependency paths list only names that library exposes.
 Use `:modules std` to see standard modules.
 Both `:help spring/offer/today` and `:help offer/today` find the definition in `season/offer.dx`.
 
+## Try a proposed dependency
+
+In a development checkout, try an update without replacing `shop/lib.dx`.
+Continue with the `shop` and `season` directories above.
+Give the new library a lower price and add it under the name `sale`.
+
+```sh
+mkdir summer
+printf '%s\n' '(library "sale" (expose offer))' > summer/lib.dx
+sed 's/125 9/100 3/' season/offer.dx > summer/offer.dx
+dx fetch --workspace . --prepare-update review --add-path sale ../summer shop
+dx eval --workspace . --project shop --candidate review
+```
+
+```console
+dx> :modules
+:modules sale/
+:modules spring/
+dx> :modules sale/
+:import sale/offer
+dx> :import sale/offer
+(import sale/offer)
+dx> :help offer/today
+offer/today  summer/offer.dx:7:12
+(fn today [] Quote)
+
+Returns the current offer.
+dx> :type (offer/today)
+offer/Quote
+dx> (offer/today)
+{:cents 100 :stock 3} : offer/Quote
+dx> :take 3 (offer/quantities)
+[1 2 3] : (array/T i32/T)
+dx> :quit
+```
+
+For a script, use `dx eval --workspace . --project shop --candidate review --import sale/offer '(offer/today)'`.
+The compiler resolves `../summer` from `shop` and rereads changed proposal files between calls.
+The saved project still offers only `spring`.
+For Git packages, [review the plan and resolve the proposal](../../../../../docs/spec/dependencies.md#checking-the-proposal-offline) first.
+The prompt never fetches packages or accepts a proposal.
+
 ## Native previews on Linux amd64
 
 A single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node, with or without a deadline.
