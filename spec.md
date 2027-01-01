@@ -246,6 +246,7 @@ Only unread direct `let` and `let/*` names become `_`.
 Initializers still run when you execute the program.
 In the [0.7.0 editor preview](plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.
 The compiler supplies [checked origins](docs/spec/bindings.md) on request so clients can distinguish bindings from parameters and patterns.
+When upgrading from v0.46.0, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
 With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
 [Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.

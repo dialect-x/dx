@@ -226,7 +226,10 @@
     (_ false)))
 
 (fn choice-pattern [(item ChoiceCase)] text/T
-  (text/format "(" (get item constructor) (if (option/is-some (get item payload)) " case-value" "") ")"))
+  (let binding (match (get item payload)
+    ((Some value) (if (= (flat-count value) 0) " _" " case-value"))
+    (_ ""))
+    (text/format "(" (get item constructor) binding ")")))
 
 (fn lift-choice [(value Value) (cases (array/T ChoiceCase)) (tag text/T) (payloads (array/T text/T))
   (prefix text/T :default "wit-types/")] text/T
@@ -990,7 +993,7 @@
         "(export " (json/quote (text/format "[callback][async-lift]" external)) " wit-callback)\n")))))
 
 (fn write-callback [(out text/Builder)] unit/T
-  (text/append out "\n(fn wit-callback [(event i32/T) (handle i32/T) (status i32/T)] i32/T (trap))\n"))
+  (text/append out "\n(fn wit-callback [(_ i32/T) (_ i32/T) (_ i32/T)] i32/T (trap))\n"))
 
 (fn write-tasks [(out text/Builder)] unit/T
   (text/append out (text/format

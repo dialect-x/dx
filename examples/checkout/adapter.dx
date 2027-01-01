@@ -18,7 +18,7 @@
 
 ; Adapts the WIT export `wasi:cli/run@0.2.6#run`.
 (fn run--run [] i32/T
-  (match (as (result/T unit/T unit/T) (wit-implementation/run--run)) ((Ok case-value) 0) ((Err case-value) 1)))
+  (match (as (result/T unit/T unit/T) (wit-implementation/run--run)) ((Ok _) 0) ((Err _) 1)))
 ; Exports `wasi:cli/run@0.2.6#run` through the canonical ABI.
 (export "wasi:cli/run@0.2.6#run" run--run)
 

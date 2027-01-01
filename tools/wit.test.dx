@@ -310,6 +310,26 @@
           (text/contains words "(+ start (* count 2))")))
       (_ false))))
 
+(test "adapters discard empty result arms and unused callback arguments but keep payloads"
+  (let source (text/format
+    "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},\"exports\":{"
+    "\"check\":{\"function\":{\"name\":\"check\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}},"
+    "\"save\":{\"function\":{\"name\":\"save\",\"kind\":\"async-freestanding\",\"params\":[],\"result\":0}},"
+    "\"mixed\":{\"function\":{\"name\":\"mixed\",\"kind\":\"freestanding\",\"params\":[],\"result\":1}}}}],"
+    "\"interfaces\":[],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"types\":["
+    "{\"kind\":{\"result\":{\"ok\":null,\"err\":null}}},{\"kind\":{\"result\":{\"ok\":null,\"err\":\"u32\"}}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (match (wit/export-adapters graph "demo:fixture/guest@1.0.0" "impl")
+          ((Ok code)
+            (and
+              (text/contains code "((Ok _) 0) ((Err _) 1)")
+              (text/contains code "(fn wit-callback [(_ i32/T) (_ i32/T) (_ i32/T)] i32/T (trap))")
+              (text/contains code "((Err case-value)")
+              (! (text/contains code "((Ok case-value)"))))
+          (_ false)))
+      (_ false))))
+
 (test "a stream without a payload uses counts and needs no element storage"
   (let graph (variant-contract (text/format
     "{\"kind\":{\"stream\":null}},{\"kind\":{\"option\":0}},"

@@ -630,6 +630,13 @@ It prints the path of each file it changes and leaves current files untouched.
 The implementation and the entry must each occupy a different path from every other generated module.
 A module in a different directory may share the same file name.
 
+The v0.47.0 preview emits `_` for a result payload that takes no ABI slots and for the unused arguments of an asynchronous callback.
+For example, a WASI command can select a status with `((Ok _) 0)` and `((Err _) 1)`.
+These names affect [unread name warnings](bindings.md) in generated source.
+The WIT contract and the callback's three integer parameters stay the same.
+After upgrading from v0.46.0 or earlier, rerun `--write-adapters MODULE` on affected targets before using `--check-adapters MODULE`.
+Use the [same generator version](#wasi-command) in development and CI because this check compares the generated text.
+
 Before writing, the command checks every destination.
 If one is a symbolic link or a file that dX did not generate, it reports the path and changes nothing.
 Files generated for another world or version are replaced.
