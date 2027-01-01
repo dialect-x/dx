@@ -135,7 +135,8 @@
 (fn forward [(v View) (trait symbol/Definition) (target Form) (items Names)
   (label Form) (params Forms) (result Form) (named bool/T) (private bool/T)] (result/T Form signature/Error)
   (let/* [
-    (s (lambda [(name text/T)] Form (atom label name)))
+    ; Generated names keep the method's position for diagnostics but never answer a cursor on it.
+    (s (lambda [(name text/T)] Form (with (atom label name) {end (get label start)})))
     (suffix (text/of-i32 (vector/length (get v fields))))
     (field (s (text/format "[slot]" suffix)))
     (name (match (get (get v name) value) ((Symbol n) n) (_ (trap))))
@@ -191,7 +192,7 @@
       (vector/push (get v fields) (call field (array/literal Form fn-type)))
       (vector/push (get v closures) closure)
       (if (and named (! private)) (do (set/insert (get v published) (get label start)) ()) ())
-      (vector/push (get v out) (call (s "fn") (array/literal Form
+      (vector/push (get v out) (call (atom label "fn") (array/literal Form
         (header wrapper (get v params)) (bracket label (join (array/literal Form self) bindings)) ret body)))
       (variant _ Ok (call label (array/literal Form wrapper))))))
 
@@ -245,7 +246,7 @@
   (match (get part value)
     ((Symbol key)
       (match (map/get names key)
-        ((Some value) (do (map/put used key value) value))
+        ((Some value) (do (map/put used key value) (with part {value (get value value)})))
         (_ part)))
     ((Group c parts) (with part {value (variant _ Group c (array/map parts (lambda [p] (rename p names used))))}))
     (_ part)))
@@ -310,10 +311,10 @@
     (do
       (if private ()
         (do
-          (set/insert published (get name start))
+          (set/insert published (get head start))
           (set/insert published (get pack start))
           ()))
-      (vector/push out (call (atom name (if private "struct" "struct/opaque"))
+      (vector/push out (call (atom head (if private "struct" "struct/opaque"))
         (array/literal Form type (bracket name (array/of-vector (get v fields))))))
       (vector/push out (call (atom pack "fn")
         (array/literal Form (call pack (join params (array/literal Form requirement)))

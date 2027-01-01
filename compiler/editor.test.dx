@@ -3,6 +3,9 @@
 (import editor)
 (import editor-symbol)
 (import std/equal)
+(import std/json)
+(import std/option)
+(import std/array)
 (import std/text)
 (import std/result)
 
@@ -510,6 +513,30 @@
       (text/= (labels code 53) "[{\"start\":64,\"label\":\":value\",\"insert\":\" :value \"}]")
       (text/= (labels code 64) "[{\"start\":69,\"label\":\":value\",\"insert\":\" :value \"}]")
       (text/= (labels code 50 75) (labels code 53)))))
+
+(struct Place [(definition (option/T text/T) :json/optional)] :derive [json/Decode])
+
+(fn occur [(source text/T) (name text/T) (at i32/T)] text/T
+  (let input (editor/prepare (loose (editor/session) source))
+    (match (editor/details input at)
+      ((Ok reply)
+        (match ((json/read-as (array/T Place)) reply)
+          ((Ok (:array {:definition}))
+            (result/value-or (editor/occurrences input name (option/value-or definition "")) ""))
+          (_ "")))
+      (_ ""))))
+
+(test "methods of a trait object and parameters of a view keep their written positions"
+  (let/* [
+    (object "(trait/object O :type T :pack pack (look [Self] i32/T))\n(fn f [(x T)] i32/T (look x))")
+    (view (text/format
+      "(trait L (type Key) (type Val) (look [Self Key] Val))\n"
+      "(trait/view (T K V) :of (L (Key K) (Val V)) :pack of)"))]
+    (and
+      (text/= (occur object "look" 36)
+        "[{\"start\":36,\"end\":40},{\"start\":77,\"end\":81}]")
+      (text/= (occur view "K" 69) "[{\"start\":69,\"end\":70},{\"start\":86,\"end\":87}]")
+      (text/= (occur view "V" 71) "[{\"start\":71,\"end\":72},{\"start\":94,\"end\":95}]"))))
 
 (test "calls to generated view functions offer no internal parameter names"
   (let object (text/format "(trait Rate (rate [Self i32/T] i32/T))\n(fn scale [(n i32/T) (by i32/T)] i32/T (* n by))\n"
