@@ -542,9 +542,9 @@
       (variant _ Ok (new position/Reports (get pass functions) (get pass tests) (variant _ None)))))))
 
 ; Collects source bindings on demand after validating the entire graph.
-(export/fn bindings [(prepared Prepared)] (result/T text/T text/T)
+(export/fn bindings [(prepared Prepared) (origins bool/T :default false)] (result/T text/T text/T)
   (let pass (try/result (entry-bodies prepared))
-    (binding/snapshot (get prepared graph) (get pass functions) (get pass tests))))
+    (binding/snapshot (get prepared graph) (get pass functions) (get pass tests) :origins origins)))
 
 ; Collects call sites in checked entry bodies without running or lowering them.
 (export/fn calls [(prepared Prepared) (locals bool/T)] (result/T text/T text/T)

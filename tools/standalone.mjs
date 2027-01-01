@@ -164,7 +164,7 @@ export function testHeap(entry, block, {lowMemory, largeTests}) {
 }
 
 const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
-  'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects'])
+  'references', 'rename', 'bindings', 'bindings-with-origins', 'calls', 'calls-with-bindings', 'effects'])
 
 const builds = new Set(['build', 'build-inputs', 'mapped-build', 'mapped-module', 'module', 'module-inputs', 'emit', 'emit-inputs', 'component-inputs'])
 

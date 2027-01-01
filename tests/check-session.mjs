@@ -5930,7 +5930,7 @@ async function checkProjectEdits() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, check-entry PATH_JSON SOURCE_JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, check-entry PATH_JSON SOURCE_JSON, bindings [--origins], calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'}, {ok: true}])
 }
 function freshReplies(queries, {launcher = false} = {}) {
   const layout = sourceLayout(file)
@@ -5950,7 +5950,7 @@ function freshReplies(queries, {launcher = false} = {}) {
 
 // Compare mixed resident requests with an independent compiler for each revision.
 async function checkReuse() {
-  const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run', 'bindings', 'calls', 'calls --bindings']
+  const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run', 'bindings', 'calls', 'calls --bindings', 'bindings --origins']
   async function revision(ok, first = 'check') {
     const expected = freshReplies(queries)
     assert.equal(expected[0].ok, ok)
@@ -5979,7 +5979,7 @@ async function checkReuse() {
     assert.equal(fresh.status, 0, fresh.stderr)
     assert.equal(fresh.stdout, reports[i][command] + '\n')
   }
-  for (const bad of ['bindings extra', 'calls --other', 'calls --bindings extra']) {
+  for (const bad of ['bindings extra', 'bindings --origins extra', 'calls --other', 'calls --bindings extra']) {
     assert.equal((await request(bad)).ok, false)
   }
   writeFileSync(dep, prefix + '; @returns-unit ns\n' + body)
@@ -5988,7 +5988,9 @@ async function checkReuse() {
   assert.notEqual(edited[1].calls, reports[1].calls)
   assert.notEqual(edited[2].calls, reports[2].calls)
   writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))\n(fn other [(x i32/T)] i32/T x)')
-  assert.notDeepEqual((await revision(true))[0], edited[0])
+  const withParameter = await revision(true)
+  assert.notDeepEqual(withParameter[0], edited[0])
+  assert.match(withParameter[3].bindings, /\(bind 0 "x" \d+ \d+ parameter\)/)
   for (let i = 1; i <= 20; i++) await request('type 2 ' + i)
   await revision(true)
   // Change only the final byte of an identifier in an already invalid dependency.

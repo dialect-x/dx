@@ -51,7 +51,14 @@ For `if/let`, the new binding is visible in the guard and the successful branch.
 The [tests](../../support/flow-lint.test.dx) distinguish those reads from calls used only for selection and check nested arm spans, pattern shadowing and the exact traversal budget.
 [Return summaries](../../support/vendor/analysis/call.test.dx) keep projections and bindings inside alternatives unknown.
 
-The resident checker now serves binding and call snapshots from the same validated graph as cursor queries.
+Use [`dx bindings --origins FILE`](../../.claude/skills/dx/references/commands/analysis.md#binding-snapshots) to distinguish a direct local binding from a parameter or pattern.
+The version 2 declaration row is `(bind ID NAME START END ORIGIN)`.
+The [compiler](../../compiler/binding.dx) takes the origin from checked parameters, local bindings and match arms.
+For example, a record field unpacked by `let` has origin `pattern`.
+Both `dx bindings FILE` and `dx calls --bindings FILE` keep the version 1 rows.
+The [analysis library](../../support/vendor/analysis/binding.dx) reads both versions and leaves the origin unknown for version 1.
+
+The resident checker serves binding and call snapshots from the same validated graph as cursor queries.
 [Session tests](../../tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.
 Changing just a declaration comment refreshes the imported revision even when the file length stays the same.
 The [query benchmark](../../bench/queries.md#analysis-snapshots) measures unchanged requests separately from startup.

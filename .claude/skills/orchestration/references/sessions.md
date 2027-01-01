@@ -11,6 +11,11 @@ On Linux, watch for the importing source to open during the scan and make it lar
 Expect `changed` once and then `same` from the [watch reader](../../../../tools/test-files.dx).
 Repeat for a subdirectory removed before descent and check that restoring the input still triggers a run.
 
+Also change unrelated temporary files during enumeration.
+A missing child can make the host report the containing directory as missing.
+Check the [simulated listings](../../../../tools/test-files.test.dx), then run the reader with continuous file creation and removal beside an imported file.
+Require silence for unrelated changes and exactly one cycle per saved input after each observation settles.
+
 ## Overlapping editor requests
 
 When an editor caches a document across asynchronous reads, give a reviewer the read, invalidation and response paths together.

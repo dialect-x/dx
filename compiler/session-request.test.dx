@@ -198,6 +198,7 @@
   (let check session-request/valid-inspection
     (and
       (check (array/literal _ "calls-with-bindings"))
+      (check (array/literal _ "bindings-with-origins"))
       (check (array/literal _ "rename" "--select" "(inside (form +) (atom x))" "new"))
       (check (array/literal _ "type" "--with-definition" "--offsets" "0" "2147483647"))
       (check (array/literal _ "effects" "--select" "(form fn)"))
@@ -207,6 +208,7 @@
       (! (check (array/literal _ "effects" "--select" "(form fn)" "extra")))
       (! (check (array/literal _ "effects" "--select")))
       (! (check (array/literal _ "bindings" "extra")))
+      (! (check (array/literal _ "bindings-with-origins" "extra")))
       (! (check (array/literal _ "references" "--offsets" "1")))
       (! (check (array/literal _ "build"))))))
 

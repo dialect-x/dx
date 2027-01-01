@@ -140,7 +140,7 @@ inspection_forms() {
   case $1 in
     calls) forms=("$head [--bindings] $entry") ;;
     lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)") ;;
-    bindings) forms=("$head $entry") ;;
+    bindings) forms=("$head [--origins] $entry") ;;
     effects) forms=("$head $entry {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
       forms=("$head $entry {LINE COLUMN | --offset N | --offsets N ... | --select QUERY}")
@@ -1937,6 +1937,9 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     shift
   elif [[ $mode == rename && ${1-} == --edits ]]; then
     query=(rename-edits)
+    shift
+  elif [[ $mode == bindings && ${1-} == --origins ]]; then
+    query=(bindings-with-origins)
     shift
   elif [[ $mode == calls && ${1-} == --bindings ]]; then
     query=(calls-with-bindings)

@@ -38,6 +38,10 @@ grep -q '^Usage: dx calls ' extra.err
 "${engine[@]}" bindings.wasm locals >locals.dx
 run bindings 0 bindings "$work/locals.dx"
 "${engine[@]}" bindings.wasm check <bindings.out
+run detailed 0 bindings --origins "$work/locals.dx"
+"${engine[@]}" bindings.wasm origins <detailed.out
+run twice 2 bindings --origins --origins "$work/locals.dx"
+grep -q '^Usage: dx bindings ' twice.err
 run simple 0 calls "$work/locals.dx"
 run combined 0 calls --bindings "$work/locals.dx"
 simple=$(<simple.out)

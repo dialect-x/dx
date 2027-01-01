@@ -36,6 +36,23 @@
       ((Ok prepared) prepared)
       (_ (trap)))))
 
+(test "versioned origins distinguish an enum case named let from a local declaration"
+  (let/* [
+    (prepared (editor (text/format
+      "(enum Shape (let i32/T i32/T i32/T))\n"
+      "(fn f [(s Shape)] i32/T (match s ((let left right last) 0)))\n")))
+    (basic (pipeline/bindings prepared))
+    (detailed (pipeline/bindings prepared :origins true))]
+    (and
+      (match detailed
+        ((Ok rows)
+          (and (text/starts-with rows "(bindings 2 ")
+            (text/ends-with rows (text/format
+              " (bind 0 \"s\" 45 46 parameter) (bind 1 \"left\" 76 80 pattern)"
+              " (bind 2 \"right\" 81 86 pattern) (bind 3 \"last\" 87 91 pattern) (read 0 68 69))"))))
+        (_ false))
+      (equal/same basic (pipeline/bindings prepared)))))
+
 (test "binding provenance uses the last written form at a start even in custom documents"
   (let/* [
     (prepared (editor "(fn unpack [(x i32/T)] i32/T x)"))

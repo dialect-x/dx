@@ -174,6 +174,9 @@ grep -Fq '(bind 0 "x"' out
 grep -Fq 'numbers/math.dx' out
 invoke 0 "$draft" bindings "${query[@]}"
 grep -Fq '(bind 0 "x"' out
+invoke 0 "$draft" bindings --workspace . --origins --stdin-file "$file"
+grep -Fq '(bindings 2 ' out
+grep -Eq '\(bind 0 "x" [0-9]+ [0-9]+ parameter\)' out
 invoke 0 "$draft" effects "${query[@]}" select-draft
 grep -Fxq '(effects)' out
 "$repo/dx" build --workspace . --module "$file" -o disk.wasm

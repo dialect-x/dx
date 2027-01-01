@@ -63,7 +63,7 @@ checkHeap('app', 'lookup.dx', 'session', 32, {...builder, lowMemory: true})
 checkHeap('app', 'lookup.dx', 'session', 32, {lowMemory: false}, ['--', '--batch', 'other.dx'])
 checkHeap('app', 'lookup.dx', 'session', bootstrapMiB, {...builder, heap: bootstrapHeap})
 for (const query of ['check', 'check-inputs', 'check-source', 'inspect', 'type-at', 'definition-at',
-  'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects']) {
+  'references', 'rename', 'bindings', 'bindings-with-origins', 'calls', 'calls-with-bindings', 'effects']) {
   checkHeap('compiler', 'pipeline.dx', query, bootstrapMiB, {lowMemory: false})
   checkHeap('compiler', 'pipeline.dx', query, 128, {lowMemory: true})
   checkHeap('app/compiler', 'pipeline.dx', query, 128, {lowMemory: false})
@@ -1702,7 +1702,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const queries = ['-', sample].flatMap(file => [
       ['type', file, '1', '12'], ['definition', file, '2', '25'], ['references', file, '1', '17'],
       ['rename', file, '1', '17', 'item'], ['effects', file, 'main'], ['calls', file], ['bindings', file],
-      ['calls', '--bindings', file], ['type', '--with-definition', file, '--offsets', '11', '32'],
+      ['bindings', '--origins', file], ['calls', '--bindings', file], ['type', '--with-definition', file, '--offsets', '11', '32'],
       ['type', '--sexp', '--with-definition', file, '--select', '(atom id)'],
       ['type', '--with-definition', '--sexp', file, '--select', '(atom id)'],
     ])
@@ -1724,6 +1724,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const rejectedQueries = [sample, '-'].flatMap(file => [
       ['type', file, '--offset', '-0'], ['type', '--with-definition', file, '--offsets'],
       ['type', '--with-definition', '--sexp', file, '--offsets', '0'], ['calls', '--bindings', file, 'extra'],
+      ['bindings', '--origins', '--origins', file],
     ])
     const rejectedReplies = await batch(rejectedQueries, ...reference)
     for (const reply of rejectedReplies) assert.equal(reply.status, 2, reply.stderr)

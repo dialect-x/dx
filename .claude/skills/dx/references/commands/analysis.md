@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Send `bindings`, `calls` or `calls --bindings` to the self-hosted `./dx check --stdio FILE` session.
+Send `bindings`, `bindings --origins`, `calls` or `calls --bindings` to the self-hosted `./dx check --stdio FILE` session.
 Read one JSON reply per line and check `ok` before parsing the S-expression string in `bindings` or `calls`.
 Both call requests use the `calls` field.
 For example, send `calls --bindings` when a rule needs both reports from the same revision.
@@ -107,6 +107,13 @@ The path is relative to the compiler input root and the digest covers the UTF-8 
 Recheck when dependencies change even if the entry digest stays the same.
 Join rows by snapshot-local integer ID and use zero-based half-open UTF-16 spans for display.
 Traversal order carries no execution or source ordering guarantee.
+
+For the checked declaration kind, use `./dx bindings --origins FILE`.
+Version 2 appends `parameter`, `let` or `pattern` to each declaration row, as in `(bind 0 "x" 8 9 parameter)`.
+Read rows keep the same shape.
+A destructuring pattern in a `let` can bind several names and a constructor can itself be named `let`.
+Use the [analysis package](https://github.com/dialect-x/pkg/blob/5962a342d75c6753fccb657fe3ab82525169698a5266796792254ff2d67fbb83/incubator/tooling/analysis/README.md#reusing-a-snapshot) to find unread direct bindings whose names can become `_`.
+Keep the initializer and check the edit before applying it.
 
 The report covers explicit function and lambda parameters, let bindings and patterns in checked function and test bodies.
 Record shorthand such as `{:count}` includes the colon in the local span.

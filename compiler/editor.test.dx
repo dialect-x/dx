@@ -20,7 +20,7 @@
     (input (editor/prepare invalid))]
     (and
       (match first
-        ((Ok report) (text/ends-with report "(bind 0 \"x\" 8 9) (read 0 24 25))"))
+        ((Ok report) (text/ends-with report "(bind 0 \"x\" 8 9 parameter) (read 0 24 25))"))
         (_ false))
       (match (editor/binding-report invalid input)
         ((Err message) (and (text/= message (editor/problem invalid input)) (text/contains message "missing")))

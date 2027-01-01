@@ -32,6 +32,78 @@
       ((Ok facts) (match (lint/unused facts) ((:array {span {start 67}} {span {start 130}}) true) (_ false)))
       (_ false))))
 
+(test "version 1 warnings have no checked origins for discards"
+  (match (binding/try-parse (sample) (report))
+    ((Ok facts) (match (lint/discards facts) ((:array) true) (_ false)))
+    (_ false)))
+
+; Captured from dx bindings --origins with the exact entry text in each test.
+(fn flags [] text/T
+  "(enum Flag (On) (Off))\n(fn f [(param i32/T) (flag Flag)] i32/T\n  (let (total i32/T) 2\n    (if/let (:as (On) seen) flag 1\n      (match flag\n        ((:as (Off) other) 0)\n        (_ 3)))))\n")
+
+(fn origins [] text/T
+  "(bindings 2 (file \"flags.dx\" \"sha256:37a6bd6313a42e61e76b567fcb97e414f6a0adb213043ac015c67bcff4e9924a\") (bind 0 \"param\" 31 36 parameter) (bind 1 \"flag\" 45 49 parameter) (bind 2 \"total\" 71 76 let) (bind 3 \"seen\" 108 112 pattern) (read 1 114 118) (bind 4 \"other\" 159 164 pattern) (read 1 134 138))")
+
+(test "only direct annotated let names can become discards"
+  (match (binding/try-parse (flags) (origins))
+    ((Ok facts)
+      (and
+        (match (get facts locals)
+          ((:array {origin (Parameter)} {origin (Parameter)} {origin (Let)}
+            {origin (Pattern) initial (Some _)} {origin (Pattern) initial (Some _)}) true)
+          (_ false))
+        (match (lint/discards facts) ((:array {start 71 end 76}) true) (_ false))))
+    (_ false)))
+
+(test "a case named let never supplies a let initializer"
+  (match (binding/try-parse
+    "(enum Shape (let i32/T i32/T i32/T))\n(fn f [(s Shape)] i32/T (match s ((let left right last) 0)))\n"
+    "(bindings 2 (file \"pattern.dx\" \"sha256:d408ca9fba35e1361347713dd64a7e5d6d31768bc8ac9333cc04313216feb3e2\") (bind 0 \"s\" 45 46 parameter) (bind 1 \"left\" 76 80 pattern) (bind 2 \"right\" 81 86 pattern) (bind 3 \"last\" 87 91 pattern) (read 0 68 69))")
+    ((Ok facts)
+      (and
+        (match (get facts locals)
+          ((:array _ {origin (Pattern) initial (None)} _ _) true)
+          (_ false))
+        (match (lint/discards facts) ((:array) true) (_ false))))
+    (_ false)))
+
+(test "destructuring a record in a let binds a pattern"
+  (match (binding/try-parse
+    "(struct Box [(height i32/T) (width i32/T)])\n(fn f [(box Box)] i32/T (let {:height width w} box 0))\n"
+    "(bindings 2 (file \"box.dx\" \"sha256:240c5ad8d0a866d1d7f30558738ecce243cbb187b61bceed058c39badb55e867\") (bind 0 \"box\" 52 55 parameter) (bind 1 \"height\" 74 81 pattern) (bind 2 \"w\" 88 89 pattern) (read 0 91 94))")
+    ((Ok facts)
+      (and
+        (match (lint/unused facts)
+          ((:array {span {start 74 end 81}} {span {start 88 end 89}}) true)
+          (_ false))
+        (match (lint/discards facts) ((:array) true) (_ false))))
+    (_ false)))
+
+(test "discard suggestions keep the initializer and omit lambda parameters"
+  (match (binding/try-parse
+    "(import std/cli)\n(fn main [] unit/T\n  (let before (cli/println \"first\")\n    (let/* [\n      (middle (cli/println \"second\"))\n      (display (lambda [(n i32/T)] unit/T (cli/println \"third\")))]\n      (display 3))))\n"
+    "(bindings 2 (file \"three.dx\" \"sha256:d75c72dcb9c7d125a757a080b7e74656814dfa6422c68a685473d69a68c0ed78\") (bind 0 \"before\" 43 49 let) (bind 1 \"middle\" 92 98 let) (bind 2 \"display\" 130 137 let) (read 2 197 204) (bind 3 \"n\" 148 149 parameter))")
+    ((Ok facts)
+      (and
+        (match (lint/unused facts) ((:array _ _ {span {start 148 end 149}}) true) (_ false))
+        (match (lint/discards facts)
+          ((:array {start 43 end 49} {start 92 end 98}) true)
+          (_ false))))
+    (_ false)))
+
+(test "origin support rejects unknown labels, mixed rows and unexpected tails"
+  (let/* [
+    (source (flags))
+    (rows (origins))
+    (reject (lambda [(from text/T) (to text/T)]
+      (match (binding/try-parse source (text/replace rows from to)) ((Err _) true) (_ false))))]
+    (and
+      (reject "bindings 2" "bindings 3")
+      (reject "bindings 2" "bindings 1")
+      (reject " let)" " anything)")
+      (reject " parameter)" ")")
+      (reject " pattern)" " pattern extra)"))))
+
 (test "even a trailing newline invalidates the source revision"
   (match (binding/try-parse (text/format (sample) "\n") (report)) ((Err "source revision mismatch") true) (_ false)))
 

@@ -1,4 +1,5 @@
 (import analysis/binding)
+(import analysis/lint)
 (import std/array)
 (import std/cli)
 (import std/text)
@@ -41,7 +42,7 @@
 (fn offset [(source text/T) (fragment text/T)] i32/T
   (match (text/index-of source fragment) ((Some at) at) (_ (trap))))
 
-(fn check [] unit/T
+(fn check [(origins bool/T)] unit/T
   (let/* [
     (source (locals))
     (facts (parse source))
@@ -53,6 +54,11 @@
       (array/for-each names (lambda [name]
         (if (array/any (get facts locals) (lambda [local]
           (= (get (get local span) start) (offset source name)))) () (trap))))
+      (if origins
+        (match (lint/discards facts)
+          ((:array {start at end end}) :when (and (= at (offset source "unused")) (= end (+ at 6))) ())
+          (_ (trap)))
+        (if (= (array/length (lint/discards facts)) 0) () (trap)))
       (read "x)\r" "x i32/T) (p")
       (read "p)\r" "p Point")
       (read "x a)" "x i32/T) (p")
@@ -76,6 +82,7 @@
   (match (cli/args)
     ((:array "locals") (cli/print (locals)))
     ((:array "shorthand") (cli/print (shorthand)))
-    ((:array "check") (check))
+    ((:array "check") (check false))
+    ((:array "origins") (check true))
     ((:array "fields") (fields))
     (_ (cli/exit 2))))

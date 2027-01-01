@@ -184,7 +184,7 @@
 ; The launcher supplies the command name first and selects the source separately.
 (export/fn valid-inspection [(parts (array/T text/T))] bool/T
   (match parts
-    ((:array (:or "bindings" "calls" "calls-with-bindings")) true)
+    ((:array (:or "bindings" "bindings-with-origins" "calls" "calls-with-bindings")) true)
     ((:array (:or "rename" "rename-edits") row col name)
       (and (! (text/= name "")) (valid (array/literal _ "references" row col))))
     ((:array "effects" "--select" expression) (! (text/= expression "")))
@@ -214,7 +214,7 @@
 ; Preserves literal payloads and excludes internal build and evaluation commands.
 (export/fn try-checker [(line text/T)] (result/T text/T text/T)
   (match line
-    ((:or "check" "bindings" "calls" "calls --bindings") (variant _ Ok line))
+    ((:or "check" "bindings" "bindings --origins" "calls" "calls --bindings") (variant _ Ok line))
     (_ :when (or (text/starts-with line "check-source ") (text/starts-with line "check-import ")
       (text/starts-with line "check-entry ")
       (text/starts-with line "patch ") (text/starts-with line "rename "))
@@ -224,7 +224,7 @@
       (_ (fields line words 0 0))
       (parts (array/of-vector words))]
       (if (valid parts) (variant _ Ok (text/join parts " "))
-        (raise "expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, check-entry PATH_JSON SOURCE_JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY"))))))
+        (raise "expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, check-entry PATH_JSON SOURCE_JSON, bindings [--origins], calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY"))))))
 
 (fn skip-space [(line text/T) (at i32/T)] i32/T
   (if (and (< at (text/code-unit-length line))

@@ -13,7 +13,7 @@
 
 (struct Entry [(token reader/Form) (id i32/T)])
 (struct State [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T))
-  (locals (map/T i32/T Entry)) (rows (vector/T text/T))])
+  (locals (map/T i32/T Entry)) (rows (vector/T text/T)) (origins bool/T)])
 
 ; Prepend tokens in document order so the last occurrence at each start wins.
 ; The token count marks the end of each chain.
@@ -46,7 +46,7 @@
   (let heads (get state heads)
     (written-in state token (array/get heads (i32/rem-unsigned (get token start) (array/length heads))))))
 
-(fn declare [(state State) (token reader/Form)] unit/T
+(fn declare [(state State) (token reader/Form) (origin text/T)] unit/T
   (match (get token value)
     ((Symbol name) :when (and (! (text/= name "_")) (written state token))
       (let/* [
@@ -56,18 +56,19 @@
         (if (map/contains table at) ()
           (do
             (map/put table at (new Entry token id))
-            (vector/push (get state rows) (text/format " (bind " id " " (json/quote name) " " at " " (get token end) ")"))))))
+            (vector/push (get state rows) (text/format " (bind " id " " (json/quote name) " " at " " (get token end)
+              (if (get state origins) (text/format " " origin) "") ")"))))))
     (_ ())))
 
 (fn project [(state State) (p declaration/Pattern)] unit/T
   (let visit (lambda [(child declaration/Pattern)] unit/T (project state child))
     (match (get p op)
-      ((Bind) (declare state (get p form)))
-      ((Alias child token) (do (declare state token) (apply visit child)))
+      ((Bind) (declare state (get p form) "pattern"))
+      ((Alias child token) (do (declare state token "pattern") (apply visit child)))
       ((:or (Present child) (Narrow child)) (apply visit child))
       ((Array children rest)
         (do (array/for-each children visit)
-          (match rest ((Capture token) (declare state token)) (_ ()))))
+          (match rest ((Capture token) (declare state token "pattern")) (_ ()))))
       ((Record _ parts) (array/for-each parts (lambda [part] (apply visit (get part pattern)))))
       ((Case _ _ _ children) (array/for-each children visit))
       ; The checker binds the arm body against the first alternative.
@@ -75,12 +76,12 @@
       (_ ()))))
 
 (fn parameters [(state State) (params (array/T declaration/Parameter))] unit/T
-  (array/for-each params (lambda [param] (declare state (get param token)))))
+  (array/for-each params (lambda [param] (declare state (get param token) "parameter"))))
 
 (fn inspect [(state State) (expr body/Expr)] unit/T
   (match (get expr op)
     ((Lambda params _) (parameters state params))
-    ((Let bindings _) (array/for-each bindings (lambda [b] (declare state (get b token)))))
+    ((Let bindings _) (array/for-each bindings (lambda [b] (declare state (get b token) "let"))))
     ((Match _ arms) (array/for-each arms (lambda [arm] (project state (get arm pattern)))))
     ((Local token)
       (let site (get expr form)
@@ -92,11 +93,12 @@
 
 ; Reports explicit local bindings and resolved reads in checked entry bodies.
 ; IDs belong to this snapshot and spans index UTF-16 code units in the original file.
+; With origins enabled, version 2 labels each declaration by its checked role.
 ; The optional observer follows `demand/inspect` order in checked entry bodies and tests.
 ; The observer must leave checked bodies unchanged.
 ; The written token index reflects the document at the start of the walk.
 (export/fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
-  (observe (option/T (-> body/Expr unit/T)) :optional)]
+  (observe (option/T (-> body/Expr unit/T)) :optional) (origins bool/T :default false)]
   (result/T text/T text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
@@ -107,7 +109,7 @@
     (heads (array/repeat n (+ 1 (i32/>>> n 1))))
     (next (array/repeat n n))
     (_ (index tokens heads next 0))
-    (state (new State tokens heads next (map/create) (vector/create)))
+    (state (new State tokens heads next (map/create) (vector/create) origins))
     (walk (match observe
       ((Some extra) (lambda [(node body/Expr)] (do (apply extra node) (inspect state node))))
       (_ (lambda [(node body/Expr)] (inspect state node)))))
@@ -121,5 +123,5 @@
     (do
       (array/for-each items visit)
       (array/for-each tests visit)
-      (variant _ Ok (text/format "(bindings 1 (file " (json/quote (get file path)) " \"sha256:" digest "\")"
+      (variant _ Ok (text/format "(bindings " (if origins "2" "1") " (file " (json/quote (get file path)) " \"sha256:" digest "\")"
         (text/join (array/of-vector (get state rows)) "") ")")))))

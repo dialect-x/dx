@@ -14,17 +14,28 @@
 ; Locates a diagnostic in the entry file of the supplied snapshot.
 (export/struct Finding [(rule text/T) (severity text/T) (span binding/Span) (message text/T)])
 
-; Reports unread explicit names in source order, including unused parameters.
-; An unread name says nothing about effects of its initializer.
-(export/fn unused [(facts binding/T)] (array/T Finding)
+(fn unread [(facts binding/T)] (array/T binding/Local)
   (let/* [
     (used ((set/create i32/T)))
     (_ (array/for-each (get facts reads) (lambda [use] (do (set/insert used (get use id)) ()))))
     (unused (array/filter (get facts locals) (lambda [local]
       (and (! (text/= (get local name) "_")) (! (set/contains used (get local id)))))))]
-    (array/map (array/sorted-by unused (lambda [local] (get (get local span) start)))
-      (lambda [local] (new Finding "unused-local" "warning" (get local span)
-        (text/format "No read of '" (get local name) "' in this snapshot."))))))
+    (array/sorted-by unused (lambda [local] (get (get local span) start)))))
+
+; Reports unread explicit names in source order, including unused parameters.
+; An unread name says nothing about effects of its initializer.
+(export/fn unused [(facts binding/T)] (array/T Finding)
+  (array/map (unread facts) (lambda [local]
+    (new Finding "unused-local" "warning" (get local span)
+      (text/format "No read of '" (get local name) "' in this snapshot.")))))
+
+; Lists the name spans of unread direct let bindings with a checked origin.
+; Replace just the name with `_` to keep the initializer and any type annotation.
+; Recheck the edited source before applying the change.
+(export/fn discards [(facts binding/T)] (array/T binding/Span)
+  (array/map (array/filter (unread facts) (lambda [local]
+    (match local ({origin (Let) initial (Some _)} true) (_ false))))
+    (lambda [local] (get local span))))
 
 ; Formats one unread name with its command-line path and source range.
 (export/fn format [(label text/T) (item Finding)] text/T

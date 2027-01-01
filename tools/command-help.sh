@@ -504,6 +504,8 @@ if [[ $1 == inspection ]]; then
       if [[ $2 == calls ]]; then
         printf '%s\n' 'Use --bindings to include local bindings and reads from the same check.'
         facts='calls, targets and argument slots'
+      else
+        printf '%s\n' 'Use --origins for version 2 with parameter, let and pattern labels on each binding.'
       fi
       printf 'Print checked %s as a versioned S-expression with UTF-16 spans.\n' "$facts" ;;
     references|rename)
