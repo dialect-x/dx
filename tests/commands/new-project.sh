@@ -109,7 +109,12 @@ mkdir 'work space'
     ((Err _) (cli/println "no access"))))
 DX
   "$dx" run --workspace . reader | cmp - <(printf 'no access\n')
-  "$dx" run --workspace . --read-dir data reader | cmp - <(printf 'caller\n')
+  # A directory grant needs an installed runner or the optional Wasmtime C SDK.
+  if [[ -x ${dx%/*}/lib/read-host || -n ${WASMTIME_C_API-} ]]; then
+    "$dx" run --workspace . --read-dir data reader | cmp - <(printf 'caller\n')
+  else
+    echo 'Skipped the directory grant check without WASMTIME_C_API' >&2
+  fi
   mv hello-2/src hello-2/original
   ln -s original hello-2/src
   if "$dx" build hello-2 -o nested.wasm >| out 2>| err; then exit 1; fi
