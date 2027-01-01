@@ -121,6 +121,9 @@ Set `OLD` and `NEW` to the absolute directories containing each unpacked `dx` an
 ```
 
 For client WIT, substitute `prepare_market_review` and `check_market_review`.
+For generated adapters, also run `prepare_shipping_client` with the pinned release and `check_shipping_client` with the new archive.
+The shipping client imports a provider and exports `wasi:cli/run`, so it exercises empty result payloads that the market check misses.
+If generated text changes, verify the precise source migration and run the original binary against the replacement provider with the accepted lock.
 For native package files, use `prepare_shared_source` and `check_shared_source --native` with a C compiler.
 
 For an [installer change](../../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.

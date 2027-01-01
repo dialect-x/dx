@@ -634,6 +634,16 @@ prepare_shipping_client() (
 check_shipping_client() (
   local pin features=gc=y,function-references=y,tail-call=y
   cd "$work/shipping review"
+  # v0.46.0 named the empty results of wasi:cli/run.
+  # Regenerate only that source with the accepted WIT before reviewing a different contract.
+  if grep -Fq '((Ok case-value) 0) ((Err case-value) 1)' checkout/adapter.dx; then
+    expect_status 1 dx deps --wit --target report --check-adapters report checkout >upgrade.out 2>upgrade.err
+    cmp /dev/null upgrade.out
+    cmp upgrade.err <(printf 'Outdated generated module: %s/checkout/adapter.dx\n' "$(pwd -P)")
+    sed 's/((Ok case-value) 0) ((Err case-value) 1)/((Ok _) 0) ((Err _) 1)/' checkout/adapter.dx >expected.dx
+    expect "$(pwd -P)/checkout/adapter.dx" dx deps --wit --target report --write-adapters report checkout
+    cmp expected.dx checkout/adapter.dx
+  fi
   cp "$repo/examples/shipping/wasm.dx" shipping/
   dx deps --wit --target carrier --check-contract shipping
   dx deps --wit --target carrier --write-adapters wasm shipping
