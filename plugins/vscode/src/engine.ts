@@ -27,6 +27,7 @@ interface Editor {
   'call-at'(source: Ref, offset: number): Ref | null
   'call-suffix'(site: Ref): Ref
   'signature-help'(input: Ref, site: Ref): Ref
+  'argument-labels'(input: Ref, site: Ref): Ref
   details(input: Ref, offset: number): Ref
   references(input: Ref, offset: number): Ref
   local(input: Ref, offset: number): number
@@ -158,6 +159,7 @@ export function language(assets: Assets | Installed) {
     }
     return {
       input, files, problem, details,
+      argumentLabels: (site: Ref) => documents.argumentLabels(text(api['argument-labels'](prepared, site))),
       signature: (site: Ref, offsets: boolean) => documents.signature(text(api['signature-help'](prepared, site)), offsets),
       context: (): {metadata: boolean, relative: boolean, modules: string[]} => JSON.parse(text(api.context(revision))),
       references: (at: number): Hit[] => JSON.parse(answer(api.references(prepared, at))),

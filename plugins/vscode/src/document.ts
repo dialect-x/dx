@@ -19,6 +19,7 @@ interface Protocol {
   calls(sources: Ref, report: Ref): Ref
   hierarchy(sites: Ref, incoming: boolean): Ref
   'signature-help'(input: Ref, offsets: boolean): Ref
+  'argument-labels'(input: Ref): Ref
   reports(input: Ref, removed: Ref): Ref
 }
 
@@ -100,9 +101,13 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return report ? JSON.parse(answer(api['signature-help'](pack(report), offsets))) : null
   }
 
+  function argumentLabels(report: string): {label: string, detail: string, documentation?: string}[] {
+    return report ? JSON.parse(answer(api['argument-labels'](pack(report)))) : []
+  }
+
   function reports(findings: Finding[], removed?: string[]): PublishDiagnosticsParams[] {
     if (!findings.length || removed?.length === 0) return []
     return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
   }
-  return {open, change, offset, replacements, calls, incoming, outgoing, signature, reports}
+  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, reports}
 }

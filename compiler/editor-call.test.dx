@@ -94,3 +94,49 @@
     (and (ref/is-null (editor-call/locate header (text/code-unit-length header)))
       (ref/is-null (editor-call/locate "(f " -1))
       (ref/is-null (editor-call/locate "(f " 4)))))
+
+; A zero marks the token that the editor will replace with a selected argument label.
+(fn labels [(before text/T) (after text/T)
+  (definition text/T :default "(fn cost [(key text/T) (units i32/T) (rate i32/T :default 5)] i32/T units)")] text/T
+  (let/* [
+    (prefix (text/format definition "\n(fn run [] i32/T " before "0"))
+    (source (text/format prefix after))]
+    (match (editor-call/locate source (text/code-unit-length prefix))
+      ((non-null site)
+        (let/* [
+          (revision (editor/begin (editor/session) "main.dx" (text/format source (editor-call/suffix site))))
+          (_ (editor/supply revision "lib.dx" false "not found"))]
+          (editor/argument-labels (editor/prepare revision) site)))
+      (_ ""))))
+
+(test "unused argument labels follow positional arguments and a pipeline receiver"
+  (and
+    (text/ends-with (labels "(cost " "") "\"available\":[0,1,2]}")
+    (text/ends-with (labels "(cost \"a\" " "") "\"available\":[1,2]}")
+    (text/ends-with (labels "(|> \"a\" (cost :rate 1 " "))") "\"available\":[1]}")
+    (text/ends-with (labels "(cost :rate 1 " "") "\"available\":[0,1]}")
+    (text/= (labels "(cost \"a\" 2 3 " "") "")))
+
+(test "replacement labels must also fit the rest of the call"
+  (and
+    (text/ends-with (labels "(cost " " 1 :rate 2))") "\"available\":[0,1]}")
+    (text/ends-with (labels "(cost " " :units 2))") "\"available\":[0,2]}")
+    (text/ends-with (labels "(cost " " 3 4 :rate 2))") "\"available\":[0]}")
+    (text/ends-with (labels "(|> \"a\" (cost " " (+ 1 2) 3)))") "\"available\":[1]}")
+    (text/= (labels "(cost :units 1 :key " " :rate 3))") "")))
+
+(test "generic applications skip unnamed slots without moving the labels that follow"
+  (let definition "(fn (choose A) [(_ A) (value A) (_ i32/T) (count i32/T :default 1)] A value)"
+    (and
+      (text/ends-with (labels "((choose i32/T) " "" definition) "\"available\":[1,3]}")
+      (text/ends-with (labels "(|> 2 ((choose i32/T) 3 " "" definition) "\"available\":[3]}"))))
+
+(test "a label must never conceal an invalid argument or hidden function"
+  (and
+    (text/= (labels "(cost :rate " "") "")
+    (text/= (labels "(cost :rate 1 :rate 2 " "") "")
+    (text/= (labels "(cost :missing 1 " "") "")
+    (text/= (labels "(cost " " 3 :missing 4))") "")
+    (text/= (labels "(let cost 1 (cost " "") "")
+    (text/= (labels "(cost \"quote " "") "")
+    (text/= (labels "(cost ; comment " "") "")))

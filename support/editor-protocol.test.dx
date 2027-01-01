@@ -2,6 +2,18 @@
 (import std/result)
 (import std/text)
 
+(test "argument label completions keep the selected parameter's type and note"
+  (let input (text/format "{\"candidate\":{\"label\":\"(fn f [(id i32/T) (name text/T)] i32/T)\","
+    "\"parameters\":[{\"start\":7,\"end\":17},{\"start\":18,\"end\":31}],"
+    "\"documentation\":\"A lookup.\\n@param name The visible name.\"},\"available\":[1]}")
+    (and
+      (match (protocol/argument-labels input)
+        ((Ok value) (text/= value
+          "[{\"label\":\":name\",\"detail\":\"(name text/T)\",\"documentation\":\"The visible name.\"}]"))
+        (_ false))
+      (result/is-err (protocol/argument-labels (text/replace input "[1]" "[2]")))
+      (result/is-err (protocol/argument-labels (text/replace input ":31" ":51"))))))
+
 (test "signature labels preserve exact UTF-16 ranges only for clients that accept them"
   (let input (text/format "{\"candidate\":{\"label\":\"f(📦)\",\"parameters\":[{\"start\":2,\"end\":4}]},\"active\":0}")
     (and

@@ -170,6 +170,10 @@
 (export/fn signature-help [(input (result/T pipeline/Prepared text/T)) (site editor-call/Site)] text/T
   (match input ((Ok prepared) (editor-call/describe prepared site)) (_ "")))
 
+; Reports the argument labels that fit the selected call in the current revision.
+(export/fn argument-labels [(input (result/T pipeline/Prepared text/T)) (site editor-call/Site)] text/T
+  (match input ((Ok prepared) (editor-call/describe prepared site :labels true)) (_ "")))
+
 ; Returns the type and definition for a zero-based UTF-16 cursor.
 (export/fn details [(input (result/T pipeline/Prepared text/T)) (at i32/T)] (result/T text/T text/T)
   (adapter/query-details input (array/literal _ at)))

@@ -129,9 +129,20 @@
 (fn span [(field comment/Field)] text/T
   (text/format "{\"start\":" (get field start) ",\"end\":" (get field end) "}"))
 
+(fn following [(document reader/Document) (site Site)] (option/T (array/T reader/Form))
+  (let/* [
+    (start (get (array/get (get site groups) 0) start))
+    (args (get site items))
+    (at (get (array/get args (- (array/length args) 1)) start))]
+    (match (array/find (get document written) (lambda [form] (= (get form start) start)))
+      ((Some {value (Group 40 items)}) :when (array/any items (lambda [item] (= (get item start) at)))
+        (variant _ Some (array/filter items (lambda [item] (> (get item start) at)))))
+      (_ (variant _ None)))))
+
 ; Looks up a visible function header even when its caller's body is incomplete.
 ; Reports parameter offsets in the displayed label so repeated spellings stay distinct.
-(export/fn describe [(prepared pipeline/Prepared) (site Site)] text/T
+; For label completion the final argument stands in for the entire word under edit.
+(export/fn describe [(prepared pipeline/Prepared) (site Site) (labels bool/T :default false)] text/T
   (let/* [
     (index (get prepared index))
     (graph (get prepared graph))
@@ -143,10 +154,18 @@
     (params (get signature parameters))
     (caller (get (array/get (get graph units) 0) source))
     (_ (if (visible caller (get site groups) 1 name) () (return "")))
-    (active (match (call/active-slot caller name params (get site items))
-      ((Some slot) slot)
-      (_ :when (and (= (array/length params) 0) (get site empty)) -1)
-      (_ (return ""))))
+    (args (get site items))
+    (selection (if labels
+      (let/* [
+        (tail (match (following (get graph document) site) ((Some items) items) (_ (return ""))))
+        (prefix (array/init (- (array/length args) 1) (lambda [i] (array/get args i))))
+        (slots (call/label-slots caller name params prefix tail))]
+        (if (= (array/length slots) 0) (return "")
+          (text/format "\"available\":[" (text/join (array/map slots text/of-i32) ",") "]")))
+      (match (call/active-slot caller name params args)
+        ((Some slot) (text/format "\"active\":" slot))
+        (_ :when (and (= (array/length params) 0) (get site empty)) "\"active\":null")
+        (_ (return "")))))
     (source (get (get item source) text))
     (at (get (get item form) start))
     (host (match (get (get item form) value)
@@ -163,5 +182,4 @@
     (docs (documentation source at))]
     (text/format "{\"candidate\":{\"label\":" (json/quote label)
       (if (text/= docs "") "" (text/format ",\"documentation\":" (json/quote docs)))
-      ",\"parameters\":[" (text/join ranges ",") "]},\"active\":"
-      (if (< active 0) "null" (text/format active)) "}")))
+      ",\"parameters\":[" (text/join ranges ",") "]}," selection "}")))

@@ -904,6 +904,63 @@ test('signature help supplies string labels inside marked examples and uses the 
   assert.equal(await hint(0, 4), null)
 })
 
+test('argument label completion replaces the whole word and excludes slots used on either side', async t => {
+  const file = 'main.dx'
+  const first = '(import price :as p)\r\n'
+  const head = '(fn run [] i32/T (|> "📦" (p/charge '
+  const inputs = {
+    [file]: first + head + ':',
+    'price.dx': '; Counts cents.\r\n; @param units Number of units.\r\n' +
+      '(export/fn charge [(key text/T) (units i32/T) (rate i32/T :default 5)] i32/T units)\r\n' +
+      '(fn hidden [(secret i32/T)] i32/T secret)'
+  }
+  const {open, request, capabilities, at, change} = await server(t, inputs)
+  assert.deepEqual(capabilities.completionProvider.triggerCharacters, ['/', ':'])
+  await open(file)
+  const select = n => request('textDocument/completion', at(file, 1, n))
+  const labels = items => items.map(item => item.label)
+  const initial = await select(head.length + 1)
+  assert.deepEqual(labels(initial), [':units', ':rate'])
+  assert.equal(initial[0].kind, 5)
+  assert.equal(initial[0].detail, '(units i32/T)')
+  assert.equal(initial[0].documentation, 'Number of units.')
+  assert.equal(initial[1].detail, '(rate i32/T :default 5)')
+  let version = 1
+  const edit = async (line, n = line.length) => {
+    await change(file, ++version, {text: first + line})
+    return select(n)
+  }
+  const typo = head + ':unots 4 :rate 5)))'
+  const middle = await edit(typo, head.length + 2)
+  assert.deepEqual(labels(middle), [':units'])
+  const {range, newText} = middle[0].textEdit
+  assert.deepEqual(range, {start: {line: 1, character: head.length}, end: {line: 1, character: head.length + 6}})
+  const fixed = typo.slice(0, range.start.character) + newText + typo.slice(range.end.character)
+  assert.equal(fixed, head + ':units 4 :rate 5)))')
+  assert.deepEqual(labels(await edit(fixed, head.length + 1)), [':units'])
+  assert.deepEqual(labels(await edit(head + ':rate 2 :')), [':units'])
+  assert.deepEqual(await edit(head + ':k'), [])
+  assert.deepEqual(await edit(head + ':rate :'), [])
+  assert.deepEqual(await edit(head + '; :'), [])
+  assert.deepEqual(await edit(head + '"a :'), [])
+  assert.deepEqual(await edit('(fn run [] i32/T (p/hidden :'), [])
+  await open('price.dx', '(export/fn charge [(item text/T) (qty i32/T)] i32/T qty)')
+  assert.deepEqual(labels(await edit(head + ':')), [':qty'])
+  await change('price.dx', 2, {text: '(fn charge [(item text/T) (qty i32/T)] i32/T qty)'})
+  assert.deepEqual(await select(head.length + 1), [])
+})
+
+test('argument label completion stays inside a marked example and uses its own imports', async t => {
+  const file = 'guide.dx'
+  const prefix = '; (test "📦" (= (text/slice-code-units "abc" :end 2 :'
+  const inputs = {[file]: '; @example\r\n; ~~~dx\r\n; (import std/text)\r\n' + prefix + 'old 1) "b"))\r\n; ~~~\r\n(fn id [] unit/T ())'}
+  const {open, at, request} = await server(t, inputs)
+  await open(file)
+  const list = await request('textDocument/completion', at(file, 3, prefix.length))
+  assert.deepEqual(list.map(item => item.label), [':start'])
+  assert.equal(list[0].textEdit.range.end.character, prefix.length + 3)
+})
+
 test('completion respects visibility even while typing and links to bundled standard sources', {timeout: 15000}, async t => {
   const file = 'menu.dx'
   const {open, request, at, change} = await server(t, {

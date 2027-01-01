@@ -141,6 +141,28 @@
     (help (try/result reply :map-error (lambda [_] "invalid signature parameter")))]
     (result/map-error (json/write help) (lambda [_] "cannot encode signature help"))))
 
+(struct Slots [(candidate signature/Candidate) (available (array/T i32/T))] :derive [json/Decode])
+
+(struct Label [(label text/T) (detail text/T) (documentation (option/T text/T) :json/optional)] :derive [json/Encode])
+
+; Selects the compiler's available slots with the same labels and notes as the parameter hints.
+(export/fn argument-labels [(input text/T)] (result/T text/T text/T)
+  (let/* [
+    (slots (try/result ((json/read-as Slots) input) :map-error (lambda [_] "invalid call labels")))
+    (items (array/literal _ (documented (get slots candidate))))
+    (help (try/result (signature/help items) :map-error (lambda [_] "invalid signature parameter")))
+    (parameters (get (array/get (get help signatures) 0) parameters))
+    (labels (try/result (array/try-map (get slots available) (lambda [slot] (result/T Label text/T)
+      (match (array/maybe-get parameters slot)
+        ((Some {label (String detail) :documentation})
+          (match (comment/fields detail 0 :limit 1)
+            ((:array name)
+              (let key (text/slice-code-units detail (get name start) (get name end))
+                (variant _ Ok (new Label (text/format ":" key) detail documentation))))
+            (_ (raise "unnamed parameter"))))
+        (_ (raise "invalid parameter index")))))))]
+    (result/map-error (json/write labels) (lambda [_] "cannot encode argument labels"))))
+
 ; Groups all findings or replaces the affected reports after an input changes.
 ; An empty removal string starts a new scan and a JSON array names invalidated entries.
 (export/fn reports [(input text/T) (removed text/T)] (result/T text/T text/T)

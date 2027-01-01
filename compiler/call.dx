@@ -95,16 +95,48 @@
           (vector/push (get call inputs) input)
           (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
 
+(fn parameter-label [(parameter declaration/Parameter)] (option/T text/T)
+  (match (get (get parameter token) value)
+    ((Symbol label) :when (! (text/= label "_")) (variant _ Some label))
+    (_ (variant _ None))))
+
 (fn scan-inputs [(source source/Source) (name text/T) (params (array/T declaration/Parameter))
   (items (array/T reader/Form)) (indices (array/T i32/T))] (result/T Call signature/Error)
   (let/* [
     (call (new Call source name items (map/create) (array/repeat false (array/length params)) (vector/create)))
     (_ (array/for-each indices (lambda [i]
-      (match (get (get (array/get params i) token) value)
-        ((Symbol label) :when (! (text/= label "_")) (map/put (get call labels) label i))
+      (match (parameter-label (array/get params i))
+        ((Some label) (map/put (get call labels) label i))
         (_ ())))))
     (_ (try/result (scan call 1 0)))]
     (variant _ Ok call)))
+
+(fn accepts-tail [(prefix Call) (tail (array/T reader/Form)) (slot i32/T)] bool/T
+  ; A following expression supplies this label's value.
+  ; Another label starts a new argument while the current value is still missing.
+  (let/* [
+    (at (match tail ((:array first :rest) :when (! (keyword first)) 1) (_ 0)))]
+    (if (= at (array/length tail)) true
+      (let/* [
+        (seen (array/clone (get prefix seen)))
+        (_ (array/set seen slot true))
+        (trial (with prefix {seen seen items tail inputs (vector/create)}))]
+        (result/is-ok (scan trial at (+ slot 1)))))))
+
+; Lists nameable slots that fit between the completed arguments and the remaining forms of a direct call.
+; The prefix includes the callee and any pipeline input but excludes the label being edited.
+(export/fn label-slots [(source source/Source) (name text/T) (params (array/T declaration/Parameter))
+  (prefix (array/T reader/Form)) (tail (array/T reader/Form))] (array/T i32/T)
+  (let/* [
+    (indices (array/init (array/length params) (lambda [i] i)))
+    (_ (if (= (array/length prefix) 0) (return (array/literal i32/T)) ()))
+    (call (match (scan-inputs source name params prefix indices)
+      ((Ok value) value)
+      (_ (return (array/literal i32/T)))))]
+    (array/filter indices (lambda [i]
+      (and (! (array/get (get call seen) i))
+        (option/is-some (parameter-label (array/get params i)))
+        (accepts-tail call tail i))))))
 
 ; Resolves the last written argument of an unfinished direct call to its parameter slot.
 ; Rejects invalid labels and duplicates while allowing required arguments later in the call.
@@ -132,8 +164,8 @@
       ((None) (variant _ Ok (new Plan inputs omitted)))
       ((Some i)
         (let/* [
-          (missing (match (get (get (array/get params i) token) value)
-            ((Symbol label) :when (! (text/= label "_")) (text/format ":" label))
+          (missing (match (parameter-label (array/get params i))
+            ((Some label) (text/format ":" label))
             (_ (text/of-i32 (+ i 1)))))
           (skipped (array/find-map inputs (lambda [input]
             (match (get input label)

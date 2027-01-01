@@ -98,6 +98,11 @@ The pipeline supplies `items`, so the editor highlights `(index i32/T)` and expl
 You can also use a direct call such as `(array/maybe-get items 1)`.
 If a label changes the argument order, the highlight follows the label.
 
+To see available argument names, delete `:index` and type the colon again.
+The editor offers `:index` with its type and documentation.
+It leaves out `:items` because the pipeline already supplies that argument.
+You can also trigger suggestions in the middle of a label to replace it without changing the value.
+
 The server uses the current buffer, open dependencies and marked examples.
 A missing closing delimiter at the end of a call can be supplied temporarily for the lookup.
 Your file stays unchanged.

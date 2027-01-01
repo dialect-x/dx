@@ -78,6 +78,13 @@ The [argument planner](../../compiler/call.dx) numbers the receiver of a pipelin
 An invalid prefix suppresses the hint.
 The server discards the result if the entry or its imports change while it is waiting.
 
+Typing `:` requests the unused argument labels at that position.
+The server replaces the word with a temporary value so a bare colon and an existing label can use the same lookup.
+The planner checks arguments before the cursor once and tries each available label against the following arguments.
+A later positional argument must still fit the slot after that label.
+An unnamed parameter cannot supply a label.
+The completion edit replaces the entire word, including any suffix after the cursor.
+
 The [protocol adapter](../../support/editor-protocol.dx) attaches matching parameter documentation outside code fences.
 The [signature library](../../support/vendor/lsp/signature.dx) checks the spans of the displayed parameters before sending the reply.
 A client that advertises label offsets gets a half-open UTF-16 range for each parameter.

@@ -85,7 +85,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         signatureHelpProvider: {triggerCharacters: [' ', ',']},
         executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
         documentFormattingProvider: true, renameProvider: {prepareProvider: true, workDoneProgress: true},
-        completionProvider: {triggerCharacters: ['/']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix]},
+        completionProvider: {triggerCharacters: ['/', ':']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix]},
         workspace: {workspaceFolders: {supported: true, changeNotifications: true}}
       }
     }
@@ -265,16 +265,19 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       return new ResponseError(ErrorCodes.InvalidParams, message(error))
     }
   }))
+  async function callAt(file: Buffer, token: CancellationToken, at: number, overlay?: string) {
+    const source = overlay ?? file.getText()
+    const call = project.engine.callAt(source, at)
+    if (!call) return
+    const current = project.checkpoint(token)
+    const snapshot = await project.prepare(file, call.suffix ? source + call.suffix : overlay)
+    current()
+    return {snapshot, site: call.site}
+  }
   connection.onSignatureHelp(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = project.engine.documents.offset(file, position)
-    const example = project.engine.testSource(file.getText(), at)
-    const source = example ?? file.getText()
-    const call = project.engine.callAt(source, at)
-    if (!call) return null
-    const current = project.checkpoint(token)
-    const snapshot = await project.prepare(file, call.suffix ? source + call.suffix : example)
-    current()
-    return snapshot.signature(call.site, labelOffsets)
+    const call = await callAt(file, token, at, project.engine.testSource(file.getText(), at))
+    return call ? call.snapshot.signature(call.site, labelOffsets) : null
   }))
   connection.onCompletion(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = project.engine.documents.offset(file, position)
@@ -282,6 +285,15 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const source = example ?? file.getText()
     const {start, end} = word(file, at)
     const prefix = source.slice(start, at)
+    if (prefix.startsWith(':')) {
+      // Replace the entire label in the temporary buffer so a bare colon parses and the old spelling is free.
+      const overlay = source.slice(0, start) + '0' + source.slice(end)
+      const call = await callAt(file, token, start + 1, overlay)
+      if (!call) return []
+      return call.snapshot.argumentLabels(call.site).filter(item => item.label.startsWith(prefix)).map(item => ({
+        ...item, kind: CompletionItemKind.Field, textEdit: {range: range(file, start, end), newText: item.label}
+      }))
+    }
     const slash = prefix.indexOf('/')
     const alias = slash < 0 ? '' : prefix.slice(0, slash)
     const replace = range(file, start + slash + 1, end)

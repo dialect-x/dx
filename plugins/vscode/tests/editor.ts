@@ -89,6 +89,11 @@ export async function run() {
   const note = named?.signatures[0]?.parameters[1]?.documentation
   check(named?.activeParameter === 1 && (typeof note === 'string' ? note : note?.value)?.includes('Zero-based position'),
     'Missing documentation for the active parameter in a pipeline')
+  const labels = await execute<vscode.CompletionList>('vscode.executeCompletionItemProvider', label.uri,
+    label.positionAt(label.getText().indexOf(':index ') + 1), ':')
+  const index = labels.items.find(item => item.label === ':index')
+  check(index?.detail === '(index i32/T)' && !labels.items.some(item => item.label === ':items'),
+    'A pipeline should complete its index without suggesting the input')
   const [standard] = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', label.uri, trim)
   check(standard?.uri.scheme === 'dx-std', 'Expected a bundled standard definition')
   const bundled = await vscode.workspace.openTextDocument(standard.uri)

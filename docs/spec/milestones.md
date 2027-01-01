@@ -932,7 +932,7 @@ Find a function, inspect its parameters while writing a call and try it in a sin
 - Exercise the installed portable and native prompts with Node blocked.
   Keep piped input and JSON streams compatible and verify the workflow on Linux amd64, Linux ARM64 and Apple Silicon.
 - Show the [active parameter](../../plugins/vscode/README.md#check-a-call-as-you-type) in unfinished calls and pipelines.
-  Follow named arguments, documentation and changes to unsaved imports.
+  Offer labels that fit the arguments on both sides of the cursor and follow changes to unsaved imports.
   Test the standalone language server and both VS Code hosts with the shared [LSP library](../../support/vendor/lsp).
 
 ## v0.5.1 release milestone
