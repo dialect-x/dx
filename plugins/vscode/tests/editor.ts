@@ -181,11 +181,24 @@ export async function run() {
   const replaceUnread = async (name: string) => {
     const warning = unreadLet(name)
     check(warning, 'Missing unread let warning for ' + name)
-    const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, warning.range,
-      vscode.CodeActionKind.QuickFix.value)
-    const discard = actions.find(action => action.title === "Replace unread '" + name + "' with '_'")
-    check(discard?.edit, 'Missing the unread let quick fix for ' + name + ' at version ' + main.version)
-    check(await during('Discard ' + name, vscode.workspace.applyEdit(discard.edit)),
+    const version = main.version
+    const message = 'Missing the unread let quick fix for ' + name + ' at version ' + version
+    let edit: vscode.WorkspaceEdit | undefined
+    // The web host can see the diagnostic before the command supplies it to code actions.
+    await until(async () => {
+      const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, warning.range,
+        vscode.CodeActionKind.QuickFix.value)
+      check(main.version === version, 'The document changed while requesting the quick fix for ' + name)
+      if (!actions.length) return false
+      const discard = actions.find(action => action.title === "Replace unread '" + name + "' with '_'")
+      check(discard?.edit, message)
+      const edits = discard.edit.get(main.uri)
+      check(discard.edit.size === 1 && edits.length === 1 && edits[0].range.isEqual(warning.range) &&
+        edits[0].newText === '_', 'Unexpected quick fix for ' + name)
+      edit = discard.edit
+      return true
+    }, message)
+    check(edit && await during('Discard ' + name, vscode.workspace.applyEdit(edit)),
       'Could not apply the unread let quick fix for ' + name)
   }
   await editBody(draft)

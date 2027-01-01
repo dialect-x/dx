@@ -85,6 +85,8 @@ Between successive Quick Fixes, wait for a diagnostic change that distinguishes 
 Replacing a single letter with `_` leaves later ranges unchanged.
 Check that the first warning disappeared and the next one remains before requesting its edit.
 Compare the final unsaved text with the CLI preview and test delayed change delivery on the web host.
+When the web host returns no actions for a visible warning, wait for the provider within the same document version.
+Reject a different range or replacement before applying the edit.
 
 For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), open the extracted server with [a second client](../../../../plugins/vscode/README.md#connect-neovim) outside VS Code.
 Jump from a project call into the bundled standard library and find the original caller from there.
@@ -121,6 +123,11 @@ Change only the second file and require a type error at the original use.
 For a [rename across files](../../../../compiler/project-rename.test.dx), make the second module export both the original and proposed names with the same type and different results.
 Check which declaration the shared call reaches from each root before and after the proposed edits.
 Both programs can still type-check after a shared call silently switches to a different function.
+For insertable hints, [check every proposed edit](../../dx-compiler/references/tooling/models.md#apply-every-suggested-edit-in-the-checkout) and inspect the skipped files.
+Compare the raw hints and the offered actions in the [packaged server](../../../../plugins/vscode/tests/lsp.test.mjs).
+A command that checks its proposed source can hide an invalid edit still offered by a hint.
+Include a generated function around a handwritten call so filtering the whole expression fails.
+
 For named arguments, call a function with `:x x` while `y` holds a different value of the same type.
 Rename the parameter to `y` and check that the argument reads `:y x` and the program returns its original result.
 When checking a label insertion, have the reviewer give a legal alternative that type-checks and returns a different value.

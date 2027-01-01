@@ -1595,6 +1595,26 @@ test('signature help follows imports, live declarations and label order in unfin
 
 const labelKind = 'refactor.rewrite.dx.argumentLabels'
 
+test('only the ordinary call inside a generated view offers writable labels', async t => {
+  const file = 'main.dx'
+  const body = '(fn g [] display/T (display/of (square 3)))'
+  const source = ['(import std/display)', '(fn square [(x i32/T)] i32/T (* x x))', body].join('\n')
+  const {open, id, request} = await server(t, {[file]: source}, renameClient, {inlayHints: {parameterNames: 'all'}})
+  await open(file)
+  const textDocument = id(file)
+  const point = token => ({line: 2, character: body.indexOf(token)})
+  const hints = await request('textDocument/inlayHint', {textDocument,
+    range: {start: point('(fn'), end: {line: 2, character: body.length}}})
+  assert.deepEqual(hints.map(h => [h.position, h.label]), [[point('3'), ':x']])
+  const actions = token => request('textDocument/codeAction', {
+    textDocument, range: {start: point(token), end: point(token)},
+    context: {only: [labelKind], triggerKind: 1, diagnostics: []}
+  })
+  assert.deepEqual(await actions('display/of'), [])
+  const [inner] = await actions('square')
+  assert.deepEqual(inner.edit.documentChanges[0].edits, hints[0].textEdits)
+})
+
 test('one versioned action labels the selected call using the open signature', async t => {
   const file = 'cart.dx'
   const dep = 'price.dx'
