@@ -21,26 +21,30 @@
 (export/struct File [(id i32/T) (path text/T) (revision text/T)])
 
 ; Retains the defining form, name token and attached top-level documentation.
+; An entry function without a direct call uses minus one minus the form start as its ID.
 (export/struct Declaration [(id i32/T) (file File) (form reader/Form) (name reader/Form) (leading (option/T comment/Block))])
 
-; Distinguishes a resolved function from an indirect callee expression.
-(export/enum Target (Direct Declaration) (Indirect reader/Form))
+; Distinguishes callees from a checked entry parameter with its declaring function, slot and binding.
+(export/enum Target (Direct Declaration) (Indirect reader/Form) (Parameter Declaration i32/T binding/Local))
 
 ; Associates a formal slot with a written value or an omission.
 (export/struct Input [(slot i32/T) (value (option/T reader/Form))])
 
-; Identifies one invocation and its result by the complete call form.
+; Identifies a call by its complete expression or a parameter by its typed binder.
+; Parameter sites have no inputs and use negative IDs, minus one minus the local binding ID.
 (export/struct Site [(id i32/T) (form reader/Form) (target Target) (inputs (array/T Input))])
 
-; Collects checked call sites in the entry file.
+; Collects checked calls and separately the documented parameter sites in the entry file.
 (export/struct T [(entry File) (files (array/T File)) (sites (array/T Site)) (bindings (option/T binding/T))
-  (successes (option/T (map/T (pair/T i32/T i32/T) reader/Form)) :optional)])
+  (successes (option/T (map/T (pair/T i32/T i32/T) reader/Form)) :optional)
+  (parameters (array/T Site) :default (array/literal _))])
 
 ; Describes the path to an argument, distinguishing an extracted Ok payload from an unchanged result.
 (export/enum Step (Read binding/Read) (Returned binding/Span i32/T) (Success binding/Span)
   (Applied binding/Span binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
 
 ; Retains a shortest explanation in producer-to-consumer order.
+; A parameter producer begins with a Read step at a use of its checked binding.
 (export/struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
 
 ; Identifies the first unsupported value or an omitted forwarded argument.
@@ -197,6 +201,50 @@
         (variant _ Ok (new Site id form callee args))))
     (_ (raise "invalid call row"))))
 
+; Only an exact binding token inside the declared parameter list can introduce a source.
+(fn add-parameter [(out (vector/T Site)) (names (map/T i32/T binding/Local)) (owner Declaration)
+  (slot i32/T) (form reader/Form)] unit/T
+  (match (get form value)
+    ((Group 40 (:array (:as {value (Symbol name)} token) _ :rest)) :when (! (text/= name "_"))
+      (match (map/get names (get token start))
+        ((Some local) :when (and (= (get (get local span) end) (get token end)) (text/= (get local name) name)
+          (match (get local origin) ((:or (Unknown) (Parameter)) true) (_ false)))
+          (vector/push out (new Site (- -1 (get local id)) form (variant _ Parameter owner slot local) (array/literal Input))))
+        (_ ())))
+    (_ ())))
+
+; An entry function can contain calls without being a target in this snapshot.
+; Give such a declaration a source-local key that cannot overlap any compiler ID.
+(fn parameter-sites [(entry FileIndex) (locals (option/T binding/T)) (sites (array/T Site))] (array/T Site)
+  (match locals
+    ((None) (array/literal Site))
+    ((Some facts) :when (or (= 0 (map/size (get entry docs))) (= 0 (array/length (get facts locals))))
+      (array/literal Site))
+    ((Some facts)
+      (let/* [
+        (declared ((map/create i32/T Declaration)))
+        (names ((map/create i32/T binding/Local)))
+        (out ((vector/create Site)))]
+        (do
+          (array/for-each sites (lambda [site]
+            (match (get site target)
+              ((Direct item) :when (= 0 (get (get item file) id)) (map/put declared (get (get item form) start) item))
+              (_ ()))))
+          (array/for-each (get facts locals) (lambda [local] (map/put names (get (get local span) start) local)))
+          (array/for-each (map/entries (get entry docs)) (lambda [[start block]]
+            (match (map/get (get (get entry tokens) written) start)
+              ((Some (:as {value (Group 40 (:array {value (Symbol (:or "fn" "export/fn"))} head
+                {value (Group 91 params)} :rest))} form))
+                (let/* [
+                  (name (match (get head value) ((Group 40 (:array key :rest)) key) (_ head)))
+                  (owner (match (map/get declared start)
+                    ((Some item) item)
+                    (_ (new Declaration (- -1 start) (get entry file) form name (variant _ Some block)))))]
+                  (iter/for-each (iter/range 1 (array/length params)) (lambda [i]
+                    (add-parameter out names owner (- i 1) (array/get params i))))))
+              (_ ()))))
+          (array/of-vector out))))))
+
 ; Reads a version 1 report against caller-supplied text keyed by compiler paths.
 ; Verifies every source digest before associating comments with declarations.
 (export/fn try-parse [(sources (map/T text/T text/T)) (report text/T)] (result/T T text/T)
@@ -233,7 +281,8 @@
       (lambda [row] (site entry targets ids spans row)))))]
     (variant _ Ok (new T file (array/sorted-by
       (array/map-vector (get rows files) (lambda [source] (get source file)))
-      (lambda [item] (get item id))) sites locals (variant _ Some (get (get entry tokens) successes))))))
+      (lambda [item] (get item id))) sites locals (variant _ Some (get (get entry tokens) successes))
+      (parameter-sites entry locals sites)))))
 
 (struct Link [(read binding/Read) (local binding/Local)])
 
@@ -264,7 +313,7 @@
     (_ (variant _ None))))
 
 (struct Pending [(value reader/Form) (payload bool/T) (steps (list/T Step))])
-(struct Search [(index Index) (success bool/T)
+(struct Search [(index Index) (success bool/T) (parameters (option/T (-> Site bool/T)))
   (returns (map/T i32/T i32/T)) (mut remaining i32/T)])
 (struct Work [(consumer Site) (slot i32/T) (found (vector/T Flow))
   (seen (set/T snapshot/Range)) (payloads (set/T snapshot/Range))
@@ -364,7 +413,8 @@
 (fn summary-key [(index Index) (site Site)] i32/T
   (match (get site target)
     ((Direct item) (get item id))
-    ((Indirect head) (- -1 (get (definition index site head) start)))))
+    ((Indirect head) (- -1 (get (definition index site head) start)))
+    ((Parameter _ _ _) (get site id))))
 
 (fn returned [(index Index) (site Site) (slot i32/T)] Step
   (let span (new binding/Span (get (get site form) start) (get (get site form) end))
@@ -373,6 +423,21 @@
         (let head (definition index site callee)
           (variant _ Applied span (new binding/Span (get head start) (get head end)) slot)))
       (_ (variant _ Returned span slot)))))
+
+; A read of a checked parameter is a terminal value only for rules that select it.
+; Share the visited set so converging aliases keep the shortest path.
+(fn from-parameter [(search Search) (work Work) (payload bool/T) (use binding/Read) (steps (list/T Step))] bool/T
+  (match (get search parameters)
+    ((Some accept) :when (! payload)
+      (match (map/get (get (get search index) parameters) (get use id))
+        ((Some site) :when (and (<= (get (get site form) end) (get (get use span) start)) (accept site))
+          (do
+            (if (set/insert (get work seen) (snapshot/range (get site form)))
+              (vector/push (get work found) (new Flow site (get work consumer) (get work slot)
+                (list/prepend (variant Step Read use) steps))) ())
+            true))
+        (_ false)))
+    (_ false)))
 
 (fn visit [(search Search) (work Work) (payload bool/T) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get (get search index) results) (snapshot/range value))
@@ -387,6 +452,7 @@
     (_ (match (resolve (get (get search index) aliases) value)
       ((Some {read use local {initial (Some init)}})
         (enqueue work payload init (list/prepend (variant Step Read use) steps)))
+      ((Some {read use}) :when (from-parameter search work payload use steps) ())
       (_
         (match (if (and (get search success) (! payload))
           (map/get (get (get search index) successes) (snapshot/range value))
@@ -412,13 +478,15 @@
 
 ; Stores the result sites, source order and immutable bindings shared by rules on one snapshot.
 (export/struct/opaque Index [(ordered (array/T Site)) (results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))
-  (callbacks (map/T i32/T reader/Form)) (successes (map/T snapshot/Range reader/Form))])
+  (callbacks (map/T i32/T reader/Form)) (successes (map/T snapshot/Range reader/Form))
+  (parameters (map/T i32/T Site))])
 
 ; Indexes the checked snapshot once before any rule spends its traversal budget.
 (export/fn index [(facts T)] Index
   (let/* [
     (results ((map/create snapshot/Range Site)))
     (aliases (links facts))
+    (parameters ((map/create i32/T Site)))
     (callbacks ((map/create i32/T reader/Form)))
     (ordered (array/sorted-by (get facts sites) (lambda [item] (snapshot/range (get item form)))))]
     (do
@@ -428,7 +496,11 @@
           (match (get item target)
             ((Indirect head) (map/put callbacks (get item id) (callback aliases head)))
             (_ ())))))
-      (new Index ordered results aliases callbacks (match (get facts successes) ((Some items) items) (_ (map/create)))))))
+      (array/for-each (get facts parameters) (lambda [site]
+        (match (get site target)
+          ((Parameter _ _ local) (map/put parameters (get local id) site))
+          (_ ()))))
+      (new Index ordered results aliases callbacks (match (get facts successes) ((Some items) items) (_ (map/create))) parameters))))
 
 ; Finds a checked call by its exact half-open result range in the entry source.
 (export/fn site-at [(index Index) (span binding/Span)] (option/T Site)
@@ -512,6 +584,7 @@
 
 (fn schedule [(state Summaries) (site Site) (stack (list/T Frame))] (list/T Frame)
   (match (get site target)
+    ((Parameter _ _ _) stack)
     ((Direct item) (schedule-direct state item stack))
     ((Indirect head)
       (let id (summary-key (get state index) site)
@@ -595,13 +668,14 @@
 ; A shared budget is spent in consumer source order and then written argument order.
 ; Unknown or exhausted alternatives do not discard producers already found.
 ; @param success Allows a single Success step per path for consumers that distinguish Ok payloads.
+; @param parameters Selects checked entry parameters to treat as producers at their first read.
 (export/fn origins [(index Index) (budget i32/T)
   (returns (option/T (map/T i32/T i32/T)) :default (variant _ None))
   (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))
-  (success bool/T :default false)] (array/T Origins)
+  (success bool/T :default false) (parameters (option/T (-> Site bool/T)) :default (variant _ None))] (array/T Origins)
   (let/* [
     (summary (match returns ((Some table) table) (_ ((map/create i32/T i32/T)))))
-    (search (new Search index success summary budget))
+    (search (new Search index success parameters summary budget))
     (out ((vector/create Origins)))]
     (do
       (array/for-each (get index ordered) (lambda [consumer]

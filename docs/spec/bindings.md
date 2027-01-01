@@ -213,6 +213,18 @@ The [JSON timestamp walkthrough](../guide/cli.md#check-a-json-timestamp) exercis
 The [unit fixtures](../../tests/fixtures/lint-time.dx) also check time zone offsets, reordered clock fields and host timeouts.
 The checker reads the declarations without running any host function.
 
+The [parameter fixture](../../tests/fixtures/lint-parameter.dx) passes a millisecond budget through a captured alias to a nanosecond constructor.
+Run `./dx lint --rule unit --explain tests/fixtures/lint-parameter.dx` to inspect the two reads.
+The [analysis package](https://github.com/dialect-x/pkg/blob/0b1c4131febd9ff833dd80555c581c2066fb8e599d639c6188c09eef36778019/incubator/tooling/analysis/README.md#checking-a-parameter-inside-its-own-function) joins a typed parameter to its exact checked binding in the entry file.
+It can recover the unit without an incoming call to the function.
+In that case the function's own annotations stay inactive until it supplies an argument to a parameter with a known unit.
+The lambda's own `limit` has a different identity and remains unknown.
+
+A warning points to the typed binder and starts its path with the first read.
+A second use of the same parameter in one input keeps a shortest path.
+Other inputs are checked independently.
+The call table, wire version and default unread-name rule stay unchanged.
+
 For [a URL component](../guide/cli.md#encode-a-url-component-once), the encoding label on `url/encode-component` applies to its successful result.
 The [analysis package](https://github.com/dialect-x/pkg/blob/51c7ca8f6584bb9d4def8503f035541898db899095538d480841429593419b16/incubator/tooling/analysis/README.md#checking-typed-annotations) follows one `try/result` per path, including in pipelines.
 The shared diagnostic format records the implicit `Ok` branch as an `arm`.

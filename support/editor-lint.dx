@@ -88,7 +88,7 @@
       (kind (get item kind))
       ; Incomplete paths stay available through dx lint --explain.
       (_ (if (text/= (diagnostic/severity kind) "note") (return (variant _ Ok ())) ()))
-      (message (flow-trace/message (get section rule) item))
+      (message (flow-trace/message state (get section rule) item))
       (value (try/result (warning (get files entry) (get item primary) (diagnostic/id (get section rule) kind) message)))
       (result (if related (with value {relatedInformation (variant _ Some (try/result (trace files state item)))}) value))]
       (variant _ Ok (vector/push out result))))))

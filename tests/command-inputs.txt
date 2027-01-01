@@ -201,6 +201,7 @@ support/vendor/analysis/flow.dx lint vendor
 support/vendor/analysis/lib.dx lint snapshots vendor
 support/vendor/analysis/lint.dx lint vendor
 support/vendor/analysis/lint.test.dx lint vendor
+support/vendor/analysis/parameter.test.dx lint vendor
 support/vendor/analysis/snapshot.dx lint snapshots vendor
 support/vendor/documentation/link.dx documentation vendor
 support/vendor/documentation/navigation.dx documentation vendor
@@ -285,6 +286,7 @@ tests/fixtures/function-imports.dx library-effects script component-imports comp
 tests/fixtures/imported-definitions.dx local-definitions
 tests/fixtures/label/check.dx component-string
 tests/fixtures/label/page.wast component-string
+tests/fixtures/lint-parameter.dx lint
 tests/fixtures/lint-time.dx lint
 tests/fixtures/lint-url.dx lint
 tests/fixtures/local-definitions.dx local-definitions

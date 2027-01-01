@@ -233,7 +233,7 @@ Use `#L12` to point to line 12 in a source file.
 ## Checking unit annotations
 
 The [flow checker](check-flow.dx) combines checked call sites with the [documentation tag reader](flow-tag.dx).
-It compares an explicit `@returns-unit UNIT` with the receiving function’s `@param-unit NAME UNIT`.
+It compares a result labelled `@returns-unit UNIT` or a parameter labelled `@param-unit NAME UNIT` with the receiving function’s parameter unit.
 Units are case-sensitive labels with no implicit conversions.
 These comments have no effect on compilation.
 The [duration library](../.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) uses these tags for raw counts.
@@ -243,6 +243,14 @@ The [calendar clock](../std/datetime.dx) uses `h`, `min`, `s` and `ns` on the in
 The [UTC timestamp](../std/timestamp.dx) and [time zone](../std/tzif.dx) APIs use `s` for whole seconds and offsets.
 The [process](../std/process.dx) and [TCP](../std/tcp.dx) APIs expect `ms` for raw timeouts.
 Unit checks cannot distinguish two reference points or time zones measured in the same unit.
+
+With binding facts, `@param-unit` also describes the value inside its own function.
+Try `./dx lint --rule unit --explain tests/fixtures/lint-parameter.dx` to trace the captured budget through a lambda.
+The [parameter reader](https://github.com/dialect-x/pkg/blob/0b1c4131febd9ff833dd80555c581c2066fb8e599d639c6188c09eef36778019/incubator/tooling/analysis/README.md#checking-a-parameter-inside-its-own-function) uses the binding ID so the lambda's own parameter can have the same spelling.
+The first warning points to the typed parameter and lists the declared unit, each read and the receiving call.
+For an entry function without a direct call, the checker loads its parameter units only when its body supplies a unit-labelled argument.
+Omitted arguments do not trigger this check.
+An encoding-only check skips such declarations.
 
 Run this example from the repository root.
 

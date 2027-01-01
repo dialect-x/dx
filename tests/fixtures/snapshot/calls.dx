@@ -24,6 +24,8 @@
 
 (fn target [(source text/T) (callee call/Target)] text/T
   (match callee
+    ; The compiler lists only invocations in the call table.
+    ((Parameter _ _ _) (trap))
     ((Indirect form) (written source form))
     ((Direct {file {id owner path path} form form name name})
       (let content (if (= owner 0) source (timer))
@@ -66,6 +68,7 @@
           {value (Group 40 (:array _ {value (Number "1" _)} _ _))} :rest) parts))}))
           :when (and (= (array/length parts) 12)
             (= (array/length (get facts files)) 2) (= (array/length sites) 6)
+            (= (array/length (get facts parameters)) 0)
             (match (get facts bindings) ((None) true) (_ false))) ())
         (_ (trap)))
       (array/for-each expected (lambda [row]

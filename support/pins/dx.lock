@@ -13,8 +13,8 @@
   "libraries": {
     "analysis": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "51c7ca8f6584bb9d4def8503f035541898db899095538d480841429593419b16",
-      "digest": "c10e0d810b43924bb0c40c2174c93c81c792efc728dc4377ed900940bd4a4b1a",
+      "commit": "0b1c4131febd9ff833dd80555c581c2066fb8e599d639c6188c09eef36778019",
+      "digest": "47ef3784601f4ffd4239ab0e413149bf30f416866c0b610dc19ea2df98d5f860",
       "files": [
         "batch.dx",
         "batch.test.dx",
@@ -29,6 +29,7 @@
         "lib.dx",
         "lint.dx",
         "lint.test.dx",
+        "parameter.test.dx",
         "snapshot.dx"
       ],
       "dependencies": {},

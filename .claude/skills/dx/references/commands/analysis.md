@@ -84,7 +84,9 @@ An unread name can still have an initializer with effects.
 
 Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../support/README.md#running-the-flow-rules).
 Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete inputs.
-Follow the printed locations back to the result and parameter tags before deciding which conversion or label to change.
+Follow the printed locations back to the source and receiving tags before deciding which conversion or label to change.
+In the development command, a [declared parameter unit](../../../../../docs/spec/bindings.md#flow-analysis) follows reads inside the same function, including captures.
+For a warning at a typed binder, follow the first read to find the use that reaches the call.
 The development command and the editor number parameters from one in explanations.
 Use the default or `--sexp` report for zero-based slots and UTF-16 offsets.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.

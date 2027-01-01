@@ -14,12 +14,18 @@
 ; Describes an entry expression or an annotation in its defining file.
 (export/struct Link [(definition (option/T call/File)) (span binding/Span) (message text/T)])
 
+; Identifies the value that supplied a unit to the receiving call.
+(export/fn unit-source [(state flow/T) (item diagnostic/Finding)] text/T
+  (match (flow/parameter-at state (get item primary))
+    ((Some local) (text/format "Parameter " (get local name)))
+    (_ "Result")))
+
 ; Summarizes a warning or coverage note with one-based parameter numbers.
-(export/fn message [(rule diagnostic/Rule) (item diagnostic/Finding)] text/T
+(export/fn message [(state flow/T) (rule diagnostic/Rule) (item diagnostic/Finding)] text/T
   (let slot (+ (get item slot) 1)
     (match (get item kind)
       ((UnitMismatch actual expected)
-        (text/format "Result in " actual " reaches parameter " slot " expecting " expected "."))
+        (text/format (unit-source state item) " in " actual " reaches parameter " slot " expecting " expected "."))
       ((DoubleEncoding codec)
         (text/format "Result encoded with " codec " reaches parameter " slot " of another " codec " encoder."))
       ((Budget) (text/format "Visit budget exhausted for parameter " slot "."))
@@ -51,7 +57,7 @@
           ((Body span) (add span "Returned by this binding body.")))))
       (add (get item consumer) (text/format "Received as parameter " (+ (get item slot) 1) ".")))))
 
-; Follows the result annotation through reads and forwarding calls to the receiving parameter.
+; Follows the source annotation through reads and forwarding calls to the receiving parameter.
 ; Incomplete paths start at the primary note and a budget note already points to its consumer.
 (export/fn related [(state flow/T) (item diagnostic/Finding)] (array/T Link)
   (let out ((vector/create Link))
@@ -63,7 +69,11 @@
             (unit (match (get item kind) ((UnitMismatch _ _) true) (_ false)))]
             (do
               (annotation out a (if shared "Both calls use this encoder."
-                (if unit "Result unit declared here." "Result encoding declared here.")))
+                (if unit
+                  (match (flow/parameter-at state (get item primary))
+                    ((Some local) (text/format "Unit of " (get local name) " declared here."))
+                    (_ "Result unit declared here."))
+                  "Result encoding declared here.")))
               (path out item)
               (if shared () (annotation out b (if unit "Parameter unit declared here." "Input encoding declared here."))))))
         (_ (match (get item kind) ((Budget) ()) (_ (path out item)))))

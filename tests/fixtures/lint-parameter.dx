@@ -1,0 +1,11 @@
+(import std/duration)
+
+; Captures the budget before the lambda introduces its own limit.
+; @param-unit limit ms
+; @param-unit fallback ns
+(export/fn plan [(limit i64/T) (fallback i64/T)] (-> i64/T duration/T)
+  (let saved limit
+    (lambda [(limit i64/T)] duration/T
+      (if (i64/= saved limit)
+        (duration/of-nanoseconds :n saved)
+        (duration/of-nanoseconds (if (i64/= limit fallback) limit fallback))))))

@@ -82,7 +82,7 @@
     (kind (get item kind))]
     (do
       (cli/println (text/format (point files entry (get item primary)) " "
-        (diagnostic/severity kind) " [" (diagnostic/id rule kind) "] " (flow-trace/message rule item)))
+        (diagnostic/severity kind) " [" (diagnostic/id rule kind) "] " (flow-trace/message state rule item)))
       (array/for-each (flow-trace/related state item) (lambda [link]
         (let/* [
           (span (get link span))
@@ -92,14 +92,14 @@
             (_ "")))]
           (cli/println (text/format "  " (point files file span) " " (get link message) tag-text))))))))
 
-(fn compact [(path text/T) (rule diagnostic/Rule) (item diagnostic/Finding)] unit/T
+(fn compact [(path text/T) (state flow/T) (rule diagnostic/Rule) (item diagnostic/Finding)] unit/T
   (let/* [
     (kind (get item kind))
     (use (location (get item consumer)))
     (steps (text/join (array/map (get item steps) describe) ""))
     (message (match kind
       ((UnitMismatch actual expected)
-        (text/format "Result in " actual steps " reaches slot " (get item slot) " expecting " expected " at " use))
+        (text/format (flow-trace/unit-source state item) " in " actual steps " reaches slot " (get item slot) " expecting " expected " at " use))
       ((DoubleEncoding codec)
         (text/format "Result encoded with " codec steps " reaches slot " (get item slot) " of another " codec " encoder at " use))
       (_ (return ()))))]
@@ -112,7 +112,7 @@
     (do
       (array/for-each (get group findings) (lambda [item]
         (if details (explain files state rule item)
-          (if (text/= (diagnostic/severity (get item kind)) "warning") (compact path rule item) ()))))
+          (if (text/= (diagnostic/severity (get item kind)) "warning") (compact path state rule item) ()))))
       (cli/println (text/format (if multiple (text/format path ": ") "") (diagnostic/name rule) " checked " (get group checked) ", unknown inputs " (get group unknown)
         ", exhausted inputs " (get group exhausted) ", indirect calls " (get group indirect))))))
 
@@ -151,13 +151,14 @@
       (if (text/= (array/get paths 0) entry) (array/get paths 1) (raise "unexpected project entry"))
       entry))
     (files (new Sources sources (map/create) (get facts entry) label (get output project)))
-    (state (try/result (flow-tag/try-prepare facts sources) :map-error (lambda [issue]
-      (let/* [
-        (file (get issue file))
-        (span (get issue span))
-        (at (if (and (get output explain) (! (get output sexp))) (point files file span)
-          (text/format (get file path) ":" (get span start))))]
-        (text/format at " " (get issue message))))))
+    (state (try/result (flow-tag/try-prepare facts sources
+      :parameters (match selection ((Some "encoding") false) (_ true))) :map-error (lambda [issue]
+        (let/* [
+          (file (get issue file))
+          (span (get issue span))
+          (at (if (and (get output explain) (! (get output sexp))) (point files file span)
+            (text/format (get file path) ":" (get span start))))]
+          (text/format at " " (get issue message))))))
     (rule (match selection
       ((Some "unit") (variant (option/T diagnostic/Rule) Some (variant _ Unit)))
       ((Some "encoding") (variant _ Some (variant _ Encoding)))

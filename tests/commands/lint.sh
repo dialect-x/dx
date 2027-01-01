@@ -29,6 +29,23 @@ grep -Fq 'Result in s reaches parameter 3 expecting min.' "$work/time"
 [[ $(grep -c '^  std/process.dx:.*@param-unit .*ms ms$' "$work/time") == 3 ]]
 grep -Fxq 'unit checked 21, unknown inputs 0, exhausted inputs 0, indirect calls 0' "$work/time"
 
+# Follow a captured alias while leaving a same-named lambda parameter unknown.
+expect_status 3 dx lint --rule unit --explain --deny-warnings tests/fixtures/lint-parameter.dx > "$work/parameter"
+grep -Fq 'lint-parameter.dx:6:18 warning [unit-mismatch] Parameter limit in ms reaches parameter 1 expecting ns.' "$work/parameter"
+grep -Fq 'lint-parameter.dx:4:3 Unit of limit declared here. @param-unit limit ms' "$work/parameter"
+grep -Fq 'lint-parameter.dx:7:14 Read here.' "$work/parameter"
+grep -Fq 'lint-parameter.dx:10:37 Read here.' "$work/parameter"
+grep -Fq 'lint-parameter.dx:11:61 note [unit-incomplete]' "$work/parameter"
+grep -Fq 'Parameter unit declared here. @param-unit n ns' "$work/parameter"
+grep -Fxq 'unit checked 2, unknown inputs 1, exhausted inputs 0, indirect calls 0' "$work/parameter"
+dx lint --rule unit tests/fixtures/lint-parameter.dx | grep -F 'Parameter limit in ms via 222..227 via 333..338 reaches slot 0'
+sed 's/limit ms/limit ns/' tests/fixtures/lint-parameter.dx |
+  dx lint --rule unit --deny-warnings --stdin-file tests/fixtures/lint-parameter.dx > "$work/corrected"
+grep -Fxq 'unit checked 2, unknown inputs 1, exhausted inputs 0, indirect calls 0' "$work/corrected"
+sed 's/limit ms/missing ms/' tests/fixtures/lint-parameter.dx |
+  dx lint --rule encoding --deny-warnings --stdin-file tests/fixtures/lint-parameter.dx > "$work/encoder"
+grep -Fxq 'encoding checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0' "$work/encoder"
+
 # A mapper handles only the error and the last pipeline still encodes its successful payload twice.
 expect_status 3 dx lint --rule encoding --explain --deny-warnings tests/fixtures/lint-url.dx > "$work/url"
 [[ $(grep -c 'warning \[' "$work/url") == 1 ]]

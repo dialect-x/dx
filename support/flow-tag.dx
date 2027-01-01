@@ -46,6 +46,9 @@
   (result/T (array/T flow/Sourced) flow/Problem)
   (match (get item leading)
     ((None) (variant _ Ok (array/literal flow/Sourced)))
+    ; An entry-only declaration contributes just its named parameter units.
+    ((Some block) :when (and (< (get item id) 0) (! (text/contains (get block markdown) "@param-unit")))
+      (variant _ Ok (array/literal flow/Sourced)))
     ((Some block)
       (let/* [
         (outer (new binding/Span (get block start) (get block end)))
@@ -57,15 +60,19 @@
         (_ (try/result (array/try-for-each tags (lambda [located] (result/T unit/T flow/Problem)
           (let/* [
             (span (new binding/Span (get located start) (get located end)))
-            (hint (try/result (parse (get located tag)) :map-error (lambda [why] (new flow/Problem span why))))]
+            (tag (get located tag))
+            (hint (if (and (< (get item id) 0) (! (text/= (get tag name) "param-unit")))
+              (variant (option/T flow/Annotation) None)
+              (try/result (parse tag) :map-error (lambda [why] (new flow/Problem span why)))))]
             (variant _ Ok (match hint
               ((Some value) (vector/push out (new flow/Sourced value span)))
               (_ ()))))))))]
         (variant _ Ok (array/of-vector out))))))
 
 ; Retains exact tag locations from the same verified sources that supplied the call snapshot.
-(export/fn try-prepare [(facts call/T) (sources (map/T text/T text/T))] (result/T flow/T flow/AnnotationError)
-  (flow/try-prepare-sourced facts (lambda [item] (read-block item sources))))
+(export/fn try-prepare [(facts call/T) (sources (map/T text/T text/T)) (parameters bool/T :default true)]
+  (result/T flow/T flow/AnnotationError)
+  (flow/try-prepare-sourced facts (lambda [item] (read-block item sources)) :parameters parameters))
 
 ; Checks whether the same encoder annotation supplies both sides of a warning.
 (export/fn shared [(a flow/Origin) (b flow/Origin)] bool/T

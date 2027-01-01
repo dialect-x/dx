@@ -9,6 +9,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/reader)
 (import std/result)
 (import std/text)
@@ -32,7 +33,7 @@
 ; Locates an annotation in one verified source revision.
 (export/struct Origin [(file call/File) (span binding/Span)])
 
-; Pairs the annotations behind a result and its receiving parameter.
+; Pairs the source annotation with the receiving parameter annotation.
 (export/struct Evidence [(producer Origin) (consumer Origin)])
 
 (struct Label [(value text/T) (origin Origin)])
@@ -41,7 +42,8 @@
 (struct Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T)) (payloads bool/T)])
 
 ; Keeps a shared call index with separate return summaries for each rule.
-(export/struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (indirect i32/T)])
+(export/struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (indirect i32/T)
+  (parameters (map/T snapshot/Range call/Site))])
 
 (struct Totals [(details (vector/T Detail)) (mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T)])
 
@@ -133,38 +135,75 @@
           (variant _ Err (new Problem outer "invalid annotation range"))))))))]
     (variant _ Ok (do
       (map/put measures (get item id) units)
-      (map/put encodings (get item id) codec)))))
+      ; Entry-only declarations cannot label call results or enable payload tracing.
+      (if (>= (get item id) 0) (map/put encodings (get item id) codec) ())))))
+
+; A documented function without callers can supply a unit only inside its own body.
+; Check supplied arguments so a missing default cannot make an unrelated tag active.
+(fn receiving-calls [(sites (array/T call/Site)) (models (map/T i32/T Model))] (array/T i32/T)
+  (let starts (array/filter-map sites (lambda [site] (option/T i32/T)
+    (let model (try/option (lookup models site))
+      (if (array/any (get site inputs) (lambda [input]
+        (match (get input value)
+          ((Some _) (map/contains (get model parameters) (get input slot)))
+          (_ false))))
+        (variant _ Some (get (get site form) start))
+        (variant _ None)))))
+    (do (array/sort starts) starts)))
+
+(fn supplies [(item call/Declaration) (calls (array/T i32/T))] bool/T
+  (let/* [
+    (form (get item form))
+    (i (array/lower-bound calls (get form start)))]
+    (and (< i (array/length calls)) (< (array/get calls i) (get form end)))))
 
 ; Validates annotations once per target and retains the range of each label or error.
 ; Each range must fit in the leading documentation or the declaration if no documentation is attached.
-(export/fn try-prepare-sourced [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Sourced) Problem)))]
+; @param parameters Also loads documented entry functions that supply a unit-labelled argument.
+(export/fn try-prepare-sourced [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Sourced) Problem)))
+  (parameters bool/T :default false)]
   (result/T T AnnotationError)
   (let/* [
     (index (call/index facts))
     (measures ((map/create i32/T Model)))
     (encodings ((map/create i32/T Model)))
+    (inputs ((map/create snapshot/Range call/Site)))
+    (load (lambda [(item call/Declaration)] (result/T unit/T AnnotationError)
+      (if (map/contains measures (get item id)) (variant _ Ok ())
+        (result/map-error (result/and-then (annotations item) (lambda [hints] (collect measures encodings item hints)))
+          (lambda [why] (failure item why))))))
     (indirect (try/result (array/try-fold (get facts sites) 0 (lambda [(count i32/T) (site call/Site)] (result/T i32/T AnnotationError)
       (match (get site target)
         ((Indirect _) (variant _ Ok (+ count 1)))
-        ((Direct item) :when (map/contains measures (get item id)) (variant _ Ok count))
-        ((Direct item)
-          (let _ (try/result (result/and-then (annotations item) (lambda [hints] (collect measures encodings item hints)))
-            :map-error (lambda [why] (failure item why)))
-            (variant _ Ok count))))))))]
-    (variant _ Ok (new T (get facts files) index (summarize index measures) (summarize index encodings) indirect))))
+        ((Direct item) (let _ (try/result (load item)) (variant _ Ok count)))
+        ((Parameter _ _ _) (variant _ Ok count)))))))
+    (calls (if (and parameters (> (array/length (get facts parameters)) 0))
+      (receiving-calls (get facts sites) measures) (array/literal i32/T)))
+    (_ (if (> (array/length calls) 0)
+      (try/result (array/try-for-each (get facts parameters) (lambda [site] (result/T unit/T AnnotationError)
+        (match (get site target)
+          ((Parameter item _ _) :when (supplies item calls)
+            (let _ (try/result (load item))
+              (variant _ Ok (match (result-of measures site)
+                ((Some _) (map/put inputs (snapshot/range (get site form)) site))
+                (_ ())))))
+          (_ (variant _ Ok ())))))) ()))]
+    (variant _ Ok (new T (get facts files) index (summarize index measures) (summarize index encodings) indirect inputs))))
 
 ; Validates annotations once per referenced declaration using its entire documentation or declaration range.
-(export/fn try-prepare-located [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))]
+(export/fn try-prepare-located [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))
+  (parameters bool/T :default false)]
   (result/T T AnnotationError)
   (try-prepare-sourced facts (lambda [item] (result/T (array/T Sourced) Problem)
     (let/* [
       (span (bounds item))
       (hints (try/result (annotations item) :map-error (lambda [why] (new Problem span why))))]
-      (variant _ Ok (array/map hints (lambda [hint] (new Sourced hint span))))))))
+      (variant _ Ok (array/map hints (lambda [hint] (new Sourced hint span)))))) :parameters parameters))
 
 ; Prepares both rules with a printable path and UTF-16 offset on failure.
-(export/fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
-  (result/map-error (try-prepare-located facts annotations) (lambda [error]
+(export/fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))
+  (parameters bool/T :default false)] (result/T T text/T)
+  (result/map-error (try-prepare-located facts annotations :parameters parameters) (lambda [error]
     (text/format (get (get error file) path) ":" (get (get error span) start) " " (get error message)))))
 
 (fn lookup [(models (map/T i32/T Model)) (site call/Site)] (option/T Model)
@@ -176,15 +215,30 @@
   (option/and-then (lookup models consumer) (lambda [m] (map/get (get m parameters) slot))))
 
 (fn result-of [(models (map/T i32/T Model)) (producer call/Site)] (option/T Mark)
-  (option/and-then (lookup models producer) (lambda [m] (get m result))))
+  (match (get producer target)
+    ((Parameter item slot _)
+      (let model (try/option (map/get models (get item id)))
+        (option/map (map/get (get model parameters) slot) (lambda [label] (variant Mark Measure label)))))
+    (_ (option/and-then (lookup models producer) (lambda [m] (get m result))))))
+
+(fn parameter-site [(state T) (span binding/Span)] (option/T call/Site)
+  (map/get (get state parameters) (pair/make (get span start) (get span end))))
+
+; Finds the checked binding at a parameter producer's full declaration range.
+(export/fn parameter-at [(state T) (span binding/Span)] (option/T binding/Local)
+  (match (parameter-site state span)
+    ((Some {target (Parameter _ _ local)}) (variant _ Some local))
+    (_ (variant _ None))))
 
 ; Resolves the two annotations behind a comparison without rerunning the traversal.
-; Use the full call ranges from a finding on this same snapshot, including both ends of pipeline prefixes.
+; Use complete producer and consumer ranges from a finding on the same snapshot.
 (export/fn evidence [(state T) (rule Rule) (producer binding/Span) (consumer binding/Span) (slot i32/T)] (option/T Evidence)
   (let/* [
     (index (get state index))
     (models (get (match rule ((Unit) (get state units)) ((Encoding) (get state encoding))) models))
-    (source (try/option (call/site-at index producer)))
+    (source (match (call/site-at index producer)
+      ((Some site) site)
+      (_ (match rule ((Unit) (try/option (parameter-site state producer))) (_ (return (variant _ None)))))))
     (target (try/option (call/site-at index consumer)))
     (mark (try/option (result-of models source)))
     (input (try/option (expected models target slot)))]
@@ -197,11 +251,13 @@
 
 ; A declaration can occur on both an extracted and an intact path to the same argument.
 (fn mark-for [(policy Policy) (path call/Flow)] (option/T Mark)
-  (let/* [
-    (model (try/option (lookup (get policy models) (get path producer))))
-    (payload (and (get policy payloads) (list/any (get path steps) (lambda [step]
-      (match step ((Success _) true) (_ false))))))]
-    (if (bool/= payload (get model payload)) (get model result) (variant _ None))))
+  (match (get (get path producer) target)
+    ((Parameter _ _ _) (result-of (get policy models) (get path producer)))
+    (_ (let/* [
+      (model (try/option (lookup (get policy models) (get path producer))))
+      (payload (and (get policy payloads) (list/any (get path steps) (lambda [step]
+        (match step ((Success _) true) (_ false))))))]
+      (if (bool/= payload (get model payload)) (get model result) (variant _ None))))))
 
 (fn compare [(policy Policy) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
   (match (expected (get policy models) (get input consumer) (get input slot))
@@ -228,7 +284,7 @@
           (if unknown (set totals unknown (+ 1 (get totals unknown))) ())
           (if (get input exhausted) (set totals exhausted (+ 1 (get totals exhausted))) ()))))))
 
-(fn check [(state T) (policy Policy) (budget i32/T)] Report
+(fn check [(state T) (policy Policy) (budget i32/T) (units bool/T)] Report
   (let/* [
     (models (get policy models))
     (totals (new Totals ((vector/create Detail)) 0 0 0))
@@ -236,7 +292,10 @@
     (include (lambda [(consumer call/Site) (slot i32/T)]
       (match (expected models consumer slot) ((Some _) true) (_ false))))
     (inputs (call/origins (get state index) budget :returns (variant _ Some (get policy returns)) :include (variant _ Some include)
-      :success (get policy payloads)))
+      :success (get policy payloads)
+      :parameters (if (and units (> (map/size (get state parameters)) 0))
+        (variant _ Some (lambda [site] (map/contains (get state parameters) (snapshot/range (get site form)))))
+        (variant _ None))))
     (_ (array/for-each inputs (lambda [input] (compare policy totals out input))))
     (warnings (array/sorted-by (array/of-vector out)
       (lambda [item] (snapshot/range (get (get (get item flow) producer) form)))))]
@@ -246,11 +305,11 @@
 ; Lists the entry and referenced files whose revisions determined these annotations.
 (export/fn files [(state T)] (array/T call/File) (array/clone (get state files)))
 
-; Compares declared result units with the receiving parameter units.
+; Compares units on results and selected entry parameters with the receiving parameter units.
 (export/fn units [(state T) (budget i32/T)] Report
-  (check state (get state units) budget))
+  (check state (get state units) budget true))
 
 ; Reports matching encoder results that reach another encoder for the same codec.
 ; A matching decoder ends the trace and another codec leaves it incomplete.
 (export/fn encoding [(state T) (budget i32/T)] Report
-  (check state (get state encoding) budget))
+  (check state (get state encoding) budget false))

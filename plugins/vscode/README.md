@@ -234,6 +234,19 @@ Open **Problems** and expand the `unit-mismatch` warning at `(elapsed)`.
 The related locations start at `@returns-unit ms` and follow the read of `duration` through `(expired duration)` to `@param-unit seconds s`.
 Select a location to open the declaration even when it lives in another file.
 The result is in milliseconds but the function expects seconds.
+
+To trace a parameter instead, add the following function to the same file.
+
+```dx
+; @param-unit elapsed-ms ms
+(fn overdue [(elapsed-ms i32/T)] bool/T
+  (let delay elapsed-ms (expired delay)))
+```
+
+Expand the warning at `(elapsed-ms i32/T)` to follow the alias to `expired`.
+The warning appears even before you add a caller.
+Edit the unit or its conversion in the open buffer to recheck the path.
+
 To compare milliseconds throughout, use `; @param-unit duration ms` and `(fn expired [(duration i32/T)] bool/T (>= duration 2000))`.
 
 The inner `(quote "late")` already returns JSON.

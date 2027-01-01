@@ -557,7 +557,7 @@
       (match (diagnostic/collect state 100 :rule (variant _ Some (variant _ Encoding)))
         ({groups (:array {rule rule findings (:array warning note)})}
           (and
-            (text/= (flow-trace/message rule warning) "Result encoded with url reaches parameter 1 of another url encoder.")
+            (text/= (flow-trace/message state rule warning) "Result encoded with url reaches parameter 1 of another url encoder.")
             (match (flow-trace/related state warning)
               ((:array
                 {definition (Some {path "codec.dx"}) message "Both calls use this encoder."}
@@ -565,7 +565,7 @@
                 {span {start 233} message "Selected by the then branch."}
                 {span {start 225} message "Received as parameter 1."}) true)
               (_ false))
-            (text/= (flow-trace/message rule note) "Different codec hex.")
+            (text/= (flow-trace/message state rule note) "Different codec hex.")
             (match (flow-trace/related state note)
               ((:array {message "Selected by the else branch."} {message "Received as parameter 1."}) true)
               (_ false))))
@@ -577,7 +577,7 @@
     ((Ok state)
       (match (diagnostic/collect state 0 :rule (variant _ Some (variant _ Encoding)))
         ({groups (:array {rule rule findings (:array note _)})}
-          (and (text/= (flow-trace/message rule note) "Visit budget exhausted for parameter 1.")
+          (and (text/= (flow-trace/message state rule note) "Visit budget exhausted for parameter 1.")
             (match (flow-trace/related state note) ((:array) true) (_ false))))
         (_ false)))
     (_ false)))

@@ -488,6 +488,43 @@ const timed = [
 ].join('\r\n')
 const point = (line, start, end) => ({start: {line, character: start}, end: {line, character: end}})
 
+test('a checked parameter links its tag, alias reads and receiving slot in a dirty buffer', async t => {
+  const file = 'main.dx'
+  const lines = [
+    '(import timer)',
+    '; @param-unit elapsed ms',
+    '(fn run [(elapsed i32/T)] i32/T',
+    '  (let/* [(label "🐾") (saved elapsed)]',
+    '    (timer/wait :id 0 :delay saved)))'
+  ]
+  const draft = lines.join('\r\n')
+  const {open, change, diagnostics, uri} = await server(t, {[file]: '(fn stored [] i32/T 0)', 'timer.dx': timer},
+    {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
+  const next = async version => (await diagnostics(file, e => e.version === version)).diagnostics
+  await open(file, draft)
+  const warnings = await next(1)
+  assert.deepEqual(warnings.map(item => item.code), ['unit-mismatch'])
+  const [warning] = warnings
+  assert.equal(warning.message, 'Parameter elapsed in ms reaches parameter 2 expecting s.')
+  assert.deepEqual(warning.range, point(2, 9, 24))
+  assert.deepEqual(warning.relatedInformation.map(item => item.location), [
+    {uri: uri(file), range: point(1, 2, 24)},
+    {uri: uri(file), range: point(3, 30, 37)},
+    {uri: uri(file), range: point(4, 29, 34)},
+    {uri: uri(file), range: point(4, 4, 35)},
+    {uri: uri('timer.dx'), range: point(3, 2, 21)}
+  ])
+  await change(file, 2, {text: draft.replace('elapsed ms', 'elapsed s')})
+  assert.deepEqual(await next(2), [])
+  await change(file, 3, {text: draft.replace('elapsed ms', 'previous ms')})
+  const [invalid] = await next(3)
+  assert.equal(invalid.code, 'flow-annotation')
+  assert.match(invalid.message, /unknown parameter previous/)
+  assert.deepEqual(invalid.range, point(1, 2, 25))
+  await change(file, 4, {text: draft})
+  assert.deepEqual(await next(4), warnings)
+})
+
 test('flow links follow an unsaved named argument and survive independent unread-name fixes', async t => {
   const file = 'main.dx'
   const caps = {workspace: {workspaceEdit: {documentChanges: true}}, textDocument: {publishDiagnostics: {relatedInformation: true}}}

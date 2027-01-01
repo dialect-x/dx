@@ -1,0 +1,169 @@
+(import call)
+(import diagnostic)
+(import flow)
+(import std/array)
+(import std/map)
+(import std/result)
+(import std/text)
+
+; Captured with dx calls --bindings time.dx on the exact source below.
+(fn files [] (map/T text/T text/T)
+  (let out ((map/create text/T text/T))
+    (do
+      (map/put out "time.dx" (text/format
+        "; @param-unit elapsed ms\n"
+        "(export/fn show [(flag bool/T) (elapsed i64/T)] i64/T\n"
+        "  (let same elapsed\n"
+        "    (wait (if flag same (if flag elapsed (i64/from-i32 0))))))\n"
+        "\n"
+        "; @param-unit value ns\n"
+        "(fn wait [(value i64/T)] i64/T value)\n"
+        "\n"
+        "; @param-unit stale ms\n"
+        "(export/fn idle [(x i64/T)] i64/T x)\n"))
+      out)))
+
+(fn snapshot [] text/T
+  (text/format
+    "(calls 1 (file 0 \"time.dx\" \"sha256:a6f4917f0dc8b8810d3f519bcbcb12a6b42bd0f0c533a4773717044f5f2651a5\")"
+    " (decl 0 0 186 223 190 194) (call 0 103 159 (direct 0) (arg 0 109 158))"
+    " (bindings 1 (file \"time.dx\" \"sha256:a6f4917f0dc8b8810d3f519bcbcb12a6b42bd0f0c533a4773717044f5f2651a5\")"
+    " (bind 0 \"flag\" 43 47) (bind 1 \"elapsed\" 57 64) (bind 2 \"same\" 86 90)"
+    " (read 0 113 117) (read 2 118 122) (read 0 127 131) (read 1 132 139) (read 1 91 98)"
+    " (bind 3 \"value\" 197 202) (read 3 217 222)"
+    " (bind 4 \"x\" 266 267) (read 4 282 283)))"))
+
+(fn annotations [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+  (match item
+    ({id 0 leading (Some {markdown "@param-unit value ns"})}
+      (variant _ Ok (array/literal flow/Annotation (variant _ ParameterUnit "value" "ns"))))
+    ({id -26 leading (Some {markdown "@param-unit elapsed ms"})}
+      (variant _ Ok (array/literal flow/Annotation (variant _ ParameterUnit "elapsed" "ms"))))
+    (_ (raise "unexpected declaration"))))
+
+(fn prepare [(parameters bool/T)] (result/T flow/T text/T)
+  (flow/try-prepare (try/result (call/try-parse (files) (snapshot))) annotations :parameters parameters))
+
+(test "a caller without an incoming call can declare a parameter unit"
+  (match (prepare true)
+    ((Ok state)
+      (match (flow/units state 100)
+        ({checked 1 unknown 1 exhausted 0 warnings (:array
+          {actual "ms" expected "ns" flow {producer {id -2 form {start 56 end 71} target (Parameter {id -26} 1 {id 1})}
+            consumer {id 0} slot 0 steps (Link (Read {id 1}) (Link (Read {id 2}) (Link (Then _) (Empty))))}})
+          details (:array {reason (Stopped {span {start 140 end 156} reason (Expression)})})} true)
+        (_ false)))
+    (_ false)))
+
+(test "a parameter warning survives a later budget cutoff"
+  (match (prepare true)
+    ((Ok state)
+      (and
+        (match (flow/units state 3)
+          ({checked 0 unknown 0 exhausted 1 warnings (:array)} true)
+          (_ false))
+        (match (flow/units state 4)
+          ({checked 1 unknown 0 exhausted 1 warnings (:array _) details (:array {reason (Budget)})} true)
+          (_ false))))
+    (_ false)))
+
+(test "ordinary result tracing still stops on the first unresolved parameter read"
+  (match (prepare false)
+    ((Ok state)
+      (match (flow/units state 100)
+        ({checked 0 unknown 1 warnings (:array) details (:array {reason (Stopped {span {start 91 end 98}})})} true)
+        (_ false)))
+    (_ false)))
+
+(test "the parameter declaration and the receiving tag survive a version one round trip"
+  (match (prepare true)
+    ((Ok state)
+      (let wire (diagnostic/write (diagnostic/collect state 100 (variant _ Some (variant _ Unit))))
+        (match (diagnostic/try-parse (files) wire)
+          ((Ok {groups (:array {findings (:array warning _)})})
+            (and
+              (match (flow/parameter-at state (get warning primary))
+                ((Some {name "elapsed" span {start 57 end 64}}) true)
+                (_ false))
+              (match (diagnostic/evidence state warning)
+                ((Some {producer {span {start 0 end 24}} consumer {span {start 163 end 185}}}) true)
+                (_ false))))
+          (_ false))))
+    (_ false)))
+
+(test "a custom parameter selector leaves unselected origins unknown"
+  (match (call/try-parse (files) (snapshot))
+    ((Ok facts)
+      (let/* [
+        (index (call/index facts))
+        (select (lambda [(site call/Site)]
+          (match (get site target)
+            ((Parameter {id -26} 1 {name "elapsed"}) true)
+            (_ false))))]
+        (and
+          (match (get facts sites) ((:array {target (Direct {id 0})}) true) (_ false))
+          (match (call/origins index 100 :parameters (variant _ Some select))
+            ((:array {flows (:array {producer {target (Parameter _ 1 _)}}) unknown (Some {span {start 140}})}) true)
+            (_ false))
+          (match (call/origins index 100)
+            ((:array {flows (:array) unknown (Some {span {start 91}})}) true)
+            (_ false)))))
+    (_ false)))
+
+(test "a recursive parameter owner keeps its call ID and is queried only once"
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "retry.dx" (text/format
+      "; @param-unit now ms\n"
+      "; @param-unit after ns\n"
+      "(fn retry [(now i32/T) (after i32/T)] i32/T\n"
+      "  (if (= now after) now (retry after after)))\n")))
+    (report (text/format
+      "(calls 1 (file 0 \"retry.dx\" \"sha256:0529c5270202dfe5c370bb189a73ad92f8dc95a3939e7598998145e16edb8439\")"
+      " (decl 0 0 44 133 48 53) (call 0 112 131 (direct 0) (arg 0 119 124) (arg 1 125 130))"
+      " (bindings 1 (file \"retry.dx\" \"sha256:0529c5270202dfe5c370bb189a73ad92f8dc95a3939e7598998145e16edb8439\")"
+      " (bind 0 \"now\" 56 59) (bind 1 \"after\" 68 73) (read 1 101 106) (read 0 97 100)"
+      " (read 0 108 111) (read 1 125 130) (read 1 119 124)))"))
+    (seen ((map/create i32/T text/T)))
+    (load (lambda [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+      (if (or (!= (get item id) 0) (map/contains seen 0)) (raise "duplicate or unknown owner")
+        (do
+          (map/put seen 0 "retry")
+          (variant _ Ok (array/literal flow/Annotation (variant _ ParameterUnit "now" "ms") (variant _ ParameterUnit "after" "ns")))))))]
+    (match (result/and-then (call/try-parse sources report) (lambda [facts] (flow/try-prepare facts load :parameters true)))
+      ((Ok state)
+        (match (flow/units state 100)
+          ({checked 2 unknown 0 warnings (:array {actual "ns" expected "ms"
+            flow {producer {target (Parameter {id 0} 1 {id 1})} slot 0 steps (Link (Read {span {start 119}}) (Empty))}})} true)
+          (_ false)))
+      (_ false))))
+
+(test "an unlabelled call never triggers the caller's parameter annotations"
+  (let load (lambda [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+    (if (= (get item id) 0) (variant _ Ok (array/literal flow/Annotation))
+      (raise "there is no receiving unit in this declaration")))
+    (match (result/and-then (call/try-parse (files) (snapshot)) (lambda [facts] (flow/try-prepare facts load :parameters true)))
+      ((Ok state)
+        (match (flow/units state 100) ({checked 0 unknown 0 warnings (:array)} true) (_ false)))
+      (_ false))))
+
+(test "an omitted unit-labelled input leaves the caller's annotations inactive"
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "optional.dx" (text/format
+      "; @param-unit n ns\n"
+      "(fn wait [(n i32/T :default 0)] i32/T n)\n"
+      "; @param-unit stale s\n"
+      "(export/fn idle [(x i32/T)] i32/T (+ (wait) x))\n")))
+    (report (text/format
+      "(calls 1 (file 0 \"optional.dx\" \"sha256:7fd4b9586c406495fae77f0c22009dcd9f05e036680f597f07d3056679d52fc3\")"
+      " (decl 0 0 19 59 23 27) (call 0 119 125 (direct 0) (omitted 0))"
+      " (bindings 1 (file \"optional.dx\" \"sha256:7fd4b9586c406495fae77f0c22009dcd9f05e036680f597f07d3056679d52fc3\")"
+      " (bind 0 \"n\" 30 31) (read 0 57 58) (bind 1 \"x\" 100 101) (read 1 126 127)))"))
+    (load (lambda [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+      (if (= (get item id) 0) (variant _ Ok (array/literal flow/Annotation (variant _ ParameterUnit "n" "ns")))
+        (raise "there is no supplied unit in this declaration"))))]
+    (match (result/and-then (call/try-parse sources report) (lambda [facts] (flow/try-prepare facts load :parameters true)))
+      ((Ok state)
+        (match (flow/units state 100) ({checked 0 unknown 0 warnings (:array)} true) (_ false)))
+      (_ false))))
