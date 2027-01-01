@@ -22,7 +22,8 @@ const binary = process.env.DX_LSP ?? await extract()
 const standard = name => pathToFileURL(join(dirname(binary), '..', 'std', name)).href
 
 async function server(t, inputs, capabilities = {}, initializationOptions = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'dx lsp-'))
+  // Node and Neovim leave these characters unescaped in file URIs, unlike the server's URI library.
+  const root = await mkdtemp(join(tmpdir(), 'dx lsp@(1)-'))
   const uri = file => pathToFileURL(join(root, file)).href
   for (const [name, source] of Object.entries(inputs)) {
     await mkdir(dirname(join(root, name)), {recursive: true})
