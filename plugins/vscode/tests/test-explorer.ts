@@ -6,6 +6,7 @@ interface TestProfile {
   controller: vscode.TestController
   profile: vscode.TestRunProfile
   completed: vscode.Event<Counts>
+  expectChange(uri: vscode.Uri): void
   interruptScan(change?: () => Promise<void>, command?: string): Promise<void>
   selectTests(choose: (items: vscode.QuickPickItem[]) =>
     Promise<vscode.QuickPickItem[]> | vscode.QuickPickItem[] | undefined): Promise<Counts | undefined>
@@ -17,6 +18,7 @@ interface Counts {
   failed: number
   errored: number
   skipped: number
+  beforeNotification?: string
 }
 
 // Check the exact UTF-16 ranges while the two other files are still closed.
@@ -195,7 +197,7 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, profile, completed, interruptScan, runWithChange, selectTests} =
+  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests} =
     await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
   const expect = async (passed: number, failed: number, command = 'dx.test') => {
     const counts = await vscode.commands.executeCommand<Counts>(command)
@@ -344,6 +346,7 @@ export async function run() {
     try {
       await action()
       const result = await next
+      if (result.beforeNotification) throw new Error('Continuous tests started before sending ' + result.beforeNotification)
       if (result.passed !== passed || result.failed !== failed || result.skipped || result.errored) {
         throw new Error('Unexpected continuous result ' + JSON.stringify(result))
       }
@@ -371,6 +374,7 @@ export async function run() {
       throw new Error('Expected a closed dependency')
     }
     const write = (uri: vscode.Uri, contents: string) => async () => {
+      expectChange(uri)
       await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(contents))
     }
     await update(1, 0, write(tax, [

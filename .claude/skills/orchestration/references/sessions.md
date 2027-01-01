@@ -38,6 +38,9 @@ For test runs after saving, deliver a late filesystem change for the open buffer
 Repeat with a real buffer edit and with a closed import in the same change batch.
 Only the first request should complete.
 Exercise the [Test Explorer listener](../../../../plugins/vscode/tests/test-explorer.ts) separately because the client can cancel the run before the server sees it.
+For continuous tests, delay the first read of a closed dependency past the client's notification batch.
+Check that cancellation is immediate and the next run starts after the matching notification is sent.
+Use the [installed host probe](../../../../plugins/vscode/tests/installed.cjs) to check that order without relying on the delay.
 
 For a Boolean setting synchronized by the [language client](../../../../plugins/vscode/src/extension.ts), subscribe to its containing section.
 The client skips false values when a subscription names just the leaf.

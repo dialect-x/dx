@@ -86,6 +86,10 @@
   const workspace = replace(replace(api.workspace, 'findFiles', findFiles), 'createFileSystemWatcher', createFileSystemWatcher)
   // Observe real test runs without replacing the compiler, worker or editor results.
   const completed = new api.EventEmitter()
+  let expectedChange
+  function expectChange(uri) {
+    expectedChange = uri.toString()
+  }
   function createTestController(...args) {
     const controller = api.tests.createTestController(...args)
     let previous
@@ -99,9 +103,11 @@
       for (const key of Object.keys(counts)) {
         recording = replace(recording, key, (...args) => {
           counts[key]++
+          if (key === 'errored') counts.firstError ??= args[1]?.message
           run[key](...args)
         })
       }
+      if (expectedChange) counts.beforeNotification = expectedChange
       return replace(recording, 'end', () => {
         run.end()
         completed.fire(counts)
@@ -129,7 +135,16 @@
     if (!controller) throw new Error('Missing dX test controller')
     const profile = context.subscriptions.find(value => value.supportsContinuousRun && value.runHandler)
     if (!profile) throw new Error('Missing continuous test profile')
+    // Observe delivery of the actual file notification without relying on a timer.
+    const client = context.subscriptions.find(value => value.sendRequest && value.sendNotification)
+    if (!client) throw new Error('Missing dX language client')
+    const send = client.sendNotification.bind(client)
+    client.sendNotification = async (type, ...args) => {
+      await send(type, ...args)
+      if ((type.method ?? type) === 'workspace/didChangeWatchedFiles' &&
+          args[0].changes.some(change => change.uri === expectedChange)) expectedChange = undefined
+    }
     context.subscriptions.push(completed)
-    return {controller, profile, completed: completed.event, interruptScan, runWithChange, selectTests}
+    return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests}
   }}
 }

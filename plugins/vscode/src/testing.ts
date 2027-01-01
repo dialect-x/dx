@@ -41,7 +41,7 @@ async function pickTests(plan: AffectedTests, active: vscode.Uri) {
 
 /** Discovers open and explicitly requested tests and runs selections in isolated workers. */
 export function testCommands(client: BaseLanguageClient, acquire: () => Promise<ReleaseInput>,
-    worker: () => Promise<TestWorker>, watch: vscode.FileSystemWatcher) {
+    worker: () => Promise<TestWorker>, watch: vscode.FileSystemWatcher, delivered: vscode.Event<vscode.Uri>) {
   const controller = vscode.tests.createTestController('dialect-x.dialect-x', 'dX')
   const suites = new Map<string, Suite>()
   const changes = new Map<string, ReturnType<typeof setTimeout>>()
@@ -287,11 +287,6 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
     }
   }
 
-  function external(uri: vscode.Uri) {
-    invalidate()
-    if (!open(uri.toString())) saved.fire(uri)
-  }
-
   const scan = () => { for (const doc of vscode.workspace.textDocuments) refresh(doc) }
   controller.refreshHandler = async () => {
     invalidate()
@@ -313,8 +308,10 @@ export function testCommands(client: BaseLanguageClient, acquire: () => Promise<
     vscode.workspace.onDidSaveTextDocument(doc => {
       if (doc.languageId === 'dx') saved.fire(doc.uri)
     }),
-    watch.onDidCreate(external), watch.onDidDelete(external),
-    watch.onDidChange(uri => { if (!open(uri.toString())) external(uri) }),
+    // Invalidate selections immediately and rerun closed inputs only after the server notification.
+    watch.onDidCreate(invalidate), watch.onDidDelete(invalidate),
+    watch.onDidChange(uri => { if (!open(uri.toString())) invalidate() }),
+    delivered(uri => { if (!open(uri.toString())) saved.fire(uri) }),
     vscode.workspace.onDidOpenTextDocument(doc => {
       if (doc.languageId === 'dx') invalidate()
       refresh(doc)

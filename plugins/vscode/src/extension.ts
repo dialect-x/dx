@@ -51,9 +51,17 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
     load('editor.wasm'), load('kit.wasm'), load('protocol.wasm'), load('std.tar')
   ])
   const watch = vscode.workspace.createFileSystemWatcher('**/*.{dx,lock,wit,json,csv}')
+  const delivered = new vscode.EventEmitter<vscode.Uri>()
   const client: BaseLanguageClient = launch(dist, {
     documentSelector: [{language: 'dx'}],
     middleware: {
+      // The client batches disk notifications, so a test started by the raw watcher can race its own invalidation.
+      workspace: {
+        async didChangeWatchedFile(event, next) {
+          await next(event)
+          delivered.fire(vscode.Uri.parse(event.uri))
+        }
+      },
       executeCommand: (command, args, next) => command === 'dx.checkWorkspace' ?
         checkWorkspace(client, command) : next(command, args)
     },
@@ -63,7 +71,7 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
       lint: {unusedLocals: vscode.workspace.getConfiguration('dx.lint').get('unusedLocals', false)}}
   })
   const runtime = buildCommands(context, client)
-  context.subscriptions.push(watch, client, ...workspaceAccess(client), ...runtime.commands)
+  context.subscriptions.push(watch, delivered, client, ...workspaceAccess(client), ...runtime.commands)
   await client.start()
-  context.subscriptions.push(...testCommands(client, runtime.acquire, () => worker(dist), watch))
+  context.subscriptions.push(...testCommands(client, runtime.acquire, () => worker(dist), watch, delivered.event))
 }
