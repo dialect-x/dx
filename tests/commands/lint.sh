@@ -12,6 +12,37 @@ mkdir "$work/rules"
 check_lint_example "$repo/releases/v0.5.0.md"
 check_lint_rules "$work/rules"
 
+# Let an enclosing manifest supply the import root for every view of the same draft.
+(
+  cd "$work"
+  mkdir -p nested/src/ui
+  echo '(library "nested" (source "src"))' > nested/lib.dx
+  echo '(export/fn count [] i32/T 42)' > nested/src/value.dx
+  echo '(import value) (fn f [] i32/T (let spare (value/count) 7))' > nested/src/ui/view.dx
+  sed 's/spare/_/' nested/src/ui/view.dx > revised
+  expect_status 3 dx lint --deny-warnings nested > warnings 2> errors
+  [[ ! -s errors ]]
+  grep -Fq "nested/src/ui/view.dx:" warnings
+  grep -Fq "No read of 'spare'" warnings
+  dx lint --workspace . --preview-fix --stdin-file nested/src/ui/new.dx < nested/src/ui/view.dx | cmp - revised
+  [[ ! -e nested/src/ui/new.dx ]]
+  dx lint --workspace . --rule all --sexp nested/src/ui/view.dx > saved
+  dx lint --workspace . --rule all --sexp --stdin-file nested/src/ui/view.dx < nested/src/ui/view.dx | cmp - saved
+  grep -Fq '"nested/src/value.dx"' saved
+  expect_status 1 dx lint --workspace nested/src --preview-fix nested/src/ui/view.dx > denied 2> no-library
+  [[ ! -s denied ]]
+  grep -Fq 'value.dx: not found' no-library
+
+  # The project and toolchain can each supply a file called std/cli.dx.
+  mkdir -p local/std
+  echo '(library "local")' > local/lib.dx
+  echo '(import std/cli) (fn run [] unit/T (let extra 1 (cli/println "hello")))' > local/std/cli.dx
+  dx lint --workspace local --rule all --sexp local/std/cli.dx > both
+  grep -Fq '"./std/cli.dx"' both
+  grep -Fq '"std/cli.dx"' both
+  dx lint --workspace local --rule all --sexp --stdin-file local/std/cli.dx < local/std/cli.dx | cmp - both
+)
+
 # An unmodified source has already passed the checked binding query.
 (
   mkdir "$work/preview" "$work/bin"

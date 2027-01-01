@@ -22,6 +22,10 @@ A failed check writes no partial report and the launcher never writes the buffer
 The launcher collapses `.` and `..` in source paths before following directory links and preserves the supplied spelling in reports.
 For `--workspace` the filesystem follows each link before resolving the next component.
 The resolved source directory must be inside that workspace.
+When linting a directory, the launcher looks for the [nearest library](commands.md#finding-the-library-for-a-nested-entry) up to the directory being scanned.
+An explicit `--workspace DIR` sets that boundary for every argument, including a single saved or unsaved file and the check of a proposed fix.
+Without either grant a single file keeps its own directory as the root.
+For example, `dx lint --workspace . examples/shapes/src/server/adapter.dx` resolves `server/wasm` from the [source root](../../examples/shapes/lib.dx).
 At each directory argument, the [dX discovery command](../../tools/lint-files.dx) walks visible regular `.dx` files in depth-first order with siblings sorted by name.
 It skips hidden entries, symbolic links, `_build` and `node_modules` within the tree.
 The launcher reads NUL-terminated paths so whitespace and newlines cannot split an entry.
@@ -37,7 +41,8 @@ The [unread name script](../../support/unread.dx) checks report order and source
 Use [`dx lint --rule unit FILE` or `dx lint --rule encoding FILE`](../../support/README.md#running-the-flow-rules) for annotated calls.
 The launcher checks the compiler entry name and grants the source directory and standard library separately.
 For a library with `--workspace DIR`, the workspace supplies the source root.
-The reader rejects parent components and verifies each referenced revision before tracing values.
+The compiler spells a project path under `std/` as `./std/…` to keep it distinct from the bundled sources.
+The reader recognizes that prefix, rejects parent components and verifies each referenced revision before tracing values.
 The machine-readable output uses the [flow diagnostic format](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics).
 Use `--rule flow` to run both checks in order with one shared call index.
 Use [`--rule all`](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-combined-lint-reports) to check unread names against the same snapshot before printing the two flow groups.

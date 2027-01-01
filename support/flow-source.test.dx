@@ -30,6 +30,20 @@
     (array/all (array/literal _ "" "/tmp/file" "a///b" "std/../file" "./app" "../app" "std/")
       (lambda [path] (match (flow-source/project-path 0 path true) ((Err _) true) (_ false))))))
 
+(test "a project module called std/cli stays distinct from the bundled cli"
+  (and
+    (match (flow-source/project-path 0 "./std/cli.dx" false)
+      ((Ok {directory 3 path "std/cli.dx"}) true)
+      (_ false))
+    (match (flow-source/project-path 0 "./std/cli.dx" true)
+      ((Ok {directory 5 path "source"}) true)
+      (_ false))
+    (match (flow-source/project-path 1 "std/cli.dx" true)
+      ((Ok {directory 4 path "cli.dx"}) true)
+      (_ false))
+    (array/all (array/literal _ "./std/" "./std//x.dx" "./std/../a.dx" "./std/./b.dx" "././std/cli.dx")
+      (lambda [path] (match (flow-source/project-path 1 path false) ((Err _) true) (_ false))))))
+
 (test "a buffer replaces only the entry and never a similarly named import"
   (and
     (match (flow-source/project-path 0 "dir/clock.dx" true)

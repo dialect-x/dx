@@ -241,6 +241,7 @@ Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explici
 The [next milestone](docs/spec/milestones.md#v0470-release-milestone) brings [unread name checks](docs/spec/bindings.md) to unsaved files in the terminal and editor.
 Run `./dx lint --stdin-file FILE.dx` to [check a draft](.claude/skills/dx/references/commands/analysis.md#binding-snapshots) with its usual imports.
 Use `./dx lint --preview-fix FILE.dx` or supply the same buffer with `--stdin-file` to print a checked copy without writing.
+For an entry below the library's source directory, pass `--workspace DIR` before the lint options to include its enclosing manifest.
 Only unread direct `let` and `let/*` names become `_`.
 Initializers still run when you execute the program.
 In the [0.7.0 editor preview](plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.

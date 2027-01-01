@@ -30,11 +30,13 @@
 (export/struct File [(directory i32/T) (path text/T)])
 
 ; Maps a compiler path to the project or standard library grant after validating every component.
+; The compiler prefixes project files under std/ with ./ to distinguish them from built-ins.
 ; Only file zero can use the optional third grant with the unsaved entry.
 (export/fn project-path [(id i32/T) (path text/T) (buffer bool/T)] (result/T File text/T)
-  (if (array/any (text/split path "/") (lambda [part]
-    (or (text/= part "") (text/= part ".") (text/= part ".."))))
-    (raise (text/format "invalid project source: " path))
-    (variant _ Ok (if (and buffer (= id 0)) (new File 5 "source")
-      (if (text/starts-with path "std/") (new File 4 (text/slice-code-units path 4 (text/code-unit-length path)))
-        (new File 3 path))))))
+  (let local (if (text/starts-with path "./std/") (text/slice-code-units path 2 (text/code-unit-length path)) path)
+    (if (array/any (text/split local "/") (lambda [part]
+      (or (text/= part "") (text/= part ".") (text/= part ".."))))
+      (raise (text/format "invalid project source: " path))
+      (variant _ Ok (if (and buffer (= id 0)) (new File 5 "source")
+        (if (text/starts-with path "std/") (new File 4 (text/slice-code-units path 4 (text/code-unit-length path)))
+          (new File 3 local)))))))

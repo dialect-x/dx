@@ -1764,7 +1764,7 @@ if [[ $mode == select ]]; then
 fi
 if [[ $mode == lint ]]; then
   lint_compiler=()
-  lint_workspace=()
+  lint_workspace=
   lint_flags=()
   if [[ ${1-} == --compiler ]]; then
     [[ -n ${2-} ]] || inspection_usage 0
@@ -1773,7 +1773,7 @@ if [[ $mode == lint ]]; then
   fi
   if [[ ${1-} == --workspace ]]; then
     [[ -n ${2-} ]] || inspection_usage 0
-    lint_workspace=(--workspace "$2")
+    lint_workspace=$2
     shift 2
   fi
   lint_rule=
@@ -1812,9 +1812,9 @@ if [[ $mode == lint ]]; then
   done
   if [[ ${lint_rule:-unused-local} == unused-local && -n $lint_explain ]]; then inspection_usage 0; fi
   lint_batch=
-  if [[ -n ${lint_workspace[1]-} ]]; then
-    physical_directory "${lint_workspace[1]}" || { echo "Cannot resolve lint workspace: ${lint_workspace[1]}" >&2; exit 1; }
-    lint_workspace[1]=$root
+  if [[ -n $lint_workspace ]]; then
+    physical_directory "$lint_workspace" || { echo "Cannot resolve lint workspace: $lint_workspace" >&2; exit 1; }
+    lint_workspace=$root
   fi
   cd -P -- .
   lexical_source "$1"
@@ -1841,25 +1841,38 @@ if [[ $mode == lint ]]; then
     "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/support/$implementation.dx" -o "$reader" </dev/null
   fi
   lint_file() {
-    local label=$2 compiler=${lint_compiler[1]-} entry dir
-    local input=/dev/null leaf=--defer-heap
-    local -a source=() grants=() inputs=() query=()
+    local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir
+    local input=/dev/null leaf=--defer-heap find_library=0 library_option=--find-library probe
+    local -a source=() grants=() inputs=() query=() context=()
     # Keep the written label in reports while checking the same physical file as the compiler.
     local root
     physical_directory "${label%/*}/" || { echo "Cannot resolve lint source: $1" >&2; return 1; }
     label=${root%/}/${label##*/}
-    if [[ -n ${lint_workspace[1]-} && $label != "${lint_workspace[1]%/}/"* ]]; then
-      echo 'Expected an entry inside the granted workspace' >&2
-      return 1
+    if [[ -n $scope ]]; then
+      [[ $label == "${scope%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; return 1; }
+      context=(--workspace "$scope")
+      # Keep loose snapshots relative to the same directory as an explicit file check.
+      # Let the compiler distinguish manifests from ordinary modules named lib.dx.
+      probe=$root
+      while :; do
+        if [[ -e $probe/lib.dx || -L $probe/lib.dx ]]; then
+          find_library=1
+          context+=("$library_option")
+          break
+        fi
+        [[ $probe != "$scope" && $probe != / ]] || break
+        probe=${probe%/*}
+        probe=${probe:-/}
+      done
     fi
     if [[ $helper == lint ]]; then query=(bindings); else query=(calls); fi
-    query+=(${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"})
+    query+=(${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"})
     if [[ -n $lint_preview ]]; then
       query+=(--origins)
     elif [[ $helper != lint ]]; then
       query+=(--bindings)
       if [[ -n $lint_stdin ]]; then leaf=--skip-size; fi
-      inspection_file "${lint_workspace[1]-}" "$leaf" || { echo "Cannot resolve lint source: $label" >&2; return 1; }
+      inspection_file "$scope" "$leaf" || { echo "Cannot resolve lint source: $label" >&2; return 1; }
     fi
     # Feed the same bytes to the compiler and to the reader that verifies the snapshot digest.
     if [[ -n $lint_stdin ]]; then
@@ -1881,14 +1894,16 @@ if [[ $mode == lint ]]; then
       fi
       if [[ $lint_rule != flow ]]; then inputs+=(--rule "$lint_rule"); fi
       if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
-      inputs+=(-- "${source[1]}" "$1")
+      entry=${source[1]}
+      if (( find_library )) && [[ $entry == std/* ]]; then entry=./$entry; fi
+      inputs+=(-- "$entry" "$1")
     fi
     if [[ -n $lint_preview ]]; then
       # Check the whole proposal at the original path before printing any part of it.
       "${plain_compiler[@]}" "${grants[@]}" "$reader" --preview-fix "${inputs[@]}" < "$work/snapshot" > "$work/preview" || return 1
       # The binding report already checked this exact source when no names changed.
       if ! type -P cmp >/dev/null || ! cmp -s "$work/source" "$work/preview"; then
-        "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} \
+        "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
           --stdin-file "$label" < "$work/preview" >&2 || return 1
       fi
       cat "$work/preview"
@@ -1897,7 +1912,7 @@ if [[ $mode == lint ]]; then
     fi
   }
   lint_entry() {
-    if lint_file "$1" "$2"; then return 0
+    if lint_file "$@"; then return 0
     elif [[ $? == 3 ]]; then
       if [[ $status == 0 ]]; then status=3; fi
     else
@@ -1909,7 +1924,7 @@ if [[ $mode == lint ]]; then
   walker=
   for file in "$@"; do
     lexical_source "$file"
-    if [[ ! -d $resolved ]]; then lint_entry "$file" "$resolved"; continue; fi
+    if [[ ! -d $resolved ]]; then lint_entry "$file" "$resolved" "$lint_workspace"; continue; fi
     if [[ -z $walker ]]; then
       walker=$repo/lib/lint-files.wasm
       if [[ -f $repo/tools/bootstrap.sh ]]; then
@@ -1923,8 +1938,10 @@ if [[ $mode == lint ]]; then
       status=1
       continue
     fi
+    physical_directory "$resolved" || { echo "Cannot resolve lint directory: $file" >&2; status=1; continue; }
+    lint_scope=${lint_workspace:-$root}
     while IFS= read -r -d '' child; do
-      lint_entry "${file%/}/$child" "${resolved%/}/$child" </dev/null
+      lint_entry "${file%/}/$child" "${resolved%/}/$child" "$lint_scope" </dev/null
     done < "$work/files"
   done
   exit "$status"

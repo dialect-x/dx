@@ -83,6 +83,8 @@ Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annota
 Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete inputs.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
+When the file is nested below the source root, include its [enclosing manifest](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry) in the workspace.
+For example, use `./dx lint --workspace . examples/shapes/src/server/adapter.dx` or check the directory with `./dx lint examples/shapes`.
 Check the unknown and exhausted counts before treating an empty warning list as complete analysis.
 
 To lint an unsaved edit, pass one `.dx` path after `--stdin-file`.
