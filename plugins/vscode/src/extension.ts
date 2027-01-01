@@ -3,9 +3,10 @@ import {
   LSPErrorCodes, ResponseError, WorkDoneProgress, type BaseLanguageClient, type LanguageClientOptions
 } from 'vscode-languageclient'
 import {workspaceAccess} from './client'
+import {expressionCommand} from './expression'
 import {buildCommands} from './install'
 import {testCommands} from './testing'
-import type {TestWorker} from './test-run'
+import type {ProgramWorker} from './test-run'
 import type {WorkspaceSummary} from './protocol'
 
 type Launch = (dist: vscode.Uri, options: LanguageClientOptions) => BaseLanguageClient
@@ -44,7 +45,7 @@ function checkWorkspace(client: BaseLanguageClient, command: string) {
 
 /** Starts the same worker-based LSP client on desktop and in the browser. */
 export async function connect(context: vscode.ExtensionContext, launch: Launch,
-    worker: (dist: vscode.Uri) => Promise<TestWorker>) {
+    worker: (dist: vscode.Uri) => Promise<ProgramWorker>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, 'dist')
   const load = async (file: string) => Uint8Array.from(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(dist, file)))
   const [editor, kit, protocol, standard] = await Promise.all([
@@ -76,5 +77,7 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
   const runtime = buildCommands(context, client)
   context.subscriptions.push(watch, delivered, client, ...workspaceAccess(client), ...runtime.commands)
   await client.start()
-  context.subscriptions.push(...testCommands(client, runtime.acquire, () => worker(dist), watch, delivered.event))
+  const start = () => worker(dist)
+  context.subscriptions.push(expressionCommand(client, start),
+    ...testCommands(client, runtime.acquire, start, watch, delivered.event))
 }

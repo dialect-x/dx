@@ -9,6 +9,19 @@ export interface BufferInput {
   source: string
 }
 
+/** Carries a checked expression with the same display metadata as the command preview. */
+export interface ExpressionProgram {
+  type: string
+  wasm: string
+  shape: unknown
+  limit: number
+  reader?: string
+  textLimit?: number
+}
+
+/** Distinguishes a displayable reply from a value that only the client may execute. */
+export type ExpressionReply = ExpressionProgram | {type: string} | {help: string}
+
 /** Uses half-open UTF-16 ranges, including the name inside a declaration. */
 export interface SymbolInfo {
   name: string

@@ -55,7 +55,11 @@ async function client(t, options = {}) {
   return rpc
 }
 
-async function runTests(bytes, selected) {
+function runTests(bytes, selected) {
+  return runProgram({bytes, selected})
+}
+
+async function runProgram(program) {
   const worker = new Worker(new URL('../dist/desktop-test.js', import.meta.url))
   try {
     return await new Promise((resolve, reject) => {
@@ -64,14 +68,44 @@ async function runTests(bytes, selected) {
       worker.once('exit', code => reject(new Error('Early test worker exit ' + code)))
       worker.on('message', event => {
         events.push(event)
-        if (event.type === 'done' || event.type === 'error') resolve(events)
+        if (event.type === 'done' || event.type === 'error' || event.type === 'value') resolve(events)
       })
-      worker.postMessage({bytes, selected})
+      worker.postMessage(program)
     })
   } finally {
     await worker.terminate()
   }
 }
+
+test('a disposable worker renders checked expressions from the bundled editor', {timeout: 10000}, async t => {
+  const rpc = await client(t)
+  const uri = 'file:///project/offer.dx'
+  const text = [
+    '(import std/iter)', '(import number)',
+    '(export/struct Quote [(cents i32/T) (stock i32/T)])',
+    '(export/fn today [] Quote (new Quote (+ 83 (number/count)) 9))',
+    '(export/fn quantities [] (iter/T i32/T) (iter/range 1 10))',
+    '(export/fn fail [] i32/T (trap))',
+    '(export/import/fn now "clock" "now" [] i32/T)'
+  ].join('\n')
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, languageId: 'dx', version: 1, text}})
+  const ask = expression => rpc.sendRequest('dx/prepareExpression', {uri, version: 1, expression})
+  const show = async (input, display) => {
+    const program = await ask(input)
+    assert.deepEqual(await runProgram(program), [{type: 'value', display}])
+  }
+  await show('(offer/today)', '{:cents 125 :stock 9} : offer/Quote')
+  await show(':take 3 (offer/quantities)', '[1 2 3] : (array/T i32/T)')
+  await show('"café 🌳"', '"café 🌳" : text/T')
+  const prefix = 'a'.repeat(127)
+  await show('(array/literal text/T "' + prefix + '🌳x")', '["' + prefix + '"…] : (array/T text/T)')
+  await show('(array/literal i32/T 2 4)', '[2 4] : (array/T i32/T)')
+  await assert.rejects(ask('(offer/now)'), /clock.now/)
+  const [failure] = await runProgram(await ask('(offer/fail)'))
+  assert.equal(failure.type, 'error')
+  assert.match(failure.message, /unreachable|trap/)
+  await show('42', '42 : i32/T')
+})
 
 test('the released compiler runs only selected pure cases and reports the first failing seed', {timeout: 10000}, async t => {
   const rpc = await client(t)
@@ -103,6 +137,9 @@ test('the released compiler runs only selected pure cases and reports the first 
   const blocked = await runTests(system, await rpc.sendRequest('dx/testList', {uri, version: 2}))
   assert.deepEqual(blocked.map(e => e.type), ['error'])
   assert.match(blocked[0].message, /host imports/)
+  const [rejected] = await runProgram({wasm: Buffer.from(system).toString('base64'), type: 'bool/T'})
+  assert.equal(rejected.type, 'error')
+  assert.match(rejected.message, /host access/)
 })
 
 test('marked examples keep CRLF and emoji offsets in open and closed test runs', {timeout: 10000}, async t => {
@@ -1113,6 +1150,8 @@ test('a restricted workspace uses only the active buffer and bundled sources', {
   await open(price, '(export/fn cost [] i32/T 0)')
   await open(main, '(import price)\n(fn f [] i32/T (price/cost))')
   await assert.rejects(rpc.sendRequest('dx/affectedTests', {uri: price, version: 1}), /trusted workspace/)
+  await assert.rejects(rpc.sendRequest('dx/prepareExpression',
+    {uri: price, version: 1, expression: '(price/cost)'}), /trusted dX workspace/)
   const query = () => rpc.sendRequest('textDocument/definition', {textDocument: {uri: main},
     position: {line: 1, character: 17}})
   assert.equal(await query(), null)

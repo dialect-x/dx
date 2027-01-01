@@ -31,7 +31,7 @@ export function activate(context: vscode.ExtensionContext) {
     return {
       start(program, send, fail) {
         worker.onmessage = event => send(event.data)
-        worker.onerror = event => fail(new Error(event.message || 'dX test worker failed'))
+        worker.onerror = event => fail(new Error(event.message || 'dX worker failed'))
         worker.postMessage(program)
       },
       dispose

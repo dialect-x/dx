@@ -1,10 +1,12 @@
 import * as vscode from 'vscode'
+import type {Program, ProgramEvent} from './program'
+import type {ExpressionProgram} from './protocol'
 import type {TestEvent, TestProgram} from './test-program'
 
 /** Owns one worker for a single invocation with no filesystem or WASI imports. */
-export interface TestWorker extends vscode.Disposable {
-  /** Starts a test module and reports progress until the worker finishes or is terminated. */
-  start(program: TestProgram, send: (event: TestEvent) => void, fail: (error: Error) => void): void
+export interface ProgramWorker extends vscode.Disposable {
+  /** Starts one module and reports progress until the worker finishes or is terminated. */
+  start(program: Program, send: (event: ProgramEvent) => void, fail: (error: Error) => void): void
 }
 
 /** Resolves file and individual selections with explicit exclusions taking precedence. */
@@ -45,28 +47,46 @@ export async function followTests(request: vscode.TestRunRequest, token: vscode.
   }
 }
 
-/** Terminates a worker on cancellation, timeout or completion, including the startup path. */
-export async function runTests(worker: TestWorker, program: TestProgram, token: vscode.CancellationToken,
-    progress: (event: Extract<TestEvent, {type: 'started' | 'result'}>) => void, limit = 10000) {
+type Progress = (event: Extract<TestEvent, {type: 'started' | 'result'}>) => void
+
+/** Resets the per-test deadline as the suite advances. */
+export async function runTests(worker: ProgramWorker, program: TestProgram, token: vscode.CancellationToken,
+    progress: Progress, limit = 10000) {
+  await run(worker, program, token, limit, progress)
+}
+
+/** Returns one typed value and includes startup and formatting in the execution deadline. */
+export async function runExpression(worker: ProgramWorker, program: ExpressionProgram, token: vscode.CancellationToken,
+    limit = 10000) {
+  const value = await run(worker, program, token, limit)
+  if (value === undefined) throw new Error('The dX worker returned no value.')
+  return value
+}
+
+// Always terminate the worker, including on cancellation before startup.
+async function run(worker: ProgramWorker, program: Program, token: vscode.CancellationToken, limit: number,
+    progress?: Progress) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let listener: vscode.Disposable | undefined
   let closed = false
   try {
-    await new Promise<void>((resolve, reject) => {
+    return await new Promise<string | undefined>((resolve, reject) => {
       const watch = () => {
         clearTimeout(timer)
-        timer = setTimeout(() => reject(new Error('dX test timed out.')), limit)
+        const label = progress ? 'test' : 'expression'
+        timer = setTimeout(() => reject(new Error('dX ' + label + ' timed out.')), limit)
       }
       if (token.isCancellationRequested) throw new vscode.CancellationError()
       listener = token.onCancellationRequested(() => reject(new vscode.CancellationError()))
       watch()
       worker.start(program, event => {
         if (closed || token.isCancellationRequested) return
-        if (event.type === 'done') return resolve()
+        if (event.type === 'done') return resolve(undefined)
+        if (event.type === 'value') return resolve(event.display)
         if (event.type === 'error') return reject(new Error(event.message))
         watch()
         try {
-          progress(event)
+          progress?.(event)
         } catch (error) {
           reject(error)
         }

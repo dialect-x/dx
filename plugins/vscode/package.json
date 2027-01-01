@@ -114,6 +114,12 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "dx.tryExpression",
+        "category": "dX",
+        "title": "Try Expression",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+      },
+      {
         "command": "dx.test",
         "category": "dX",
         "title": "Run Tests in Active File",
@@ -145,7 +151,17 @@
       }
     ],
     "menus": {
+      "editor/context": [
+        {
+          "command": "dx.tryExpression",
+          "when": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "dx.tryExpression",
+          "when": "isWorkspaceTrusted && workspaceFolderCount > 0 && editorLangId == dx"
+        },
         {
           "command": "dx.test",
           "when": "editorLangId == dx"

@@ -78,6 +78,42 @@ async function server(t, inputs, capabilities = {}, initializationOptions = {}) 
   return {at, change, diagnostics, events, id, messages, notify, open, progress, request, uri, capabilities: response.capabilities}
 }
 
+test('stdio prepares a caller from unsaved modules without running it in the language server', async t => {
+  const file = 'shop/src/menu/offer.dx'
+  const dep = 'tax/src/rate.dx'
+  const {open, change, request, uri} = await server(t, {
+    'shop/lib.dx': '(library "store" (source "src") (depend prices (path "../tax")))',
+    [file]: '(import prices/rate)\n; Returns the current price.\n(export/fn today [] i32/T (rate/price))\n' +
+      '(fn private [] i32/T 0)\n(export/fn wait [] i32/T (do (while true ()) 0))',
+    'tax/lib.dx': '(library "tax" (source "src") (expose rate))',
+    [dep]: '(export/fn price [] i32/T 1)'
+  })
+  const ask = (expression, version = 1) => request('dx/prepareExpression', {uri: uri(file), version, expression})
+  await open(file)
+  await open(dep, '(export/fn price [] i32/T 40)')
+  const value = async () => {
+    const reply = await ask('(+ (offer/today) 2)')
+    assert.equal(reply.type, 'i32/T')
+    const module = new WebAssembly.Module(Buffer.from(reply.wasm, 'base64'))
+    assert.deepEqual(WebAssembly.Module.imports(module), [])
+    return new WebAssembly.Instance(module).exports.value()
+  }
+  assert.equal(await value(), 42)
+  await change(dep, 2, {text: '(export/fn price [] i32/T 41)'})
+  assert.equal(await value(), 43)
+  assert.deepEqual(await ask(':type (offer/today)'), {type: 'i32/T'})
+  assert.match((await ask(':help')).help, /offer\/today  Returns the current price/)
+  assert.match((await ask(':help offer/today')).help, /shop\/src\/menu\/offer.dx:3:12/)
+  assert.match((await ask('(offer/wait)')).wasm, /^AGFzbQ/)
+  await assert.rejects(ask('(offer/private)'), /private/)
+  await assert.rejects(ask('1', 0), {code: -32801})
+  await assert.rejects(ask('a'.repeat(8193)), {code: -32602})
+  await change(dep, 3, {text: '(export/fn price [] i32/T missing)'})
+  await assert.rejects(ask('(offer/today)'), /missing/)
+  await change(dep, 4, {text: '(export/fn price [] i32/T 39)'})
+  assert.equal(await value(), 41)
+})
+
 test('stdio lists named test ranges in the current buffer without compiling or running it', async t => {
   const path = 'example.test.dx'
   const text = '; @module\r\n; @example\r\n; ~~~dx\r\n; (test "marked" false)\r\n; ~~~\r\n\r\n' +

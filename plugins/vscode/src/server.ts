@@ -371,6 +371,22 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     return actions
   }))
 
+  connection.onRequest('dx/prepareExpression', (request: {uri: string, version: number, expression: string}, token) =>
+    revision(request.uri, token, async file => {
+      if (file.version !== request.version) throw modified()
+      if (!project.root(file.uri)) throw new ResponseError(ErrorCodes.InvalidParams, 'Open a trusted dX workspace folder')
+      if (typeof request.expression !== 'string' || request.expression.length > 8192) {
+        throw new ResponseError(ErrorCodes.InvalidParams, 'Expected an expression of at most 8192 UTF-16 units')
+      }
+      // Reopen saved inputs for explicit runs even when the client has no file watcher.
+      const compiler = await project.prepare(file, file.getText())
+      if (token.isCancellationRequested) throw new ResponseError(LSPErrorCodes.RequestCancelled, 'Cancelled')
+      try {
+        return compiler.expression(request.expression)
+      } catch (error) {
+        return new ResponseError(ErrorCodes.InvalidParams, message(error))
+      }
+    }))
   connection.onRequest('dx/testList', (request: {uri: string, version: number}, token) =>
     revision(request.uri, token, file => {
       if (file.version !== request.version) throw modified()

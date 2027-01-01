@@ -11,17 +11,20 @@
 (import std/result)
 (import std/text)
 
+; Resolves imports from the directory of a loose program or its caller.
+(export/fn resolver [(root text/T)] source/Resolver
+  (new source/Resolver
+    (lambda [_ name _] (variant _ Ok name))
+    (lambda [name] (path/resolve root (module/source-path name)))
+    (lambda [_ file loader] (apply loader file))))
+
 ; Uses the same namespace names and data paths as the original loose program.
 (fn under [(root text/T) (entry text/T) (read source/Loader) (reuse (option/T source/Cache))] (option/T source/Program)
   (let/* [
     (relative (option/value-or (path/maybe-relative root entry) ""))
     (_ (if (and (path/is-module relative) (text/ends-with relative ".dx")) () (return (variant _ None))))
-    (owner (text/slice-code-units relative 0 (- (text/code-unit-length relative) 3)))
-    (resolver (new source/Resolver
-      (lambda [_ name _] (variant _ Ok name))
-      (lambda [name] (path/resolve root (module/source-path name)))
-      (lambda [_ file loader] (apply loader file))))]
-    (match (source/load-entry entry read true (variant _ None) (variant _ Some resolver)
+    (owner (text/slice-code-units relative 0 (- (text/code-unit-length relative) 3)))]
+    (match (source/load-entry entry read true (variant _ None) (variant _ Some (resolver root))
       :workspace-entry true :entry-name owner :reuse reuse)
       ((Ok program) (variant _ Some program))
       (_ (variant _ None)))))

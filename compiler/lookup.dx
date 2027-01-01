@@ -37,7 +37,6 @@
 (import example-entry)
 (import rename-review)
 (import preview)
-(import text-op)
 (import rename)
 (import line-map)
 (import std/array)
@@ -1211,7 +1210,7 @@
 ; Cache its encoded bytes for the rest of the session.
 (fn text-reader [(cache SessionCache)] text/T
   (if (! (text/= (get cache text-reader) "")) (get cache text-reader)
-    (let field (text/format ",\"textLimit\":" (preview/text-limit) ",\"reader\":\"" (base64/encode (text-op/text-reader)) "\"")
+    (let field (evaluation/reader-field)
       (do (set cache text-reader field) field))))
 
 (fn evaluation-workspace [(input Input)] bool/T
@@ -1258,10 +1257,8 @@
 
 (fn preview-reply [(cache SessionCache) (type text/T) (shape preview/Shape)
   (module evaluation/ExpressionModule)] byte-array/T
-  (wasm-reply (get module bytes) :prefix (text/format "{\"ok\":true,\"type\":" (json/quote type)
-    ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
-    (if (get module strings) (text-reader cache) "")
-    ",\"wasm\":\"")))
+  (wasm-reply (get module bytes) :prefix (evaluation/preview-prefix type shape
+    (if (get module strings) (text-reader cache) ""))))
 
 (fn query-reply [(cache SessionCache) (line text/T) (overlay (option/T Overlay))]
   (result/T byte-array/T text/T)

@@ -355,5 +355,28 @@ export async function run() {
   await replaceDraft('once.txt')
   await until(() => !problems().length, 'Returning the first result should clear the warning')
   console.log('dX followed URL encoding through try/result and if/let and cleared the warning')
+  const tryCall = async (cents: number) => {
+    const draft = [
+      '(export/struct Quote [(price i32/T) (label text/T)])',
+      '(export/fn today [] Quote (new Quote ' + cents + ' "café 🐾"))',
+      '; (main/today)',
+      '; :type (main/today)',
+      '; :help main/today'
+    ].join('\n')
+    const change = new vscode.WorkspaceEdit()
+    change.replace(main.uri, new vscode.Range(main.positionAt(0), main.positionAt(main.getText().length)), draft)
+    check(await vscode.workspace.applyEdit(change) && main.isDirty, 'Expected an unsaved offer')
+    const select = async (line: number) => {
+      const active = await vscode.window.showTextDocument(main)
+      active.selection = new vscode.Selection(new vscode.Position(line, 2), main.lineAt(line).range.end)
+      return execute<string | undefined>('dx.tryExpression')
+    }
+    check(await select(2) === '{:price ' + cents + ' :label "café 🐾"} : main/Quote', 'Incorrect record preview')
+    check(await select(3) === 'main/Quote', 'Incorrect inferred type')
+    check((await select(4))?.includes('(fn today [] Quote)'), 'Missing signature in the expression output')
+  }
+  await tryCall(125)
+  await tryCall(220)
+  console.log('dX tried a public call, its type and its signature before and after an unsaved change')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

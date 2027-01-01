@@ -8,8 +8,10 @@
 (import signature)
 (import source)
 (import symbol)
+(import text-op)
 (import trait)
 (import std/array)
+(import std/base64)
 (import std/byte-array)
 (import std/json)
 (import std/option)
@@ -24,6 +26,15 @@
 
 ; Distinguishes unfinished input, checked types and compiled expressions.
 (export/enum T (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
+
+; Supplies the text limit and WasmGC reader used by JavaScript preview hosts.
+(export/fn reader-field [] text/T
+  (text/format ",\"textLimit\":" (preview/text-limit) ",\"reader\":\"" (base64/encode (text-op/text-reader)) "\""))
+
+; Encodes the display metadata before the Base64 module in a portable expression reply.
+(export/fn preview-prefix [(type text/T) (shape preview/Shape) (reader text/T)] text/T
+  (text/format "{\"ok\":true,\"type\":" (json/quote type)
+    ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit) reader ",\"wasm\":\""))
 
 ; Keep synthetic bindings out of the expression's vocabulary.
 (fn fresh-prefix [(expression text/T) (prefix text/T)] text/T

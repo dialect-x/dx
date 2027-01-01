@@ -1,4 +1,4 @@
 import {parentPort} from 'node:worker_threads'
-import {execute, type TestProgram} from './test-program'
+import {run, type Program} from './program'
 
-parentPort!.once('message', (program: TestProgram) => execute(program, event => parentPort!.postMessage(event)))
+parentPort!.once('message', (program: Program) => run(program, event => parentPort!.postMessage(event)))

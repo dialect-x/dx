@@ -11,8 +11,7 @@ export function bridge<T>(bytes: Uint8Array<ArrayBuffer>) {
   }
   const page = new Uint8Array(api.memory.buffer)
   const view = new DataView(page.buffer)
-  function text(value: Ref): string {
-    const length = api.length(value)
+  function text(value: Ref, length = api.length(value)): string {
     const chunk = new Array<number>(Math.min(8192, length))
     let result = ''
     for (let i = 0; i < length; i += chunk.length) {

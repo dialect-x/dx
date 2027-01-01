@@ -2,7 +2,7 @@ import type {TextEdit} from 'vscode-languageserver'
 import {exchange, projectPath, type Ref} from './bridge'
 import {unpack} from './kit'
 import {protocol, type Buffer, type Report} from './document'
-import type {Assets, BufferInput, Details, Hit, Installed, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
+import type {Assets, BufferInput, Details, ExpressionReply, Hit, Installed, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
 
 interface Editor {
   session(): Ref
@@ -10,6 +10,7 @@ interface Editor {
   begin(session: Ref, path: Ref, source: Ref, bundled: boolean): Ref
   supply(revision: Ref, path: Ref, found: boolean, content: Ref): void
   prepare(revision: Ref): Ref
+  expression(revision: Ref, request: Ref): Ref
   pending(revision: Ref, index: number): Ref
   'may-reference'(content: Ref, name: Ref, qualified: boolean): number
   occurrences(input: Ref, name: Ref, definition: Ref): Ref
@@ -186,6 +187,11 @@ export function language(assets: Assets | Installed) {
     }
     return {
       input, files, problem, details, lint, discardEdits,
+      expression(request: string): ExpressionReply {
+        const issue = problem()
+        if (issue) throw new Error(issue.message)
+        return JSON.parse(answer(api.expression(revision, pack(request))))
+      },
       argumentLabels: (site: Ref) => documents.argumentLabels(text(api['argument-labels'](prepared, site))),
       signature: (site: Ref, offsets: boolean) => documents.signature(text(api['signature-help'](prepared, site)), offsets),
       context: (): {metadata: boolean, relative: boolean, modules: string[]} => JSON.parse(text(api.context(revision))),

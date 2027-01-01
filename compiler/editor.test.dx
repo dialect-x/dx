@@ -32,6 +32,43 @@
         (result/is-ok (adapter/check (editor/prepare local))))
       (check saved))))
 
+(test "the expression caller reads only the public API of the supplied loose module"
+  (let/* [
+    (revision (editor/begin (editor/session) "shop/offer.dx"
+      "(import price)\n; Reads the current amount.\n(export/fn today [] i32/T (price/get))\n(fn secret [] i32/T 0)"))
+    (_ (editor/supply revision "shop/lib.dx" false "not found"))
+    (_ (editor/supply revision "lib.dx" false "not found"))
+    (_ (editor/supply revision "shop/price.dx" true "(export/fn get [] i32/T 41)"))
+    (_ (editor/prepare revision))
+    (ask (lambda [request] (editor/expression revision request)))]
+    (and
+      (match (ask ":help")
+        ((Ok message) (text/= message "{\"help\":\"offer/today  Reads the current amount.\"}")) (_ false))
+      (match (ask ":search amount") ((Ok message) (text/contains message "offer/today")) (_ false))
+      (match (ask ":help offer/today") ((Ok message) (text/contains message "shop/offer.dx:3:12")) (_ false))
+      (match (ask ":type (offer/today)") ((Ok "{\"type\":\"i32/T\"}") true) (_ false))
+      (match (ask "(offer/today)") ((Ok code) (text/contains code "\"wasm\":\"AGFzbQ")) (_ false))
+      (match (ask "(offer/secret)") ((Err why) (text/contains why "secret")) (_ false))
+      (match (ask "(price/get)") ((Err why) (text/contains why "price")) (_ false))
+      (match (ask "(offer/today") ((Err _) true) (_ false))
+      (match (ask ":quit") ((Err _) true) (_ false))
+      (text/= (editor/pending revision) ""))))
+
+(test "an expression resolves the library source root and rejects host calls even for a type request"
+  (let/* [
+    (revision (editor/begin (editor/session) "shop/src/menu/offer.dx"
+      "(import discount)\n(export/fn sale [] i32/T (discount/amount))\n(export/import/fn time \"host\" \"time\" [] i32/T)"))
+    (_ (editor/supply revision "shop/src/menu/lib.dx" false "not found"))
+    (_ (editor/supply revision "shop/src/lib.dx" false "not found"))
+    (_ (editor/supply revision "shop/lib.dx" true "(library \"shop\" (source \"src\"))"))
+    (_ (editor/supply revision "shop/dx.lock" false "not found"))
+    (_ (editor/supply revision "shop/src/discount.dx" true "(export/fn amount [] i32/T 3)"))
+    (_ (editor/prepare revision))]
+    (and
+      (match (editor/expression revision ":type (offer/sale)") ((Ok "{\"type\":\"i32/T\"}") true) (_ false))
+      (match (editor/expression revision ":type (offer/time)") ((Err why) (text/contains why "host")) (_ false))
+      (text/= (editor/pending revision) ""))))
+
 (test "entry binding reports retain checked reads and the source location of a failed edit"
   (let/* [
     (session (editor/session))

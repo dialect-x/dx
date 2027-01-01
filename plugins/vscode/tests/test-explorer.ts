@@ -1,5 +1,5 @@
 import * as vscode from 'vscode'
-import {followTests, runTests, selected} from '../src/test-run'
+import {followTests, runExpression, runTests, selected} from '../src/test-run'
 import type {WorkspaceSummary} from '../src/protocol'
 
 interface TestProfile {
@@ -114,6 +114,22 @@ async function checkGreeting(main: vscode.TextDocument) {
   console.log('dX applied the four CLI edits across the greeting project')
 }
 
+async function interruptExpression(when: 'during' | 'timeout') {
+  const source = new vscode.CancellationTokenSource()
+  let stopped = 0
+  let late: (() => void) | undefined
+  const result = runExpression({
+    start(_input, send) { late = () => send({type: 'value', display: 'late'}) },
+    dispose() { stopped++ }
+  }, {wasm: '', shape: 'i32/T', type: 'i32/T', limit: 16}, source.token, 25)
+  if (when === 'during') source.cancel()
+  const error = await result.then(() => undefined, reason => reason)
+  source.dispose()
+  late?.()
+  if (stopped !== 1 || (when === 'timeout' ? !error?.message.includes('expression timed out') :
+      !(error instanceof vscode.CancellationError))) throw new Error('Expression worker outlived ' + when)
+}
+
 async function interrupt(when: 'before' | 'during' | 'timeout') {
   const cancel = new vscode.CancellationTokenSource()
   if (when === 'before') cancel.cancel()
@@ -193,6 +209,8 @@ export async function run() {
   await interrupt('before')
   await interrupt('during')
   await interrupt('timeout')
+  await interruptExpression('during')
+  await interruptExpression('timeout')
   const root = vscode.workspace.workspaceFolders![0].uri
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')

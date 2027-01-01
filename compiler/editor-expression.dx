@@ -1,0 +1,63 @@
+(import evaluation)
+(import loose-module)
+(import project-help)
+(import prompt)
+(import source)
+(import std/array)
+(import std/base64)
+(import std/byte-array)
+(import std/json)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/text)
+
+(fn help [(imports evaluation/Imports) (term text/T) (search bool/T)] (result/T text/T text/T)
+  (match (try/result (project-help/answer imports term search))
+    ((Some message) (variant _ Ok (text/format "{\"help\":" (json/quote message) "}")))
+    (_ (raise "no matching public declaration in the active module"))))
+
+(fn preview [(checked evaluation/T)] (result/T text/T text/T)
+  (match checked
+    ((Empty) (raise "expected one expression"))
+    ((Incomplete why) (raise why))
+    ((Typed type) (variant _ Ok (text/format "{\"type\":" (json/quote type) "}")))
+    ((Compiled type shape module)
+      (let bytes (get module bytes)
+        (if (> (byte-array/length bytes) 8388608) (raise "expression module exceeds 8 MiB")
+          (variant _ Ok (text/format
+            (evaluation/preview-prefix type shape (if (get module strings) (evaluation/reader-field) ""))
+            (base64/encode bytes) "\"}")))))))
+
+; Checks a single prompt request as a public caller of the editor's active module.
+; Preserves the project's resolver and the import root of nested loose sources.
+(export/fn prepare [(entry text/T) (graph source/Program) (request text/T) (load source/Loader)] (result/T text/T text/T)
+  (let/* [
+    (resolver (match (get graph resolver)
+      ((Some found) found)
+      (_ (loose-module/resolver (path/parent entry)))))
+    ; The library's canonical owner includes its package name while a loose owner keeps its full path.
+    (owner (get graph entry))
+    (resolves (lambda [name] (and (evaluation/project-name name)
+      (match (apply (get resolver target) "" name false)
+        ((Ok target) (text/= target owner))
+        (_ false)))))
+    (name (match (text/split-once owner "/")
+      ((Some parts) :when (resolves (get parts second)) (get parts second))
+      (_ :when (resolves owner) owner)
+      (_ (raise "open an importable dX source module to try an expression"))))
+    (cache (evaluation/cache :workspace (lambda []
+      (variant _ Ok (new evaluation/Workspace (variant _ Some resolver) (lambda [_] (lambda [] true)))))))
+    (command (prompt/parse request))
+    ((take (option/T i32/T)) (match command ((Some (Take count _)) (variant _ Some count)) (_ (variant _ None))))
+    (names (if (option/is-some take) (array/literal _ name "std/iter" "std/array") (array/literal _ name)))
+    (imports (new evaluation/Imports names load cache))
+    (query (lambda [(value text/T) (types bool/T)]
+      (evaluation/evaluate value :type-only types :take take :imports (variant _ Some imports))))]
+    (match command
+      ((Some (Help term)) (help imports (if (text/= term "") name term) false))
+      ((Some (Search term)) (help imports term true))
+      ((Some (Type expr)) (preview (try/result (query expr true))))
+      ((Some (Take _ expr)) (preview (try/result (query expr false))))
+      ((None) (preview (try/result (query request false))))
+      (_ (raise "enter an expression, :type EXPR, :take N EXPR, :help [NAME] or :search TERM")))))

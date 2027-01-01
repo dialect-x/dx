@@ -1,7 +1,7 @@
 import * as vscode from 'vscode'
 import {LSPErrorCodes, ResponseError, type BaseLanguageClient} from 'vscode-languageclient'
 import type {AffectedTests, ReleaseInput, TestCase} from './protocol'
-import {followTests, runTests, selected, type TestWorker} from './test-run'
+import {followTests, runTests, selected, type ProgramWorker} from './test-run'
 
 interface Suite {
   document?: vscode.TextDocument
@@ -41,7 +41,7 @@ async function pickTests(plan: AffectedTests, active: vscode.Uri) {
 
 /** Discovers open and explicitly requested tests and runs selections in isolated workers. */
 export function testCommands(client: BaseLanguageClient, acquire: () => Promise<ReleaseInput>,
-    worker: () => Promise<TestWorker>, watch: vscode.FileSystemWatcher, delivered: vscode.Event<vscode.Uri>) {
+    worker: () => Promise<ProgramWorker>, watch: vscode.FileSystemWatcher, delivered: vscode.Event<vscode.Uri>) {
   const controller = vscode.tests.createTestController('dialect-x.dialect-x', 'dX')
   const suites = new Map<string, Suite>()
   const changes = new Map<string, ReturnType<typeof setTimeout>>()

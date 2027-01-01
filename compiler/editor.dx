@@ -1,6 +1,7 @@
 (import adapter)
 (import caller)
 (import editor-call)
+(import editor-expression)
 (import editor-symbol)
 (import loose-module)
 (import project)
@@ -138,6 +139,14 @@
 (export/fn prepare [(revision Revision)] (result/T pipeline/Prepared text/T)
   (let input (try/result (program revision))
     (pipeline/prepare-edit (get (get revision session) history) input "function" "")))
+
+; Compiles a caller of the open module using just the supplied sources of this revision.
+; A successful reply describes a value module, a type or documentation and runs no code.
+(export/fn expression [(revision Revision) (request text/T)] (result/T text/T text/T)
+  (match (get revision graph)
+    ((Some graph)
+      (editor-expression/prepare (get revision entry) graph request (lambda [name] (read revision name))))
+    (_ (raise "resolve the active module before trying an expression"))))
 
 ; Exposes marked examples for a test entry without changing offsets in the editor buffer.
 (export/fn test-source [(content text/T)] text/T

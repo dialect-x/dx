@@ -15,7 +15,7 @@ export function activate(context: vscode.ExtensionContext) {
       start(program, send, fail) {
         worker.on('message', send)
         worker.once('error', fail)
-        worker.once('exit', code => fail(new Error('dX test worker exited with code ' + code)))
+        worker.once('exit', code => fail(new Error('dX worker exited with code ' + code)))
         worker.postMessage(program)
       },
       dispose() { void worker.terminate() }

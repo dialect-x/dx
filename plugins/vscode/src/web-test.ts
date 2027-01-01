@@ -1,3 +1,3 @@
-import {execute, type TestProgram} from './test-program'
+import {run, type Program} from './program'
 
-self.onmessage = ({data}: MessageEvent<TestProgram>) => execute(data, event => self.postMessage(event))
+self.onmessage = ({data}: MessageEvent<Program>) => run(data, event => self.postMessage(event))
