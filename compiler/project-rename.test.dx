@@ -159,6 +159,19 @@
         (_ false)))
     (_ false)))
 
+(test "a parameter rename includes labels on calls to a function with an inferred result"
+  (let code "(fn more [(n i32/T)] _ (+ n 2))\n(export/fn total [] i32/T (more :n 8))"
+    (match (run (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "more.dx") (variant _ Ok code) (raise "not found")))
+      "more.dx" (variant _ Coordinates 1 12) "value" (array/literal text/T "more.dx"))
+      ((Ok reply)
+        (match ((json/read-as Preview) reply)
+          ((Ok {files (:array item)})
+            (text/= (rewrite item code "value")
+              "(fn more [(value i32/T)] _ (+ value 2))\n(export/fn total [] i32/T (more :value 8))"))
+          (_ false)))
+      (_ false))))
+
 (test "a short parameter description follows the name when it supplies the function documentation"
   (let/* [
     (code "(fn cost [(tax i32/T)] i32/T tax) ; @param tax extra tax 😀\r\n")

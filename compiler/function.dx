@@ -1267,6 +1267,12 @@
           (bind-native ctx resolved native)))
       (_ (raise (signature/error ctx (get item token) "expected a function with a written result type"))))))
 
+; Checks a function's parameters and bounds without requiring a written result.
+; An inferred result keeps its placeholder, so use `check` when the result type matters.
+(export/fn header [(index symbol/T) (item symbol/Definition)] (result/T declaration/Function signature/Error)
+  (check-in index item (get item owner)
+    (variant _ Some (lambda [_ plan] (variant _ Ok (get plan type))))))
+
 ; Displays a function signature.
 ; Formats the parameter and result types as an arrow.
 (export/fn render [(signature declaration/Function)] text/T

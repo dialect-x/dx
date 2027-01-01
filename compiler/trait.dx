@@ -219,8 +219,7 @@
             (match (symbol/lookup index (get impl owner) (variant _ Function) target)
               ((Ok definition)
                 ; Only the header is needed here, including for a private target with an inferred result.
-                (match (function/check-in index definition (get definition owner)
-                  (variant _ Some (lambda [_ plan] (variant _ Ok (get plan type)))))
+                (match (function/header index definition)
                   ((Ok sig)
                     (and (match (method-header (get impl trait) name)
                       ((Some head) (result/is-ok (method-bounds index (get impl trait) head sig args receiver)))

@@ -150,7 +150,7 @@
     (item (match (symbol/lookup index (get graph entry) (variant _ Function) name)
       ((Ok value) value)
       (_ (return ""))))
-    (signature (match (function/check index item) ((Ok value) value) (_ (return ""))))
+    (signature (match (function/header index item) ((Ok value) value) (_ (return ""))))
     (params (get signature parameters))
     (caller (get (array/get (get graph units) 0) source))
     (_ (if (visible caller (get site groups) 1 name) () (return "")))
