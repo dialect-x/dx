@@ -449,7 +449,7 @@
     ((non-null token) :when (hit q token)
       (match (get target op)
         ((Function item _)
-          (match (function/check (get q index) item)
+          (match (function/header (get q index) item)
             ((Ok header)
               (let/* [
                 (slot (get arg slot))

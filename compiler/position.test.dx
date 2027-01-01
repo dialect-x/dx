@@ -474,6 +474,13 @@
         (array/literal i32/T 21 81 163)
         (array/literal i32/T 57 89))))))
 
+(test "argument labels resolve when the callee's result is inferred"
+  (let code "(fn (same A) [(x A)] _ x)\n(fn use [] i32/T (same :x 1))"
+    (and
+      (at code 2 24 "sample.dx:1:16")
+      (at code 2 24 "i32/T" false)
+      (reference-groups code (array/literal _ (array/literal i32/T 15 23 49))))))
+
 (test "argument labels distinguish two callees from their operand even on early exit"
   (let code (text/format
     "(fn echo [(x i32/T)] i32/T x)\n"
