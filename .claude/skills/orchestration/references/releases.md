@@ -25,6 +25,9 @@ A here-document can quote a complete `@example` fence before the end of the shel
 Before adding or moving a fenced example, check the [installer walkthroughs](../../../../tests/release-loop.sh) for consumers of the page.
 Pass a unique heading as the fourth argument to `release_example` to count within one section.
 Give independent examples their own headings so a new Git example cannot displace a check outside a repository.
+A `dx` fence with a top-level test must run on its own during Markdown discovery.
+For dependent fragments, use `lisp` fences and replay them in the documented files with [the guide checks](../../../../tests/commands/guide-examples.sh).
+Verify both the discovered names and the pass count.
 For the [first command project](../../../../docs/guide/cli.md#start-a-command-project), run `tests/commands.sh guide-examples` before the installer rehearsal.
 Replay the affected walkthrough with the extracted CLI on `PATH` before running the full upgrade check.
 
