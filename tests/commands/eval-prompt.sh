@@ -6,15 +6,8 @@ repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
 source "$repo/tools/scratch.sh"
 work=$(scratch_directory eval-prompt)
 work=$(cd -P -- "$work" && pwd)
-session=
-cleanup() {
-  if [[ -n $session ]]; then
-    kill "$session" 2>/dev/null || :
-    wait "$session" 2>/dev/null || :
-  fi
-  rm -rf -- "$work"
-}
-trap cleanup EXIT
+trap 'rm -rf -- "$work"' EXIT
+
 [[ $# == 2 ]] || exit 2
 case $1 in
   --compiler)
@@ -34,38 +27,10 @@ cd "$work"
 "$bundle/dx" run "$repo/tools/release-example.dx" console 1 'Explore the prompt' \
   < "$repo/.claude/skills/dx/references/commands/evaluate.md" > session
 
-# Wait for the prompt before sending each line so no command can be mistaken for pasted input.
-mkfifo keys replies
-if [[ $OSTYPE == darwin* ]]; then
-  script -q /dev/null "$bundle/dx" < keys > replies &
-else
-  export DX_PROMPT_LAUNCHER="$bundle/dx"
-  script -qefc 'exec "$DX_PROMPT_LAUNCHER"' /dev/null < keys > replies &
-fi
-session=$!
-exec 3> keys 4< replies
-fail() {
-  printf 'Prompt check after %q expected %q, received %q\n' "$command" "$1" "${actual-}" >&2
-  exit 1
-}
-command=
-while IFS= read -r expected; do
-  if [[ $expected == 'dx> '* ]]; then
-    IFS= read -r -t 20 -n 4 actual <&4 && [[ $actual == 'dx> ' ]] || fail 'dx> '
-    command=${expected#dx> }
-    printf '%s\r' "$command" >&3
-    expected=$command
-  fi
-  IFS= read -r -t 20 actual <&4 || fail "$expected"
-  actual=${actual%$'\r'}
-  [[ $actual == "$expected" ]] || fail "$expected"
-done < session
-[[ $command == :quit ]]
-exec 3>&-
-status=0
-IFS= read -r -t 10 -n 1 actual <&4 || status=$?
-[[ $status == 1 ]] || fail 'end of session'
-exec 4<&-
-wait "$session"
-session=
+# Drive the host one line per prompt so pasted input cannot hide a missing reply.
+sed -n 's/^dx> //p' session > commands
+[[ $(tail -n 1 commands) == :quit ]]
+python3 -IS "$repo/tests/terminal.py" "$bundle/dx" --replay < commands > actual
+diff -u session actual
+
 [[ ! -e $HOME/calls ]]

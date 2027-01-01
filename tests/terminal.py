@@ -8,8 +8,8 @@ import sys
 import time
 
 
-def read_prompt(master, expected):
-    """Checks all bytes up to the next prompt without relying on terminal timing."""
+def read_prompt(master):
+    """Reads all bytes up to the next prompt without relying on terminal timing."""
     deadline = time.monotonic() + 30
     output = b""
     while not output.endswith(b"dx> "):
@@ -20,7 +20,23 @@ def read_prompt(master, expected):
         if not part or len(output) > 4096:
             raise AssertionError(output)
         output += part
-    assert output.replace(b"\r\n", b"\n") == expected, output
+    return output.replace(b"\r\n", b"\n")
+
+
+def replay(master, child):
+    """Sends one input line per prompt and records the terminal until the last command exits."""
+    for line in sys.stdin.buffer:
+        sys.stdout.buffer.write(read_prompt(master))
+        os.write(master, line.rstrip(b"\n") + b"\r")
+    status = child.wait(timeout=10)
+    if status != 0:
+        raise AssertionError(f"Prompt exited with status {status}")
+    # The parent's slave descriptor stays open until the final echo has drained.
+    while select.select([master], [], [], 0)[0]:
+        part = os.read(master, 4096)
+        if not part:
+            break
+        sys.stdout.buffer.write(part.replace(b"\r\n", b"\n"))
 
 
 master, slave = os.openpty()
@@ -29,11 +45,17 @@ try:
     child = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave,
                              env=env, start_new_session=True)
     try:
-        read_prompt(master, b"dx> ")
-        os.write(master, b"(+ 20 22)\r")
-        read_prompt(master, b"(+ 20 22)\n42 : i32/T\ndx> ")
-        os.write(master, b"\x04")
-        assert child.wait(timeout=10) == 0
+        if sys.argv[2:] == ["--replay"]:
+            replay(master, child)
+        else:
+            greeting = read_prompt(master)
+            assert greeting == b"dx> ", greeting
+            os.write(master, b"(+ 20 22)\r")
+            answer = read_prompt(master)
+            assert answer == b"(+ 20 22)\n42 : i32/T\ndx> ", answer
+            os.write(master, b"\x04")
+            status = child.wait(timeout=10)
+            assert status == 0, status
     finally:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL)
