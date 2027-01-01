@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -EeuC -o pipefail
+unset CDPATH
 trap 'echo "Managed installer check failed at ${BASH_SOURCE[0]}:$LINENO (status $?)." >&2' ERR
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 previous=

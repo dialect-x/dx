@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercises seed publication with a local release and no Node runtime.
 set -euCo pipefail
+unset CDPATH
 repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$repo/tools/scratch.sh"
 work=$(scratch_directory seed)
@@ -46,6 +47,8 @@ esac
 CURL
 chmod +x bin/{curl,node}
 export PATH="$PWD/bin:$PATH"
+# An exported CDPATH makes cd print the directory it finds.
+export CDPATH=.
 reject_seed() {
   local expected=$1 status=0
   shift

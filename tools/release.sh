@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euC -o pipefail
+unset CDPATH
 if [[ $# != 2 ]]; then
   echo 'Usage: tools/release.sh COMPILER.wasm NEW_DIRECTORY' >&2
   exit 2

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Assembles the desktop and browser entry points from the same checked sources.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")"
 root=$(cd ../.. && pwd)
 mkdir -p dist skills/dx

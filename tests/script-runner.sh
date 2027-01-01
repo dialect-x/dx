@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercises focused shell groups independently of the checkout compiler.
 set -euCo pipefail
+unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 work=$(cd "$work" && pwd)
@@ -35,6 +36,22 @@ while read -r scope name kind script flag; do
     source_scripts+=("$source_text")
   fi
 done < "$repo/tests/command-groups.txt"
+
+# An exported CDPATH can redirect cd or add its path to command output.
+# Scripts that find the checkout from their own location must clear it first.
+for script in "$repo"/tools/*.sh "$repo"/tests/*.sh; do
+  cleared=
+  while IFS= read -r line; do
+    case $line in
+      'unset '*CDPATH*) cleared=1 ;;
+      *'cd '*'dirname '*'"$0"'*|*'cd '*'BASH_SOURCE['*)
+        if [[ -z $cleared ]]; then
+          echo "Clear CDPATH before changing directory in ${script#"$repo/"}" >&2
+          exit 1
+        fi ;;
+    esac
+  done < <(if IFS= read -r line < "$script" && [[ $line == '#!'* ]]; then cat "$script"; fi)
+done
 
 # Match literal path bytes without changing the locale for the runner checks below.
 check_consumers() {

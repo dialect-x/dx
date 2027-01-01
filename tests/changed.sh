@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs checkout suites whose verified inputs may differ from a Git revision.
 set -euCo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
 compiler= list=no limit= mode=--affected
 if [[ ${1-} == --compiler && -f ${2-} ]]; then compiler=$2; shift 2; fi

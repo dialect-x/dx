@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs VS Code in an isolated profile with a disposable multi-file project.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
 job=$(mktemp -d "${TMPDIR:-/tmp}/dx-editor-XXXXXX")
 trap 'rm -rf -- "$job"' EXIT

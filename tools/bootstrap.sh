@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds one artifact, publishes a verified bootstrap or checks an extracted release.
 set -euCo pipefail
+unset CDPATH
 mode=
 package=
 cached=

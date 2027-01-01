@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Binds one check function per adapter while keeping filenames out of generated source.
 set -euCo pipefail
+unset CDPATH
 suite=layouts
 case ${1-} in
   --receivers|--derivations) suite=${1#--}; shift ;;

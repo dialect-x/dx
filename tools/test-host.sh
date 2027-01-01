@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the native test engine, test reporters and checkout display helpers.
 set -euCo pipefail
+unset CDPATH
 [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo 'The test host requires Linux amd64.' >&2; exit 2; }
 # Follow the launcher's choice when Wasmtime cannot use its cache directory.
 wasmtime_cache=()

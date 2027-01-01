@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercises a shared component across a managed upgrade and an offline project transfer.
 set -EeuC -o pipefail
+unset CDPATH
 trap 'echo "Deployment check failed at line $LINENO (status $?)." >&2' ERR
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
 source "$tests/release-loop.sh"

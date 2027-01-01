@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Restores the checkout reference implementations only in the launcher's private comparison tree.
 set -euCo pipefail
+unset CDPATH
 [[ $# == 2 && -d $1 && ! -e $2 && ! -L $2 ]] || exit 2
 repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 cp -R -- "$1" "$2"
