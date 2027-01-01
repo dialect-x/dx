@@ -103,6 +103,7 @@ if "$portable"; then
     check_custom_build "$bundle/lib/dx.wasm"
     check_portable_example
     check_nested_library dx
+    bash "$tests/commands/eval-prompt.sh" --package "$bundle"
     check_evaluation "$bundle/lib/dx.wasm"
     check_git_fetch "$bundle/lib/dx.wasm"
     check_package_review

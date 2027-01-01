@@ -318,6 +318,7 @@ The launcher handles three additional NUL-terminated reply forms.
 The help process gets one quoted argument, closed session descriptors and empty input.
 `:help` without an argument prints the [command list](../../.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt).
 The [release checks](../../tests/release-loop.sh) compare the replies from both compiler modes byte for byte.
+The [prompt walkthrough](../../tests/commands/eval-prompt.sh) feeds the documented commands to the installed launcher through a pseudoterminal and compares every echoed command and reply.
 
 ## Collection and record previews
 

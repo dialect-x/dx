@@ -157,6 +157,7 @@ all locate script tests/commands/locate.sh
 all size script tests/commands/size.sh
 all rename-edits script tests/commands/rename-edits.sh
 all offline-help script tests/offline-help.sh --native
+all eval-prompt script tests/commands/eval-prompt.sh --compiler
 all completion script tests/completion.bash
 all doctor script tests/commands/doctor.sh --compiler
 all test-stdin script tests/commands/test-stdin.sh --compiler
