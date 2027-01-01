@@ -273,12 +273,26 @@ export async function run() {
     const [, argument] = await hints()
     check(argument.label === ':tax' && argument.position.isEqual(last) && argument.kind === vscode.InlayHintKind.Parameter &&
       argument.textEdits?.length === 1 && argument.textEdits[0].newText === ':tax ', 'Missing insertion for tax')
+    const labels = async () => {
+      const call = at('p/quote 12')
+      const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri,
+        new vscode.Range(call, call), vscode.CodeActionKind.RefactorRewrite.value)
+      const action = actions.find(item => item.title === 'Add argument labels')
+      check(action?.edit, 'Missing the argument label refactor')
+      return action.edit
+    }
+    check((await labels()).get(main.uri).length === 2, 'Expected one edit per positional argument')
     const insertion = new vscode.WorkspaceEdit()
     insertion.set(main.uri, argument.textEdits)
     check(await vscode.workspace.applyEdit(insertion), 'Could not insert the parameter label')
     check(main.getText().includes('(p/quote 12 :tax tax)'), 'A hint changed the argument value')
     await options().update('parameterNames', undefined, vscode.ConfigurationTarget.Workspace)
     console.log('dX inserted the parameter label suggested for an unsaved positional argument')
+    const remaining = await labels()
+    check(remaining.get(main.uri).length === 1 && await vscode.workspace.applyEdit(remaining),
+      'Could not label the remaining argument')
+    check(main.getText().includes('(p/quote :base 12 :tax tax)'), 'The refactor changed an existing label')
+    console.log('dX labeled one call using the unsaved declaration')
     const label = at(':tax tax').translate(0, 1)
     const target = price.positionAt(price.getText().indexOf('tax i32'))
     const jump = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', main.uri, label)
@@ -297,7 +311,7 @@ export async function run() {
     const accepted = new vscode.WorkspaceEdit()
     for (const [file, edits] of plan.entries()) accepted.set(file, edits)
     check(await vscode.workspace.applyEdit(accepted), 'Could not accept the reviewed parameter rename')
-    check(main.getText().includes('(p/quote 12 :rate tax)') && price.getText().includes('@param rate Extra cents.'),
+    check(main.getText().includes('(p/quote :base 12 :rate tax)') && price.getText().includes('@param rate Extra cents.'),
       'The accepted parameter rename changed the caller value or missed the parameter documentation')
     const verified = await scan()
     check(verified.checked === fileCount && !verified.errors, 'The renamed parameter broke the workspace')

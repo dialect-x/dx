@@ -192,6 +192,11 @@ The editor shows `:index` before `1` because the pipeline already supplies `item
 This hint is not part of the file.
 Double-click the hint to insert `:index 1` and use **F12** on `:index` to jump to its declaration.
 
+To label a whole call, put the cursor on its function name and choose **Refactor…** then **Add argument labels**.
+For example, `(array/maybe-get items 1)` becomes `(array/maybe-get :items items :index 1)`.
+Select the outer call when the cursor is inside a nested expression.
+The action works with hints hidden and leaves existing labels in place.
+
 Set `dx.inlayHints.parameterNames` to control where names appear.
 
 | Value | Effect |
@@ -510,6 +515,7 @@ The preview supports [signature help](#check-a-call-as-you-type) through `textDo
 It accepts clients with either text labels or UTF-16 label offsets.
 A development server returns [argument labels](#insert-an-argument-label) through `textDocument/inlayHint`.
 Use `initializationOptions.inlayHints.parameterNames` at startup or `settings.dx.inlayHints.parameterNames` in `workspace/didChangeConfiguration`.
+Clients with versioned document edits can request `refactor.rewrite.dx.argumentLabels` through `textDocument/codeAction` even with hints disabled.
 Clients can apply the hint's `textEdits` while the source and its imports are current.
 
 Keep the extracted `dist/` and `std/` directories together.

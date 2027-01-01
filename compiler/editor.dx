@@ -256,6 +256,12 @@
     ((Ok reply) reply)
     (_ "[]")))
 
+; Labels positional arguments of the single call containing a UTF-16 selection.
+(export/fn label-arguments [(input (result/T pipeline/Prepared text/T)) (start i32/T) (end i32/T)] text/T
+  (match (result/and-then input (lambda [prepared] (editor-hint/for-call prepared start end)))
+    ((Ok reply) reply)
+    (_ "[]")))
+
 ; Lists checked call sites in the entry, including calls through immutable function aliases.
 (export/fn calls [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
   (pipeline/calls (try/result input) false))

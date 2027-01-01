@@ -204,3 +204,10 @@ The [LSP library](../../support/vendor/lsp/inlay-hint.dx) checks all positions a
 Each hint carries a single zero-width edit.
 A change during an import read invalidates the pending request.
 Clients that support `workspace/inlayHint/refresh` receive a refresh when a setting or dependency affects a previously requested document.
+
+**Add argument labels** groups the same insertions into one versioned edit for the innermost call containing the selection.
+The reader supplies the written form before the compiler checks whether its head can accept labels.
+This keeps a fully labeled or indirect call from redirecting the action to an enclosing call.
+An explicit specialization selects its call and a pipeline stage selects only its written inputs.
+The server checks the proposed buffer with the same example imports before returning the edit.
+It skips the refactor during automatic requests without a kind filter.

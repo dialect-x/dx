@@ -1593,6 +1593,80 @@ test('signature help follows imports, live declarations and label order in unfin
   assert.equal(await hint('(fn run [] i32/T (p/charge '), null)
 })
 
+const labelKind = 'refactor.rewrite.dx.argumentLabels'
+
+test('one versioned action labels the selected call using the open signature', async t => {
+  const file = 'cart.dx'
+  const dep = 'price.dx'
+  const declaration = name => '(export/fn charge [(base i32/T) (' + name +
+    ' i32/T :default 0) (extra i32/T :default 1)] i32/T (+ base ' + name + '))'
+  const use = '(test "📦" (= (p/charge 3 (p/charge 4) :extra 7) 7))'
+  const stage = '(fn g [(x i32/T)] i32/T (|> x (p/charge x 5)))'
+  const source = ['(import price :as p)', use, stage].join('\r\n')
+  const {open, change, request, id, capabilities} = await server(t, {
+    [file]: source, [dep]: declaration('tax')
+  }, renameClient, {inlayHints: {parameterNames: 'none'}})
+  assert.ok(capabilities.codeActionProvider.codeActionKinds.includes(labelKind))
+  await open(file)
+  await open(dep, declaration('rate'))
+  const textDocument = id(file)
+  const point = (token, line = 1) => ({line, character: (line === 1 ? use : stage).indexOf(token)})
+  const outer = point('p/charge')
+  const inner = point('(p/charge 4)')
+  const actions = (start, only, end = start, triggerKind = 1) => request('textDocument/codeAction', {
+    textDocument, range: {start, end}, context: {only, triggerKind, diagnostics: []}
+  })
+  const edit = (at, newText) => ({range: {start: at, end: at}, newText})
+  const expected = (version, ...edits) => [{kind: labelKind, title: 'Add argument labels',
+    edit: {documentChanges: [{textDocument: {...textDocument, version}, edits}]}}]
+  const both = expected(1, edit(point('3'), ':base '), edit(inner, ':rate '))
+  assert.deepEqual(await actions(outer), both)
+  assert.deepEqual(await actions(outer, ['refactor.rewrite'], inner), both)
+  assert.deepEqual(await actions(outer, ['quickfix']), [])
+  assert.deepEqual(await actions(outer, ['source']), [])
+  assert.deepEqual(await actions(outer, undefined, outer, 2), [])
+  assert.deepEqual(await actions(inner, [labelKind]), expected(1, edit(point('4'), ':base ')))
+  const pipe = point('p/charge', 2)
+  assert.deepEqual(await actions(outer, ['refactor'], pipe), [])
+  assert.deepEqual(await actions(pipe, ['refactor']), expected(1,
+    edit(point('x 5', 2), ':rate '), edit(point('5', 2), ':extra ')))
+
+  await change(dep, 2, {text: declaration('fee')})
+  const [action] = await actions(outer)
+  let written = use
+  for (const edit of action.edit.documentChanges[0].edits.toReversed()) {
+    const at = edit.range.start.character
+    written = written.slice(0, at) + edit.newText + written.slice(at)
+  }
+  assert.equal(written, '(test "📦" (= (p/charge :base 3 :fee (p/charge 4) :extra 7) 7))')
+  await change(file, 2, {text: source.replace(use, written)})
+  assert.deepEqual(await actions(outer), [])
+  assert.deepEqual(await actions(pipe), expected(2,
+    edit(point('x 5', 2), ':fee '), edit(point('5', 2), ':extra ')))
+  await change(file, 3, {text: source.replace('3', 'false')})
+  assert.deepEqual(await actions(outer), [])
+})
+
+test('labeling an example uses its own imports and requires versioned edits', async t => {
+  const file = 'cart.dx'
+  const example = '; (test "📦" (= (p/charge :c 1 2) 2))'
+  const source = ['; @example', '; ~~~dx', '; (import price :as p)', example,
+    '; ~~~', '(fn idle [] unit/T ())'].join('\r\n')
+  const inputs = {[file]: source, 'price.dx': '(export/fn charge [(a i32/T :default 0) (b i32/T :default 0) ' +
+    '(c i32/T :default 0) (d i32/T :default 0)] i32/T d)'}
+  const at = {line: 3, character: example.indexOf('charge')}
+  const point = {line: 3, character: example.indexOf('2')}
+  for (const capabilities of [{}, renameClient]) {
+    const {open, id, request} = await server(t, inputs, capabilities)
+    await open(file)
+    const actions = await request('textDocument/codeAction', {textDocument: id(file), range: {start: at, end: at},
+      context: {only: ['refactor'], diagnostics: []}})
+    if (!capabilities.workspace) assert.deepEqual(actions, [])
+    else assert.deepEqual(actions[0].edit.documentChanges, [{textDocument: {...id(file), version: 1},
+      edits: [{range: {start: point, end: point}, newText: ':d '}]}])
+  }
+})
+
 test('inlay hints name the checked slot and follow unsaved imports', {timeout: 12000}, async t => {
   const file = 'main.dx'
   const dep = 'price.dx'

@@ -17,7 +17,7 @@
 (import std/vector)
 
 (struct Hint [(at i32/T) (label text/T)])
-(struct Query [(start i32/T) (end i32/T) (literals bool/T) (refresh (option/T symbol/T))
+(struct Query [(start i32/T) (end i32/T) (literals bool/T) (target (Nullable reader/Form)) (refresh (option/T symbol/T))
   (seen (set/T i32/T)) (out (vector/T Hint))])
 
 (fn literal [(form reader/Form)] bool/T
@@ -54,6 +54,12 @@
                 (_ ())) ())
             (collect q head params terms args (+ i 1) (+ at 1))))))))
 
+; The cursor may be on a specialization's name or anywhere in the complete call.
+(fn selected [(q Query) (head reader/Form) (token reader/Form)] bool/T
+  (match (get q target)
+    (null true)
+    ((non-null target) (or (ref/same target head) (ref/same target token)))))
+
 ; Only a directly written function name or its explicit specialization accepts labels.
 (fn inspect [(q Query) (expr body/Expr)] unit/T
   (match (get expr op)
@@ -61,8 +67,9 @@
       :when (and (< (get (get expr form) start) (get q end)) (> (get (get expr form) end) (get q start)))
       (match (get (call-site/invocation (get expr form)) value)
         ((Group 40 (:as (:array head _ :rest) terms))
-          :when (or (ref/same token head)
-            (match (get head value) ((Group 40 (:array name _ :rest)) (ref/same token name)) (_ false)))
+          :when (and (selected q head token)
+            (or (ref/same token head)
+              (match (get head value) ((Group 40 (:array name _ :rest)) (ref/same token name)) (_ false))))
           (match (call-site/current item (get q refresh))
             ((Ok {form {value (Group 40 (:array {value (Symbol "fn")} _ {value (Group _ params)} :rest))}})
               (collect q head params terms args 0 1))
@@ -79,13 +86,31 @@
     (text/format "{\"start\":" at ",\"label\":" (json/quote label)
       ",\"insert\":" (json/quote (text/format space label " ")) "}")))
 
-; Lists labels and their insertions in a half-open UTF-16 range of the entry.
-(export/fn hints [(prepared pipeline/Prepared) (start i32/T) (end i32/T) (literals bool/T)]
-  (result/T text/T text/T)
+(fn insertions [(prepared pipeline/Prepared) (start i32/T) (end i32/T) (literals bool/T)
+  (target (Nullable reader/Form))] (result/T text/T text/T)
   (let/* [
     (pass (try/result (pipeline/entry-bodies prepared)))
     (entry (get (array/get (get (get prepared graph) units) 0) source))
-    (q (new Query start end literals (get pass refresh) (set/create) (vector/create)))
+    (q (new Query start end literals target (get pass refresh) (set/create) (vector/create)))
     (_ (call-site/for-each-entry entry (get pass functions) (get pass tests) (lambda [expr] (inspect q expr))))
     (ordered (array/sorted-by (array/of-vector (get q out)) (lambda [hint] (get hint at))))]
     (variant _ Ok (text/format "[" (text/join (array/map ordered (lambda [hint] (describe (get entry text) hint))) ",") "]"))))
+
+; Lists labels and their insertions in a half-open UTF-16 range of the entry.
+(export/fn hints [(prepared pipeline/Prepared) (start i32/T) (end i32/T) (literals bool/T)]
+  (result/T text/T text/T)
+  (insertions prepared start end literals (ref/null reader/Form)))
+
+; Written forms close from the inside out.
+; Choose before checking eligibility so an indirect or fully labeled inner call never edits its parent.
+(fn contains [(form reader/Form) (start i32/T) (end i32/T)] bool/T
+  (and (<= (get form start) start) (< start (get form end)) (<= end (get form end))
+    (match (get form value) ((Group 40 (:array _ :rest)) true) (_ false))))
+
+; Lists insertions for one written call or pipeline stage containing the entire selection.
+(export/fn for-call [(prepared pipeline/Prepared) (start i32/T) (end i32/T)] (result/T text/T text/T)
+  (let written (get (get (get prepared graph) document) written)
+    (match (array/find written (lambda [form] (contains form start end)))
+      ((Some {value (Group 40 (:array head :rest))}) :when (<= start end)
+        (insertions prepared 0 2147483647 false (ref/nullable head)))
+      (_ (variant _ Ok "[]")))))

@@ -1,5 +1,5 @@
 import {
-  CodeActionKind, CompletionItemKind, DiagnosticSeverity, ErrorCodes, FileChangeType, LSPErrorCodes, MarkupKind, ResponseError,
+  CodeActionKind, CodeActionTriggerKind, CompletionItemKind, DiagnosticSeverity, ErrorCodes, FileChangeType, LSPErrorCodes, MarkupKind, ResponseError,
   SymbolKind, TextDocumentSyncKind, WorkDoneProgressReporter, type CancellationToken, type CodeAction, type Connection,
   type Diagnostic, type InitializeResult, type Position, type Range, type TextEdit, type WorkspaceEdit
 } from 'vscode-languageserver'
@@ -14,6 +14,7 @@ import {live, problem, WorkspaceChecks} from './diagnostic'
 import {expressionLimit, type Assets, type Files, type Installed, type ReleaseInput, type SymbolInfo} from './protocol'
 
 const fixAll = CodeActionKind.SourceFixAll + '.dx'
+const labelArguments = CodeActionKind.RefactorRewrite + '.dx.argumentLabels'
 
 function kind(tag: string) {
   switch (tag) {
@@ -121,7 +122,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         signatureHelpProvider: {triggerCharacters: [' ', ',']},
         executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
         documentFormattingProvider: true, renameProvider: {prepareProvider: true, workDoneProgress: true},
-        completionProvider: {triggerCharacters: ['/', ':']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix, fixAll]},
+        completionProvider: {triggerCharacters: ['/', ':']},
+        codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix, fixAll, labelArguments]},
         workspace: {workspaceFolders: {supported: true, changeNotifications: true}}
       }
     }
@@ -393,21 +395,40 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       if (fixed !== file.getText()) actions.push({title: 'Insert missing dX delimiters', kind: CodeActionKind.QuickFix,
         diagnostics: errors, edit: {changes: {[file.uri]: [{range: whole(file), newText: fixed}]}}})
     }
-    if ((!all && warnings.length !== 1) || !versionedEdits || !project.unusedLocals) return actions
 
+    if (!versionedEdits) return actions
+    const check = project.checkpoint(token)
+    async function offer(action: CodeAction, changes: TextEdit[], example = false) {
+      if (!changes.length || token.isCancellationRequested) return
+      const proposed = TextDocument.applyEdits(file, changes)
+      const source = example ? project.engine.testSource(proposed) : proposed
+      if (source === undefined || (await project.prepare(file, source)).problem()) return
+      check()
+      const change = {textDocument: {uri: file.uri, version: file.version}, edits: changes}
+      actions.push({...action, edit: {documentChanges: [change]}})
+    }
+
+    // Avoid preparing a second program on every cursor move.
+    const labels = context.only ? context.only.some(kind => kind === labelArguments || labelArguments.startsWith(kind + '.'))
+      : context.triggerKind !== CodeActionTriggerKind.Automatic
+    if (labels && !project.standardPath(file.uri)) {
+      const start = project.engine.documents.offset(file, range.start)
+      const end = project.engine.documents.offset(file, range.end)
+      const example = project.engine.testSource(file.getText(), start)
+      const current = await project.prepare(file, example)
+      check()
+      const hints = project.engine.documents.argumentHints(file, current.labelArguments(start, end))
+      await offer({title: 'Add argument labels', kind: labelArguments}, hints.flatMap(h => h.textEdits ?? []),
+        example !== undefined)
+    }
+
+    if ((!all && warnings.length !== 1) || !project.unusedLocals) return actions
     // A source action covers the whole buffer, even when the client sends no diagnostics.
     const compiler = await project.prepare(file)
     const current = project.diagnostics(file, compiler).warnings
     if (!current.length || token.isCancellationRequested) return actions
     const edits = compiler.discardEdits()
     if (!edits.length) return actions
-    async function offer(action: CodeAction, changes: TextEdit[]) {
-      if (token.isCancellationRequested) return
-      const proposed = TextDocument.applyEdits(file, changes)
-      if ((await project.prepare(file, proposed)).problem()) return
-      const change = {textDocument: {uri: file.uri, version: file.version}, edits: changes}
-      actions.push({...action, edit: {documentChanges: [change]}})
-    }
     if (warnings.length === 1) {
       const [requested] = warnings
       const warning = current.find(d => d.code === requested.code && d.message === requested.message &&

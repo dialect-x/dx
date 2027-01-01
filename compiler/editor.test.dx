@@ -490,6 +490,35 @@
   (end i32/T :default 2147483647)] text/T
   (editor/argument-hints (editor/prepare (loose (editor/session) source)) start end literals))
 
+(fn labels [(source text/T) (start i32/T) (end i32/T :default -1)] text/T
+  (editor/label-arguments (editor/prepare (loose (editor/session) source)) start (if (= end -1) start end)))
+
+(test "argument labels target one written stage or nested call"
+  (let code "(fn add [(a i32/T) (b i32/T)] i32/T (+ a b))\n(fn g [] i32/T (|> 1 (add 2) (add (add 3 4))))"
+    (and
+      (text/= (labels code 71) "[{\"start\":71,\"label\":\":b\",\"insert\":\":b \"}]")
+      (text/= (labels code 74 89) "[{\"start\":79,\"label\":\":b\",\"insert\":\":b \"}]")
+      (text/= (labels code 84) (text/format "[{\"start\":84,\"label\":\":a\",\"insert\":\":a \"},"
+        "{\"start\":86,\"label\":\":b\",\"insert\":\":b \"}]"))
+      (text/= (labels code 71 84) "[]")
+      (text/= (labels code 62) "[]")
+      (text/= (labels code 84 12) "[]"))))
+
+(test "argument labels on a specialized head include the adjacent values"
+  (let code "(fn (copy T) [(value T)] T value)\n(fn g [] text/T ((copy text/T)(copy\"👋\")))"
+    (and
+      (text/= (labels code 53) "[{\"start\":64,\"label\":\":value\",\"insert\":\" :value \"}]")
+      (text/= (labels code 64) "[{\"start\":69,\"label\":\":value\",\"insert\":\" :value \"}]")
+      (text/= (labels code 50 75) (labels code 53)))))
+
+(test "an ineligible inner call never redirects argument labels to its parent"
+  (let code "(fn f [(x i32/T)] i32/T x)\n(fn g [] i32/T (let nested f (f (nested (f :x 3)))))"
+    (and
+      (text/= (labels code 60) "[]")
+      (text/= (labels code 73) "[]")
+      (! (text/= (labels code 57) "[]"))
+      (text/= (labels "(fn g [] i32/T (missing 1))" 17) "[]"))))
+
 (test "an argument after :c receives :d even though :b also type-checks"
   (let code (text/format
     "(fn f [(a i32/T :default 0) (b i32/T :default 0) (c i32/T :default 0) (d i32/T :default 0)] i32/T d)\n"
