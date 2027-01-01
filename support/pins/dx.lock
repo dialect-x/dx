@@ -87,8 +87,8 @@
     },
     "lsp": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "f897873531252eceeda89aae63891070d4eee06eb3a749892e0c9c4d83d6ca43",
-      "digest": "756c6e66c5e42099b73bfe9bfffb4ea7150509225a98350e915cc61f6904cab1",
+      "commit": "786946444533fcf6db3e6eb5ee7798aea7241c26ad1fe88835a88be3c72a38a5",
+      "digest": "b51eba2a47c9a2f35f7bd13b410e2133c9350a0855a2dc6d13fd131a56dc7d06",
       "files": [
         "diagnostic.dx",
         "diagnostic.test.dx",
@@ -98,7 +98,9 @@
         "edit.test.dx",
         "lib.dx",
         "navigation.dx",
-        "navigation.test.dx"
+        "navigation.test.dx",
+        "signature.dx",
+        "signature.test.dx"
       ],
       "dependencies": {},
       "directory": "incubator/protocol/lsp"

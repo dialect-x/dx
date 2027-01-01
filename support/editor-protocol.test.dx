@@ -2,6 +2,29 @@
 (import std/result)
 (import std/text)
 
+(test "signature labels preserve exact UTF-16 ranges only for clients that accept them"
+  (let input (text/format "{\"candidate\":{\"label\":\"f(📦)\",\"parameters\":[{\"start\":2,\"end\":4}]},\"active\":0}")
+    (and
+      (match (protocol/signature-help input true)
+        ((Ok value) (text/contains value "\"label\":[2,4]"))
+        (_ false))
+      (match (protocol/signature-help input false)
+        ((Ok value) (text/contains value "\"label\":\"📦\""))
+        (_ false))
+      (result/is-err (protocol/signature-help (text/replace input ":4" ":3") true))
+      (result/is-err (protocol/signature-help (text/replace input ":0" ":1") false))
+      (result/is-err (protocol/signature-help "{}" false)))))
+
+(test "active parameter notes follow names after layout changes and ignore examples"
+  (let input (text/format "{\"candidate\":{\"label\":\"(fn use [(key text/T) (📦 i32/T)] i32/T)\","
+    "\"parameters\":[{\"start\":9,\"end\":21},{\"start\":22,\"end\":32}],"
+    "\"documentation\":\"Reads a value.\\n~~~dx\\n@param key Example only.\\n~~~\\n@param 📦 Actual note.\"},\"active\":1}")
+    (match (protocol/signature-help input false)
+      ((Ok report) (and (text/contains report "{\"label\":\"(key text/T)\"}")
+        (text/contains report "{\"label\":\"(📦 i32/T)\",\"documentation\":\"Actual note.\"}")
+        (text/contains report "@param key Example only.") (! (text/contains report "@param 📦"))))
+      (_ false))))
+
 (test "the editor protocol applies a versioned change and rejects its replay"
   (let/* [
     (file (protocol/open "untitled:price" "dx" 1 "😀x"))

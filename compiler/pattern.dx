@@ -207,6 +207,26 @@
     (do (try/result (syntax file form names false))
       (variant _ Ok (set/contains names name)))))
 
+; Checks whether a typed or untyped let binder leaves the previous meaning of a name visible.
+; A malformed pattern cannot establish visibility before ordinary checking.
+(export/fn visible-after [(file source/Source) (binder reader/Form) (name text/T)] bool/T
+  (let token (match (get binder value)
+    ((Group 40 (:array token _)) :when (! (binding-form binder)) token)
+    (_ binder))
+    (match (get token value)
+      ((Symbol other) (! (text/= name other)))
+      (_ (match (binds file token name)
+        ((Ok false) true)
+        (_ false))))))
+
+; Checks completed sequential bindings from the indicated index for shadowing.
+(export/fn visible-through [(file source/Source) (items (array/T reader/Form)) (i i32/T) (name text/T)] bool/T
+  (match (array/maybe-get items i)
+    ((None) true)
+    ((Some {value (Group 40 (:array binder _))})
+      (and (visible-after file binder name) (visible-through file items (+ i 1) name)))
+    (_ false)))
+
 ; Brace patterns have a synthetic map head.
 ; Expand shorthand only in label position and keep separate occurrences for the label and binder.
 (fn entries [(scope Scope) (items (array/T reader/Form)) (i i32/T) (out (vector/T reader/Form))]

@@ -32,7 +32,8 @@ jobs:
           tools/seed.sh
           ./dx build compiler/vendor.dx -o "$RUNNER_TEMP/vendor.wasm"
           wasmtime run -W gc=y,function-references=y,tail-call=y --dir support::. "$RUNNER_TEMP/vendor.wasm" check
-          ./dx test compiler/editor.test.dx support/editor-protocol.test.dx support/vendor/lsp support/vendor/tar
+          ./dx test compiler/editor.test.dx compiler/editor-call.test.dx tests/reader.test.dx \
+            support/editor-protocol.test.dx support/vendor/lsp support/vendor/tar
       - name: Build and test both hosts
         run: |
           npm ci --prefix plugins/vscode --ignore-scripts --no-fund --no-audit

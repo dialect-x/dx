@@ -62,3 +62,24 @@ Use `node tests/check-session.mjs --compiler FILE.wasm --reuse` to compare mixed
 
 The [payment benchmark](../../bench/builds.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
 One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.
+
+## Signature help in unfinished calls
+
+The [editor](../../plugins/vscode/README.md#check-a-call-as-you-type) requests the enclosing direct call at a UTF-16 cursor.
+The [reader](../../std/reader.dx) returns the open groups of the source prefix with their completed children.
+The [call locator](../../compiler/editor-call.dx) appends a placeholder after the cursor and requires it to survive as a distinct argument at the expected offset.
+Quoted text, comments and declaration headers cannot supply that argument.
+When the cursor is already at the end of the input, the same open groups supply any missing closing delimiters for the temporary entry.
+No lookup edits the document or runs the expression.
+
+Lookup respects the selected import graph, aliases and private declarations.
+It checks the function header independently of the unfinished arguments.
+The [argument planner](../../compiler/call.dx) numbers the receiver of a pipeline first and assigns labels using the same rules as an ordinary call.
+An invalid prefix suppresses the hint.
+The server discards the result if the entry or its imports change while it is waiting.
+
+The [protocol adapter](../../support/editor-protocol.dx) attaches matching parameter documentation outside code fences.
+The [signature library](../../support/vendor/lsp/signature.dx) checks the spans of the displayed parameters before sending the reply.
+A client that advertises label offsets gets a half-open UTF-16 range for each parameter.
+Other clients receive its text.
+The [compiler tests](../../compiler/editor-call.test.dx) exercise incomplete calls and the [language server tests](../../plugins/vscode/tests/lsp.test.mjs) cover both client capabilities.

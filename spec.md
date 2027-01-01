@@ -241,7 +241,9 @@ The [next milestone](docs/spec/milestones.md#v0460-release-milestone) lets you e
 In the checkout, start `./dx` and enter `:search Tokenizes text`, `:help std/text/words` and `:import std/text`.
 Use `:type (text/words "a b c")` to check the iterator and `:take 2 (text/words "a b c")` to inspect its first two items.
 The [terminal protocol](docs/spec/evaluator.md#prompt-commands) leaves piped expressions and JSON streams unchanged.
-The next check compares the installed sessions on Linux amd64, Linux ARM64 and Apple Silicon.
+The installed guide passed on Linux amd64, [Linux ARM64](https://github.com/dialect-x/dx/actions/runs/53070942184) and [Apple Silicon](https://github.com/dialect-x/dx/actions/runs/53070935954).
+The [0.6.0 editor preview](plugins/vscode/README.md#check-a-call-as-you-type) shows parameter hints using the same labels and pipeline inputs as a checked call.
+Use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with the bundled language server or an external client.
 
 With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
 [Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.

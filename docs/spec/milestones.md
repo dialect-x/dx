@@ -62,7 +62,7 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.43.0 | [Run one typed service from scripts, agent tools and loopback clients](https://github.com/dialect-x/dx/milestone/52) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.43.0) |
 | v0.44.0 | [Repeat local commands and test the changes in a working tree](https://github.com/dialect-x/dx/milestone/53) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.44.0) |
 | v0.45.0 | [Find commands and choose project targets from the terminal](https://github.com/dialect-x/dx/milestone/54) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.45.0) |
-| v0.46.0 | [Try standard library functions without leaving the prompt](https://github.com/dialect-x/dx/milestone/55) | [Next release](#v0460-release-milestone) |
+| v0.46.0 | [Explore library calls at the prompt and in the editor](https://github.com/dialect-x/dx/milestone/55) | [Next release](#v0460-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -918,8 +918,8 @@ Try the [project and completion examples](../../releases/v0.45.0.md) or follow a
 
 ## v0.46.0 release milestone
 
-[Try standard library functions without leaving the prompt](https://github.com/dialect-x/dx/milestone/55).
-Use a single interactive session to look up a function, check its type and inspect a result.
+[Explore library calls at the prompt and in the editor](https://github.com/dialect-x/dx/milestone/55).
+Find a function, inspect its parameters while writing a call and try it in a single interactive session.
 
 - Start with `dx`, find a function by keyword and read its installed documentation at the prompt.
   Keep ordinary command help and the terminal instructions in sync.
@@ -931,6 +931,9 @@ Use a single interactive session to look up a function, check its type and inspe
   Check its original source positions and prove that the next element is never requested.
 - Exercise the installed portable and native prompts with Node blocked.
   Keep piped input and JSON streams compatible and verify the workflow on Linux amd64, Linux ARM64 and Apple Silicon.
+- Show the [active parameter](../../plugins/vscode/README.md#check-a-call-as-you-type) in unfinished calls and pipelines.
+  Follow named arguments, documentation and changes to unsaved imports.
+  Test the standalone language server and both VS Code hosts with the shared [LSP library](../../support/vendor/lsp).
 
 ## v0.5.1 release milestone
 

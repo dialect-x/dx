@@ -1,0 +1,58 @@
+(import std/array)
+(import std/json)
+(import std/line-index)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Locates one parameter in the rendered signature using half-open UTF-16 offsets.
+(export/struct Span [(start i32/T) (end i32/T) (documentation (option/T text/T) :json/optional)]
+  :derive [json/Decode])
+
+; Supplies an overload with the parameter locations in argument order.
+(export/struct Candidate [(label text/T) (parameters (array/T Span)) (documentation (option/T text/T) :json/optional)]
+  :derive [json/Decode])
+
+; Describes one parameter with a string label or a pair of UTF-16 offsets.
+(export/struct Parameter [(label json/T) (documentation (option/T text/T) :json/optional)] :derive [json/Encode])
+
+; Carries a displayed signature with its parameter labels and optional documentation.
+(export/struct T [(label text/T) (parameters (array/T Parameter)) (documentation (option/T text/T) :json/optional)]
+  :derive [json/Encode])
+
+; Encodes a SignatureHelp result with the selected overload and optional active parameter.
+(export/struct Help [(signatures (array/T T)) (activeSignature i32/T) (activeParameter (option/T i32/T) :json/optional)]
+  :derive [json/Encode])
+
+; Identifies an invalid overload, selected parameter or parameter span by zero-based indices.
+(export/enum Error (InvalidSignature i32/T) (InvalidParameter i32/T i32/T) (InvalidRange i32/T i32/T))
+
+(fn convert [(i i32/T) (candidate Candidate) (offsets bool/T)] (result/T T Error)
+  (let/* [
+    (label (get candidate label))
+    (params (try/result (array/try-map-indexed (get candidate parameters)
+      (lambda [j span] (result/T Parameter Error)
+        (let/* [
+          (start (get span start))
+          (end (get span end))
+          (_ (if (and (< start end) (line-index/is-editor-boundary label start)
+            (line-index/is-editor-boundary label end)) () (raise (variant Error InvalidRange i j))))
+          (value (if offsets (json/of (array/literal i32/T start end))
+            (json/of (text/slice-code-units label start end))))]
+          (variant _ Ok (new Parameter value (get span documentation))))))))]
+    (variant _ Ok (new T label params (get candidate documentation)))))
+
+; Prepares signature help for the current call, checking every overload before returning a reply.
+; @param active Selects a zero-based overload from the nonempty candidate list.
+; @param parameter Selects a zero-based parameter within the active overload when known.
+; @param offsets Enables offset pairs for a client that advertises labelOffsetSupport.
+(export/fn help [(candidates (array/T Candidate)) (active i32/T :default 0)
+  (parameter (option/T i32/T) :optional) (offsets bool/T :default false)] (result/T Help Error)
+  (let/* [
+    (_ (if (i32/less-unsigned active (array/length candidates)) () (raise (variant Error InvalidSignature active))))
+    (params (get (array/get candidates active) parameters))
+    (_ (match parameter
+      ((Some i) :when (! (i32/less-unsigned i (array/length params))) (raise (variant Error InvalidParameter active i)))
+      (_ ())))
+    (items (try/result (array/try-map-indexed candidates (lambda [i candidate] (convert i candidate offsets)))))]
+    (variant _ Ok (new Help items active parameter))))

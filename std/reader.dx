@@ -348,15 +348,19 @@
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
 ; A filtered read can drop completed roots that contain no selected forms.
-(enum Mode (All) (Single bool/T) (Filter (-> Form bool/T)) (Roots))
+(enum Mode (All) (Single bool/T) (Filter (-> Form bool/T)) (Roots) (Open))
+
+; Field shorthands only need the first root and the distinction between zero, one, two or more preceding roots.
+(fn trim-roots [(items Pending) (frame Frame)] unit/T
+  (if (and (ref/is-null (get frame parent)) (> (get items size) 3)) (set items size 3) ()))
 
 (fn finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
   (match mode
     ((:or (All) (Single true)) (vector/push out item))
+    ((Open) (trim-roots items frame))
     ((Filter keep)
       (do
-        ; Field shorthands inspect the first root and distinguish zero, one, two or more preceding roots.
-        (if (and (ref/is-null (get frame parent)) (> (get items size) 3)) (set items size 3) ())
+        (trim-roots items frame)
         (if (keep item) (vector/push out item) ())))
     (_ ())))
 
@@ -366,13 +370,28 @@
     (after-indent s (+ at 1))
     at))
 
+; Walk outwards using the same pending children as a written closing delimiter.
+; Exclude the still open child from each parent.
+(fn unfinished [(s text/T) (items Pending) (frame Frame) (out (vector/T Form))] Document
+  (match (get frame parent)
+    (null (new Document (array/of-vector out) (array/literal Form)))
+    ((non-null parent)
+      (let/* [
+        (start (get frame start))
+        (group (variant Value Group (text/code-unit-at s start) (children items (get frame base))))]
+        (do
+          (vector/push out (new Form start (text/code-unit-length s) group))
+          (unfinished s items parent out))))))
+
 ; The scanner finishes each token before testing the exclusive limit.
 (fn scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (mode Mode)]
   (result/T Document Error)
   (if (>= at (get items limit))
-    (if (ref/is-null (get frame parent))
-      (variant _ Ok (new Document (children items 0) (array/of-vector out)))
-      (raise (variant Error Unclosed (get frame start) (get frame close))))
+    (match mode
+      ((Open) (variant _ Ok (unfinished s items frame out)))
+      (_ (if (ref/is-null (get frame parent))
+        (variant _ Ok (new Document (children items 0) (array/of-vector out)))
+        (raise (variant Error Unclosed (get frame start) (get frame close))))))
     (let c (text/code-unit-at s at)
       (match c
         (32 (scan s (+ at 1) items frame out mode))
@@ -647,6 +666,12 @@
 ; @param share-symbols Allows equal symbols in this read to share values without merging forms or spans.
 (export/fn read-roots [(source text/T) (share-symbols bool/T :default false)] (result/T (array/T Form) Error)
   (variant _ Ok (get (try/result (parse source (variant _ Roots) share-symbols)) roots)))
+
+; Lists groups still open at the end of a source prefix, innermost first.
+; Each group ends at the prefix length and holds only its completed children, including implicit heads.
+; Mismatched delimiters, incomplete strings and other token errors still fail the read.
+(export/fn read-open-groups [(source text/T)] (result/T (array/T Form) Error)
+  (variant _ Ok (get (try/result (parse source (variant _ Open))) roots)))
 
 ; Keeps selected written forms in closing order without retaining every root.
 ; The predicate sees each completed form, including those before a later reader error.

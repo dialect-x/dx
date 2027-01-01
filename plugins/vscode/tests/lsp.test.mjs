@@ -829,6 +829,81 @@ test('incremental changes, checked rename, declaration filtering and delimiter r
   }), [])
 })
 
+test('signature help follows imports, live declarations and label order in unfinished calls', async t => {
+  const file = 'main.dx'
+  const source = '(import price :as p)\r\n(fn run [] i32/T (p/charge "📦",'
+  const inputs = {
+    [file]: source,
+    'price.dx': '; Counts cents.\r\n(export/fn charge [(key text/T) (units i32/T) (rate i32/T :default 5)] i32/T units)\r\n' +
+      '(fn secret [(n i32/T)] i32/T n)'
+  }
+  const config = {textDocument: {signatureHelp: {signatureInformation: {parameterInformation: {labelOffsetSupport: true}}}}}
+  const {open, request, capabilities, at, change} = await server(t, inputs, config)
+  assert.deepEqual(capabilities.signatureHelpProvider.triggerCharacters, [' ', ','])
+  await open(file)
+  const hint = line => request('textDocument/signatureHelp', at(file, 1, line.length))
+  const info = await hint(source.split('\r\n')[1])
+  assert.equal(info.activeParameter, 1)
+  assert.equal(info.activeSignature, 0)
+  const [signature] = info.signatures
+  assert.equal(signature.label, '(fn charge [(key text/T) (units i32/T) (rate i32/T :default 5)] i32/T)')
+  assert.equal(signature.documentation, 'Counts cents.')
+  assert.deepEqual(signature.parameters.map(({label}) => signature.label.slice(...label)),
+    ['(key text/T)', '(units i32/T)', '(rate i32/T :default 5)'])
+  let version = 1
+  const edit = async tail => {
+    const line = '(fn run [] i32/T ' + tail
+    await change(file, ++version, {text: '(import price :as p)\r\n' + line})
+    return hint(line)
+  }
+  assert.equal((await edit('(p/charge :rate ')).activeParameter, 2)
+  assert.equal((await edit('(p/charge :units 4 :key ')).activeParameter, 0)
+  assert.equal(await edit('(p/charge :units 4 :units '), null)
+  assert.equal(await edit('(p/secret '), null)
+  assert.equal(await edit('(p/charge 1 ; (p/charge '), null)
+  await open('price.dx', '(export/fn charge [(amount i32/T)] i32/T amount)')
+  const updated = await edit('(p/charge ')
+  assert.equal(updated.signatures[0].label, '(fn charge [(amount i32/T)] i32/T)')
+  await change('price.dx', 2, {text: '(fn charge [(amount i32/T)] i32/T amount)'})
+  assert.equal(await hint('(fn run [] i32/T (p/charge '), null)
+})
+
+test('signature help accounts for pipeline receivers and shows documentation for a named argument', async t => {
+  const file = 'example.dx'
+  const head = '(fn run [] unit/T '
+  const prefix = head + '(|> (array/literal i32/T 1) (array/maybe-get '
+  const text = '(import std/array)\n' + prefix + ':index 0))'
+  const {open, at, request, change} = await server(t, {[file]: text})
+  await open(file)
+  const hint = line => request('textDocument/signatureHelp', at(file, 1, line.length))
+  const stage = await hint(prefix)
+  assert.equal(stage.activeParameter, 1)
+  const named = await hint(prefix + ':index ')
+  assert.equal(named.activeParameter, 1)
+  const signature = named.signatures[0]
+  assert.equal(signature.parameters[1].label, '(index i32/T)')
+  assert.equal(signature.parameters[1].documentation, 'Zero-based position in `items`.')
+  assert.ok(signature.documentation.includes('Looks up an element by index.'))
+  assert.ok(!signature.documentation.includes('@param'))
+  const shadow = head + '(let choose 0 (choose '
+  await change(file, 2, {text: '(fn choose [(x i32/T)] i32/T x)\n' + shadow})
+  assert.equal(await hint(shadow), null)
+})
+
+test('signature help supplies string labels inside marked examples and uses the innermost call', async t => {
+  const file = 'label.dx'
+  const prefix = '; (test "📦" (= (text/trim (text/slice-code-units " a " 1 '
+  const inputs = {[file]: '; @example\r\n; ~~~dx\r\n; (import std/text)\r\n' + prefix + '2)) "a"))\r\n; ~~~\r\n(fn idle [] unit/T ())'}
+  const {open, at, request} = await server(t, inputs)
+  await open(file)
+  const hint = (line, n) => request('textDocument/signatureHelp', at(file, line, n))
+  const info = await hint(3, prefix.length)
+  assert.equal(info.activeParameter, 2)
+  assert.deepEqual(info.signatures[0].parameters.map(p => p.label), ['(s text/T)', '(start i32/T)', '(end i32/T)'])
+  assert.equal((await hint(3, prefix.length + 2)).signatures[0].label, '(fn trim [(source text/T)] text/T)')
+  assert.equal(await hint(0, 4), null)
+})
+
 test('completion respects visibility even while typing and links to bundled standard sources', {timeout: 15000}, async t => {
   const file = 'menu.dx'
   const {open, request, at, change} = await server(t, {

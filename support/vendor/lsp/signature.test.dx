@@ -1,0 +1,69 @@
+(import signature)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn empty [] signature/Candidate
+  (new signature/Candidate "send()" (array/literal _) (variant _ None)))
+
+(fn overloads [] (array/T signature/Candidate)
+  (array/literal _ (empty)
+    (new signature/Candidate "📦(x, x)"
+      (array/literal _
+        (new signature/Span 3 4 (variant _ None))
+        (new signature/Span 6 7 (variant _ Some "Second \"x\".")))
+      (variant _ Some "Packs a pair."))))
+
+(test "offset labels distinguish repeated parameter names after an emoji"
+  (match (signature/help (overloads) :active 1 :parameter 1 :offsets true)
+    ((Ok {activeSignature 1 activeParameter (Some 1) signatures (:array _
+      {parameters (:array {label (Array (:array (Number "3") (Number "4")))}
+        {label (Array (:array (Number "6") (Number "7"))) documentation (Some "Second \"x\".")})})}) true)
+    (_ false)))
+
+(test "clients without offset support see the exact label text and plain documentation"
+  (match (signature/help (overloads) :active 1 :parameter 0)
+    ((Ok value) (match (json/write value)
+      ((Ok data)
+        (and (text/contains data "{\"label\":\"x\"},{\"label\":\"x\",\"documentation\":\"Second \\\"x\\\".\"}")
+          (text/contains data "\"documentation\":\"Packs a pair.\"")
+          (text/contains data "\"activeSignature\":1,\"activeParameter\":0")))
+      (_ false)))
+    (_ false)))
+
+(test "no parameter is invented for an empty argument list"
+  (match (signature/help (array/literal _ (empty)))
+    ((Ok value) (match (json/write value)
+      ((Ok data) (text/= data "{\"signatures\":[{\"label\":\"send()\",\"parameters\":[]}],\"activeSignature\":0}"))
+      (_ false)))
+    (_ false)))
+
+(test "selection errors refer to the chosen overload"
+  (and
+    (match (signature/help (array/literal signature/Candidate)) ((Err (InvalidSignature 0)) true) (_ false))
+    (match (signature/help (overloads) :active -1) ((Err (InvalidSignature -1)) true) (_ false))
+    (match (signature/help (overloads) :active 2) ((Err (InvalidSignature 2)) true) (_ false))
+    (match (signature/help (overloads) :parameter 0) ((Err (InvalidParameter 0 0)) true) (_ false))
+    (match (signature/help (overloads) :active 1 :parameter -1) ((Err (InvalidParameter 1 -1)) true) (_ false))
+    (match (signature/help (overloads) :active 1 :parameter 2) ((Err (InvalidParameter 1 2)) true) (_ false))))
+
+(test "bad ranges in any overload reject the entire response before slicing"
+  (let rejected (lambda [(a i32/T) (b i32/T)]
+    (let bad (new signature/Candidate "📦a\r\nb"
+      (array/literal _ (new signature/Span 0 2 (variant _ None)) (new signature/Span a b (variant _ None)))
+      (variant _ None))
+      (match (signature/help (array/literal _ (empty) bad))
+        ((Err (InvalidRange 1 1)) true)
+        (_ false))))
+    (and (rejected -1 2) (rejected 1 3) (rejected 0 1) (rejected 4 6)
+      (rejected 5 5) (rejected 6 5) (rejected 5 7))))
+
+(test "a compiler can provide JSON input with omitted optional documentation"
+  (match ((json/read-as signature/Candidate) "{\"label\":\"f(雪)\",\"parameters\":[{\"start\":2,\"end\":3}]}")
+    ((Ok item)
+      (match (signature/help (array/literal _ item))
+        ((Ok {signatures (:array {parameters (:array {label (String "雪")})})}) true)
+        (_ false)))
+    (_ false)))

@@ -169,6 +169,7 @@ host/viewport-browser.json component-imports provider
 host/viewport-native.json provider
 plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples offline-help
+plugins/vscode/README.md guide-examples
 releases/v0.15.0.md packed-view
 releases/v0.5.0.md lint
 support/check-docs.dx documentation

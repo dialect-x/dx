@@ -9,7 +9,8 @@
 (fn field [(s text/T) (item comment/Field)] text/T
   (text/slice-code-units s (get item start) (get item end)))
 
-(fn documentation [(form comment/Declaration)] text/T
+; Extracts the documentation associated with a declaration, preferring a leading block.
+(export/fn documentation [(form comment/Declaration)] text/T
   (match (get form leading)
     ((Some block) (get block markdown))
     (_ (match (get form tail) ((Some block) (get block markdown)) (_ "")))))

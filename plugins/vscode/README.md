@@ -77,6 +77,32 @@ Each file read from disk is limited to 2 MiB.
 The server reuses checked references and call sites across edits to unrelated files.
 Changing an import, adding a missing manifest or closing an unsaved dependency refreshes the affected callers.
 
+## Check a call as you type
+
+In the 0.6.0 preview, type a space or comma after a function name or argument to see the signature.
+Use **Trigger Parameter Hints** to open it again.
+The editor highlights the current parameter and shows its `@param` documentation when available.
+
+```dx
+(import std/array)
+
+(test "look up the second value"
+  (let items (array/literal i32/T 12 42)
+    (match (|> items (array/maybe-get :index 1))
+      ((Some 42) true)
+      (_ false))))
+```
+
+Place the cursor before `1` and trigger parameter hints.
+The pipeline supplies `items`, so the editor highlights `(index i32/T)` and explains that the index starts at zero.
+You can also use a direct call such as `(array/maybe-get items 1)`.
+If a label changes the argument order, the highlight follows the label.
+
+The server uses the current buffer, open dependencies and marked examples.
+A missing closing delimiter at the end of a call can be supplied temporarily for the lookup.
+Your file stays unchanged.
+An unknown label, a duplicate argument or a private member of an imported module yields no hint.
+
 ## Explore a service
 
 Use [dX v0.43.0 or later](https://github.com/dialect-x/dx/blob/main/docs/guide/installation.md) to create a project with `dx example catalog demo`.
@@ -145,7 +171,7 @@ An edit during the scan also stops it before it can publish partial results.
 
 In a trusted folder, open `order.dx` from the navigation example and add a test.
 
-```dx
+```lisp
 (test "two orders" (= (total) 24))
 ```
 
@@ -187,7 +213,7 @@ For tests in closed files, use the [affected test commands](#run-affected-tests)
 With [dialect-X 0.3.0 or later](#install), save this example as `order.test.dx` next to `price.dx` and `order.dx`.
 Close the test file.
 
-```dx
+```lisp
 (import order)
 
 (test "price of two" (= (order/total) 24))
@@ -249,6 +275,9 @@ Use Node.js 26 to start the server and substitute the absolute path in your clie
 tar -xzf dx-lsp.tar.gz
 node /path/to/dx-lsp/dist/server.js --stdio
 ```
+
+The preview supports [signature help](#check-a-call-as-you-type) through `textDocument/signatureHelp`.
+It accepts clients with either text labels or UTF-16 label offsets.
 
 Keep the extracted `dist/` and `std/` directories together.
 Definitions in the bundled standard library point to ordinary files under `dx-lsp/std/`.

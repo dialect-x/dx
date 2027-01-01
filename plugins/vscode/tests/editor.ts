@@ -80,6 +80,15 @@ export async function run() {
   check(formatted.includes('\n  (+ x x)'), 'Missing dX indentation')
   const label = await vscode.workspace.openTextDocument(uri('label.dx'))
   const trim = label.positionAt(label.getText().indexOf('text/trim') + 6)
+  const hint = await execute<vscode.SignatureHelp>('vscode.executeSignatureHelpProvider', label.uri,
+    label.positionAt(label.getText().indexOf('text/trim ') + 'text/trim '.length))
+  check(hint?.activeParameter === 0 && hint.signatures[0]?.label === '(fn trim [(source text/T)] text/T)',
+    'Missing signature help for text/trim')
+  const named = await execute<vscode.SignatureHelp>('vscode.executeSignatureHelpProvider', label.uri,
+    label.positionAt(label.getText().indexOf(':index ') + ':index '.length))
+  const note = named?.signatures[0]?.parameters[1]?.documentation
+  check(named?.activeParameter === 1 && (typeof note === 'string' ? note : note?.value)?.includes('Zero-based position'),
+    'Missing documentation for the active parameter in a pipeline')
   const [standard] = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', label.uri, trim)
   check(standard?.uri.scheme === 'dx-std', 'Expected a bundled standard definition')
   const bundled = await vscode.workspace.openTextDocument(standard.uri)

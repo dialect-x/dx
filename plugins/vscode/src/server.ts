@@ -53,6 +53,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   let kit: Assets['kit']
   let versionedEdits = false
   let annotations = false
+  let labelOffsets = false
   const workspace = new WorkspaceChecks(connection)
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const cancel = (uri: string) => {
@@ -62,6 +63,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
 
   connection.onInitialize((params): InitializeResult => {
     const edits = params.capabilities.workspace?.workspaceEdit
+    const signatures = params.capabilities.textDocument?.signatureHelp?.signatureInformation
+    labelOffsets = signatures?.parameterInformation?.labelOffsetSupport === true
     versionedEdits = edits?.documentChanges === true
     annotations = !!edits?.changeAnnotationSupport && params.capabilities.textDocument?.rename?.honorsChangeAnnotations === true
     const assets: Assets | Installed = local?.assets ?? params.initializationOptions?.assets
@@ -79,6 +82,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         positionEncoding: 'utf-16', textDocumentSync: {openClose: true, change: TextDocumentSyncKind.Incremental},
         hoverProvider: true, definitionProvider: true, referencesProvider: true, callHierarchyProvider: true,
         documentSymbolProvider: true, workspaceSymbolProvider: true,
+        signatureHelpProvider: {triggerCharacters: [' ', ',']},
         executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
         documentFormattingProvider: true, renameProvider: {prepareProvider: true, workDoneProgress: true},
         completionProvider: {triggerCharacters: ['/']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix]},
@@ -260,6 +264,17 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       if (error instanceof ResponseError) throw error
       return new ResponseError(ErrorCodes.InvalidParams, message(error))
     }
+  }))
+  connection.onSignatureHelp(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
+    const at = project.engine.documents.offset(file, position)
+    const example = project.engine.testSource(file.getText(), at)
+    const source = example ?? file.getText()
+    const call = project.engine.callAt(source, at)
+    if (!call) return null
+    const current = project.checkpoint(token)
+    const snapshot = await project.prepare(file, call.suffix ? source + call.suffix : example)
+    current()
+    return snapshot.signature(call.site, labelOffsets)
   }))
   connection.onCompletion(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = project.engine.documents.offset(file, position)

@@ -19,6 +19,11 @@
 ; Lists supplied expressions and omitted slots separately.
 (export/struct Plan [(supplied (array/T Input)) (omitted (array/T i32/T))])
 
+; Places a pipeline's input immediately after the required callee and before the written arguments.
+(export/fn stage [(parts (array/T reader/Form)) (input reader/Form)] (array/T reader/Form)
+  (array/init (+ (array/length parts) 1) (lambda [i]
+    (match i (0 (array/get parts 0)) (1 input) (_ (array/get parts (- i 1)))))))
+
 (fn required [(parameter declaration/Parameter)] bool/T
   (match (get parameter presence) ((Required) true) (_ false)))
 
@@ -90,16 +95,37 @@
           (vector/push (get call inputs) input)
           (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
 
-(fn labeled [(source source/Source) (token reader/Form) (name text/T)
-  (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
+(fn scan-inputs [(source source/Source) (name text/T) (params (array/T declaration/Parameter))
+  (items (array/T reader/Form)) (indices (array/T i32/T))] (result/T Call signature/Error)
   (let/* [
-    (indices (array/init (array/length params) (lambda [i] i)))
     (call (new Call source name items (map/create) (array/repeat false (array/length params)) (vector/create)))
     (_ (array/for-each indices (lambda [i]
       (match (get (get (array/get params i) token) value)
         ((Symbol label) :when (! (text/= label "_")) (map/put (get call labels) label i))
         (_ ())))))
-    (_ (try/result (scan call 1 0)))
+    (_ (try/result (scan call 1 0)))]
+    (variant _ Ok call)))
+
+; Resolves the last written argument of an unfinished direct call to its parameter slot.
+; Rejects invalid labels and duplicates while allowing required arguments later in the call.
+(export/fn active-slot [(source source/Source) (name text/T) (params (array/T declaration/Parameter))
+  (items (array/T reader/Form))] (option/T i32/T)
+  (let/* [
+    (size (array/length params))
+    (last (- (array/length items) 2))]
+    (if (< last 0) (variant _ None)
+      (if (! (has-label items 1))
+        (if (< last size) (variant _ Some last) (variant _ None))
+        (let/* [
+          (call (try/option (option/of-result (scan-inputs source name params items (array/init size (lambda [i] i))))))
+          (inputs (get call inputs))]
+          (variant _ Some (get (vector/get inputs (- (vector/length inputs) 1)) slot)))))))
+
+(fn labeled [(source source/Source) (token reader/Form) (name text/T)
+  (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
+  (let/* [
+    (indices (array/init (array/length params) (lambda [i] i)))
+    (call (try/result (scan-inputs source name params items indices)))
     (inputs (array/of-vector (get call inputs)))
     (omitted (array/filter indices (lambda [i] (! (array/get (get call seen) i)))))]
     (match (array/find omitted (lambda [i] (required (array/get params i))))

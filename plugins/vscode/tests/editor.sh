@@ -11,7 +11,9 @@ printf '%s\n' '(import price :as p)' '(fn amount [] i32/T (+ (p/cost) (p/cost)))
   '(fn double [(x i32/T)] i32/T' '(+ x x))' >"$job/workspace/main.dx"
 printf '%s\n' '(import price)' '(fn show [] i32/T (let g price/cost (g)))' >"$job/workspace/order.dx"
 printf '%s\n' '(import tax)' '(fn show [] i32/T (tax/cost))' >"$job/workspace/other.dx"
-printf '%s\n' '(import std/text)' '(fn clean [(s text/T)] text/T (text/trim s))' >"$job/workspace/label.dx"
+printf '%s\n' '(import std/text)' '(import std/array)' '(import std/option)' \
+  '(fn clean [(s text/T)] text/T (text/trim s))' \
+  '(fn first [(items (array/T i32/T))] (option/T i32/T) (|> items (array/maybe-get :index 0)))' >"$job/workspace/label.dx"
 if [[ -n ${DX_VSIX-} ]]; then
   unzip -q "$DX_VSIX" 'extension/*' -d "$job"
 else

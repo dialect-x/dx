@@ -466,6 +466,34 @@ test('the private runtime is opt-in, verified, reusable offline and retains the 
     assert.deepEqual(errors, [])
   })
 
+test('signature help rejects a stale dependency while an unfinished call waits for imports', {timeout: 8000}, async t => {
+  const blocked = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const rpc = await client(t, {read: ({path}) => {
+    if (path !== 'wait.dx') return {error: 'not found'}
+    blocked.resolve()
+    return resume.promise
+  }})
+  const price = 'file:///project/price.dx'
+  const main = 'file:///project/main.dx'
+  const open = (uri, text) => rpc.sendNotification('textDocument/didOpen',
+    {textDocument: {uri, languageId: 'dx', version: 1, text}})
+  const call = '(fn f [] i32/T (price/total '
+  await open(price, '(export/fn total [(units i32/T)] i32/T units)')
+  await open(main, '(import price)\n(import wait)\n' + call)
+  const hint = () => rpc.sendRequest('textDocument/signatureHelp', {textDocument: {uri: main},
+    position: {line: 2, character: call.length}})
+  const pending = hint()
+  await blocked.promise
+  await rpc.sendNotification('textDocument/didChange', {
+    textDocument: {uri: price, version: 2}, contentChanges: [{text: '(export/fn total [(qty i32/T)] i32/T qty)'}]
+  })
+  await rpc.sendRequest('textDocument/documentSymbol', {textDocument: {uri: price}})
+  resume.resolve({content: '(export/fn delay [] i32/T 1)'})
+  await assert.rejects(pending, {code: -32801})
+  assert.equal((await hint()).signatures[0].label, '(fn total [(qty i32/T)] i32/T)')
+})
+
 test('a completion on repaired input cannot return an obsolete imported export', {timeout: 8000}, async t => {
   const blocked = Promise.withResolvers()
   const resume = Promise.withResolvers()

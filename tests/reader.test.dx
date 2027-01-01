@@ -5,6 +5,23 @@
 (import std/result)
 (import std/text)
 
+(test "open groups report only finished children with original UTF-16 spans"
+  (let source "(ok)\r\n(f [📦 ; ]\r\n  (g \"(\") {"
+    (match (reader/read-open-groups source)
+      ((Ok (:array
+        {start brace end limit value (Group 123 (:array _))}
+        {start 9 end end value (Group 91 (:array {value (Symbol "list")} {value (Symbol "📦")} {value (Group 40 _)}))}
+        {start 6 value (Group 40 (:array {value (Symbol "f")}))}))
+        (and (= limit (text/code-unit-length source)) (= end limit) (= brace (- limit 1))))
+      (_ false))))
+
+(test "prefix reads accept only missing closing delimiters"
+  (and
+    (match (reader/read-open-groups "(done [x])") ((Ok (:array)) true) (_ false))
+    (result/is-err (reader/read-open-groups "(f [x)"))
+    (result/is-err (reader/read-open-groups "(f \"open"))
+    (result/is-err (reader/read "(f x"))))
+
 (test "only a leading shebang is ignored and offsets include the complete line"
   (and
     (match (reader/read "#!dx\n(value)")

@@ -1,0 +1,167 @@
+(import call)
+(import editor-symbol)
+(import function)
+(import pattern)
+(import pipeline)
+(import source)
+(import symbol)
+(import std/array)
+(import std/comment)
+(import std/json)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Holds the direct callee and the arguments written through the active slot.
+(export/struct/opaque Site [(name text/T) (items (array/T reader/Form)) (empty bool/T) (groups (array/T reader/Form))
+  (ending text/T)])
+
+(fn direct [(items (array/T reader/Form)) (groups (array/T reader/Form)) (source text/T) (at i32/T)] (Nullable Site)
+  (let/* [
+    (last (- (array/length items) 2))
+    (name (match (get (array/get items 0) value)
+      ((Symbol (:or "let" "let/*" "if/let" "do" "match" "fn" "export/fn" "lambda" "test" "import" "|>"))
+        (return (ref/null Site)))
+      ((Symbol name) name)
+      ((Group 40 (:array {value (Symbol name)} _ :rest)) name)
+      (_ (return (ref/null Site)))))
+    (previous (array/get items last))
+    ; A separator starts the next slot but a label still needs its value.
+    (editing (and (= (get previous end) at) (match (get previous value) ((Keyword _) false) (_ true))))
+    (_ (if (and editing (= last 0)) (return (ref/null Site)) ()))
+    (args (if editing (array/init (+ last 1) (lambda [i] (array/get items i))) items))]
+    (match groups
+      ; Only the group directly inside a pipeline receives its previous result.
+      ((:array _ {value (Group 40 (:array {value (Symbol "|>")} input :rest))} :rest)
+        (ref/nullable (new Site name (call/stage args input) false groups (ending source groups at))))
+      ((:array _ {value (Group 91 _)} {value (Group 40 (:array {value (Symbol "let/*")}))} :rest)
+        (ref/null Site))
+      (_ (ref/nullable (new Site name args (= last 0) groups (ending source groups at)))))))
+
+(fn header [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol (:or "fn" "export/fn"))} :rest) items))
+      (< (array/length items) 4))
+    ((Group 40 (:array {value (Symbol "lambda")})) true)
+    (_ false)))
+
+; Locates a direct call at a UTF-16 cursor without loading any project files.
+; A final placeholder must survive the reader at its exact offset, outside comments and strings.
+(export/fn locate [(source text/T) (at i32/T)] (Nullable Site)
+  (let/* [
+    (_ (if (or (<= at 0) (> at (text/code-unit-length source))) (return (ref/null Site)) ()))
+    (prefix (text/format (text/slice-code-units source 0 at) " 0"))
+    (groups (match (reader/read-open-groups prefix) ((Ok forms) forms) (_ (return (ref/null Site)))))
+    (_ (if (array/any groups header) (return (ref/null Site)) ()))]
+    (match groups
+      ((:array {value (Group 40 items)} :rest) :when (> (array/length items) 1)
+        (match (array/get items (- (array/length items) 1))
+          ({start start value (Number "0" _)} :when (= start (+ at 1)) (direct items groups source at))
+          (_ (ref/null Site))))
+      (_ (ref/null Site)))))
+
+; Supplies only missing end delimiters for the temporary signature lookup.
+; The newline keeps a trailing comment from swallowing them.
+(export/fn suffix [(site Site)] text/T (get site ending))
+
+(fn closers [(groups (array/T reader/Form))] text/T
+  (text/format "\n" (text/join (array/map groups (lambda [form]
+    (match (get form value) ((Group 40 _) ")") ((Group 91 _) "]") (_ "}")))) "")))
+
+(fn ending [(source text/T) (groups (array/T reader/Form)) (at i32/T)] text/T
+  (if (= at (text/code-unit-length source)) (closers groups)
+    (match (reader/try-validate source)
+      ((Err (Unclosed _ _))
+        (match (reader/read-open-groups source) ((Ok open) (closers open)) (_ "")))
+      (_ ""))))
+
+(fn in-parameters [(file source/Source) (params reader/Form) (name text/T)] bool/T
+  (match (get params value)
+    ((Group _ (:array {value (Symbol "list")} :rest entries))
+      (array/any entries (lambda [item]
+        (let token (match (get item value) ((Group 40 (:array first _ :rest)) first) (_ item))
+          (! (pattern/visible-after file token name))))))
+    (_ true)))
+
+; Suppress hints for possible pattern captures without inferring the scrutinee's type.
+(fn captured [(form reader/Form) (name text/T)] bool/T
+  (match (get form value)
+    ((:or (Symbol token) (Keyword token)) (text/= token name))
+    ((Group _ (:array _ :rest parts)) (array/any parts (lambda [part] (captured part name))))
+    (_ false)))
+
+; Check only completed binders surrounding the cursor, even before their bodies type-check.
+(fn visible [(file source/Source) (groups (array/T reader/Form)) (i i32/T) (name text/T)] bool/T
+  (if (= i (array/length groups)) true
+    (and
+      (match (get (array/get groups i) value)
+        ((Group 40 (:array {value (Symbol (:or "fn" "export/fn"))} _ params :rest))
+          (! (in-parameters file params name)))
+        ((Group 40 (:array {value (Symbol "lambda")} params :rest))
+          (! (in-parameters file params name)))
+        ((Group 40 (:array {value (Symbol "match")} _ :rest))
+          (and (> i 1) (match (get (array/get groups (- i 1)) value)
+            ((Group 40 (:array binder :rest)) (! (captured binder name)))
+            (_ false))))
+        ((Group 40 (:as (:array {value (Symbol "if/let")} binder _ :rest) items))
+          (match items
+            ((:or (:array _ _ _) (:array _ _ _ {value (Keyword "when")}) (:array _ _ _ {value (Keyword "when")} _))
+              (! (captured binder name)))
+            (_ true)))
+        ((Group 40 (:array {value (Symbol "let")} binder _)) (pattern/visible-after file binder name))
+        ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ items)}))
+          (pattern/visible-through file items 1 name))
+        ((Group 40 (:array {value (Symbol "let/*")}))
+          (match (get (array/get groups (- i 1)) value)
+            ((Group _ items) (pattern/visible-through file items 1 name))
+            (_ false)))
+        (_ true))
+      (visible file groups (+ i 1) name))))
+
+(fn documentation [(source text/T) (at i32/T)] text/T
+  (let out (text/builder)
+    (do
+      (comment/for-each-declaration source (lambda [form]
+        (if (= (get form start) at) (text/append out (editor-symbol/documentation form)) ())))
+      (text/of-builder out))))
+
+(fn span [(field comment/Field)] text/T
+  (text/format "{\"start\":" (get field start) ",\"end\":" (get field end) "}"))
+
+; Looks up a visible function header even when its caller's body is incomplete.
+; Reports parameter offsets in the displayed label so repeated spellings stay distinct.
+(export/fn describe [(prepared pipeline/Prepared) (site Site)] text/T
+  (let/* [
+    (index (get prepared index))
+    (graph (get prepared graph))
+    (name (get site name))
+    (item (match (symbol/lookup index (get graph entry) (variant _ Function) name)
+      ((Ok value) value)
+      (_ (return ""))))
+    (signature (match (function/check index item) ((Ok value) value) (_ (return ""))))
+    (params (get signature parameters))
+    (caller (get (array/get (get graph units) 0) source))
+    (_ (if (visible caller (get site groups) 1 name) () (return "")))
+    (active (match (call/active-slot caller name params (get site items))
+      ((Some slot) slot)
+      (_ :when (and (= (array/length params) 0) (get site empty)) -1)
+      (_ (return ""))))
+    (source (get (get item source) text))
+    (at (get (get item form) start))
+    (host (match (get (get item form) value)
+      ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest)) true)
+      (_ false)))
+    (fields (comment/fields source at :limit (if host 6 4)))
+    (_ (if (= (array/length fields) (if host 6 4)) () (return "")))
+    (label (text/format "(" (comment/compact-signature source fields) ")"))
+    (start (get (array/get (comment/fields label 0) (if host 4 2)) start))
+    (written (comment/fields label start))
+    (skip (if (= (text/code-unit-at label start) 40) 1 0))
+    (_ (if (= (array/length written) (+ skip (array/length params))) () (return "")))
+    (ranges (array/init (array/length params) (lambda [i] (span (array/get written (+ i skip))))))
+    (docs (documentation source at))]
+    (text/format "{\"candidate\":{\"label\":" (json/quote label)
+      (if (text/= docs "") "" (text/format ",\"documentation\":" (json/quote docs)))
+      ",\"parameters\":[" (text/join ranges ",") "]},\"active\":"
+      (if (< active 0) "null" (text/format active)) "}")))

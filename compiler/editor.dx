@@ -1,5 +1,6 @@
 (import adapter)
 (import caller)
+(import editor-call)
 (import editor-symbol)
 (import project)
 (import project-rename)
@@ -163,6 +164,11 @@
                 (_ "[]"))))
           (_ "[]"))))
     (_ "[]")))
+
+; Describes a direct call using the declarations visible in this revision.
+; A failed preparation or unresolved call has no signature help.
+(export/fn signature-help [(input (result/T pipeline/Prepared text/T)) (site editor-call/Site)] text/T
+  (match input ((Ok prepared) (editor-call/describe prepared site)) (_ "")))
 
 ; Returns the type and definition for a zero-based UTF-16 cursor.
 (export/fn details [(input (result/T pipeline/Prepared text/T)) (at i32/T)] (result/T text/T text/T)
@@ -380,6 +386,8 @@
 (export "length" transfer/unit-count) ; Counts result units.
 (export "copy-text" transfer/write-text) ; Copies one output page.
 (export "symbols" editor-symbol/describe-source) ; Describes complete top-level declarations.
+(export "call-at" editor-call/locate) ; Finds a direct call before requesting imports.
+(export "call-suffix" editor-call/suffix) ; Completes only the input used for signature help.
 (export "references" adapter/references-offset) ; Lists references in the entry.
 (export "diagnostic" adapter/diagnostic) ; Reads a failure message.
 (export "answer" adapter/answer) ; Reads a successful reply.

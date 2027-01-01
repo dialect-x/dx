@@ -1,9 +1,13 @@
 (import analysis/call)
+(import doc/tag)
 (import lsp/diagnostic :as issue)
 (import lsp/document)
 (import lsp/edit)
 (import lsp/navigation)
+(import lsp/signature)
 (import std/array)
+(import std/comment)
+(import std/iter)
 (import std/json)
 (import std/map)
 (import std/option)
@@ -91,6 +95,51 @@
     (sites (try/result ((json/decode (array/T navigation/Site)) raw) :map-error (lambda [_] "invalid call sites")))]
     (result/map-error (if incoming (json/write (navigation/incoming sites)) (json/write (navigation/outgoing sites)))
       (lambda [_] "cannot encode hierarchy"))))
+
+(struct Hint [(candidate signature/Candidate) (active (option/T i32/T))] :derive [json/Decode])
+
+; Move only matching documentation tags to their parameters and keep fenced examples intact.
+(fn documented [(item signature/Candidate)] signature/Candidate
+  (let/* [
+    (body (match (get item documentation)
+      ((Some s) :when (text/contains s "@param") s)
+      (_ (return item))))
+    (lines (text/lines body))
+    (notes ((map/create text/T tag/T)))
+    (_ (array/for-each (tag/collect body) (lambda [tag]
+      (if (text/= (get tag name) "param")
+        (let value (text/trim (get tag value))
+          (match (iter/next (text/words value))
+            ((Some {value name})
+              (let rest (text/trim-start (text/slice-code-units value (text/code-unit-length name) (text/code-unit-length value)))
+                (if (text/= rest "") () (map/put notes name (with tag {value rest})))))
+            (_ ())))
+        ()))))
+    (label (get item label))
+    (params (array/map (get item parameters) (lambda [span]
+      (match (comment/fields label (get span start) :limit 1)
+        ((:array name)
+          (let key (text/slice-code-units label (get name start) (get name end))
+            (match (map/get notes key)
+              ((Some note)
+                (do
+                  (array/set lines (- (get note line) 1) "")
+                  (with span {documentation (variant _ Some (get note value))})))
+              (_ span))))
+        (_ span)))))
+    (summary (text/trim (text/join lines "\n")))]
+    (with item {parameters params documentation (if (text/= summary "") (variant _ None) (variant _ Some summary))})))
+
+; Checks the compiler's parameter spans and selects the label representation supported by the client.
+(export/fn signature-help [(input text/T) (offsets bool/T)] (result/T text/T text/T)
+  (let/* [
+    (hint (try/result ((json/read-as Hint) input) :map-error (lambda [_] "invalid call signature")))
+    (items (array/literal _ (documented (get hint candidate))))
+    (reply (match (get hint active)
+      ((Some index) (signature/help items :parameter index :offsets offsets))
+      (_ (signature/help items :offsets offsets))))
+    (help (try/result reply :map-error (lambda [_] "invalid signature parameter")))]
+    (result/map-error (json/write help) (lambda [_] "cannot encode signature help"))))
 
 ; Groups all findings or replaces the affected reports after an input changes.
 ; An empty removal string starts a new scan and a JSON array names invalidated entries.

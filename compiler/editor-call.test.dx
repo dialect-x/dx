@@ -1,0 +1,96 @@
+(import editor)
+(import editor-call)
+(import std/text)
+
+(fn help [(declarations text/T) (prefix text/T)] text/T
+  (let source (text/format declarations "\n(fn run [] i32/T " prefix)
+    (match (editor-call/locate source (text/code-unit-length source))
+      ((non-null site)
+        (let/* [
+          (revision (editor/begin (editor/session) "main.dx" (text/format source (editor-call/suffix site))))
+          (_ (editor/supply revision "lib.dx" false "not found"))]
+          (editor/signature-help (editor/prepare revision) site)))
+      (_ ""))))
+
+(fn clamp-help [(prefix text/T)] text/T
+  (help (text/format "; Clamps a 📦.\r\n(export/fn clamp [(n i32/T)\r\n"
+    "    (low i32/T) ; lower limit\r\n    (high i32/T :default 20)] i32/T n)") prefix))
+
+(fn active [(prefix text/T) (index i32/T)] bool/T
+  (text/ends-with (clamp-help prefix) (text/format "\"active\":" index "}")))
+
+(test "signature help reports normalized parameter ranges without a function body"
+  (text/= (clamp-help "(clamp ") (text/format
+    "{\"candidate\":{\"label\":\"(fn clamp [(n i32/T) (low i32/T) (high i32/T :default 20)] i32/T)\","
+    "\"documentation\":\"Clamps a 📦.\",\"parameters\":[{\"start\":11,\"end\":20},{\"start\":21,\"end\":32},"
+    "{\"start\":33,\"end\":57}]},\"active\":0}")))
+
+(test "a comma advances the parameter while a value under edit keeps its slot"
+  (and (active "(clamp x" 0)
+    (active "(clamp x," 1)
+    (active "(clamp x\r\n  " 1)
+    (active "(clamp x (clamp " 0)
+    (active "(clamp (+ 1 2) 3 " 2)))
+
+(test "signature help uses the compiler order for labels and following positional arguments"
+  (and (active "(clamp :high" 2)
+    (active "(clamp :high " 2)
+    (active "(clamp :high 12 :n " 0)
+    (active "(clamp :high 12 :n 2 " 1)
+    (text/= (clamp-help "(clamp 1 :n ") "")
+    (text/= (clamp-help "(clamp :high 1 ") "")
+    (text/= (clamp-help "(clamp :nope ") "")
+    (text/= (clamp-help "(clamp 1 2 3 ") "")))
+
+(test "unresolved or invalid inputs do not fall back to a surrounding call"
+  (and (text/= (clamp-help "(clamp") "")
+    (text/= (clamp-help "(clamp (unknown ") "")
+    (text/= (clamp-help "(clamp [1 2 ") "")
+    (text/= (clamp-help "(clamp 1 ; (clamp ") "")
+    (text/= (clamp-help "(clamp \"(clamp ") "")
+    (text/= (clamp-help "(clamp 1) ") "")))
+
+(test "a pipeline stage reserves the receiver even when the next value has a label"
+  (and (active "(|> 3 (clamp " 1)
+    (active "(|> 3 (clamp :high " 2)
+    (active "(|> 3 (clamp 1) (clamp 1 " 2)
+    (text/= (clamp-help "(|> 3 (clamp :n ") "")
+    (active "(|> (clamp " 0)))
+
+(test "local bindings hide direct functions only inside their scope"
+  (and
+    (text/= (clamp-help "(let clamp 3 (clamp ") "")
+    (text/= (clamp-help "(let (clamp i32/T) 3 (clamp ") "")
+    (text/= (clamp-help "(let/* [(clamp 3) (later (clamp ") "")
+    (text/= (clamp-help "(let/* [(clamp 3)] (clamp ") "")
+    (text/= (clamp-help "(let/* [(clamp ") "")
+    (text/= (clamp-help "(lambda [clamp] (clamp ") "")
+    (text/= (help "(fn x [(v i32/T)] i32/T v)" "(lambda [(x i32/T)] (x ") "")
+    (active "(let clamp (clamp " 0)
+    (active "(let/* [(clamp (clamp " 0)
+    (active "(do (let clamp 3 clamp) (clamp " 0)))
+
+(test "pattern bindings hide functions in the selected arm and its guard"
+  (and
+    (text/= (clamp-help "(match x ((Some clamp) (clamp ") "")
+    (text/= (clamp-help "(match x ((Some clamp) :when (clamp ") "")
+    (active "(match x ((Some other) (clamp " 0)
+    (active "(match x ((Some clamp) 0) (_ (clamp " 0)
+    (text/= (clamp-help "(if/let (Some clamp) x (clamp ") "")
+    (active "(if/let (Some clamp) x 1 (clamp " 0)
+    (active "(if/let (Some clamp) (clamp " 0)))
+
+(test "zero parameter and host declarations preserve their original labels"
+  (and
+    (text/= (help "(fn zero [] i32/T 0)" "(zero ")
+      "{\"candidate\":{\"label\":\"(fn zero [] i32/T)\",\"parameters\":[]},\"active\":null}")
+    (text/ends-with (help "(import/fn move \"env\" \"move\" [i32/T i32/T] i32/T)" "(move 3 ") "\"active\":1}")))
+
+(test "a specialized generic call has only value parameters"
+  (text/ends-with (help "(fn (pick T) [(x T) (y T)] T x)" "((pick i32/T) 7 ") "\"active\":1}"))
+
+(test "declaration headers and invalid cursors have no active call"
+  (let header "(fn (choose T) [(choose "
+    (and (ref/is-null (editor-call/locate header (text/code-unit-length header)))
+      (ref/is-null (editor-call/locate "(f " -1))
+      (ref/is-null (editor-call/locate "(f " 4)))))

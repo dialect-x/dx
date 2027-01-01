@@ -1,6 +1,6 @@
 import type {
   AnnotatedTextEdit, CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, DidChangeTextDocumentParams,
-  Diagnostic, Position, PublishDiagnosticsParams, Range, TextDocumentEdit, TextDocumentItem, TextEdit
+  Diagnostic, Position, PublishDiagnosticsParams, Range, SignatureHelp, TextDocumentEdit, TextDocumentItem, TextEdit
 } from 'vscode-languageserver'
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {exchange, type Ref} from './bridge'
@@ -18,6 +18,7 @@ interface Protocol {
   put(sources: Ref, file: Ref, content: Ref): void
   calls(sources: Ref, report: Ref): Ref
   hierarchy(sites: Ref, incoming: boolean): Ref
+  'signature-help'(input: Ref, offsets: boolean): Ref
   reports(input: Ref, removed: Ref): Ref
 }
 
@@ -94,9 +95,14 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
   function outgoing(sites: Site[]): CallHierarchyOutgoingCall[] {
     return JSON.parse(answer(api.hierarchy(pack(JSON.stringify(sites)), false)))
   }
+
+  function signature(report: string, offsets: boolean): SignatureHelp | null {
+    return report ? JSON.parse(answer(api['signature-help'](pack(report), offsets))) : null
+  }
+
   function reports(findings: Finding[], removed?: string[]): PublishDiagnosticsParams[] {
     if (!findings.length || removed?.length === 0) return []
     return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
   }
-  return {open, change, offset, replacements, calls, incoming, outgoing, reports}
+  return {open, change, offset, replacements, calls, incoming, outgoing, signature, reports}
 }
