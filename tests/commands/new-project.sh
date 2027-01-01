@@ -43,6 +43,9 @@ grep -Fq -- '--name' err
 reject 2 --name 'true' reserved
 reject 2 --name 'bad") (source "other' injected
 [[ ! -e 'my tool' && ! -e reserved && ! -e injected && ! -e repeated ]]
+# The project directory follows the caller's creation mask along with the files inside it.
+(umask 027; "$dx" new shared >| out)
+[[ -z $(find shared -type d ! -perm 750) && -z $(find shared -type f ! -perm 640) ]]
 # Run the guide as written, then exercise other names and an explicit target.
 export PATH=${dx%/*}:$PATH
 starter() {

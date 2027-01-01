@@ -128,6 +128,8 @@ prepare_directory_export() {
   cleanup_on_exit "$export_stage"
 }
 publish_directory_export() {
+  # Staging is private, so let the caller's umask choose the mode of the published directory.
+  chmod =rwx "$export_stage"
   # Reserve the name after verification so two concurrent exports cannot replace each other.
   mkdir -m 700 -- "$export_target"
   if ! rename_output "$export_stage" "$export_target"; then
