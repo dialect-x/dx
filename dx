@@ -5110,6 +5110,9 @@ replace_core() {
       permissions=$(stat -f %Lp "$destination") && chmod "$permissions" "$source" || exit 1
     else chmod --reference="$destination" -- "$source" || exit 1
     fi
+  else
+    # Cached modules are private, so let the caller's umask choose the mode of a new file.
+    chmod =rw "$source" || exit 1
   fi
   if [[ -n $build_candidate ]]; then
     publish_preview "$source" "$destination"
@@ -5131,7 +5134,7 @@ copy_core() (
 publish_core() {
   if [[ -n $output_parent ]]; then replace_core "$1" "$output_parent/${output##*/}"
   elif [[ -n $build_candidate ]] || linux_tools || apple_tools; then copy_core "$1"
-  else cp -- "$1" "$output"
+  else cat "$1" >|"$output"
   fi
 }
 # A failed lookup must never replace the guest's exit status.

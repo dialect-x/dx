@@ -97,6 +97,18 @@ for kind in plain mapped; do
   [[ $status == 2 && -p loose/pipe ]]
 done
 
+# A new artifact follows the caller's creation mask and a replacement keeps its permissions.
+for kind in plain mapped; do
+  arguments=()
+  if [[ $kind == mapped ]]; then arguments=(--source-map); fi
+  (umask 027; "$query_dx" build "${arguments[@]}" loose/command.dx -o "loose/$kind.wasm" </dev/null)
+  [[ -z $(find "loose/$kind.wasm" ! -perm 640) ]]
+done
+chmod 604 loose/plain.wasm
+printf '(fn main [] unit/T (trap))\n' >loose/command.dx
+"$query_dx" build loose/command.dx -o loose/plain.wasm </dev/null
+[[ -z $(find loose/plain.wasm ! -perm 604) ]]
+
 # An old checkout publisher cannot forward drafts and must never receive the first request.
 printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == --supports-build-import ]] || touch old-host-called' 'exit 2' >lib/build-host
 chmod +x lib/build-host

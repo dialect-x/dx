@@ -7,6 +7,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx package update XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work"/{app,local,store,blocked}
 cd "$work/app"
+# Distinguish the caller's creation mask from the private one used while staging.
+umask 027
 review='../review copy'
 project() {
   check "$1" fetch --workspace .. "${@:2}"
@@ -19,7 +21,7 @@ original() {
 installed() {
   cmp lib.dx "$review/lib.dx"
   cmp dx.lock "$review/dx.lock"
-  [[ ! -e .dx-update ]]
+  [[ ! -e .dx-update && -z $(find lib.dx dx.lock ! -perm 640) ]]
 }
 
 printf '(library "shop" (depend rates (path "../local")))\r\n' >lib.dx
