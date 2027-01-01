@@ -327,13 +327,19 @@ SH
 )
 
 # Check the source mappings from the flow example against a live report.
+# Run the portable reader without requiring the native directory host.
+./dx build support/check-flow.dx -o "$work/flow.wasm"
+./dx calls --bindings support/check-flow.dx > "$work/calls"
 (
+  native=${1-}
   set -- std/array.dx std/cli.dx std/command.dx std/line-index.dx std/map.dx std/path.dx std/text.dx
   for path in support/check-flow.dx support/flow-source.dx support/flow-tag.dx support/flow-trace.dx support/vendor/analysis/*.dx; do
     set -- "$@" "${path#support/}=$path"
   done
-  ./dx calls --bindings support/check-flow.dx |
-    ./dx run --read-dir . support/check-flow.dx "$@"
-) >"$work/self"
+  wasmtime run -W gc=y,function-references=y,tail-call=y --dir . "$work/flow.wasm" "$@" < "$work/calls" > "$work/self"
+  if [[ $native == --native ]]; then
+    ./dx run --read-dir . support/check-flow.dx "$@" < "$work/calls" | cmp - "$work/self"
+  fi
+)
 grep -q '^unit checked ' "$work/self"
 grep -q '^encoding checked ' "$work/self"
