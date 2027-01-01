@@ -511,6 +511,16 @@
       (text/= (labels code 64) "[{\"start\":69,\"label\":\":value\",\"insert\":\" :value \"}]")
       (text/= (labels code 50 75) (labels code 53)))))
 
+(test "calls to generated view functions offer no internal parameter names"
+  (let object (text/format "(trait Rate (rate [Self i32/T] i32/T))\n(fn scale [(n i32/T) (by i32/T)] i32/T (* n by))\n"
+    "(impl Rate i32/T (rate scale))\n(trait/object Rated :type T :pack pack (score [Self i32/T] i32/T))\n"
+    "(impl Rated i32/T (score scale))\n(fn g [(x T)] i32/T (score x (scale 2 3)))")
+    (and
+      (text/= (hints "(import std/display)\n(fn g [] display/T (display/of 1))") "[]")
+      ; The written inner function keeps its own labels.
+      (text/= (hints object) (text/format "[{\"start\":255,\"label\":\":n\",\"insert\":\":n \"},"
+        "{\"start\":257,\"label\":\":by\",\"insert\":\":by \"}]")))))
+
 (test "an ineligible inner call never redirects argument labels to its parent"
   (let code "(fn f [(x i32/T)] i32/T x)\n(fn g [] i32/T (let nested f (f (nested (f :x 3)))))"
     (and
