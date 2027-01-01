@@ -1,6 +1,7 @@
 ; @module
 ; Checks units and repeated encoding on direct calls using checked parameter slots and typed annotations.
 
+(import binding)
 (import call)
 (import snapshot)
 (import std/array)
@@ -87,23 +88,36 @@
       (map/put measures (get item id) units)
       (map/put encodings (get item id) codec)))))
 
-; Validates annotations once per referenced declaration and indexes the calls for both rules.
-(export/fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
+; Identifies the documentation block or undocumented declaration that supplied an invalid annotation.
+(export/struct AnnotationError [(file call/File) (span binding/Span) (message text/T)])
+
+(fn failure [(item call/Declaration) (message text/T)] AnnotationError
+  (let span (match (get item leading)
+    ((Some block) (new binding/Span (get block start) (get block end)))
+    (_ (new binding/Span (get (get item form) start) (get (get item form) end))))
+    (new AnnotationError (get item file) span message)))
+
+; Validates annotations once per referenced declaration and retains the failing source range.
+(export/fn try-prepare-located [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))]
+  (result/T T AnnotationError)
   (let/* [
     (index (call/index facts))
     (measures ((map/create i32/T Model)))
     (encodings ((map/create i32/T Model)))
-    (indirect (try/result (array/try-fold (get facts sites) 0 (lambda [(count i32/T) (site call/Site)] (result/T i32/T text/T)
+    (indirect (try/result (array/try-fold (get facts sites) 0 (lambda [(count i32/T) (site call/Site)] (result/T i32/T AnnotationError)
       (match (get site target)
         ((Indirect _) (variant _ Ok (+ count 1)))
         ((Direct item) :when (map/contains measures (get item id)) (variant _ Ok count))
         ((Direct item)
-          (let/* [
-            (start (match (get item leading) ((Some block) (get block start)) (_ (get (get item form) start))))
-            (_ (try/result (result/and-then (annotations item) (lambda [hints] (collect measures encodings item hints)))
-              :map-error (lambda [why] (text/format (get (get item file) path) ":" start " " why))))]
+          (let _ (try/result (result/and-then (annotations item) (lambda [hints] (collect measures encodings item hints)))
+            :map-error (lambda [why] (failure item why)))
             (variant _ Ok count))))))))]
     (variant _ Ok (new T (get facts files) index (summarize index measures) (summarize index encodings) indirect))))
+
+; Prepares both rules with a printable path and UTF-16 offset on failure.
+(export/fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
+  (result/map-error (try-prepare-located facts annotations) (lambda [error]
+    (text/format (get (get error file) path) ":" (get (get error span) start) " " (get error message)))))
 
 (fn lookup [(models (map/T i32/T Model)) (site call/Site)] (option/T Model)
   (match (get site target)

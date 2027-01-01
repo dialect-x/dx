@@ -162,6 +162,31 @@
           (_ false)))
       (_ false))))
 
+(test "a provider error identifies the imported documentation block in its verified file"
+  (match (call/try-parse (sources) (report))
+    ((Ok facts)
+      (let load (lambda [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+        (if (= (get item id) 1) (variant _ Err "invalid duration") (variant _ Ok (annotations (get item id)))))
+        (and
+          (match (flow/try-prepare-located facts load)
+            ((Err {file {id 1 path "time.dx"} span {start 0 end 18} message "invalid duration"}) true)
+            (_ false))
+          (match (flow/try-prepare facts load)
+            ((Err "time.dx:0 invalid duration") true)
+            (_ false)))))
+    (_ false)))
+
+(test "an unknown parameter locates the consumer documentation without parsing the message"
+  (match (call/try-parse (sources) (report))
+    ((Ok facts)
+      (match (flow/try-prepare-located facts (lambda [item]
+        (variant _ Ok (if (= (get item id) 2)
+          (array/literal flow/Annotation (variant _ ParameterUnit "elapsed" "s"))
+          (annotations (get item id))))))
+        ((Err {file {id 1 path "time.dx"} span {start 42 end 63} message "unknown parameter elapsed"}) true)
+        (_ false)))
+    (_ false)))
+
 (test "arithmetic enclosing a call does not forward that call result"
   (match (call/try-parse (sources) (report))
     ((Ok facts)
