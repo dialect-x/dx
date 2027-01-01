@@ -59,6 +59,12 @@ expect_cache off relative-home HOME=relative
 [[ ! -e relative ]] || exit 1
 expect_cache off opt-out HOME="$work/home" DX_WASMTIME_CACHE=0
 if [[ $OSTYPE == linux* ]]; then
+  ln -s missing "$work/home/dangling"
+  expect_cache off dangling-parent HOME="$work/home" XDG_CACHE_HOME="$work/home/dangling/cache"
+  mkdir "$work/home/linked"
+  ln -s ../missing "$work/home/linked/wasmtime"
+  expect_cache off dangling-cache HOME="$work/home" XDG_CACHE_HOME="$work/home/linked"
+  [[ ! -e $work/home/missing ]] || exit 1
   # Wasmtime creates missing parents and accepts an existing read-only directory.
   expect_cache on missing-parents HOME="$work/home" XDG_CACHE_HOME="$work/home/new/cache"
   mkdir -p "$work/read-only/wasmtime"

@@ -384,7 +384,8 @@ wasmtime_cache_usable() {
   fi
   # An existing directory can be read-only.
   [[ ! -d $dir ]] || return 0
-  while [[ ! -e $dir && $dir == */* ]]; do dir=${dir%/*}; done
+  # A dangling symlink blocks directory creation even when its parent is writable.
+  while [[ ! -e $dir && ! -L $dir && $dir == */* ]]; do dir=${dir%/*}; done
   [[ -d ${dir:-/} && -w ${dir:-/} && -x ${dir:-/} ]]
 }
 # Scripts started by this launcher follow the same choice.
