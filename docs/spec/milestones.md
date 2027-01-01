@@ -1000,6 +1000,9 @@ Try a function from a project, inspect its public API and see how a change affec
 - Recheck changed sources, manifests and locks between requests.
   Preserve the active imports after an error and recover after a repair.
   Measure repeated calls and edits on a real project.
+- Try the same public call before saving in VS Code on desktop and the web.
+  Check unsaved imports, cancellation and recovery with the bundled Wasm compiler.
+  Follow a standard definition back to its callers in a second language client.
 - Run the walkthrough with an installed compiler offline, with Node blocked, on Linux amd64, Linux ARM64 and Apple Silicon.
 
 ## v0.5.1 release milestone

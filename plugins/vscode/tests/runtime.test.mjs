@@ -77,6 +77,39 @@ async function runProgram(program) {
   }
 }
 
+test('expression preparation refreshes closed inputs and drops a reply overtaken by an unsaved edit',
+  {timeout: 8000}, async t => {
+    const uri = 'file:///project/offer.dx'
+    const source = value => ({content: '(export/fn cents [] i32/T ' + value + ')'})
+    const blocked = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    let disk = 10
+    let hold = false
+    const rpc = await client(t, {read({path}) {
+      if (path !== 'amount.dx') return {error: 'not found'}
+      if (!hold) return source(disk)
+      blocked.resolve()
+      return resume.promise
+    }})
+    const open = (uri, text) => rpc.sendNotification('textDocument/didOpen',
+      {textDocument: {uri, text, version: 1, languageId: 'dx'}})
+    await open(uri, '(import amount)\n(export/fn total [] i32/T (amount/cents))')
+    const ask = () => rpc.sendRequest('dx/prepareExpression', {uri, version: 1, expression: '(offer/total)'})
+    const displayed = async () => (await runProgram(await ask()))[0].display
+    assert.equal(await displayed(), '10 : i32/T')
+    disk = 11
+    assert.equal(await displayed(), '11 : i32/T')
+    hold = true
+    const pending = ask()
+    await blocked.promise
+    const dependency = 'file:///project/amount.dx'
+    await open(dependency, source(12).content)
+    await rpc.sendRequest('dx/testList', {uri: dependency, version: 1})
+    resume.resolve(source(disk))
+    await assert.rejects(pending, {code: -32801})
+    assert.equal(await displayed(), '12 : i32/T')
+  })
+
 test('a disposable worker renders checked expressions from the bundled editor', {timeout: 10000}, async t => {
   const rpc = await client(t)
   const uri = 'file:///project/offer.dx'

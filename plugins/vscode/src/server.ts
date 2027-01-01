@@ -11,7 +11,7 @@ import {compiler} from './kit'
 import {hierarchy, location, prepareCalls, range, references, word} from './navigation'
 import {Project} from './project'
 import {live, problem, WorkspaceChecks} from './diagnostic'
-import type {Assets, Files, Installed, ReleaseInput, SymbolInfo} from './protocol'
+import {expressionLimit, type Assets, type Files, type Installed, type ReleaseInput, type SymbolInfo} from './protocol'
 
 const fixAll = CodeActionKind.SourceFixAll + '.dx'
 
@@ -375,8 +375,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     revision(request.uri, token, async file => {
       if (file.version !== request.version) throw modified()
       if (!project.root(file.uri)) throw new ResponseError(ErrorCodes.InvalidParams, 'Open a trusted dX workspace folder')
-      if (typeof request.expression !== 'string' || request.expression.length > 8192) {
-        throw new ResponseError(ErrorCodes.InvalidParams, 'Expected an expression of at most 8192 UTF-16 units')
+      if (typeof request.expression !== 'string' || request.expression.length > expressionLimit) {
+        throw new ResponseError(ErrorCodes.InvalidParams, 'Expected an expression of at most ' + expressionLimit + ' UTF-16 units')
       }
       // Reopen saved inputs for explicit runs even when the client has no file watcher.
       const compiler = await project.prepare(file, file.getText())

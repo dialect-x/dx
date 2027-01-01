@@ -252,6 +252,7 @@ Change the price in `offer.dx` and repeat the call.
 The [project evaluator](docs/spec/evaluator.md#project-imports) checks its inputs before reusing an import, including the lock and files outside the called module.
 Run [`bench/eval.sh --import evaluation`](bench/workloads.md#expression-evaluation) to compare fresh calls, changed arguments and identical requests on the compiler itself.
 Only the compiler receives the directory grant.
+In the [VS Code preview](plugins/vscode/README.md#try-an-expression), use **dX: Try Expression** in `offer.dx` to repeat the same call before saving.
 Use `--workspace . --project shop` when the caller and its dependency are sibling libraries.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.

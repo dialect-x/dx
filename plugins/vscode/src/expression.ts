@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import {LSPErrorCodes, ResponseError, type BaseLanguageClient} from 'vscode-languageclient'
-import type {ExpressionReply} from './protocol'
+import {expressionLimit, type ExpressionReply} from './protocol'
 import {runExpression, type ProgramWorker} from './test-run'
 
 /** Tries one explicit selection or prompt in the active module without saving or downloading tools. */
@@ -21,9 +21,14 @@ export function expressionCommand(client: BaseLanguageClient, worker: () => Prom
       title: 'Try an expression with ' + name,
       prompt: 'Call an exported function or type :help to list the public API.',
       placeHolder: 'Expression, :type EXPR, :take N EXPR, :help or :search TERM',
-      value: previous.get(file)
+      value: previous.get(file) ?? ':help',
+      validateInput: value => value.length > expressionLimit ? 'Keep the expression within ' + expressionLimit + ' UTF-16 units.' : undefined
     })
     if (!expression?.trim() || file.isClosed) return
+    if (expression.length > expressionLimit) {
+      void vscode.window.showWarningMessage('Select at most ' + expressionLimit + ' UTF-16 units to try an expression.')
+      return
+    }
     if (!/[\r\n]/.test(expression)) previous.set(file, expression)
     const version = file.version
     const write = (message: string) => {

@@ -129,6 +129,10 @@ Use `:help offer` to list the module's public names.
 `:search` looks for a phrase in public names and documentation in your project imports.
 If none match, it searches the standard library.
 
+For an unsaved preview, open `offer.dx` in the [VS Code preview](../../../../../plugins/vscode/README.md#try-an-expression) and run **dX: Try Expression**.
+Type `(offer/today)` or `:take 3 (offer/quantities)`.
+The editor imports the open module for you.
+
 Try changing the price in `offer.dx` before you reset the session.
 Save it and call `(offer/today)` again to see the new price.
 The prompt also picks up changes to imported files, `lib.dx` and `dx.lock`.

@@ -445,6 +445,28 @@ The next request checks the project again even when the expression and the print
 A failed import leaves the active list unchanged.
 A broken project can be repaired on disk while the session remains open.
 
+### Expressions in the editor
+
+[Try Expression](../../plugins/vscode/README.md#try-an-expression) uses the [open module](../../compiler/editor-expression.dx) as the only explicit import.
+For a loose file the editor keeps the import root established by its caller.
+For a library it checks that the written import resolves to the active module through its manifest.
+The generated caller sees only the module's public names.
+The command accepts one expression, `:type`, `:take`, `:help` or `:search`.
+The last two use the active module's public declarations.
+The iterator preview supplies `std/iter` and `std/array` for this query.
+
+The language server accepts `dx/prepareExpression` for an open document in a granted folder.
+The request includes the `uri`, document `version` and `expression` of at most 8,192 UTF-16 code units.
+The server reopens saved inputs for each request and prefers unsaved buffers.
+A stale version or a change to a dependency during preparation invalidates the reply.
+A successful lookup returns a `help` string and a type query returns a `type` string.
+
+A value reply includes `type`, `shape`, the slot `limit` and a Base64 `wasm` module of at most 8 MiB before encoding.
+Text values also need the supplied `reader` and `textLimit`.
+The [worker](../../plugins/vscode/src/program.ts) rejects imports, calls `value` once and uses the [same renderer](../../tools/eval-preview.mjs) as the JavaScript command host.
+The client terminates the worker on completion, cancellation or timeout.
+Its ten-second deadline includes worker execution and display and starts after compilation.
+
 ### Browsing project modules
 
 `:modules` lists one level under the [project source directory](dependencies.md#resolving-dependencies).

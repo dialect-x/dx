@@ -77,6 +77,36 @@ Each file read from disk is limited to 2 MiB.
 The server reuses checked references and call sites across edits to unrelated files.
 Changing an import, adding a missing manifest or closing an unsaved dependency refreshes the affected callers.
 
+## Try an expression
+
+In the [editor preview](#install), open `order.dx` from [Navigate code](#navigate-code) in a trusted folder.
+With no text selected, run **dX: Try Expression** from the Command Palette or the editor context menu.
+Press Enter to list the public API with `:help`.
+Results appear in **Output → dX Expressions**.
+
+1. Run the command again and enter `(order/total)`.
+   The output is `24 : i32/T`.
+2. In `price.dx`, change `12` to `15` without saving.
+3. Return to `order.dx` and run the command again.
+   Press Enter to repeat the call and see `30 : i32/T`.
+
+If you select text, the command tries that selection immediately.
+Each expression is a separate caller of the open module.
+Use its name in a call, such as `order/total`.
+Private names, the function's local bindings and the module's own import aliases stay out of scope.
+
+| Input | Result |
+|---|---|
+| `:help order/total` | Read the signature, documentation and source location. |
+| `:search total` | Find public names or documentation in this module. |
+| `:type (order/total)` | Check the result type without running the function. |
+| `:take 3 (offer/quantities)` | Preview three items with the [offer module](https://github.com/dialect-x/dx/blob/main/.claude/skills/dx/references/commands/evaluate.md#try-a-project-module) open. |
+
+The command uses the bundled Wasm compiler on desktop and the web.
+Each value runs in a fresh worker without host imports.
+Cancel from the progress notification or let the ten-second execution limit stop the worker.
+Use [the terminal prompt](https://github.com/dialect-x/dx/blob/main/.claude/skills/dx/references/commands/evaluate.md#try-a-project-module) to combine several imports.
+
 ## Check a call as you type
 
 Starting in 0.6.0, type a space or comma after a function name or argument to see the signature.
@@ -419,6 +449,12 @@ Set both `flow` and `unusedLocals` to `true` to run them together.
 Changing one flag through `workspace/didChangeConfiguration` preserves the other.
 When a referenced function has an invalid annotation, `flow-annotation` selects the invalid tag during a workspace check.
 For duplicate tags, it selects the later one.
+
+To [try an expression](#try-an-expression) with the preview server, send `dx/prepareExpression` for an open source in a workspace folder.
+For example, send `{"uri":"file:///project/order.dx","version":1,"expression":":type (order/total)"}` to receive `{"type":"i32/T"}`.
+Help and search return a `help` string.
+A value request returns a [compiled preview](https://github.com/dialect-x/dx/blob/main/docs/spec/evaluator.md#expressions-in-the-editor) for the client to run.
+The server never executes the expression.
 
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.

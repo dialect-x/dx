@@ -9,6 +9,9 @@ export interface BufferInput {
   source: string
 }
 
+/** Bounds requests in UTF-16 code units before the language server reads project files. */
+export const expressionLimit = 8192
+
 /** Carries a checked expression with the same display metadata as the command preview. */
 export interface ExpressionProgram {
   type: string
