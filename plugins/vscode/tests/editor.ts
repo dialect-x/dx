@@ -158,20 +158,23 @@ export async function run() {
   const fixture = async (file: string) => new TextDecoder().decode(await vscode.workspace.fs.readFile(uri(file)))
   const draft = (await fixture('unread.txt')).trimEnd()
   const expected = await fixture('preview.txt')
+  const unreadLet = (name: string) => problems().find(d => d.code === 'unused-local' &&
+    d.range.start.line === body && main.getText(d.range) === name)
   await editBody(draft)
   for (const name of ['x', 'τ']) {
-    const warning = () => problems().find(d => d.code === 'unused-local' && d.range.start.line === body &&
-      main.getText(d.range) === name)
-    await until(() => !!warning(), 'Missing unread let warning for ' + name)
-    const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, warning()!.range,
+    await until(() => !!unreadLet(name), 'Missing unread let warning for ' + name)
+    const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, unreadLet(name)!.range,
       vscode.CodeActionKind.QuickFix.value)
     const discard = actions.find(action => action.title === "Replace unread '" + name + "' with '_'")
     check(discard?.edit && await vscode.workspace.applyEdit(discard.edit), 'Expected the unread let quick fix for ' + name)
   }
   check(main.getText() === expected, 'The editor and dx lint --preview-fix disagree')
   await until(() => !unused(), 'Discarding the unread name did not clear the warning')
+  console.log('dX quick fixes matched dx lint --preview-fix on a shadowed name and a Unicode name')
   await editBody(draft)
-  await vscode.window.showTextDocument(main)
+  const both = () => !!unreadLet('x') && !!unreadLet('τ')
+  await until(both, 'Expected both warnings before requesting the source action')
+  check(vscode.window.activeTextEditor?.document === main, 'The draft should still be active')
   const beforeAll = main.getText()
   const kind = vscode.CodeActionKind.SourceFixAll.append('dx')
   const sourceActions = () => execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri,
@@ -181,18 +184,18 @@ export async function run() {
     'Expected a single source action with both replacements')
   check(await vscode.workspace.applyEdit(action.edit), 'Could not apply the file-wide fix')
   check(main.isDirty && main.getText() === expected, 'The file-wide fix and dx lint --preview-fix disagree')
+  await until(() => !unused(), 'The source action should clear both warnings')
   check(!(await sourceActions()).length, 'No direct names remain to discard')
   await execute('undo')
-  check(main.getText() === beforeAll, 'Undo should restore both names in one step')
+  await until(() => main.getText() === beforeAll && both(), 'Undo should restore both names and warnings in one step')
   await execute('redo')
-  check(main.getText() === expected, 'Redo should reapply both replacements in one step')
+  await until(() => main.getText() === expected && !unused(), 'Redo should reapply both replacements in one step')
   console.log('dX checked both replacements in one source action and matched dx lint --preview-fix')
   await editBody('(+ 1 1))')
   await until(() => !!unused(), 'Expected the unread parameter to return')
   await lint().update('unusedLocals', false, vscode.ConfigurationTarget.Workspace)
   await until(() => !unused(), 'Disabling lint did not clear the warning')
   await editBody('(+ x x))')
-  console.log('dX quick fixes matched dx lint --preview-fix on a shadowed name and a Unicode name')
   const preview = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri,
     cursor.translate(0, 3), 'charge')
   const receipt = uri('receipt.dx')
