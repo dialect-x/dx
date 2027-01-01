@@ -101,7 +101,7 @@ The result is `(export "cost" charge)`.
 List any other exports the host needs when switching to explicit exports.
 
 The server checks one trusted workspace folder, including unsaved buffers and unopened files.
-In a development build, you can start F2 on a call inside a [marked example](#run-tests) or on the declaration.
+Starting in 0.5.0, you can start F2 on a call inside a [marked example](#run-tests) or on the declaration.
 Both previews include calls from unopened examples, even when the import appears only in the example.
 Go to Definition, hover, completion, Find All References and Call Hierarchy also work inside these examples.
 If an example cannot be checked on its own, fix it before renaming.

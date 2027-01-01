@@ -159,7 +159,7 @@ The [preview](inspection.md#trace-uses-and-preview-a-rename) checks the proposed
 The flag `implicitWasmExport` also tells you that building `greeting.dx` as a module would change the exported name from `arguments` to `parser`.
 The preview leaves your files alone.
 
-In a development build, `dx references --all` and `dx rename --all` also check [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples).
+With v0.45.0 or later, `dx references --all` and `dx rename --all` also check [marked examples](../../.claude/skills/dx/references/commands/tests.md#testing-source-examples).
 A call in an example can use an import written inside the fence.
 The preview preserves comment prefixes, aliases and unmarked documentation.
 Run `dx test --inline` after applying the edits to exercise the examples.

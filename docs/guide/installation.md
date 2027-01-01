@@ -29,7 +29,7 @@ dx help --search truncate
 dx upgrade
 ```
 
-In a development checkout, use [`./dx help --commands --watch`](../spec/documentation.md) to find the command that accepts a flag.
+With v0.45.0 or later, use [`dx help --commands --watch`](../spec/documentation.md) to find the command that accepts a flag.
 Use `dx help test` for its full syntax and examples.
 
 Help reads signatures and Markdown from the installed library without starting the compiler.
@@ -58,7 +58,7 @@ The installer leaves unrelated files and links untouched.
 
 ## Check the installation
 
-In a development build, run `dx doctor` to see which launcher, compiler and Wasmtime executable you are using.
+With v0.45.0 or later, run `dx doctor` to see which launcher, compiler and Wasmtime executable you are using.
 If `dx` starts another program or your shell cannot find it, check the managed installation directly.
 
 ```sh
@@ -76,7 +76,8 @@ Use `dx doctor --compiler custom.wasm` to [select a compiler](#identify-the-comp
 
 ## Complete commands with Tab
 
-In a development build, check `type -a dx` and `dx --version` first.
+Check `type -a dx` and `dx --version` first.
+Completion requires v0.45.0 or later.
 Use the line for your shell once in the current terminal.
 To keep completion across sessions, add that line to your shell's startup file after setting up `PATH`.
 
