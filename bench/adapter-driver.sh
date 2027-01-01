@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Binds the adapters by position so paths never become dX source.
 set -euCo pipefail
+unset CDPATH
 driver=$1
 shift
 files=()

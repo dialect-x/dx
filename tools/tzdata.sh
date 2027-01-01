@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Places the private build beside its destination so dX can publish the directory by rename.
 set -euCo pipefail
+unset CDPATH
 usage() {
   echo 'Usage: tools/tzdata.sh [--check | [--archive FILE | --update] [--output DIR]]' >&2
   exit 2

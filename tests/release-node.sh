@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks the Node bootstrap options and compares native builds with the JavaScript reference.
 set -euCo pipefail
+unset CDPATH
 if [[ $# != 1 && ( $# != 2 || ${2-} != --native ) ]]; then
   echo 'Usage: tests/release-node.sh RELEASE_DIRECTORY [--native]' >&2
   exit 2

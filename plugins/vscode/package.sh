@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Normalize the VSIX inputs without changing checkout permissions.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")"
 umask 022
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=315532800

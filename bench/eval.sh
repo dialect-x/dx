@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the resident evaluator only when the fresh process measurements finish.
 set -euCo pipefail
+unset CDPATH
 args=("$@")
 if [[ ${1-} == --import ]]; then
   case ${2-} in

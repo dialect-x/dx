@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds script runners on ARM64 and the resident compiler with its runners on Linux amd64.
 set -euC
+unset CDPATH
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   host=build-host
 elif [[ ( $OSTYPE == darwin* || $OSTYPE == linux* ) && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ]]; then

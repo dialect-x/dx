@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the dX generator with a single UCD directory and publishes only complete output.
 set -euC -o pipefail
+unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 write=0
 if [[ ${1-} == --write ]]; then write=1; shift; fi

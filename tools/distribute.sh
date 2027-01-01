@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Packages a trusted standalone compiler, its support modules and the installed source tools.
 set -euCo pipefail
+unset CDPATH
 export LC_ALL=C
 if (( $# != 2 )) || [[ -z ${1-} || -z ${2-} ]]; then
   echo "Usage: tools/distribute.sh COMPILER.wasm NEW_DIRECTORY" >&2

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -EeuC -o pipefail
+unset CDPATH
 trap 'echo "Packaged project check failed at ${BASH_SOURCE[0]}:$LINENO (status $?) while running $BASH_COMMAND" >&2' ERR
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
 # Parallel release checks unpack a separate bundle for the cache and suite tests.

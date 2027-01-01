@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the repository checker without requiring the native host SDK.
 set -euC -o pipefail
+unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 module=check-docs
 if [[ ${1-} == --links ]]; then

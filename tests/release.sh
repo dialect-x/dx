@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euC -o pipefail
+unset CDPATH
 jobs=1
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $(nproc 2>/dev/null || echo 1) -gt 1 ]]; then jobs=2; fi
 if [[ ${1-} == --jobs && ${2-} =~ ^[12]$ ]]; then jobs=$2; shift 2; fi

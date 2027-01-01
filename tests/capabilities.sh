@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 dx="$repo/dx"
 work=$(mktemp -d)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs a verified compiler without replacing an existing destination.
 set -euCo pipefail
+unset CDPATH
 repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 latest=
 if [[ ${1-} == --latest ]]; then latest=1; shift; fi
