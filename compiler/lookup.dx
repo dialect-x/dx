@@ -27,6 +27,7 @@
 (import symbol)
 (import build)
 (import evaluation)
+(import prompt)
 (import pipeline)
 (import project-check)
 (import project-rename)
@@ -1956,7 +1957,8 @@
         (_ (raise "invalid scalar value"))))
     (_ (raise "expected an evaluation result or trap"))))
 
-(enum ExpressionInput (Ready) (Pending text/T text/T))
+(enum ExpressionMode (Value) (Type) (Take i32/T))
+(enum ExpressionInput (Ready) (Pending text/T text/T ExpressionMode))
 
 ; ECMAScript trim includes the byte order mark and excludes NEXT LINE.
 (fn cancel-expression [(line text/T)] bool/T
@@ -2003,7 +2005,8 @@
 
 (struct LastExpression [(source text/T) (execution evaluation/Execution) (pattern (option/T evaluation/LiteralPattern))])
 
-(struct EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T) (pooled bool/T)
+(struct EvaluationStream [(cache SessionCache) (initial (array/T text/T)) (mut modules (array/T text/T))
+  (helpers text/T) (pooled bool/T)
   (lines (iter/T (result/T text/T i32/T))) (plain bool/T) (types bool/T) (terminal bool/T)
   (mut last (option/T LastExpression))])
 
@@ -2014,7 +2017,7 @@
     ((Helper _ _ bytes) (byte-array/length bytes))
     ((Preview _ _ module) (byte-array/length (get module bytes)))))
 
-; A stream fixes the compiler, import names and helper list for its lifetime.
+; A stream keeps its compiler and helper list and clears retained execution on import changes.
 ; Retain one small checked module and always send it back to the host for a fresh instance.
 (fn remember-expression [(stream EvaluationStream) (source text/T) (execution evaluation/Execution)
   (pattern (option/T evaluation/LiteralPattern))] unit/T
@@ -2022,22 +2025,92 @@
     (if (and (evaluation/short-expression source) (<= size 65536))
       (set stream last (variant _ Some (new LastExpression source execution pattern))) ())))
 
+(fn prompt-imports [(stream EvaluationStream) (modules (array/T text/T))]
+  (result/T (option/T evaluation/Imports) text/T)
+  (result/map-error (evaluation-imports (get stream cache) modules)
+    (lambda [_] "start dx eval with --import std/NAME to enable imports for this compiler")))
+
+; Commands use the reply channel even in a value session that normally sends a module first.
+(fn prompt-reply [(stream EvaluationStream) (command prompt/Command)] (result/T text/T text/T)
+  (let modules (get stream modules)
+    (match command
+      ((Help "") (variant _ Ok (text/format "+" (prompt/help (preview/limit)))))
+      ((Search term) (variant _ Ok (text/format "/" term)))
+      ((Help name)
+        (if (match (text/code-unit-at name 0) ((:range 97 122) true) (_ false))
+          (variant _ Ok (text/format "@" name))
+          (raise "expected a command or standard library name after :help")))
+      ((Quit) (variant _ Ok "!"))
+      ((Imports) (variant _ Ok (text/format "+" (prompt/displayed-imports modules))))
+      ((Reset)
+        (do
+          (set stream modules (get stream initial))
+          (set stream last (variant _ None))
+          (variant _ Ok (text/format "+" (prompt/displayed-imports (get stream modules))))))
+      ((Import name)
+        (let/* [
+          (updated (prompt/add-module modules name))
+          (imports (try/result (prompt-imports stream updated)))
+          ; Resolve the full candidate list before changing the active imports.
+          (_ (try/result (evaluation/type "0" :imports imports)))]
+          (do
+            (set stream modules updated)
+            (set stream last (variant _ None))
+            (variant _ Ok (text/format "+(import " name ")")))))
+      ((Invalid word) (raise (text/format "invalid prompt command " (json/quote word) ", try :help")))
+      ((:or (Type _) (Take _ _)) (trap)))))
+
+; A NUL ends the reply, including an error that quotes invalid source.
+(fn send-prompt [(stream EvaluationStream) (reply (result/T text/T text/T))] unit/T
+  (let message (match reply ((Ok value) value) ((Err error) (text/format "-" error)))
+    (do
+      (skip-expression stream)
+      (cli/print (text/replace message "\u0000" "\\0")))))
+
+; Type and iterator requests cannot replay a previously compiled value.
 ; Refresh imports on every attempt, including a repeated line.
 (fn expression-line [(stream EvaluationStream) (input ExpressionInput) (line text/T)]
   (result/T ExpressionInput text/T)
   (let/* [
     (plain (get stream plain))
-    (types (get stream types))
     (cache (get stream cache))]
     (do
       (if (and plain (cancel-expression line))
         (do (skip-expression stream) (return (variant _ Ok (variant _ Ready)))) ())
       (let/* [
-        (source (match input
-          ((Ready) line)
-          ((Pending previous _) (text/format previous "\n" line))))
-        (imports (try/result (evaluation-imports cache (get stream modules))))
+        (command (match input
+          ((Ready) :when (get stream terminal) (prompt/parse line))
+          (_ (variant _ None))))
+        (source (match command
+          ((Some (:or (Type expression) (Take _ expression))) expression)
+          ((Some action)
+            (do
+              (send-prompt stream (prompt-reply stream action))
+              (return (variant _ Ok (variant _ Ready)))))
+          (_ (match input
+            ((Ready) line)
+            ((Pending previous _ _) (text/format previous "\n" line))))))
+        ((mode ExpressionMode) (match input
+          ((Pending _ _ previous) previous)
+          (_ (match command
+            ((Some (Type _)) (variant _ Type))
+            ((Some (Take count _)) (variant _ Take count))
+            (_ (variant _ Value))))))
+        (types (or (get stream types) (match mode ((Type) true) (_ false))))
+        ((take (option/T i32/T)) (match mode ((Take count) (variant _ Some count)) (_ (variant _ None))))
+        (imports (match take
+          ((Some _)
+            (let modules (prompt/add-module (prompt/add-module (get stream modules) "std/iter") "std/array")
+              (match (prompt-imports stream modules)
+                ((Ok sources) sources)
+                ((Err message) (do
+                  (send-prompt stream (variant _ Err message))
+                  (return (variant _ Ok (variant _ Ready))))))))
+          (_ (try/result (evaluation-imports cache (get stream modules))))))
         (pattern (match (get stream last)
+          ; Either request can refresh the library snapshot without replacing the saved execution.
+          (_ :when (or types (option/is-some take))
+            (do (set stream last (variant _ None)) (variant _ None)))
           ((Some previous) :when (and (text/= source (get previous source))
             (match imports ((Some sources) (evaluation/current sources)) (_ true)))
             (do
@@ -2045,24 +2118,30 @@
               (return (variant _ Ok (variant _ Ready)))))
           ((Some previous) (do (set stream last (variant _ None)) (get previous pattern)))
           (_ (if (get stream pooled) (variant _ Some (new evaluation/LiteralPattern "")) (variant _ None)))))
-        (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers) :pattern pattern))]
+        (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers)
+          :pattern pattern :take take))]
         (do
           (match checked
             ((Ok (Incomplete message)) :when plain
               (do
                 (skip-expression stream)
-                (return (variant _ Ok (variant _ Pending source message)))))
-            ((Ok (Empty)) :when plain (skip-expression stream))
-            ((Ok (Typed type)) (if (get stream terminal) (cli/print (text/format "+" type)) (cli/println type)))
+                (return (variant _ Ok (variant _ Pending source message mode)))))
+            ((Ok (Empty)) :when plain
+              (match mode
+                ((Value) (skip-expression stream))
+                (_ (send-prompt stream (variant _ Err "expected an expression")))))
+            ((Ok (Typed type)) (if (get stream terminal)
+              (send-prompt stream (variant _ Ok (text/format "+" type)))
+              (cli/println type)))
             (_
               (match (result/and-then checked evaluation/execution-of)
                 ((Ok execution)
                   (do
-                    (remember-expression stream source execution pattern)
+                    (if (option/is-none take) (remember-expression stream source execution pattern) ())
                     (try/result (send-execution stream execution))))
                 ((Err message)
                   (if (get stream terminal)
-                    (do (skip-expression stream) (cli/print (text/format "-" (text/replace message "\u0000" "\\0"))))
+                    (send-prompt stream (variant _ Err message))
                     (if plain (do (cli/eprintln message) (skip-expression stream))
                       (cli/println (session-failure message))))))))
           (variant _ Ok (variant _ Ready)))))))
@@ -2072,18 +2151,18 @@
   (let/* [
     (helpers (if types "" (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
-    (stream (new EvaluationStream cache modules helpers (text/starts-with helpers "@pool ") lines plain types terminal (variant _ None)))
+    (stream (new EvaluationStream cache modules modules helpers (text/starts-with helpers "@pool ") lines plain types terminal (variant _ None)))
     (_ (if terminal (cli/println (if types "DXTYPE1" "DXVALUE1")) ()))
     (last (try/result (iter/try-fold lines (variant ExpressionInput Ready)
       (lambda [input row] (result/T ExpressionInput text/T)
         (let next (try/result (expression-line stream input (try/result row :map-error (lambda [_] "cannot read evaluation input"))))
           (do
             ; Terminate each reply even for blank input and multiline diagnostics.
-            (if terminal (cli/print (match next ((Ready) "\u0000") ((Pending _ _) "?\u0000"))) ())
+            (if terminal (cli/print (match next ((Ready) "\u0000") ((Pending _ _ _) "?\u0000"))) ())
             (variant _ Ok next)))))))]
     (match last
       ((Ready) (variant _ Ok ()))
-      ((Pending _ message) (raise message)))))
+      ((Pending _ message _) (raise message)))))
 
 ; A fresh loader validates each standard file before the expression reuses checked imports.
 (fn expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)

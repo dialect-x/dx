@@ -1,7 +1,9 @@
 # Expression evaluation and value previews
 
+[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+
 On Linux amd64, Linux ARM64 and Apple Silicon macOS the [launcher](../../dx) sends a single expression to the standalone compiler.
-Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
+Explicit standard imports and [interactive sessions](#interactive-sessions) with the bundled compiler use the same standard library loader as type queries.
 The launcher gives the expression itself no directory grants.
 The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for direct evaluation.
 
@@ -30,6 +32,8 @@ The launcher invokes `value` once with Wasmtime and returns the integer to the s
 Unit expressions return a Wasm integer that the compiler displays as `()` only after the call succeeds.
 A trap closes the pipe without a value and the launcher reports the failure.
 The launcher consults the faulting instruction to distinguish division from remainder by zero.
+
+## Portable display helpers
 
 The [helper list](../../tools/eval-helpers.txt) contains one name per line in alphabetical order.
 Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NAME.wasm`.
@@ -172,7 +176,7 @@ For other shapes a portable compiler invocation without `@native` writes a `prev
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.
 Only requests that have yet to reach execution can fall back to the general evaluator.
 
-[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+## Native member previews
 
 On Linux amd64 the native evaluator uses the [member renderer](../../tools/eval-members.dx) for top-level line indexes, ordered bags and sorted arrays of scalar items.
 The wrapper reads the size once and calls `maybe-at` for at most sixteen positions.
@@ -243,8 +247,10 @@ The outermost builder uses `text/of-builder`.
 A nested builder consumes one slot and uses `text/builder-prefix` to read only a bounded prefix with enough lookahead for a surrogate pair.
 The preview never clears a builder or changes the order of appends.
 
+## Interactive sessions
+
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
-The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
+For a single expression the launcher preserves the source as one argument and grants read access to the bundled standard directory only for explicit imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
 Interactive type and value queries use Readline, `stty` and one standalone compiler.
 The editor accepts Ctrl+C as a quoted character while editing so a deferred Bash signal cannot consume the next line.
@@ -258,7 +264,7 @@ The checkout retains the [JavaScript session host](../../tools/eval.mjs) for old
 For a type query with both standard input and output attached to a terminal, the launcher starts `eval-type -- --terminal` with the requested modules.
 It waits for `DXTYPE1` before reading user input, so the checkout can fall back without losing a line.
 The compiler uses the same multiline reader as `--lines` and sends one NUL-terminated reply per physical line.
-A leading `+` carries a type, `-` carries a diagnostic and `?` requests a continuation.
+A leading `+` carries a type or a command result, `-` carries a diagnostic and `?` requests a continuation.
 A blank or cancelled expression returns an empty reply.
 The launcher sends each line of a pasted edit separately and waits for its reply before sending the next.
 Ctrl+C discards the current edit or drains an outstanding reply and sends `:cancel` to the same compiler.
@@ -268,7 +274,7 @@ The [terminal checks](../../tests/eval-terminal.sh) exercise editing, history an
 For interactive values the native host starts `eval-once -- --terminal` and forwards the compiler's `DXVALUE1` greeting.
 The compiler sends the same literal pools, helper names and Wasm modules as for plain piped input.
 A `reply` header introduces a NUL-terminated terminal reply in place of a module or after execution.
-The leading `+` now carries a value and its type.
+In a value session `+` can also carry a value and its type.
 If a required display helper is missing, the compiler reports a diagnostic and leaves the session ready for another expression.
 
 The terminal editor waits for each reply before submitting more input, including pasted lines.
@@ -279,6 +285,41 @@ The watchdog uses the earlier of the next interrupt check and any requested exec
 Both paths advance the Wasmtime epoch to interrupt a running expression.
 The editor drains the discarded reply and the cancellation acknowledgement before showing a fresh prompt.
 Piped input can contain queued requests and never enables this interrupt check.
+
+### Prompt commands
+
+The [terminal parser](../../compiler/prompt.dx) recognizes a leading colon word on the first physical line of a request.
+Arguments to `:type EXPR` and `:take N EXPR` keep their internal spacing and trailing characters.
+Continuation lines belong to the same expression and keep the original mode.
+An exact `:cancel` still clears pending input before parsing.
+Other commands take effect only at an empty prompt.
+Pipes and `--stdio` retain their own [input rules](#input-and-replies).
+
+The [launcher](../../tools/eval-command.sh) gives the default interactive compiler read access to the installed standard directory so it can resolve a new import.
+An explicit compiler selected by `--compiler` or `DX_COMPILER` needs a startup `--import std/NAME` for that grant.
+Expression modules receive no directory grant.
+`:import std/NAME` checks the entire proposed list before committing it and ignores duplicates.
+`:imports` displays the list in insertion order.
+`:reset` restores the startup list.
+
+`:type` completes the usual type and effect checks without emitting or running an expression module.
+`:take` checks the count against the [preview limit](../../compiler/preview.dx) of 16 before loading any modules.
+The compiler reads one complete expression before wrapping it with `array/of-iter` and `iter/take`.
+It adds `std/array` and `std/iter` for this request only.
+The wrapper keeps the expression on separate lines so a final comment cannot consume the count and diagnostics refer to the original expression.
+A request for zero evaluates the iterator expression without pulling from it.
+A positive count bounds requests to the resulting iterator, even when the next item would trap.
+An upstream filter can still run indefinitely while looking for a single match.
+The usual interrupt and deadline apply.
+In type mode the result is the array type and no items are requested.
+
+The launcher handles three additional NUL-terminated reply forms.
+`!` ends the session for `:quit`, `@NAME` looks up `:help NAME` and `/TERM` runs `dx help --search` for `:search TERM`.
+The help process gets one quoted argument, closed session descriptors and empty input.
+`:help` without an argument prints the [command list](../../.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt).
+The [release checks](../../tests/release-loop.sh) compare the replies from both compiler modes byte for byte.
+
+## Collection and record previews
 
 [Evaluator previews](../../compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
 Each occurrence consumes one of the 16 slots shared by the entire preview.
@@ -382,6 +423,8 @@ The evaluator displays standard options as `(Some value)` or `(None)`, including
 Try `dx eval --import std/path '(path/maybe-relative "a" "b")'` to see `(Some "../b") : (std/option/T text/T)`.
 A present payload costs one preview slot and an absent option never reads its payload.
 
+## Reusing checked expressions and imports
+
 A resident evaluator reuses the expanded standard library while the imports and dependency contents stay unchanged.
 Each new expression must pass type checking and its host effect bound.
 After a successful walk under `:effects []`, the evaluator remembers direct calls to monomorphic standard functions that required no argument facts, derived methods or index mappings.
@@ -410,10 +453,15 @@ Each edit still passes the type and effect checks before emission.
 
 A piped value stream can resend the last checked module for identical source in the same session.
 The stream fixes the compiler, import names and available helpers.
+In an interactive session a successful `:import` or `:reset` clears the saved execution.
+`:type` and `:take` discard the saved execution before checking the expression.
+Either request can refresh the import snapshot, which would otherwise make an older module appear current.
 Before reusing a module with imports, the compiler verifies the complete library snapshot again.
 A changed or missing dependency, a rejected symlink or a discarded snapshot forces a fresh check.
 Only successful compilations with at most 4,096 UTF-16 source units and 65,536 bytes of Wasm and associated literal data qualify.
 The host still creates a fresh instance on every request and reports its own result or trap.
+
+## Input and replies
 
 Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.
 Repeat `--import` for more namespaces or add `--type` to inspect the inferred type.

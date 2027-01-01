@@ -1,0 +1,56 @@
+(import prompt)
+(import std/array)
+(import std/text)
+(import std/equal)
+(import std/option)
+
+(fn parses [(line text/T) (command prompt/Command)] bool/T
+  (match (prompt/parse line)
+    ((Some item) (equal/same item command))
+    (_ false)))
+
+(test "only a leading command word opens the prompt menu"
+  (and
+    (option/is-none (prompt/parse ""))
+    (option/is-none (prompt/parse " \t"))
+    (option/is-none (prompt/parse "(let x :type x)"))
+    (option/is-none (prompt/parse "; :quit"))
+    (option/is-none (prompt/parse "\"📦 :type\""))
+    (parses "  :help " (variant _ Help ""))
+    (parses "\t:help\tstd/text/words  " (variant _ Help "std/text/words"))
+    (parses ":search  with 🪁  spacing  " (variant _ Search "with 🪁  spacing"))
+    (parses ":import std/text" (variant _ Import "std/text"))
+    (parses ":take 3\t(iter/range 0 9)" (variant _ Take 3 "(iter/range 0 9)"))
+    (parses ":imports\t" (variant _ Imports))
+    (parses ":reset" (variant _ Reset))
+    (parses ":quit" (variant _ Quit))))
+
+(test "a type request preserves the contents and spacing of its first line"
+  (and
+    (parses "\t:type\t (+ 1  2)  " (variant _ Type "(+ 1  2)  "))
+    (parses ":type \"🍵\t  " (variant _ Type "\"🍵\t  "))))
+
+(test "the prompt lists each module once and preserves the initial imports"
+  (let/* [
+    (initial (array/literal text/T "std/text"))
+    (more (prompt/add-module initial "std/iter"))
+    (again (prompt/add-module more "std/text"))]
+    (and
+      (text/= (prompt/displayed-imports initial) "(import std/text)")
+      (text/= (prompt/displayed-imports again) "(import std/text)\n(import std/iter)")
+      (text/contains (prompt/help 7) "from 0 to 7."))))
+
+(test "bad command arity reports the original word"
+  (and
+    (parses ":help one two" (variant _ Invalid ":help"))
+    (parses ":type\t" (variant _ Invalid ":type"))
+    (parses ":search\t " (variant _ Invalid ":search"))
+    (parses ":import" (variant _ Invalid ":import"))
+    (parses ":take 1" (variant _ Invalid ":take"))
+    (parses ":take x (iter/range 0 9)" (variant _ Invalid ":take"))
+    (parses ":import std/array std/text" (variant _ Invalid ":import"))
+    (parses ":imports x" (variant _ Invalid ":imports"))
+    (parses ":reset something" (variant _ Invalid ":reset"))
+    (parses ":quit!" (variant _ Invalid ":quit!"))
+    (parses ":TYPE 1" (variant _ Invalid ":TYPE"))
+    (parses ":🪁 a" (variant _ Invalid ":🪁"))))

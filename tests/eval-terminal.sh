@@ -67,6 +67,14 @@ history() {
 }
 export -f history
 start_session
+printf ':imports\r' >&3
+expect_reply $':imports\r\n(import std/text)\r\ndx> '
+printf ':import std/path\r' >&3
+expect_reply $':import std/path\r\n(import std/path)\r\ndx> '
+printf ':imports\r' >&3
+expect_reply $':imports\r\n(import std/text)\r\n(import std/path)\r\ndx> '
+printf ':reset\r' >&3
+expect_reply $':reset\r\n(import std/text)\r\ndx> '
 printf '7777\r' >&3
 expect_reply $'7777\r\n\r\ndx> '
 printf '(+ 1\r' >&3
@@ -128,6 +136,16 @@ tools/distribute.sh "$DX_COMPILER" "$work/installed"
 cd "$work/installed"
 unset DX_COMPILER
 
+# An explicit compiler still needs a startup import before it can read standard sources.
+start_session 'exec ./dx eval --compiler lib/dx.wasm --type'
+printf ':import std/text\r' >&3
+expect_reply $':import std/text\r\nstart dx eval with --import std/NAME to enable imports for this compiler\r\ndx> '
+printf ':imports\r' >&3
+expect_reply $':imports\r\nNo standard imports.\r\ndx> '
+printf 'true\r' >&3
+expect_reply $'true\r\nbool/T\r\ndx> '
+finish_session 0
+
 check_value_session() {
   export DX_TRACE="$work/$1-compiler"
   start_session 'exec ./dx'
@@ -137,8 +155,99 @@ check_value_session() {
   expect_reply $'(+ 1\r\n... '
   printf '2)\r' >&3
   expect_reply $'2)\r\n3 : i32/T\r\ndx> '
+  # The immediately preceding value is a cache hit unless the request mode is checked.
+  printf ':type (+ 1\r' >&3
+  expect_reply $':type (+ 1\r\n... '
+  printf '2)\r' >&3
+  expect_reply $'2)\r\ni32/T\r\ndx> '
+  printf ':type (i32// 1 0)\r' >&3
+  expect_reply $':type (i32// 1 0)\r\ni32/T\r\ndx> '
   printf '(i32// 1 0)\r' >&3
   expect_reply $'(i32// 1 0)\r\ndivide by zero\r\ndx> '
+  # The generated collection wrapper must reject the last value and keep its own name private.
+  printf '42\r' >&3
+  expect_reply $'42\r\n42 : i32/T\r\ndx> '
+  printf ':take 2 42\r' >&3
+  expect_reply $':take 2 42\r\n<eval>:1:1: expected an iterator such as (iter/range 0 10) after :take N\r\ndx> '
+  printf ':take 1 (iter/range 0)\r' >&3
+  expect_reply $':take 1 (iter/range 0)\r\n'"<eval>:1:2: 'iter/range' expects 2 arguments, got 1"$'\r\ndx> '
+  # Pulling the next value would trap, even when the returned prefix fills exactly.
+  local sequence='(iter/map (iter/range 0 9) (lambda [n] (i32// 6 (- 3 n))))'
+  printf ':take 3 %s\r' "$sequence" >&3
+  expect_reply ":take 3 $sequence"$'\r\n[2 3 6] : (array/T i32/T)\r\ndx> '
+  printf ':take 4 %s\r' "$sequence" >&3
+  expect_reply ":take 4 $sequence"$'\r\ndivide by zero\r\ndx> '
+  printf ':take 0 (iter/map (iter/range 1 9) (lambda [n] (i32// n 0)))\r' >&3
+  expect_reply $':take 0 (iter/map (iter/range 1 9) (lambda [n] (i32// n 0)))\r\n[] : (array/T i32/T)\r\ndx> '
+  printf ':take 3 (iter/range 1\r' >&3
+  expect_reply $':take 3 (iter/range 1\r\n... '
+  printf '  4) ; end\r' >&3
+  expect_reply $'  4) ; end\r\n[1 2 3] : (array/T i32/T)\r\ndx> '
+  printf ':take 3 (iter/range 0\r' >&3
+  expect_reply $':take 3 (iter/range 0\r\n... '
+  printf ' wrong)\r' >&3
+  expect_reply $' wrong)\r\n'"<eval>:2:2: unbound name 'wrong'"$'\r\ndx> '
+  printf ':imports\r' >&3
+  expect_reply $':imports\r\nNo standard imports.\r\ndx> '
+  printf ':import std/text\r' >&3
+  expect_reply $':import std/text\r\n(import std/text)\r\ndx> '
+  printf ':import std/text\r' >&3
+  expect_reply $':import std/text\r\n(import std/text)\r\ndx> '
+  printf ':import std/missing\r' >&3
+  expect_reply $':import std/missing\r\neval.dx:2:1: std/missing.dx: not found\r\ndx> '
+  printf ':imports\r' >&3
+  expect_reply $':imports\r\n(import std/text)\r\ndx> '
+  printf ':take 2 (text/words "a b c")\r' >&3
+  expect_reply $':take 2 (text/words "a b c")\r\n[{:value "a" :start 0 :end 1} {:value "b" :start 2 :end 3}] : (array/T text/Word)\r\ndx> '
+  printf ':type (text/words "a b c")\r' >&3
+  expect_reply $':type (text/words "a b c")\r\n(std/iter/T text/Word)\r\ndx> '
+  printf '(text/trim "  abc ")\r' >&3
+  expect_reply $'(text/trim "  abc ")\r\n"abc" : text/T\r\ndx> '
+  printf ':type (+ 1\r' >&3
+  expect_reply $':type (+ 1\r\n... '
+  printf ':cancel\r' >&3
+  expect_reply $':cancel\r\ndx> '
+  printf ':reset\r' >&3
+  expect_reply $':reset\r\nNo standard imports.\r\ndx> '
+  printf '(text/trim "  abc ")\r' >&3
+  expect_reply $'(text/trim "  abc ")\r\n'"<eval>:1:2: unbound name 'text/trim'"$'\r\ndx> '
+  printf ':import local\r' >&3
+  expect_reply $':import local\r\nexpected a standard library namespace such as std/path\r\ndx> '
+  printf ':quit now\r' >&3
+  expect_reply $':quit now\r\ninvalid prompt command ":quit", try :help\r\ndx> '
+  # A type query or iterator preview can reload imports while the source of the last value stays the same.
+  printf '%s\n' '(export/fn value [] i32/T 1)' > std/fresh.dx
+  local name
+  for name in fresh iter array; do
+    printf ':import std/%s\r' "$name" >&3
+    expect_reply ":import std/$name"$'\r\n'"(import std/$name)"$'\r\ndx> '
+  done
+  printf '(fresh/value)\r' >&3
+  expect_reply $'(fresh/value)\r\n1 : i32/T\r\ndx> '
+  printf '%s\n' '(export/fn value [] i32/T 2)' > std/fresh.next
+  mv std/fresh.next std/fresh.dx
+  printf ':type (fresh/value)\r' >&3
+  expect_reply $':type (fresh/value)\r\ni32/T\r\ndx> '
+  printf '(fresh/value)\r' >&3
+  expect_reply $'(fresh/value)\r\n2 : i32/T\r\ndx> '
+  printf '%s\n' '(export/fn value [] i32/T 3)' > std/fresh.next
+  mv std/fresh.next std/fresh.dx
+  printf ':take 1 (iter/range (fresh/value) 10)\r' >&3
+  expect_reply $':take 1 (iter/range (fresh/value) 10)\r\n[3] : (array/T i32/T)\r\ndx> '
+  printf '(fresh/value)\r' >&3
+  expect_reply $'(fresh/value)\r\n3 : i32/T\r\ndx> '
+  printf ':reset\r' >&3
+  expect_reply $':reset\r\nNo standard imports.\r\ndx> '
+  rm -- std/fresh.dx
+
+  local docs
+  docs=$(./dx help --search 'Limits the number of items read')
+  [[ $docs == 'std/iter/take '* ]]
+  printf ':search Limits the number of items read\r' >&3
+  expect_reply $':search Limits the number of items read\r\n'"$docs"$'\r\ndx> '
+  docs=$(./dx help std/text/trim)
+  printf ':help std/text/trim\r' >&3
+  expect_reply $':help std/text/trim\r\n'"${docs//$'\n'/$'\r\n'}"$'\r\ndx> '
 
   # An interrupt during compilation must also cancel a loop once its module arrives.
   stopped=$(<"$DX_TRACE")
@@ -167,11 +276,20 @@ check_value_session() {
   finish_session 0
 
   start_session 'exec ./dx eval --timeout 50 --import std/text'
+  # Even one output item can require an unbounded amount of work from its source.
+  printf ':take 1 (iter/map (iter/range 1 3) (lambda [x] (do (while true ()) x)))\r' >&3
+  expect_reply $':take 1 (iter/map (iter/range 1 3) (lambda [x] (do (while true ()) x)))\r\nexecution timed out after 50 ms\r\ndx> '
+  printf ':type (while true ())\r' >&3
+  expect_reply $':type (while true ())\r\nunit/T\r\ndx> '
   printf '(while true ())\r' >&3
   expect_reply $'(while true ())\r\nexecution timed out after 50 ms\r\ndx> '
   printf '(text/builder)\r' >&3
   expect_reply $'(text/builder)\r\n"" : text/Builder\r\ndx> '
-  finish_session 0
+  printf ':quit\r' >&3
+  expect_reply $':quit\r\n'
+  wait "$session"
+  session=
+  exec 3>&- 4<&-
 }
 
 check_value_session portable
@@ -193,12 +311,17 @@ expect_eval() {
   fi
 }
 
+# Commands are only active at an interactive prompt.
+printf '%s\n' ':quit' ':type (i32// 1 0)' 42 | expect_eval 0 '{"ok":false,"diagnostic":"<eval>:1:1: unsupported expression in body check"}
+{"ok":false,"diagnostic":"<eval>:1:7: expected one expression"}
+{"ok":true,"type":"i32/T","value":"42"}
+' '' --stdio
 help=$(./dx eval --help 2>&1)
-[[ $help == 'Usage: dx eval '* && $help == *'Use --timeout '* ]]
+[[ $help == 'Usage: dx eval '* && $help == *'Use --timeout '* && $help == *':help'* && $help == *':type EXPR'* && $help == *':search TERM'* ]]
 expect_eval 0 "$help"$'\n' '' --type --help
 expect_eval 1 '' $'--compiler requires FILE.wasm\n' --compiler
 expect_eval 1 '' $'Cannot read compiler: missing.wasm\n' --compiler missing.wasm 42
-expect_eval 2 '' "${help%%$'\n'Repeat*}"$'\n' --type --timeout 50 42
+expect_eval 2 '' "${help%%$'\n'[![:space:]]*}"$'\n' --type --timeout 50 42
 expect_eval 2 '' $'--timeout expects an integer from 1 to 2147483647 milliseconds\n' --timeout 0 42
 expect_eval 0 $'"hi" : text/T\n' '' '"hi"'
 expect_eval 0 $'text/T\n' '' --compiler lib/dx.wasm --type '"hi"'

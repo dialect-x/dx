@@ -20,6 +20,62 @@ $ ./dx eval '(array/literal _ (ref/null (array/T i32/T)) (ref/nullable (array/li
 [null [1 2]] : (array/T (Nullable (array/T i32/T)))
 ```
 
+## Explore the prompt
+
+Use the current checkout for the prompt commands in the [v0.46.0 milestone](../../../../../docs/spec/milestones.md#v0460-release-milestone).
+Start `./dx` without arguments in a terminal.
+Enter `:help` to see the commands or `:help eval` to see the options for a new session.
+
+Try splitting text into words.
+Search by a phrase, read the signature, check the type and pull just the first two items.
+
+```console
+dx> :search Tokenizes text
+std/text/words  Tokenizes text separated by ASCII whitespace.
+dx> :help std/text/words
+(fn words [(source text/T)] (iter/T Word))
+
+Tokenizes text separated by ASCII whitespace.
+Yields nonempty words and their scalar offsets in source order, preserving unpaired UTF-16 units.
+dx> :import std/text
+(import std/text)
+dx> :type (text/words "a b c")
+(std/iter/T text/Word)
+dx> :take 2 (text/words "a b c")
+[{:value "a" :start 0 :end 1} {:value "b" :start 2 :end 3}] : (array/T text/Word)
+dx> :imports
+(import std/text)
+dx> :reset
+No standard imports.
+dx> :quit
+```
+
+`:search TERM` passes the rest of the line to `dx help --search` as a single phrase.
+Omit shell quotes.
+`:help NAME` reads the installed help for a command, standard module or member.
+Neither command changes the imports.
+
+`:import std/NAME` makes one standard module available to later expressions.
+A repeated import adds nothing and a failed import leaves the list unchanged.
+`:reset` restores the modules given with `--import` at startup.
+Each expression still has fresh bindings.
+
+`:type EXPR` checks the expression without executing it.
+For example, `:type (i32// 1 0)` prints `i32/T` and evaluating `(i32// 1 0)` reports division by zero.
+`:take N EXPR` evaluates an iterator expression and collects up to 16 items in an array.
+Choose a count from 0 to 16.
+The expression runs even for zero, but the collector never asks for item N + 1.
+The iterator may have to scan many inputs to produce one item.
+Use [a deadline](#execution-deadlines) for slow expressions.
+`std/iter` and `std/array` are in scope for that request alone.
+In a `--type` session the command reports the array type without executing the expression.
+
+Continue an unfinished expression at `...` or enter `:cancel` to discard it.
+Ctrl+C also interrupts execution.
+Use `:quit` or Ctrl-D at an empty prompt to leave.
+Only the interactive prompt accepts these commands, except for `:cancel` in plain multiline input.
+Use [command options](#compiler-selection-and-type-queries) for pipes and JSON clients.
+
 ## Native previews on Linux amd64
 
 A single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node, with or without a deadline.
@@ -51,7 +107,7 @@ You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` f
 The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
 With Bash 5, `stty` and a current compiler on Linux amd64, interactive value sessions use the native host.
 If a display helper is missing, the terminal reports the problem and accepts the next expression.
-Installed tools on Linux amd64 and Apple Silicon macOS can also run value sessions without Node or a native host.
+Installed tools on Linux amd64, Linux ARM64 and Apple Silicon macOS can also run value sessions without Node or a native host.
 Use the system Bash on macOS and Bash 5 or newer on Linux.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
@@ -141,8 +197,8 @@ See [evaluator previews](previews.md) for display formats, nested values and tru
 Use builtins and local bindings within an expression.
 The session keeps the compiler alive and starts each expression with fresh bindings and a fresh Wasm instance.
 Syntax errors, type errors and Wasm traps leave the next request usable.
-By default the compiler opens no directories.
-Explicit imports allow the compiler to read only the bundled standard library.
+The default interactive compiler can read the bundled standard library.
+Piped input, single expressions and explicitly selected compilers need a startup `--import std/NAME` for this access.
 Workspace imports and host calls are unavailable and the evaluator rejects Wasm imports.
 Run only trusted expressions because compilation, memory and output size remain unbounded.
 

@@ -349,6 +349,8 @@
               (let name (text/format command flag)
                 (require (text/= (page name) (page (text/format "topic-" command))) name)))))))
       (direct "eval" (array/literal text/T
+        "In a terminal, use :help for commands and :search TERM to find standard library functions."
+        "Try :import std/NAME, :type EXPR to check an expression or :take N EXPR to see iterator items."
         "Repeat --import std/NAME to use standard library functions in each expression."
         "Use --type to check the expression and print its type without running it."
         "Use --timeout to limit each expression to MS milliseconds of execution after compilation."))
@@ -469,6 +471,7 @@
       (require (text/= (page "bare") overview) "redirected invocation")
       (require (text/= (page "pipe") overview) "piped invocation")
       (require (text/contains overview "interactive evaluator") "interactive help")
+      (require (text/contains overview ":help") "prompt commands")
       (require (text/= usage "Usage: dx [COMMAND] [OPTIONS]\nRun 'dx --help' to list commands.\n") "usage")
       (require (text/= (page "check" :error true)
         "Usage: dx check [OPTIONS] ...\nRun 'dx help check' for arguments and examples.\n") "check")
@@ -532,6 +535,11 @@
       (contains "topic-test" (array/literal _ "Send results" "position and outcome"))
       (contains "topic-test" (array/literal _ "test-import" "list-import" "two JSON strings"))
       (contains "topic-test" (array/literal _ "results-import PATH_JSON SOURCE_JSON" "each test outcome"))
+      (contains "topic-eval" (array/literal _ ":help" ":quit"))
+      (contains "topic-eval" (array/literal _ ":search" ":help std/text/words"))
+      (contains "topic-eval" (array/literal _ ":import std/text" ":imports"))
+      (contains "topic-eval" (array/literal _ ":type EXPR" ":take N EXPR"))
+      (contains "topic-eval" (array/literal _ ":cancel" ":reset"))
       (contains "topic-eval" (array/literal _ "i31/from-i32"))
       (contains "topic-eval" (array/literal _ "--timeout MS before --stdio"))
       (contains "topic-eval" (array/literal _ "--type " "without running"))

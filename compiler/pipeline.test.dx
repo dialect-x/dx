@@ -3825,6 +3825,18 @@
       ((Ok {groups (:array {explicit false count 1} {explicit true first 1 count 4} {explicit false count 1})}) true)
       (_ false))))
 
+(test "an iterator preview checks the bound and reads one expression before loading any module"
+  (let/* [
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/iter" "std/array") (lambda [_] (trap)) (evaluation/cache))))
+    (run (lambda [(source text/T) (count i32/T)]
+      (evaluation/evaluate source :imports imports :take (variant _ Some count))))]
+    (and
+      (match (run "items" 17) ((Err "expected an iterator count from 0 to 16") true) (_ false))
+      (match (run "items" -1) ((Err "expected an iterator count from 0 to 16") true) (_ false))
+      (match (run "(iter/range 0" 16) ((Ok (Incomplete _)) true) (_ false))
+      (match (run "items (trap)" 0) ((Err "<eval>:1:7: expected one expression") true) (_ false)))))
+
 (test "expression imports load standard dependencies and reject other paths before reading"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

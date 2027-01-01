@@ -90,21 +90,29 @@
     (after (literal-pattern source forms))]
     (do (set prior value after) (and (! (text/= before "")) (text/= before after)))))
 
+(struct Request [(expression text/T) (take (option/T i32/T))])
+
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
+; @param take Collects at most this many iterator items with std/array and std/iter in scope.
 ; @param pooled Allows a separate literal pool for a native request.
 ; @param pattern Predicts pool reuse from the last short expression in a native stream.
 (export/fn evaluate [(expression text/T) (type-only bool/T :default false)
   (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "") (pooled bool/T :default false)
-  (pattern (option/T LiteralPattern) :default (variant _ None))]
+  (pattern (option/T LiteralPattern) :default (variant _ None)) (take (option/T i32/T) :default (variant _ None))]
   (result/T T text/T)
-  (let track (and (option/is-some pattern) (short-expression expression))
+  (let/* [
+    (_ (match take
+      ((Some count) :when (or (< count 0) (> count (preview/limit)))
+        (raise (text/format "expected an iterator count from 0 to " (preview/limit))))
+      (_ ())))
+    (track (and (option/is-some pattern) (short-expression expression)))]
     (match (reader/read-one-document expression :written track)
       ((Ok {roots (:array)}) (variant _ Ok (variant _ Empty)))
       ((Ok {written forms})
         (let/* [
           (header (match imports ((Some sources) (try/result (import-header sources))) (_ "")))
           (reuse (match pattern ((Some prior) :when track (literal-edit prior expression forms)) (_ false)))]
-          (compile-expression expression imports header helpers (or pooled reuse) :type-only type-only)))
+          (compile-expression (new Request expression take) imports header helpers (or pooled reuse) :type-only type-only)))
       ((Err (:as (Unclosed _ _) error))
         (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
       ((Err error) (raise (reader/format-error "<eval>" expression error))))))
@@ -1002,23 +1010,31 @@
     (with checked {functions functions})))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
-(fn compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T) (pooled bool/T)
+(fn compile-expression [(request Request) (imports (option/T Imports)) (declarations text/T) (available text/T) (pooled bool/T)
   (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false) (retry bool/T :default false)] (result/T T text/T)
   (let/* [
+    (expression (get request expression))
     (prefix (fresh-prefix expression (fresh-prefix declarations "dx-eval-")))
     (name (text/format prefix "value"))
-    (header (text/format declarations "(fn " name " [] _ :effects []\n"))
+    ; Keep the user's expression on its own lines so comments and diagnostics retain their positions.
+    (header (text/format declarations "(fn " name " [] _ :effects []\n"
+      (match (get request take) ((Some _) "(array/of-iter (iter/take\n") (_ ""))))
+    (tail (match (get request take) ((Some count) (text/format "\n" count "))")) (_ "")))
     (hint (if (or retry type-only (option/is-some planned) (! pooled) (! (short-expression expression))) (variant _ None)
       (predict imports prefix available)))
     (helpers (match planned ((Some plan) (get plan source)) (_ "")))
-    (wrapper (text/format header expression "\n)\n" helpers))
+    (wrapper (text/format header expression tail "\n)\n" helpers))
     ; Library tokens belong to their own files and generated helper tokens lie outside the expression.
     (report (lambda [(problem signature/Error)] text/T
       (if (text/starts-with (get (get problem source) path) "std/") (signature/format-error problem)
         (let/* [
           (at (- (get (get problem token) start) (text/code-unit-length header)))
-          (offset (if (or (< at 0) (> at (text/code-unit-length expression))) 0 at))]
-          (text/format (reader/location "<eval>" expression offset) ": " (get problem message))))))
+          (offset (if (or (< at 0) (> at (text/code-unit-length expression))) 0 at))
+          ; An incompatible input can leave the generated function's result type unresolved.
+          (message (if (and (< at 0) (option/is-some (get request take)))
+            "expected an iterator such as (iter/range 0 10) after :take N"
+            (get problem message)))]
+          (text/format (reader/location "<eval>" expression offset) ": " message)))))
     (prepared (try/result (match imports
       ((None) (pipeline/prepare (try/result (source/single (source/create "<eval>" wrapper))
         :map-error source/format-error) "function" name))
@@ -1061,27 +1077,27 @@
             (text/= (get (get saved plan) type) (signature/render-type (get sig result))))
             (get saved plan)
             ; Resolve again without the stale declarations using this request's verified library.
-            (return (compile-expression expression imports declarations available pooled :retry true))))
+            (return (compile-expression request imports declarations available pooled :retry true))))
         (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix
           (lambda [type shape] (! (text/= (select-helper available type shape (get sig result)) ""))))))))))
     (selected (select-helper available (get plan type) (get plan shape) (get sig result)))
     (_ (if (and (! (get plan wrapped)) (or (text/= selected "pair-values") (text/= selected "option-pair-values")))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
+      (return (compile-expression request imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-payloads") (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
+      (return (compile-expression request imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
     (_ (if (and (or (text/= selected "tree-array") (text/= selected "tree")) (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (tree-plan plan prefix (get sig result))))) ()))
+      (return (compile-expression request imports declarations available pooled (variant _ Some (tree-plan plan prefix (get sig result))))) ()))
     (_ (if (and (snapshot-helper selected) (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (snapshot-plan plan prefix (get sig result))))) ()))
+      (return (compile-expression request imports declarations available pooled (variant _ Some (snapshot-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "record") (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))
+      (return (compile-expression request imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))
     (_ (if (and (text/= selected "enum") (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (enum-plan plan prefix)))) ()))
+      (return (compile-expression request imports declarations available pooled (variant _ Some (enum-plan plan prefix)))) ()))
     ; Native helpers read the value directly but converted values still need the wrapper.
     (general (text/= selected ""))
     (_ (if (and (or general (get plan wrapped)) (option/is-none predicted)
       (text/= helpers "") (! (text/= (get plan source) "")))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some plan))) ()))
+      (return (compile-expression request imports declarations available pooled (variant _ Some plan))) ()))
     (type (get plan type))
     (checked (try/result (check) :map-error report))
     ; A native session cannot run a general preview without a matching display module.

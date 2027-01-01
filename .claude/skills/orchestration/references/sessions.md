@@ -180,6 +180,8 @@ When [suite preparation](../../../../tests/portable-test.sh) can retry, interrup
 For a [line protocol](../../../../tests/portable-check.sh) behind a shell, wait for a reply to CR before writing LF and include NUL followed by a digit.
 Compare the exact replies with the previous host because Bash can silently join the bytes on either side of NUL.
 For a [terminal interrupt](../../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
+When a new request can refresh imports, change the result of an imported function without changing its type.
+Send the new request between two identical calls and check that the second call returns the edited result.
 
 When changing the session host, exercise the installed Linux checker with Node blocked under both Bash 5 and an older Bash that uses named pipes.
 Use a linked `TMPDIR` and check relative and absolute source names through a linked project directory with Node blocked.

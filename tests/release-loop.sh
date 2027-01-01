@@ -3888,8 +3888,31 @@ check_uncached_commands() (
   done
 )
 
+# Compare the installed terminal protocol without depending on a platform-specific pseudoterminal.
+check_prompt_replies() (
+  local compiler=$1
+  local -a run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y
+    --dir "${compiler%/*}/../std::std" "$compiler" --std)
+  cd "$(mktemp -d "$work/prompt-XXXXXXXX")"
+  printf '%s\n' ':search number of items' ':help std/iter/take' ':import std/text' \
+    ':type (text/words' '"one two")' ':take 1 (text/words "one two")' ':imports' ':reset' ':quit' |
+    "${run[@]}" eval-type -- --terminal > types
+  {
+    printf 'DXTYPE1\n'
+    printf '%s\000' '/number of items' '@std/iter/take' '+(import std/text)' '?' \
+      '+(std/iter/T text/Word)' '+(array/T text/Word)' '+(import std/text)' '+No standard imports.' '!'
+  } | cmp - types
+  printf '%s\n' ':type (i32// 1 0)' ':type ; comment' ':take 17 1' ':quit' |
+    "${run[@]}" eval-once -- --terminal > values
+  {
+    printf 'DXVALUE1\n'
+    printf 'reply\n%s\000' '+i32/T' '-expected an expression' '-expected an iterator count from 0 to 16' '!'
+  } | cmp - values
+)
+
 # Run the installed evaluation cases against both the native and portable display hosts.
 check_evaluation() {
+  check_prompt_replies "$1"
   printf '(path/resolve "a"\n "b")\n(\n:cancel\ntrue\n' |
     expect $'text/T\nbool/T' dx eval --type --import std/path
   printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --type --stdio

@@ -1,0 +1,76 @@
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/option)
+(import std/text)
+
+; Describes a complete terminal command or the word that failed to parse.
+(export/enum Command
+  (Help text/T)
+  (Search text/T)
+  (Type text/T)
+  (Take i32/T text/T)
+  (Import text/T)
+  (Imports)
+  (Reset)
+  (Quit)
+  (Invalid text/T) :derive [equal/Eq])
+
+; Command names and accepted decimal counts are ASCII, so their end offsets also count UTF-16 units.
+(fn after [(source text/T) (word text/Word)] text/T
+  (text/trim-start (text/slice-code-units source (get word end) (text/code-unit-length source))))
+
+; Parses a fresh prompt line and leaves ordinary expressions to the language reader.
+(export/fn parse [(line text/T)] (option/T Command)
+  (let/* [
+    (source (text/trim-start line))
+    (_ (if (text/starts-with source ":") () (return (variant _ None))))
+    (it (text/words source))
+    (word (try/option (iter/next it)))
+    (name (get word value))
+    (arg (iter/next it))
+    (invalid (variant Command Invalid name))]
+    (variant _ Some (match name
+      (":search" :when (option/is-some arg) (variant _ Search (text/trim-end (after source word))))
+      (":type" :when (option/is-some arg) (variant _ Type (after source word)))
+      (":take"
+        (match arg
+          ((Some value)
+            (match (text/parse-i32 (get value value))
+              ((Some count)
+                (let rest (after source value)
+                  (if (text/= rest "") invalid (variant _ Take count rest))))
+              (_ invalid)))
+          (_ invalid)))
+      (_ :when (option/is-some (iter/next it)) invalid)
+      (":help" (variant _ Help (match arg ((Some value) (get value value)) (_ ""))))
+      (":import" (match arg ((Some value) (variant _ Import (get value value))) (_ invalid)))
+      (_ :when (option/is-some arg) invalid)
+      (":imports" (variant _ Imports))
+      (":reset" (variant _ Reset))
+      (":quit" (variant _ Quit))
+      (_ invalid)))))
+
+; Returns the imports with the new name appended once, preserving the original list.
+(export/fn add-module [(modules (array/T text/T)) (name text/T)] (array/T text/T)
+  (if (array/any modules (lambda [item] (text/= item name))) modules
+    (let count (array/length modules)
+      (array/init (+ count 1) (lambda [i] (if (= i count) name (array/get modules i)))))))
+
+; Lists each active module as an import declaration.
+(export/fn displayed-imports [(names (array/T text/T))] text/T
+  (if (= (array/length names) 0) "No standard imports."
+    (text/join (array/map names (lambda [name] (text/format "(import " name ")"))) "\n")))
+
+; Lists the commands available at the terminal prompt.
+(export/fn help [(limit i32/T)] text/T
+  (text/format
+    ":type EXPR        Check an expression without running it.\n"
+    ":take N EXPR      Collect up to N iterator items, from 0 to " limit ".\n"
+    ":search TERM      Find standard library names and documentation.\n"
+    ":help NAME        Look up a command or a standard module or function.\n"
+    ":import std/NAME  Add a standard module to this session.\n"
+    ":imports          Show the current imports.\n"
+    ":reset            Restore the starting imports.\n"
+    ":cancel           Discard an unfinished expression.\n"
+    ":quit             Leave the prompt."))

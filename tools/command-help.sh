@@ -128,6 +128,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Copy an example and its source dependencies into a new directory.' \
       'Use dx example --list to see all examples, including projects that need a host.' ;;
     eval) printf '%s\n' \
+      'In a terminal, use :help for commands and :search TERM to find standard library functions.' \
+      'Try :import std/NAME, :type EXPR to check an expression or :take N EXPR to see iterator items.' \
       'Repeat --import std/NAME to use standard library functions in each expression.' \
       'Use --type to check the expression and print its type without running it.' \
       'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
@@ -538,7 +540,7 @@ if [[ $help_action == catalog ]]; then
   command_forms
 elif [[ $# == 0 ]]; then
   printf '%s\n' 'Usage: dx [COMMAND] [OPTIONS]' \
-    'Run dx in a terminal to start the interactive evaluator. Press Ctrl-D to exit.'
+    'Run dx in a terminal to start the interactive evaluator. Enter :help for commands or press Ctrl-D to exit.'
 elif [[ $# != 1 || -z $topic ]]; then
   unknown_topic
 fi
@@ -579,7 +581,11 @@ heading() {
 }
 heading 'Run and build'
 describe eval 'Evaluate expressions interactively or from the command line.' \
-"Run dx in a terminal for an interactive session and press Ctrl-D to exit.
+"Run dx in a terminal and enter :help for commands or :quit to leave.
+Try :search Tokenizes text and :help std/text/words to look up a function.
+Use :import std/text to try the module and :imports to list active imports.
+Use :type EXPR to check a type and :take N EXPR to collect up to 16 items.
+Enter :cancel to discard unfinished input or :reset to restore startup imports.
 Use dx eval to read expressions from a pipe or try dx eval '(i31/from-i32 -1)'.
 Each expression starts with fresh bindings and can use builtins without imports.
 Try dx eval --import std/path '(path/resolve \"src/lib\" \"../main.dx\")' to use a standard module.

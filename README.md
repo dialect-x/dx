@@ -173,6 +173,8 @@ Run the [standalone applications](https://github.com/dialect-x/app) from their o
 Try [building a command](docs/guide/scripts.md), [writing tests](#writing-tests) or [exploring the compiler](docs/guide/compiler.md).
 
 Run `./dx` in a terminal to try expressions in a fresh scope each time.
+In the checkout, enter [`:help`](.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt) to find functions, import modules and inspect types.
+Try `:take 3 (iter/range 0 100)` to see `[0 1 2] : (array/T i32/T)`.
 Use `./dx eval` to evaluate input from a pipe or file.
 The `...` prompt waits for a closing delimiter.
 Press Ctrl+C to discard unfinished input or interrupt a running expression.

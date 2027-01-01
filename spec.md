@@ -237,8 +237,11 @@ Update [dialect-X](plugins/vscode/README.md#rename-an-exported-function) to 0.5.
 Regenerate saved [rename previews](docs/guide/cli.md#apply-a-reviewed-rename) with `dx rename --all` to include [marked examples](.claude/skills/dx/references/commands/tests.md#testing-source-examples) before using `dx rename --review` or `dx rename --apply`.
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
-The [next milestone](docs/spec/milestones.md#v0460-release-milestone) brings library search, imports, type checks and bounded iterator previews to the [interactive prompt](.claude/skills/dx/references/commands/evaluate.md).
-Check the same session in both installed hosts and keep piped input and JSON requests working.
+The [next milestone](docs/spec/milestones.md#v0460-release-milestone) lets you explore standard functions at the [interactive prompt](.claude/skills/dx/references/commands/evaluate.md#explore-the-prompt).
+In the checkout, start `./dx` and enter `:search Tokenizes text`, `:help std/text/words` and `:import std/text`.
+Use `:type (text/words "a b c")` to check the iterator and `:take 2 (text/words "a b c")` to inspect its first two items.
+The [terminal protocol](docs/spec/evaluator.md#prompt-commands) leaves piped expressions and JSON streams unchanged.
+The next check compares the installed sessions on Linux amd64, Linux ARM64 and Apple Silicon.
 
 With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
 [Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.

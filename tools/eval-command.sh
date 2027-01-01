@@ -343,6 +343,9 @@ expression_terminal() {
     prompt='dx> '
     case $reply in
       '?') prompt='... ' ;;
+      '!') break ;;
+      /*) "$repo/dx" help --search "${reply:1}" </dev/null 3>&- 4<&- || : ;;
+      @[a-z]*) "$repo/dx" help "${reply:1}" </dev/null 3>&- 4<&- || : ;;
       +*) printf '%s\n' "${reply:1}" ;;
       -*) printf '%s\n' "${reply:1}" >&2 ;;
       '') ;;
@@ -444,7 +447,9 @@ expression_query() {
       if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
     fi
   fi
-  if (( ${#imports[@]} )); then
+  # Let the bundled compiler read installed modules when the user imports them at the prompt.
+  if (( ${#imports[@]} )) || [[ -n $terminal && ( $compiler_choice == default ||
+      ( $OSTYPE == darwin* && -f $repo/tools/bootstrap.sh && -n $checkout_command && $compiler == "$checkout_command" ) ) ]]; then
     # Linked entry points can resolve the bundled library from another installation.
     [[ $repo != *::* && ! -L $repo/tools/eval.mjs && ! -L $repo/tools/standalone-session.mjs &&
        ! -L $repo/tools/standalone.mjs ]] &&
