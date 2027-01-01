@@ -58,6 +58,9 @@ check_launcher() {
   fi
 }
 check_launcher 'test' te
+check_launcher 'new' ne
+check_launcher '--lib' new --li
+check_launcher '--name' new --na
 check_launcher 'doctor' doc
 check_launcher '--compiler' doctor --com
 check_launcher '--version' --ve

@@ -2,6 +2,10 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
+When `dx help new` succeeds, use [`dx new NAME`](../../../../../docs/guide/cli.md#create-a-named-project) for a new command and `dx new --lib NAME` for a library.
+Run `dx test` inside the resulting directory before editing.
+Use `dx run . --help` for the command or `dx help --library .` for the public library.
+
 With the self-hosted compiler, start an executable script with `#!/usr/bin/env dx` at byte zero.
 Use LF, put the launcher on `PATH` and run `chmod +x FILE` once.
 Run `./FILE` to pass the remaining arguments to the program or `dx run FILE` to run it without changing permissions.

@@ -65,6 +65,21 @@ Use [offline acceptance](dependencies.md#accepting-a-reviewed-lock) when the rev
 The adapters pass arguments through the cursor to the same dX parser.
 The command exits after writing candidates and skips the handler.
 
+## Creating a project
+
+Use `dx new [--lib] [--name NAME] DIR` to [start a command or library](../guide/cli.md#create-a-named-project) offline.
+The parent directory must already exist.
+A project name starts with a lowercase ASCII letter and consists of lowercase ASCII letters, digits and single hyphens between words.
+The launcher uses the last component of `DIR` unless given `--name`.
+Choose another name for `std`, `export`, `true`, `false` or `null` because they have special meanings in modules or declarations.
+
+The [project generator](../../tools/project.dx) writes `lib.dx`, `greeting.dx` and `greeting.test.dx`.
+By default it declares a command with the project name and writes `main.dx` with a typed argument parser.
+With `--lib` the declaration exposes `greeting` to consumers and omits the command.
+The launcher stages the files beside the destination and reserves the directory before publishing.
+An existing file, directory or symbolic link blocks creation.
+The [project checks](../../tests/commands/new-project.sh) build and run both kinds of project with Node unavailable.
+
 ## Checking a project
 
 With v0.40.0 or later, use `dx check --all [DIR]` to check a folder recursively.

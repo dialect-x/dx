@@ -1,0 +1,23 @@
+(import project)
+(import std/array)
+(import std/manifest)
+
+(test "a command has its own target and no public modules"
+  (match (project/declaration "hello-2-world" false)
+    ((Ok source)
+      (match (manifest/read source)
+        ((Ok {name "hello-2-world" exposed (:array) targets (:array {name "hello-2-world"})}) true)
+        (_ false)))
+    (_ false)))
+
+(test "a library exposes the greeting module without a command"
+  (match (project/declaration "labels" true)
+    ((Ok source)
+      (match (manifest/read source)
+        ((Ok {name "labels" exposed (:array "greeting") targets (:array)}) true)
+        (_ false)))
+    (_ false)))
+
+(test "a project name must fit a single import prefix"
+  (array/all (array/literal _ "" "." ".." "std" "export" "true" "false" "null" "-a" "a-" "a--b" "3d" "a b" "a/b" "a\\b" "a\nb" "a\") (source \"x" "a;")
+    (lambda [name] (match (project/declaration name true) ((Err _) true) (_ false)))))

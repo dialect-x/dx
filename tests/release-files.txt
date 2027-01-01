@@ -156,6 +156,7 @@ lib/lint-files.wasm
 lib/lint.wasm
 lib/mapped.wasm
 lib/preview.wasm
+lib/project.wasm
 lib/recover.wasm
 lib/resident-compiler.sha256
 lib/resident-compiler.wasm

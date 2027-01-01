@@ -1,0 +1,68 @@
+; @module
+; Prepares a new command or library in a private directory.
+
+(import std/cli)
+(import std/manifest)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Keep the name usable as a target, a dependency nickname and a file name.
+(fn word [(name text/T) (at i32/T) (after-dash bool/T)] bool/T
+  (if (= at (text/code-unit-length name)) (! after-dash)
+    (match (text/code-unit-at name at)
+      ((:range 97 122) (word name (+ at 1) false))
+      ((:range 48 57) (and (> at 0) (word name (+ at 1) false)))
+      (45 (and (! after-dash) (word name (+ at 1) true)))
+      (_ false))))
+
+; Describes a named command or the public module of a new library.
+(export/fn declaration [(name text/T) (library bool/T)] (result/T text/T text/T)
+  (if (and (manifest/valid-name name) (word name 0 true)
+    (match name ((:or "export" "true" "false" "null") false) (_ true)))
+    (variant _ Ok
+      (text/format "(library \"" name "\"\n  "
+        (if library "(expose greeting)" (text/format "(target " name " (command \"main.dx\"))"))
+        ")\n"))
+    (raise (text/format "Expected a project name like hello-world. Use --name to choose one.\n"
+      "Start with a lowercase letter and use lowercase letters, digits and single hyphens.\n"
+      "The names std, export, true, false and null are reserved."))))
+
+(fn save [(path text/T) (source text/T)] unit/T
+  (let bytes (match (utf8/encode source) ((Ok data) data) (_ (trap)))
+    (match (cli/with-create-new path (lambda [out] (cli/write-chunk out bytes)))
+      ((Ok _) ())
+      ((Err code) (do (cli/eprintln (text/format "Cannot create " path " (errno " code ")")) (cli/exit 1))))))
+
+(fn create [(name text/T) (library bool/T)] unit/T
+  (match (declaration name library)
+    ((Err message) (do (cli/eprintln message) (cli/exit 2)))
+    ((Ok manifest)
+      (do
+        (save "lib.dx" manifest)
+        (save "greeting.dx" (text/format
+          "(import std/text)\n\n"
+          "; Greets one person by name.\n"
+          "(export/fn message [(name text/T)] text/T\n"
+          "  (text/format \"Hello, \" name \"!\"))\n"))
+        (save "greeting.test.dx" (text/format
+          "(import greeting)\n"
+          "(import std/text)\n\n"
+          "(test \"greet Ada\"\n"
+          "  (text/= (greeting/message \"Ada\") \"Hello, Ada!\"))\n"))
+        (if library ()
+          (save "main.dx" (text/format
+            "(import greeting)\n"
+            "(import std/cli)\n"
+            "(import std/command)\n\n"
+            "; Prints a greeting for the optional name.\n"
+            "(fn main [] unit/T\n"
+            "  (let name (cli/parse-as \"" name "\" \"Greet someone.\"\n"
+            "    (command/optional-or \"name\" \"world\" \"Who to greet.\"))\n"
+            "    (cli/println (greeting/message name))))\n")))))))
+
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "command" name) (create name false))
+    ((:array "library" name) (create name true))
+    (_ (cli/exit 2))))

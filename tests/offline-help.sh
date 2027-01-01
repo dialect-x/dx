@@ -292,7 +292,7 @@ for flag in -h --help; do
   for command in run fmt inspect locate fix upgrade skill completion doctor; do
     capture "$command$flag" "$command" "$flag"
   done
-  for command in check build select test eval example compose fetch recover deps; do
+  for command in check build select test eval new example compose fetch recover deps; do
     capture "$command$flag" "$command" "$flag"
   done
 done

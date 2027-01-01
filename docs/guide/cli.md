@@ -6,6 +6,39 @@ Use [typed argument declarations](../../.claude/skills/dx/references/commands/cl
 Choose [command/parse](../../.claude/skills/dx/references/commands/supplied-arguments.md) to test a parser with an argument array and `cli/parse-as` to read process arguments.
 Use `command/combine`, `command/combine3` or `command/combine4` for two, three or four inputs.
 
+## Create a named project
+
+In a development checkout, use `dx new` to create a command and its first test.
+Choose a directory that does not exist yet.
+
+```sh
+dx new hello
+cd hello
+dx test
+dx run . Ada
+dx build . -o hello.wasm
+wasmtime run hello.wasm
+```
+
+The command prints `Hello, Ada!` and the Wasm file prints `Hello, world!`.
+Change `greeting/message` in `greeting.dx` and run `dx test` to see which expectation needs updating.
+Use `dx run . --help` to inspect the arguments declared in `main.dx`.
+The command target in `lib.dx` takes its name from the directory.
+
+To start a library, run the following commands from the parent directory.
+
+```sh
+dx new --lib --name labels "shared labels"
+cd "shared labels"
+dx test
+dx help --library .
+dx eval --workspace . --import greeting '(greeting/message "Ada")'
+```
+
+The manifest exposes the `greeting` module.
+Help shows the public import `labels/greeting` and the prompt uses `greeting` from inside the library.
+Use [`--name`](../spec/commands.md#creating-a-project) when the directory and project need different names.
+
 ## Start a command project
 
 With dX v0.38.0 or later and Wasmtime on your path, choose a new directory called `demo` and run these commands.

@@ -316,7 +316,7 @@ fi
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
     run|fmt|inspect|locate|fix|skill|completion|doctor) command_help help "$1"; exit ;;
-    eval|check|build|select|test|deps|fetch|recover|size|example|compose) command_help direct "$1"; exit ;;
+    eval|check|build|select|test|deps|fetch|recover|size|example|new|compose) command_help direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       command_help inspection "$1"
       exit ;;
@@ -407,7 +407,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
     *) command_help help "$@"; exit ;;
   esac
 fi
-[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == new || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
   echo 'DX_CACHE_DIR must be an absolute path' >&2
   exit 2
@@ -1213,6 +1213,43 @@ private_checkout_tool() {
   "${plain_compiler[@]}" --dir "$repo/$3::." --dir "$repo/std::std" "$1" \
     --std-preopen --entry "$2.dx" build </dev/null >"$run_module"
 }
+# Keep helper construction separate from the caller's directory publication trap.
+project_tool() (
+  local work= run_module=$repo/lib/project.wasm
+  if [[ -f $repo/tools/bootstrap.sh ]]; then
+    create_work
+    private_checkout_tool "$repo/lib/dx.wasm" project tools
+  fi
+  "${compiler_runner[@]}" --dir "$1::." "$run_module" "${@:2}" </dev/null
+)
+if [[ $mode == new ]]; then
+  kind=command
+  project_name=
+  usage_new() { command_help direct new >&2; exit 2; }
+  while (( $# )); do
+    case $1 in
+      --lib) [[ $kind == command ]] || usage_new; kind=library ;;
+      --name)
+        [[ $# -gt 1 && -n $2 && -z $project_name ]] || usage_new
+        project_name=$2
+        shift ;;
+      --) shift; break ;;
+      -*) usage_new ;;
+      *) break ;;
+    esac
+    shift
+  done
+  [[ $# == 1 && -n $1 ]] || usage_new
+  prepare_directory_export "$1" project
+  name=${project_name:-${export_target##*/}}
+  project_tool "$export_stage" "$kind" "$name"
+  publish_directory_export
+  printf 'Created %s %s in %s\n' "$kind" "$name" "$1"
+  if [[ $kind == library ]]; then echo 'Run dx test in the new directory.'
+  else echo 'Run dx test and dx run . in the new directory.'
+  fi
+  exit
+fi
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
   local mode=run entry=$repo/tools/$1.dx standalone=${3:-$repo/lib/dx.wasm} local_seed=

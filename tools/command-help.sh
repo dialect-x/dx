@@ -62,6 +62,7 @@ command_forms() {
     'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
+    'dx new [--lib] [--name NAME] DIR'
     'dx example --list'
     'dx example NAME DIR'
     'dx doctor [--compiler FILE.wasm]'
@@ -124,6 +125,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
     compose) printf '%s\n' \
       'Link a client component with provider files without running them.' \
       'Repeat --with for additional providers and use -o - to write the validated component to stdout.' ;;
+    new) printf '%s\n' \
+      'Create a command with tests in a new directory. Use --lib to start a library.' \
+      'The directory name supplies the project name unless you pass --name.' ;;
     example) printf '%s\n' \
       'Copy an example and its source dependencies into a new directory.' \
       'Use dx example --list to see all examples, including projects that need a host.' ;;
@@ -719,6 +723,11 @@ Send results to run the saved suite and read each test label, position and outco
 Use test-import or list-import with two JSON strings for a dependency path and its proposed source.
 Send results-import PATH_JSON SOURCE_JSON to read each test outcome with a proposed dependency.
 Give the path relative to the import root and use test again to run the saved suite."
+describe new 'Create a command or library with a test.' \
+'Use dx new hello to create a command in a new directory.
+Run dx test and dx run . Ada inside hello.
+Use --lib for a library that exposes the greeting module.
+Use --name NAME to choose a project name independently of the directory.'
 describe example 'Copy an installed example into a new directory.' \
 'Use --list to include projects that need a separate host.
 Try dx example extension edit to copy the guest, its tests and the C host into edit.

@@ -1,6 +1,6 @@
 .claude-plugin/marketplace.json guide-examples
 .claude/skills/dx/references/commands/evaluate.md eval-prompt
-docs/guide/cli.md guide-examples lint
+docs/guide/cli.md guide-examples lint new-project
 docs/guide/component.md component-guide
 docs/guide/installation.md checkout-portable
 docs/guide/library.md component-contract
@@ -417,8 +417,9 @@ tools/examples.txt completion offline-help packaging extension component-contrac
 tools/lint-files.dx lint lint-changed
 tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
+tools/project.dx new-project
 tools/provider-matrix.dx provider
-tools/release-example.dx checkout-portable component-contract eval-prompt guide-examples lint packed-view
+tools/release-example.dx checkout-portable component-contract eval-prompt guide-examples lint new-project packed-view
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
 tools/service-run.sh packaging service
