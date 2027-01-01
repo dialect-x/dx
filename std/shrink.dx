@@ -110,8 +110,9 @@
   (run input 0 (initial) step))
 
 ; Supplies no simpler operations when only deletions make sense.
+; Keeps the `:value` label for callers that name the discarded input.
 (export/fn (unchanged A) [(value A)] (iter/T A)
-  (iter/of-array (array/literal A)))
+  (let _ value (iter/of-array (array/literal A))))
 
 (fn (prefix Op) [(items (array/T Op)) (at i32/T)] (array/T Op)
   (if (= (+ at 1) (array/length items)) items

@@ -105,7 +105,7 @@
       (scan source
         (lambda [number start end]
           (vector/push out (variant _ Prose number (text/slice-code-units source start end))))
-        (lambda [open close end]
+        (lambda [open close _]
           (vector/push out (variant _ Fence (get open line) close (fence-language (get open marker))))))
       (array/of-vector out))))
 
@@ -116,7 +116,7 @@
 (export/fn code-blocks [(source text/T)] (array/T CodeBlock)
   (let out ((vector/create CodeBlock))
     (do
-      (scan source (lambda [number start end] ())
+      (scan source (lambda [_ _ _] ())
         (lambda [open close end]
           (match close
             ((Some _) (vector/push out
@@ -131,7 +131,7 @@
 (export/fn for-each-code-block [(source text/T) (language text/T) (visit (-> i32/T CodeBlock unit/T))
   (containing text/T :default "")] unit/T
   (let count (new Counter 0)
-    (scan source (lambda [number start end] ())
+    (scan source (lambda [_ _ _] ())
       (lambda [open close end]
         (match close
           ((Some _) :when (text/= language (fence-language (get open marker)))
@@ -246,7 +246,7 @@
         (if (> level 0)
           (visit number start level (heading-spans (text/slice-code-units source start end) level))
           ())))
-    (lambda [open close end] ())))
+    (lambda [_ _ _] ())))
 
 (fn literal [(source text/T) (open Opening) (limit i32/T)] text/T
   (let out (text/builder)
@@ -291,7 +291,7 @@
     (do
       (scan source
         (lambda [number start end] (prose pending visit number (text/slice-code-units source start end)))
-        (lambda [open close end]
+        (lambda [open _ end]
           (do
             (flush pending visit)
             (visit (variant _ Pre (get open line) (fence-language (get open marker))

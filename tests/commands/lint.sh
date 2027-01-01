@@ -85,7 +85,7 @@ check_lint_rules "$work/rules"
 # The standard namespace is tied to the toolchain directory, including unsaved edits.
 (
   unset DX_COMPILER
-  dx lint --workspace . --sexp std > "$work/standard"
+  dx lint --workspace . --deny-warnings --sexp std > "$work/standard"
   grep -Fq '"std/bool.dx"' "$work/standard"
   printf '%s\n' '(export/fn = [(left bool/T) (right bool/T)] bool/T (let spare 0 (if left right false)))' > "$work/operator"
   sed 's/spare/_/' "$work/operator" > "$work/updated"

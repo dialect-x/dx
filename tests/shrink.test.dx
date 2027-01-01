@@ -13,6 +13,11 @@
 (fn lossless [(items (array/T i32/T))] bool/T
   (equal/same (round-trip items) items))
 
+(test "unchanged accepts a named operation and offers no replacement"
+  (match (iter/next (shrink/unchanged :value "open"))
+    ((None) true)
+    (_ false)))
+
 (test "byte truncation shrinks to the first unrepresentable integer"
   (let/* [
     (input (array/literal _ 10 1024 7 8))

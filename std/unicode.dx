@@ -131,7 +131,7 @@
 ; Applies Unicode 17.0 default full uppercase mappings without normalization.
 ; Preserves unpaired UTF-16 units.
 (export/fn uppercase [(source text/T)] text/T
-  (convert source (upper-basic) (upper-supplementary) (upper-expansions) (lambda [s at] false)))
+  (convert source (upper-basic) (upper-supplementary) (upper-expansions) (lambda [_ _] false)))
 
 ; Applies Unicode 17.0 default full lowercase mappings, including contextual Greek final sigma.
 ; Preserves unpaired UTF-16 units and performs no normalization or locale tailoring.
@@ -141,7 +141,7 @@
 ; Applies Unicode 17.0 default full case folding without locale tailoring or normalization.
 ; Preserves unpaired UTF-16 units.
 (export/fn fold-case [(source text/T)] text/T
-  (convert source (fold-basic) (fold-supplementary) (fold-expansions) (lambda [s at] false)))
+  (convert source (fold-basic) (fold-supplementary) (fold-expansions) (lambda [_ _] false)))
 
 ; Compares the full case folds of two strings.
 (export/fn equal-ignore-case [(left text/T) (right text/T)] bool/T

@@ -4028,7 +4028,7 @@
     ; Earlier members supply parent layouts before the whole group has a canonical identity.
     (prior ((vector/create AggregateLayout)))
     (earlier (lambda [(i i32/T)] (vector/maybe-get prior (- i begin))))
-    (visitor (lambda [(i i32/T)] (result/of-option (get visibility callback) (variant ExpressionError UnsupportedSignature))))
+    (visitor (lambda [(_ i32/T)] (result/of-option (get visibility callback) (variant ExpressionError UnsupportedSignature))))
     (_ (try/result (iter/try-for-each (iter/range 0 count)
       (lambda [(i i32/T)] (result/T unit/T ExpressionError)
         (let/* [
@@ -6241,7 +6241,7 @@
               (array/get (get interface local-types) position)
               (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))))
           (sig (try/result (function-type-at (get interface types) type-index)
-            :map-error (lambda [e] (variant ExpressionError UnsupportedCall index))))
+            :map-error (lambda [_] (variant ExpressionError UnsupportedCall index))))
           (failure (variant ExpressionError UnsupportedCall index))
           (signature (try/result (signature-layout sig (direct-scope bindings false)) :map-error (lambda [_] failure)))]
           (do (match imported
@@ -6628,11 +6628,11 @@
   (let/* [
     (bytes (get ctx bytes))
     (indices ((set/create i32/T)))
-    (directory (try/result (sections bytes) :map-error (lambda [e] failure)))
+    (directory (try/result (sections bytes) :map-error (lambda [_] failure)))
     (interface (match (get ctx bindings)
       ((Some bindings) (get bindings interface))
-      ((None) (try/result (function-interface-in bytes directory) :map-error (lambda [e] failure)))))
-    (names (try/result (exports-in bytes directory) :map-error (lambda [e] failure)))]
+      ((None) (try/result (function-interface-in bytes directory) :map-error (lambda [_] failure)))))
+    (names (try/result (exports-in bytes directory) :map-error (lambda [_] failure)))]
     (do
       (list/for-each names (lambda [entry] (match (get entry kind)
         ((Function) (do (set/insert indices (get entry index)) ())) (_ ()))))
@@ -6703,7 +6703,7 @@
     ((Some entry) (pair/make (get entry type-index) (match (get (get entry entry) descriptor) ((ExactFunction _) true) (_ false))))
     ((None) (match (array/maybe-get (get interface local-types) (- index (vector/length (get interface imports))))
       ((Some ty) (pair/make ty true)) ((None) (return (variant result/T Err failure))))))
-    (do (try/result (function-type-at (get interface types) type-index) :map-error (lambda [e] failure))
+    (do (try/result (function-type-at (get interface types) type-index) :map-error (lambda [_] failure))
       (variant result/T Ok (if exact (variant HeapType Exact type-index) (variant HeapType TypeIndex type-index))))))
 
 ; Indexed slots have already loaded the type section by the time their layouts are compared.
@@ -6721,7 +6721,7 @@
     ((None) (let info (get ctx branches)
       (match (get info types)
         ((Some section) (variant result/T Ok section))
-        ((None) (let section (try/result (read-types (get ctx bytes) descriptor-group) :map-error (lambda [e] failure))
+        ((None) (let section (try/result (read-types (get ctx bytes) descriptor-group) :map-error (lambda [_] failure))
           (do (set info types (variant option/T Some section)) (variant result/T Ok section)))))))))
 
 (fn type-group-at [(groups (array/T RecGroup)) (index i32/T) (low i32/T) (high i32/T)] (option/T RecGroup)
@@ -6867,7 +6867,7 @@
       (_ (return (variant result/T Err failure)))))]
     (if (and (or (get dest nullable) (! (get source nullable))) (match (get source heap)
       ((NoFunc) true)
-      ((:or (TypeIndex i) (Exact i)) :when (exact-reference dest)
+      ((:or (TypeIndex _) (Exact _)) :when (exact-reference dest)
         (and (match value ((Reference (Function _ _)) false) (_ true))
           (callback-accepts-heap (body-aggregates ctx) types (get source heap) (get dest heap))))
       ((:or (TypeIndex i) (Exact i))
@@ -6910,19 +6910,18 @@
 
 (fn store-operand [(ctx Reconstructor) (global i32/T) (position i32/T) (destination Expression) (value Expression)]
   (result/T Expression ExpressionError)
-  (let failure (variant ExpressionError UnsupportedOperandType position)
-    (match destination
-      ((Reference (Dynamic dest _)) :when (gc-slot-type dest) (slot-operand ctx (gc-slot dest) value position))
-      ((Reference (Dynamic dest _))
-        (let/* [
-          (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
-          (bindings (try/result (result/of-option (get ctx bindings) bad)))
-          (slot (try/result (global-slot bindings dest true bad)))]
-          (slot-operand ctx slot value position)))
-      ((Vector _) (slot-operand ctx (variant SlotType Vector) value position))
-      ((Float wide _) (slot-operand ctx (variant SlotType Float wide) value position))
-      ((Wide _) (integer-operand (variant AddressType Address64) value position))
-      (_ (integer-operand (variant AddressType Address32) value position)))))
+  (match destination
+    ((Reference (Dynamic dest _)) :when (gc-slot-type dest) (slot-operand ctx (gc-slot dest) value position))
+    ((Reference (Dynamic dest _))
+      (let/* [
+        (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
+        (bindings (try/result (result/of-option (get ctx bindings) bad)))
+        (slot (try/result (global-slot bindings dest true bad)))]
+        (slot-operand ctx slot value position)))
+    ((Vector _) (slot-operand ctx (variant SlotType Vector) value position))
+    ((Float wide _) (slot-operand ctx (variant SlotType Float wide) value position))
+    ((Wide _) (integer-operand (variant AddressType Address64) value position))
+    (_ (integer-operand (variant AddressType Address32) value position))))
 
 (fn callback-seed [(use AggregateUse) (reader GlobalReader) (i i32/T) (seed i32/T)
   (types TypeSection) (ty RefType) (slot SlotType) (failure ExpressionError)]
@@ -7442,7 +7441,7 @@
   (let/* [
     (failure (variant ExpressionError UnsupportedCall target))
     (types (try/result (recovery-types ctx failure)))
-    (sig (try/result (function-type-at types target) :map-error (lambda [e] failure)))
+    (sig (try/result (function-type-at types target) :map-error (lambda [_] failure)))
     (use (body-aggregates ctx))
     ([field-target shape] (match (type-group types target)
       ((Some group) :when (callback-group types group)
@@ -10468,7 +10467,7 @@
   (result/T (vector/T MemoryType) DeclarationError)
   (if (= count 0)
     (if (= at end) (variant result/T Ok types) (variant result/T Err (variant DeclarationError MemorySection at)))
-    (let desc (try/result (memory-descriptor bytes at end) :map-error (lambda [e] (variant DeclarationError MemorySection at)))
+    (let desc (try/result (memory-descriptor bytes at end) :map-error (lambda [_] (variant DeclarationError MemorySection at)))
       (do (match (get desc value) ((Memory ty) (vector/push types ty)) (_ (trap)))
         (local-memory-types bytes (get desc end) end (- count 1) types)))))
 
@@ -10484,7 +10483,7 @@
       (write-source-bytes bytes (+ at 1) end out))))
 
 (fn data-u32 [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T leb128/U32 DeclarationError)
-  (result/map-error (read-u32 bytes at end) (lambda [e] (variant DeclarationError DataSection at))))
+  (result/map-error (read-u32 bytes at end) (lambda [_] (variant DeclarationError DataSection at))))
 
 (fn declared-data-count [(bytes byte-array/T) (directory (list/T Section)) (actual i32/T)] (result/T i32/T DeclarationError)
   (match (first-section directory 12)

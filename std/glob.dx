@@ -182,11 +182,11 @@
   (let start (- end (text/code-unit-length run))
     (if (and (>= start at) (text/matches-at s run start)) start -1)))
 
-(fn advance-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
+(fn advance-component [(steps Component) (s text/T) (at i32/T) (_ i32/T)] i32/T
   (let after (next-component s at)
     (if (suffix steps s (array/length steps) at (- after 1)) after -1)))
 
-(fn retreat-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
+(fn retreat-component [(steps Component) (s text/T) (_ i32/T) (end i32/T)] i32/T
   (let start (previous-component s end)
     (if (suffix steps s (array/length steps) start (- end 1)) start -1)))
 
