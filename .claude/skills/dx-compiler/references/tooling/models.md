@@ -55,6 +55,70 @@ For arithmetic, evaluate each expression three ways.
 Write the operands as literals, pass literals to a function and read the operands from parsed text, which the compiler cannot fold.
 For a library, write one command that reads a JSON array per line and prints one answer per line.
 
+## Apply every suggested edit in the checkout
+
+An editor command that proposes source, such as argument labels or a rename, needs no model.
+Apply each proposal to the sources here and check that the result still compiles.
+This found labels that the reader rejects on generated functions, which occur in only three test files.
+
+Build the two modules it loads once:
+
+```sh
+out=$(mktemp -d)
+./dx build --module compiler/editor.dx -o "$out/editor.wasm"
+./dx build --module support/editor-protocol.dx -o "$out/protocol.wasm"
+```
+
+Node can load `plugins/vscode/src/engine.ts` without installing the extension's packages.
+This script replaces the two imports that need them, inserts every argument label and reports each source that no longer checks.
+
+```js
+import fs from 'node:fs'
+import {registerHooks} from 'node:module'
+import {resolve} from 'node:path'
+
+const stub = name => ({url: `data:text/javascript,export const ${name} = () => {}`, shortCircuit: true})
+registerHooks({
+  resolve(name, context, next) {
+    if (name === './kit') return stub('unpack')
+    if (name === 'vscode-languageserver-textdocument') return stub('TextDocument')
+    return next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context)
+  }
+})
+
+const [out, ...folders] = process.argv.slice(2)
+const load = file => new Uint8Array(fs.readFileSync(file))
+const sources = folder => fs.readdirSync(folder || '.').filter(name => name.endsWith('.dx'))
+const {language} = await import(resolve('plugins/vscode/src/engine.ts'))
+const standard = new Map(sources('std').filter(name => !name.endsWith('.test.dx'))
+  .map(name => [`std/${name}`, load(`std/${name}`)]))
+const editor = language({editor: load(`${out}/editor.wasm`), protocol: load(`${out}/protocol.wasm`), standard})
+// Project discovery recognizes an absent manifest by this exact text.
+const read = async file => fs.existsSync(file) ? {content: fs.readFileSync(file, 'utf8')} : {error: 'not found'}
+const list = async folder => sources(folder)
+const prepare = (entry, source) => editor.prepare(
+  {entry, source, bundled: entry.startsWith('std/') && !entry.endsWith('.test.dx')}, read, list)
+
+const counts = {checked: 0, skipped: 0, labels: 0, broken: 0}
+for (const entry of folders.flatMap(folder => sources(folder).map(name => `${folder}/${name}`))) {
+  const source = fs.readFileSync(entry, 'utf8')
+  const before = await prepare(entry, source)
+  if (before.problem()) { counts.skipped++; continue }
+  const hints = before.argumentHints(0, source.length, false)
+  let next = source
+  for (const {start, insert} of hints.toReversed()) next = next.slice(0, start) + insert + next.slice(start)
+  const problem = (await prepare(entry, next)).problem()
+  counts.checked++
+  counts.labels += hints.length
+  if (problem) { counts.broken++; console.log(entry, JSON.stringify(problem)) }
+}
+console.log(counts)
+```
+
+Save it outside the checkout with an `.mjs` extension and run it from the checkout root with the output directory and folders such as `compiler std tests`.
+Look at the skipped count first.
+Fixtures that need another entry are skipped, but a whole folder should never be.
+
 ## Trust a difference only after checking the model
 
 Count each outcome because a generator that never produces an accepted program cannot find a wrong rejection.
