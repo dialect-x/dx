@@ -466,7 +466,7 @@ test('the private runtime is opt-in, verified, reusable offline and retains the 
     assert.deepEqual(errors, [])
   })
 
-test('a discard rechecks current dependencies and rejects edits during the check', {timeout: 8000}, async t => {
+async function pendingDiscard(t, all) {
   const blocked = Promise.withResolvers()
   const resume = Promise.withResolvers()
   const valid = {content: '(export/fn cost [] i32/T 42)'}
@@ -478,7 +478,7 @@ test('a discard rechecks current dependencies and rejects edits during the check
     return resume.promise
   }})
   const uri = 'file:///project/main.dx'
-  const text = '(import price)\n(fn f [] i32/T (let (spare i32/T) (price/cost) 0))'
+  const text = '(import price)\n(fn f [] i32/T (let (spare i32/T) (price/cost) (let τ 1 0)))'
   const published = Promise.withResolvers()
   rpc.onNotification('textDocument/publishDiagnostics', event => {
     if (event.uri === uri && event.version === 1) published.resolve(event.diagnostics)
@@ -487,24 +487,35 @@ test('a discard rechecks current dependencies and rejects edits during the check
   await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, version: 1, languageId: 'dx', text}})
   const [warning] = await published.promise
   assert.equal(warning.code, 'unused-local')
+  const context = all ? {only: ['source.fixAll.dx'], diagnostics: []} : {diagnostics: [warning]}
+  const source = new CancellationTokenSource()
+  t.after(() => source.dispose())
   const actions = () => rpc.sendRequest('textDocument/codeAction', {
-    textDocument: {uri}, range: warning.range, context: {diagnostics: [warning]}
-  })
+    textDocument: {uri}, range: warning.range, context
+  }, source.token)
   price = {content: '(export/fn cost [] bool/T true)'}
   assert.deepEqual(await actions(), [])
   price = valid
-  assert.equal((await actions()).length, 1)
+  const [action] = await actions()
+  assert.equal(action.edit.documentChanges[0].edits.length, all ? 2 : 1)
   price = undefined
   const pending = actions()
   await blocked.promise
-  await rpc.sendNotification('textDocument/didChange', {
+  if (all) source.cancel()
+  else await rpc.sendNotification('textDocument/didChange', {
     textDocument: {uri, version: 2}, contentChanges: [{text: text.replace('spare', 'newer')}]
   })
   await rpc.sendRequest('textDocument/documentSymbol', {textDocument: {uri}})
   price = valid
   resume.resolve(valid)
-  await assert.rejects(pending, {code: -32801})
-})
+  await assert.rejects(pending, {code: all ? -32800 : -32801})
+}
+
+test('a discard rechecks current dependencies and rejects edits during the check', {timeout: 8000},
+  t => pendingDiscard(t, false))
+
+test('fix all rechecks dependencies and rejects cancellation during the proposal', {timeout: 8000},
+  t => pendingDiscard(t, true))
 
 async function pendingCall(t, labels) {
   const blocked = Promise.withResolvers()

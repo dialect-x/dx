@@ -1,8 +1,9 @@
 import {
   CodeActionKind, CompletionItemKind, ErrorCodes, FileChangeType, LSPErrorCodes, MarkupKind, ResponseError,
-  SymbolKind, TextDocumentSyncKind, WorkDoneProgressReporter, type CancellationToken, type Connection, type Diagnostic,
-  type InitializeResult, type Position, type Range, type WorkspaceEdit
+  SymbolKind, TextDocumentSyncKind, WorkDoneProgressReporter, type CancellationToken, type CodeAction, type Connection,
+  type Diagnostic, type InitializeResult, type Position, type Range, type TextEdit, type WorkspaceEdit
 } from 'vscode-languageserver'
+import {TextDocument} from 'vscode-languageserver-textdocument'
 import {URI} from 'vscode-uri'
 import type {Buffer} from './document'
 import {language} from './engine'
@@ -11,6 +12,8 @@ import {hierarchy, location, prepareCalls, range, references, word} from './navi
 import {Project} from './project'
 import {problem, WorkspaceChecks} from './diagnostic'
 import type {Assets, Files, Installed, ReleaseInput, SymbolInfo} from './protocol'
+
+const fixAll = CodeActionKind.SourceFixAll + '.dx'
 
 function kind(tag: string) {
   switch (tag) {
@@ -94,7 +97,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         signatureHelpProvider: {triggerCharacters: [' ', ',']},
         executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
         documentFormattingProvider: true, renameProvider: {prepareProvider: true, workDoneProgress: true},
-        completionProvider: {triggerCharacters: ['/', ':']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix]},
+        completionProvider: {triggerCharacters: ['/', ':']}, codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix, fixAll]},
         workspace: {workspaceFolders: {supported: true, changeNotifications: true}}
       }
     }
@@ -332,32 +335,42 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     }
   }))
   connection.onCodeAction(({textDocument, context, range}, token) => revision(textDocument.uri, token, async file => {
-    if (context.only && !context.only.includes(CodeActionKind.QuickFix)) return []
-    const diagnostics = context.diagnostics.filter(d => d.source === 'dX')
-    if (!diagnostics.length) return []
+    const quick = !context.only || context.only.includes(CodeActionKind.QuickFix)
+    const all = context.only?.some(kind => kind === fixAll || fixAll.startsWith(kind + '.'))
+    const actions: CodeAction[] = []
+    const diagnostics = quick ? context.diagnostics.filter(d => d.source === 'dX') : []
     const warnings = diagnostics.filter(d => d.code === 'unused-local' && d.severity === 2 &&
       compare(d.range.start, range.end) <= 0 && compare(range.start, d.range.end) <= 0)
-    if (warnings.length) {
-      if (warnings.length !== 1 || !versionedEdits || !project.unusedLocals) return []
-      const compiler = await project.prepare(file)
-      const [requested] = warnings
-      const current = project.diagnostics(file, compiler).warnings.find(d =>
-        d.code === requested.code && d.message === requested.message && sameRange(d.range, requested.range))
-      if (!current || token.isCancellationRequested) return []
-      const edit = compiler.discardEdits(file).find(e => sameRange(e.range, current.range))
-      if (!edit) return []
-      const source = file.getText()
-      const proposed = source.slice(0, file.offsetAt(edit.range.start)) + edit.newText +
-        source.slice(file.offsetAt(edit.range.end))
-      if ((await project.prepare(file, proposed)).problem()) return []
-      const change = {textDocument: {uri: file.uri, version: file.version}, edits: [edit]}
-      return [{title: "Replace unread '" + file.getText(edit.range) + "' with '_'", kind: CodeActionKind.QuickFix,
-        diagnostics: [current], edit: {documentChanges: [change]}}]
+    if (diagnostics.length && !warnings.length) {
+      const fixed = project.engine.repair(file.getText())
+      if (fixed !== file.getText()) actions.push({title: 'Insert missing dX delimiters', kind: CodeActionKind.QuickFix,
+        diagnostics, edit: {changes: {[file.uri]: [{range: whole(file), newText: fixed}]}}})
     }
-    const fixed = project.engine.repair(file.getText())
-    if (fixed === file.getText()) return []
-    return [{title: 'Insert missing dX delimiters', kind: CodeActionKind.QuickFix, diagnostics,
-      edit: {changes: {[file.uri]: [{range: whole(file), newText: fixed}]}}}]
+    if ((!all && warnings.length !== 1) || !versionedEdits || !project.unusedLocals) return actions
+
+    // A source action covers the whole buffer, even when the client sends no diagnostics.
+    const compiler = await project.prepare(file)
+    const current = project.diagnostics(file, compiler).warnings
+    if (!current.length || token.isCancellationRequested) return actions
+    const edits = compiler.discardEdits(file)
+    if (!edits.length) return actions
+    async function offer(action: CodeAction, changes: TextEdit[]) {
+      if (token.isCancellationRequested) return
+      const proposed = TextDocument.applyEdits(file, changes)
+      if ((await project.prepare(file, proposed)).problem()) return
+      const change = {textDocument: {uri: file.uri, version: file.version}, edits: changes}
+      actions.push({...action, edit: {documentChanges: [change]}})
+    }
+    if (warnings.length === 1) {
+      const [requested] = warnings
+      const warning = current.find(d => d.code === requested.code && d.message === requested.message &&
+        sameRange(d.range, requested.range))
+      const edit = warning && edits.find(e => sameRange(e.range, warning.range))
+      if (edit) await offer({title: "Replace unread '" + file.getText(edit.range) + "' with '_'",
+        kind: CodeActionKind.QuickFix, diagnostics: [warning]}, [edit])
+    }
+    if (all) await offer({title: "Replace all unread local bindings with '_'", kind: fixAll}, edits)
+    return actions
   }))
 
   connection.onRequest('dx/testList', (request: {uri: string, version: number}, token) =>

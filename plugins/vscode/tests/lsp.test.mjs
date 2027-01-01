@@ -391,6 +391,51 @@ test('an unread let quick fix changes just its name in a checked, versioned docu
   assert.deepEqual(await actions(current), [])
 })
 
+test('a requested source fix checks all direct discards together in the current buffer', async t => {
+  const file = 'main.dx'
+  const source = [
+    '; 📦',
+    '(import price)',
+    '(enum Shape (let i32/T i32/T i32/T))',
+    '(fn f [(p i32/T) (s Shape) (x i32/T)] i32/T',
+    '  (let/* [(hold (lambda [] i32/T x)) ((x i32/T) (price/cost)) (τ 1)]',
+    '    (match s ((let left right last) (hold)))))'
+  ].join('\r\n')
+  const cost = '(export/fn cost [] i32/T 2)'
+  const caps = {workspace: {workspaceEdit: {documentChanges: true}}}
+  const {open, id, request, notify, diagnostics, capabilities, change} = await server(t,
+    {[file]: source, 'price.dx': cost}, caps)
+  const kind = 'source.fixAll.dx'
+  const position = {line: 0, character: 0}
+  const actions = (only, diagnostics = []) => request('textDocument/codeAction',
+    {textDocument: id(file), range: {start: position, end: position}, context: {only, diagnostics}})
+  const configure = unusedLocals => notify('workspace/didChangeConfiguration', {settings: {dx: {lint: {unusedLocals}}}})
+  await open(file)
+  assert.deepEqual(await actions([kind]), [])
+  await configure(true)
+  const all = (await diagnostics(file, e => e.version === 1 && e.diagnostics.length === 6)).diagnostics
+  const fixes = all.filter(d => d.range.start.line === 4)
+  assert.deepEqual(fixes.map(d => source.split('\r\n')[4].slice(d.range.start.character, d.range.end.character)), ['x', 'τ'])
+  const edits = fixes.map(({range}) => ({range, newText: '_'}))
+  const expected = {title: "Replace all unread local bindings with '_'", kind,
+    edit: {documentChanges: [{textDocument: {...id(file), version: 1}, edits}]}}
+  assert.deepEqual(await actions([kind]), [expected])
+  assert.ok(capabilities.codeActionProvider.codeActionKinds.includes(kind))
+  assert.deepEqual(await actions(['source']), [expected])
+  assert.deepEqual(await actions(['source.fixAll'], [all[0]]), [expected])
+  for (const only of [undefined, [], ['quickfix'], ['source.organizeImports'], [kind + '.other']]) {
+    assert.deepEqual(await actions(only), [])
+  }
+  await open('price.dx', '(export/fn cost [] bool/T true)')
+  assert.deepEqual(await actions([kind]), [])
+  await change('price.dx', 2, {text: cost})
+  await change(file, 2, {text: source.replace('(τ 1)', '(_ 1)')})
+  const [one] = await actions([kind], fixes)
+  assert.deepEqual(one.edit.documentChanges, [{textDocument: {...id(file), version: 2}, edits: edits.slice(0, 1)}])
+  await change(file, 3, {text: source.replace('((x i32/T)', '((_ i32/T)').replace('(τ 1)', '(_ 1)')})
+  assert.deepEqual(await actions([kind], fixes), [])
+})
+
 test('unread parameters and patterns never offer a discard even for a case called let', async t => {
   const file = 'sample.dx'
   const source = '(enum Shape (let i32/T i32/T i32/T))\n' +
@@ -417,6 +462,9 @@ test('a client without versioned edits only gets the warning', async t => {
   assert.equal(warning.code, 'unused-local')
   assert.deepEqual(await request('textDocument/codeAction', {
     textDocument: id(file), range: warning.range, context: {diagnostics: [warning]}
+  }), [])
+  assert.deepEqual(await request('textDocument/codeAction', {
+    textDocument: id(file), range: warning.range, context: {only: ['source.fixAll'], diagnostics: []}
   }), [])
 })
 

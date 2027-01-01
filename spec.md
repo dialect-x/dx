@@ -243,7 +243,7 @@ Run `./dx lint --stdin-file FILE.dx` to [check a draft](.claude/skills/dx/refere
 Use `./dx lint --preview-fix FILE.dx` or supply the same buffer with `--stdin-file` to print a checked copy without writing.
 Only unread direct `let` and `let/*` names become `_`.
 Initializers still run when you execute the program.
-The [0.7.0 editor preview](plugins/vscode/README.md#find-unread-names-before-saving) offers the same fix on one warning when `dx.lint.unusedLocals` is enabled.
+In the [0.7.0 editor preview](plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or use [Fix All](docs/spec/editor-reuse.md#unread-names-in-editor-checks) on the open file.
 The compiler supplies [checked origins](docs/spec/bindings.md) on request so clients can distinguish bindings from parameters and patterns.
 
 With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).

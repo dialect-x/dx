@@ -184,6 +184,11 @@ Try `(fn answer [] i32/T (let spare 1 42))` and open **Quick Fix** on `spare`.
 Choose **Replace unread 'spare' with '_'** to keep the initializer and discard its result.
 The editor checks the proposed change against the current imports before offering it.
 Parameters and names bound by patterns get warnings only.
+
+To fix the whole file, run **Source Action** and choose **Replace all unread local bindings with '_'**.
+The editor checks all replacements together and applies them as one undoable edit.
+The action also responds to **Fix All** requests, including those from a configured save action.
+
 With the matching development CLI, use `dx lint --preview-fix FILE.dx` to print a checked copy with all eligible names replaced.
 Use `dx lint --preview-fix --stdin-file FILE.dx` to try the same edit on an unsaved buffer.
 
@@ -319,8 +324,11 @@ It sends `textDocument/publishDiagnostics` for affected files and returns a summ
 
 With server 0.7.0, set `initializationOptions` to `{"lint":{"unusedLocals":true}}` for [unread name warnings](#find-unread-names-before-saving).
 To change it later, send `workspace/didChangeConfiguration` with `{"settings":{"dx":{"lint":{"unusedLocals":false}}}}` or the corresponding `true` value.
-For a quick fix, advertise `workspace.workspaceEdit.documentChanges` and request `textDocument/codeAction` on a single unread local with the published diagnostic.
 With this option enabled the summary also includes a `warnings` count.
+For fixes, advertise `workspace.workspaceEdit.documentChanges` and request `textDocument/codeAction`.
+For a single name, include the published diagnostic and its range.
+For the whole buffer, use `"context":{"only":["source.fixAll.dx"],"diagnostics":[]}`.
+Apply the returned document change only if the open buffer still has the indicated version.
 
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.

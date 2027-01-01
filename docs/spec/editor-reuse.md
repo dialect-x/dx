@@ -81,8 +81,14 @@ The compiler supplies the [binding origin](bindings.md) so a pattern like `(let 
 The edit leaves the initializer, type annotation and surrounding whitespace unchanged.
 Parameters keep their names because callers can use argument labels.
 
-The server matches one requested warning to its current diagnostic and asks the [analysis library](../../support/vendor/analysis/lint.dx) for eligible ranges.
-It rechecks the edited buffer with current imports before returning a versioned document change.
+For a quick fix the server matches one requested warning to its current diagnostic.
+Request `source.fixAll.dx`, `source.fixAll` or `source` in `context.only` to fix every eligible name in the open buffer.
+This action uses the whole current snapshot even when the cursor is outside a warning or the client sends no diagnostics.
+Ordinary quick fix requests stay scoped to the selected warning.
+
+Both actions take their ranges from the [analysis library](../../support/vendor/analysis/lint.dx).
+The server rechecks all edits in each proposal together with the current imports before returning one versioned document change.
+It omits the action if no names qualify or the result fails to check.
 [Worker tests](../../plugins/vscode/tests/runtime.test.mjs) change an import without a file notification and change the open buffer while a read is in progress.
 Clients without versioned edits still receive diagnostics.
 

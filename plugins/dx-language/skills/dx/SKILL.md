@@ -80,6 +80,14 @@ After a successful edit, run `dx check --all` and the relevant tests.
 A true `implicitWasmExport` means the automatic Wasm name would change too.
 Keep quoted host labels stable and check callers outside this project separately.
 
+## Review unread names
+
+Use `dx lint FILE.dx` to find local names and parameters with no reads.
+If `dx lint --help` lists `--preview-fix`, pipe a draft to `dx lint --preview-fix --stdin-file FILE.dx` to review a checked copy.
+The preview replaces only unread direct `let` and `let/*` names with `_`.
+Keep initializer effects, pattern bindings and parameter labels intact.
+Run the relevant tests after applying a change.
+
 ## Expose a service
 
 When `dx example --list` includes `catalog`, run `dx example catalog demo` and `dx test demo`.
