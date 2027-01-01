@@ -172,6 +172,21 @@ The summary counts unreadable or oversized entries as skipped and includes an er
 Cancel a long check from the notification.
 An edit during the scan also stops it before it can publish partial results.
 
+### Find unread names before saving
+
+In the 0.7.0 preview, turn on `dx.lint.unusedLocals` in Settings to see warnings as you type.
+This check is disabled by default.
+Try `(fn double [(x i32/T)] i32/T (+ 1 1))` in a new dX file.
+The editor marks `x` with an `unused-local` warning.
+Replace the body with `(+ x x)` and the warning disappears without saving.
+
+**dX: Check Workspace** also checks closed files and counts warnings separately from errors.
+Use `dx lint FILE.dx` for the same check on disk.
+With a development CLI that supports [unsaved input](https://github.com/dialect-x/dx/blob/main/.claude/skills/dx/references/commands/analysis.md#binding-snapshots), pipe the text to `dx lint --stdin-file FILE.dx`.
+
+The warning means that nothing reads this particular binding.
+An initializer can still have effects and callers can use a parameter name as an argument label.
+
 ## Run tests
 
 In a trusted folder, open `order.dx` from the navigation example and add a test.
@@ -294,6 +309,10 @@ Send `workspace/didChangeWatchedFiles` when a dependency changes outside the edi
 If the server advertises `dx.checkWorkspace`, send `workspace/executeCommand` with `{"command":"dx.checkWorkspace"}` and an optional `workDoneToken`.
 The server checks saved inputs again even if a file notification was missed.
 It sends `textDocument/publishDiagnostics` for affected files and returns a summary such as `{"checked":2,"errors":1,"skipped":0}`.
+
+With server 0.7.0, set `initializationOptions` to `{"lint":{"unusedLocals":true}}` for [unread name warnings](#find-unread-names-before-saving).
+To change it later, send `workspace/didChangeConfiguration` with `{"settings":{"dx":{"lint":{"unusedLocals":false}}}}` or the corresponding `true` value.
+With this option enabled the summary also includes a `warnings` count.
 
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.

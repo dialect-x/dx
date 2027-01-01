@@ -2,6 +2,23 @@
 (import std/result)
 (import std/text)
 
+(test "unread locals use the current document revision and its UTF-16 line positions"
+  (let/* [
+    (source "; 📦\r\n(fn a [(x i32/T)] i32/T 42)")
+    (report (text/format "(bindings 1 (file \"sample.dx\" "
+      "\"sha256:eb1e2d0cda9a8ec91c7db19b11b57f4cbdb3826ea93b357b31e9e6bccf262462\") (bind 0 \"x\" 14 15))"))
+    (file (protocol/open "file:///sample.dx" "dx" 1 source))
+    (stale (protocol/open "file:///sample.dx" "dx" 2 (text/replace source "42" "41")))]
+    (and
+      (match (protocol/unused-locals file report)
+        ((Ok value) (and
+          (text/contains value "\"start\":{\"line\":1,\"character\":8},\"end\":{\"line\":1,\"character\":9}")
+          (text/contains value "\"severity\":2")
+          (text/contains value "\"code\":\"unused-local\"")
+          (text/contains value "\"tags\":[1]")))
+        (_ false))
+      (result/is-err (protocol/unused-locals stale report)))))
+
 (test "argument label completions keep the selected parameter's type and note"
   (let input (text/format "{\"candidate\":{\"label\":\"(fn f [(id i32/T) (name text/T)] i32/T)\","
     "\"parameters\":[{\"start\":7,\"end\":17},{\"start\":18,\"end\":31}],"

@@ -11,6 +11,21 @@
       (editor/supply revision "lib.dx" false "not found")
       revision)))
 
+(test "entry binding reports retain checked reads and the source location of a failed edit"
+  (let/* [
+    (session (editor/session))
+    (valid (loose session "(fn a [(x i32/T)] i32/T x)"))
+    (first (editor/binding-report valid (editor/prepare valid)))
+    (invalid (loose session "(fn a [(x i32/T)] i32/T missing)"))
+    (input (editor/prepare invalid))]
+    (and
+      (match first
+        ((Ok report) (text/ends-with report "(bind 0 \"x\" 8 9) (read 0 24 25))"))
+        (_ false))
+      (match (editor/binding-report invalid input)
+        ((Err message) (and (text/= message (editor/problem invalid input)) (text/contains message "missing")))
+        (_ false)))))
+
 (test "a failed editor rename cannot leak partial edits into a later request"
   (let/* [
     (session (editor/session))

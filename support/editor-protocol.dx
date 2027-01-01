@@ -1,4 +1,6 @@
+(import analysis/binding)
 (import analysis/call)
+(import analysis/lint)
 (import doc/tag)
 (import lsp/diagnostic :as issue)
 (import lsp/document)
@@ -162,6 +164,26 @@
             (_ (raise "unnamed parameter"))))
         (_ (raise "invalid parameter index")))))))]
     (result/map-error (json/write labels) (lambda [_] "cannot encode argument labels"))))
+
+(fn diagnostic-position [(file document/Snapshot) (at i32/T)] (result/T document/Position text/T)
+  (match (document/maybe-position file at)
+    ((Some position) (variant _ Ok position))
+    (_ (raise "invalid diagnostic position"))))
+
+; Checks binding facts against this exact document and reports unread names as unnecessary code.
+(export/fn unused-locals [(file document/Snapshot) (report text/T)] (result/T text/T text/T)
+  (let/* [
+    (facts (try/result (binding/try-parse (content file) report)))
+    (warnings (try/result (array/try-map (lint/unused facts) (lambda [warning] (result/T issue/T text/T)
+      (let/* [
+        (span (get warning span))
+        (start (try/result (diagnostic-position file (get span start))))
+        (end (try/result (diagnostic-position file (get span end))))
+        (value (issue/create (new document/Range start end) (get warning message)
+          :severity (variant _ Some 2) :source (variant _ Some "dX")))]
+        (variant _ Ok (with value {code (variant _ Some (json/of (get warning rule)))
+          tags (variant _ Some (array/literal i32/T 1))})))))))]
+    (result/map-error (json/write warnings) (lambda [_] "cannot encode lint diagnostics"))))
 
 ; Groups all findings or replaces the affected reports after an input changes.
 ; An empty removal string starts a new scan and a JSON array names invalidated entries.

@@ -120,7 +120,7 @@ export async function run() {
   await until(() => problems().some(d => d.message.includes('bool/T')), 'Missing dependent diagnostic')
   const order = uri('order.dx')
   const unopened = () => vscode.languages.getDiagnostics(order).filter(d => d.source === 'dX')
-  const scan = () => execute<{checked: number, errors: number, skipped: number}>('dx.checkWorkspace')
+  const scan = () => execute<{checked: number, errors: number, warnings?: number, skipped: number}>('dx.checkWorkspace')
   const broken = await scan()
   const fileCount = 16
   check(broken?.checked === fileCount && broken.errors === 2 && broken.skipped === 0,
@@ -136,6 +136,33 @@ export async function run() {
   const repaired = await scan()
   check(repaired?.checked === fileCount && !repaired.errors, 'Expected the repaired workspace to pass')
   console.log('dX checked', fileCount, 'files with unsaved edits and cleared both affected callers')
+  const lint = () => vscode.workspace.getConfiguration('dx.lint')
+  check(lint().get('unusedLocals') === false, 'Unread name warnings should start disabled')
+  const body = main.lineAt(at('(+ x x)')).range
+  const editBody = async (text: string) => {
+    const edit = new vscode.WorkspaceEdit()
+    edit.replace(main.uri, body, text)
+    check(await vscode.workspace.applyEdit(edit), 'Could not edit the unsaved function')
+  }
+  await editBody('(+ 1 1))')
+  const before = await scan()
+  check(!before.errors && before.warnings === undefined && !problems().length, 'Unexpected lint by default')
+  const unused = () => problems().find(d => d.code === 'unused-local')
+  await lint().update('unusedLocals', true, vscode.ConfigurationTarget.Workspace)
+  await until(() => !!unused(), 'Enabling lint did not check the unsaved function')
+  const warning = unused()
+  check(warning?.severity === vscode.DiagnosticSeverity.Warning && main.getText(warning.range) === 'x' &&
+    warning.tags?.includes(vscode.DiagnosticTag.Unnecessary), 'Expected an unnecessary parameter warning')
+  const linted = await scan()
+  check(!linted.errors && linted.warnings === 1, 'Incorrect lint summary ' + JSON.stringify(linted))
+  await editBody('(+ x x))')
+  await until(() => !unused(), 'Reading the parameter did not clear the warning')
+  await editBody('(+ 1 1))')
+  await until(() => !!unused(), 'Expected the unread parameter to return')
+  await lint().update('unusedLocals', false, vscode.ConfigurationTarget.Workspace)
+  await until(() => !unused(), 'Disabling lint did not clear the warning')
+  await editBody('(+ x x))')
+  console.log('dX checked unread names in an unsaved buffer and cleared the warnings after a setting change')
   const preview = await execute<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', main.uri,
     cursor.translate(0, 3), 'charge')
   const receipt = uri('receipt.dx')

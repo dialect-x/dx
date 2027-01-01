@@ -1,6 +1,7 @@
+import type {Diagnostic} from 'vscode-languageserver'
 import {exchange, projectPath, type Ref} from './bridge'
 import {unpack} from './kit'
-import {protocol} from './document'
+import {protocol, type Buffer} from './document'
 import type {Assets, BufferInput, Details, Hit, Installed, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
 
 interface Editor {
@@ -14,6 +15,7 @@ interface Editor {
   occurrences(input: Ref, name: Ref, definition: Ref): Ref
   calls(input: Ref): Ref
   problem(revision: Ref, input: Ref): Ref
+  'binding-report'(revision: Ref, input: Ref): Ref
   'check-begin'(): Ref
   'check-problem'(scan: Ref, revision: Ref, input: Ref): Ref
   context(revision: Ref): Ref
@@ -148,6 +150,13 @@ export function language(assets: Assets | Installed) {
       return report ? JSON.parse(report) : undefined
     }
 
+    function lint(file: Buffer): {error?: Problem, warnings: Diagnostic[]} {
+      const reply = api['binding-report'](revision, prepared)
+      const error = text(api.diagnostic(reply))
+      if (error) return {error: JSON.parse(error), warnings: []}
+      return {warnings: documents.unusedLocals(file, text(api.answer(reply)))}
+    }
+
     function details(at: number): Details {
       const [info] = JSON.parse(answer(api.details(prepared, at)))
       const found = locate(info.definition)
@@ -158,7 +167,7 @@ export function language(assets: Assets | Installed) {
       return {type: info.type, definition: info.definition, target, symbol}
     }
     return {
-      input, files, problem, details,
+      input, files, problem, details, lint,
       argumentLabels: (site: Ref) => documents.argumentLabels(text(api['argument-labels'](prepared, site))),
       signature: (site: Ref, offsets: boolean) => documents.signature(text(api['signature-help'](prepared, site)), offsets),
       context: (): {metadata: boolean, relative: boolean, modules: string[]} => JSON.parse(text(api.context(revision))),

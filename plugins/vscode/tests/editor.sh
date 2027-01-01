@@ -20,7 +20,9 @@ else
   mkdir "$job/extension"
   cp -R dist media skills syntaxes package.json snippets.json language-configuration.json "$job/extension/"
 fi
-project="$job/workspace"
+# Keep settings outside the watched JSON inputs so the configuration event stands alone.
+project="$job/editor.code-workspace"
+printf '%s\n' '{"folders":[{"path":"workspace"}]}' > "$project"
 entry=tests/editor.ts
 marker='dX editor navigation, calls, completion, outline, rename, formatting and overlays passed'
 args=()
@@ -43,9 +45,6 @@ fi
 if [[ ${1-} == --testing ]]; then
   shift
   entry=tests/test-explorer.ts
-  # Keep settings outside the watched JSON inputs so the configuration event stands alone.
-  project="$job/editor.code-workspace"
-  printf '%s\n' '{"folders":[{"path":"workspace"}]}' > "$project"
   marker='dX Test Explorer reported a failure, an unsaved fix and a changed dependency'
   printf '%s\r\n' '(import price)' '(test "price" (= (price/cost) 99))' '; @example' '; ```dx' \
     '; (test "valid" [seed] (>= seed 0))' '; ```' '(fn ready [] bool/T true)' >"$job/workspace/price.test.dx"

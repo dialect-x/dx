@@ -63,6 +63,23 @@ Use `node tests/check-session.mjs --compiler FILE.wasm --reuse` to compare mixed
 The [payment benchmark](../../bench/builds.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
 One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.
 
+## Unread names in editor checks
+
+The [language server](../../plugins/vscode/README.md#find-unread-names-before-saving) can report unread locals and parameters in the open document and in a workspace check.
+The option defaults to off.
+When enabled, each source entry uses the compiler's [binding report](../../compiler/editor.dx) in place of a separate validation pass.
+A compiler error takes precedence over warnings for that entry.
+Project metadata still follows the ordinary check path.
+
+The [protocol adapter](../../support/editor-protocol.dx) verifies that the snapshot matches the document, including its line endings.
+It converts half-open UTF-16 spans to LSP ranges and marks each `unused-local` warning as unnecessary.
+The name `_` is exempt.
+A use of a different binding with the same name does not count as a read.
+
+Changing the option cancels an unfinished workspace check, clears cached reports for closed files and schedules live checks again.
+The next completed workspace check publishes the new reports together and counts warnings separately.
+The [worker tests](../../plugins/vscode/tests/runtime.test.mjs) suspend a dependency read across this change.
+
 ## Signature help in unfinished calls
 
 The [editor](../../plugins/vscode/README.md#check-a-call-as-you-type) requests the enclosing direct call at a UTF-16 cursor.

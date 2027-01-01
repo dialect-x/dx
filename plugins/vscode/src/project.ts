@@ -1,6 +1,6 @@
 import {URI, Utils} from 'vscode-uri'
 import {
-  LSPErrorCodes, ResponseError, type CancellationToken, type Range, type TextDocumentItem, type WorkDoneProgressReporter
+  LSPErrorCodes, ResponseError, type CancellationToken, type Diagnostic, type Range, type TextDocumentItem, type WorkDoneProgressReporter
 } from 'vscode-languageserver'
 import type {Buffer} from './document'
 import {InputLimitError, type Language, type Prepared} from './engine'
@@ -57,7 +57,7 @@ interface Outline {
 interface Checked {
   calls?: Edge[]
   occurrences?: {name: string, definition: string, hits: Hit[]}
-  checked?: {stamp: symbol, error?: Problem, context: ReturnType<Prepared['context']>}
+  checked?: {stamp: symbol, error?: Problem, warnings: Diagnostic[], context: ReturnType<Prepared['context']>}
 }
 
 interface Indexed extends Checked {
@@ -78,6 +78,8 @@ function entry(uri: URI, root?: URI) {
 
 /** Resolves editor overlays, compiler-requested dependencies and workspace search candidates. */
 export class Project {
+  /** Enables binding warnings for live and workspace checks together. */
+  unusedLocals = false
   readonly open = new Map<string, Buffer>()
   readonly roots = new Map<string, URI>()
   private readonly dependencies = new Map<string, Set<string>>()
@@ -349,6 +351,12 @@ export class Project {
     return true
   }
 
+  /** Chooses one compiler pass for both live and workspace diagnostics. */
+  diagnostics(file: Buffer, compiler: Prepared, scan?: Ref, metadata?: boolean) {
+    if (this.unusedLocals && !(metadata ?? compiler.context().metadata)) return compiler.lint(file)
+    return {error: compiler.problem(scan), warnings: []}
+  }
+
   private async diagnose(file: Buffer, check: () => void, inputs: Inputs, scan?: Ref) {
     check()
     const prior = this.saved(file)
@@ -366,7 +374,8 @@ export class Project {
     this.prepared.delete(file.uri)
     const compiler = await this.prepare(file, undefined, inputs)
     check()
-    const checked = {stamp: inputs.stamp, error: compiler.problem(scan), context: compiler.context()}
+    const context = compiler.context()
+    const checked = {stamp: inputs.stamp, ...this.diagnostics(file, compiler, scan, context.metadata), context}
     this.remember(file, compiler.dependencies, {checked})
     return checked
   }
@@ -629,8 +638,8 @@ export class Project {
             folder = root
             scan = root && this.engine.beginCheck()
           }
-          const {error, context} = await this.diagnose(file, check, inputs, scan)
-          yield {uri, file, error, context}
+          const {error, warnings, context} = await this.diagnose(file, check, inputs, scan)
+          yield {uri, file, error, warnings, context}
         } catch (reason) {
           check()
           if (!(reason instanceof InputLimitError)) throw reason

@@ -59,7 +59,7 @@ export class WorkspaceChecks {
     let checked = 0
     let skipped = 0
     let visited = 0
-    for await (const {uri, file, error, context, skipped: why} of project.checks(check)) {
+    for await (const {uri, file, error, warnings, context, skipped: why} of project.checks(check)) {
       visited++
       if (visited === 1 || visited % 12 === 0) progress.report(visited === 1 ? '1 file' : visited + ' files')
       if (!file) {
@@ -70,6 +70,7 @@ export class WorkspaceChecks {
       if (project.open.has(uri)) live.add(uri)
       if (!context.metadata) checked++
       for (const path of context.modules) modules.add(project.target(file, path))
+      for (const item of warnings) pendingFindings.push({entry: uri, uri, diagnostic: item})
       if (!error) continue
       if (context.relative) relative.add(uri)
       const target = error.target ? project.target(file, error.target.path) : uri
@@ -91,13 +92,17 @@ export class WorkspaceChecks {
       pending.push(this.connection.sendDiagnostics({uri, version: buffer?.version, diagnostics}))
     }
     let errors = 0
+    let warnings = 0
     for (const {uri, diagnostics} of reports) {
       clear.delete(uri)
-      errors += diagnostics.length
+      for (const item of diagnostics) {
+        if (item.severity === DiagnosticSeverity.Warning) warnings++
+        else errors++
+      }
       publish(uri, diagnostics)
     }
     for (const uri of clear) publish(uri, [])
     await Promise.all(pending)
-    return {checked, errors, skipped}
+    return project.unusedLocals ? {checked, errors, warnings, skipped} : {checked, errors, skipped}
   }
 }

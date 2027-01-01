@@ -65,6 +65,7 @@ export interface Problem {
 export interface WorkspaceSummary {
   checked: number
   errors: number
+  warnings?: number
   skipped: number
 }
 

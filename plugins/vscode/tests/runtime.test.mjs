@@ -866,14 +866,14 @@ for (const event of ['cancel', 'edit', 'disk', 'new caller']) {
   })
 }
 
-for (const cancel of [true, false]) {
-  test('workspace checks publish no partial results after ' + (cancel ? 'cancellation' : 'an edit'),
+for (const event of ['cancellation', 'an edit', 'a lint setting change']) {
+  test('workspace checks publish no partial results after ' + event,
     {timeout: 8000}, async t => {
       const blocked = Promise.withResolvers()
       const resume = Promise.withResolvers()
       const rpc = await client(t, {read({path}) {
         if (path === 'broken.dx') return {content: '(fn broken [] i32/T false)'}
-        if (path === 'main.dx') return {content: '(import wait)\n(fn total [] i32/T (wait/value))'}
+        if (path === 'main.dx') return {content: '(import wait)\n(fn total [(fee i32/T)] i32/T (wait/value))'}
         if (path === 'wait.dx') {
           blocked.resolve()
           return resume.promise
@@ -887,18 +887,23 @@ for (const cancel of [true, false]) {
       t.after(() => source.dispose())
       const pending = rpc.sendRequest('workspace/executeCommand', {command: 'dx.checkWorkspace'}, source.token)
       await blocked.promise
-      if (cancel) source.cancel()
+      if (event === 'cancellation') source.cancel()
+      else if (event === 'a lint setting change') await rpc.sendNotification('workspace/didChangeConfiguration',
+        {settings: {dx: {lint: {unusedLocals: true}}}})
       else await rpc.sendNotification('workspace/didChangeWatchedFiles', {
         changes: [{uri: 'file:///project/broken.dx', type: 2}]
       })
       // A later request confirms the server has processed the notification before the read completes.
       await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'missing'}), {code: -32602})
       resume.resolve({content: '(export/fn value [] i32/T 1)'})
-      await assert.rejects(pending, {code: cancel ? -32800 : -32801})
+      await assert.rejects(pending, {code: event === 'cancellation' ? -32800 : -32801})
       assert.deepEqual(events, [])
+      const summary = {checked: 2, errors: 1, skipped: 0}
+      const lint = event === 'a lint setting change'
       assert.deepEqual(await rpc.sendRequest('workspace/executeCommand', {command: 'dx.checkWorkspace'}),
-        {checked: 2, errors: 1, skipped: 0})
-      assert.equal(events.length, 1)
+        lint ? {...summary, warnings: 1} : summary)
+      assert.equal(events.length, lint ? 2 : 1)
+      if (lint) assert.equal(events.find(e => e.uri.endsWith('/main.dx')).diagnostics[0].code, 'unused-local')
     })
 }
 

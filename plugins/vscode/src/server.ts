@@ -10,7 +10,7 @@ import {compiler} from './kit'
 import {hierarchy, location, prepareCalls, range, references, word} from './navigation'
 import {Project} from './project'
 import {problem, WorkspaceChecks} from './diagnostic'
-import type {Assets, Files, Installed, Problem, ReleaseInput, SymbolInfo} from './protocol'
+import type {Assets, Files, Installed, ReleaseInput, SymbolInfo} from './protocol'
 
 function kind(tag: string) {
   switch (tag) {
@@ -74,6 +74,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       read: (root, path) => connection.sendRequest('dx/read', {root, path})
     }
     project = new Project(language(assets), files, !!local || params.initializationOptions?.trusted === true, local?.root)
+    project.unusedLocals = params.initializationOptions?.lint?.unusedLocals === true
     const roots = params.workspaceFolders?.map(folder => folder.uri) ?? (params.rootUri ? [params.rootUri] : [])
     for (const uri of roots) project.roots.set(uri, URI.parse(uri))
     return {
@@ -104,19 +105,28 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       timers.set(uri, setTimeout(async () => {
         timers.delete(uri)
         if (workspace.covers(uri, revision)) return
-        let error: Problem | undefined
+        let diagnostics: Diagnostic[]
         try {
-          error = (await project.prepare(file)).problem()
+          const compiler = await project.prepare(file)
+          if (project.open.get(uri) !== file || project.version(uri) !== revision) return
+          const {error, warnings} = project.diagnostics(file, compiler)
+          diagnostics = error ? [problem(project, file, error)] : warnings
         } catch (reason) {
-          error = {message: message(reason)}
+          diagnostics = [problem(project, file, {message: message(reason)})]
         }
         if (project.open.get(uri) === file && project.version(uri) === revision && !workspace.covers(uri, revision)) {
-          await publish(file, error ? [problem(project, file, error)] : [])
+          await publish(file, diagnostics)
         }
       }, 160))
     }
   }
 
+  connection.onDidChangeConfiguration(({settings}) => {
+    const enabled = settings?.dx?.lint?.unusedLocals
+    if (typeof enabled !== 'boolean' || project.unusedLocals === enabled) return
+    project.unusedLocals = enabled
+    schedule(project.invalidate())
+  })
   connection.onDidOpenTextDocument(({textDocument}) => {
     const file = project.buffer(textDocument)
     project.open.set(file.uri, file)

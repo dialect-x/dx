@@ -367,6 +367,10 @@
   (let report (locate-problem revision message)
     (if (text/= report "") (text/format "{\"message\":" (json/quote message) "}") report)))
 
+; Obtains the entry's checked binding snapshot or the same located error as an ordinary editor check.
+(export/fn binding-report [(revision Revision) (input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
+  (result/map-error (result/and-then input pipeline/bindings) (lambda [message] (describe-problem revision message))))
+
 ; Checks a revision and reports its first problem at a verified UTF-16 range in a supplied input.
 ; Returns empty text on success and preserves an unrecognized diagnostic in full.
 (export/fn problem [(revision Revision) (input (result/T pipeline/Prepared text/T))] text/T

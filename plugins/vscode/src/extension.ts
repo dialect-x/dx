@@ -25,8 +25,9 @@ function checkWorkspace(client: BaseLanguageClient, command: string) {
       const {checked, errors, skipped} = result
       const files = checked === 1 ? 'file' : 'files'
       const issues = errors === 1 ? 'error' : 'errors'
+      const warnings = result.warnings ? ', ' + result.warnings + (result.warnings === 1 ? ' warning' : ' warnings') : ''
       const omitted = skipped ? ', ' + skipped + ' skipped' : ''
-      vscode.window.setStatusBarMessage(`dX checked ${checked} ${files}, ${errors} ${issues}${omitted}`, 6000)
+      vscode.window.setStatusBarMessage(`dX checked ${checked} ${files}, ${errors} ${issues}${warnings}${omitted}`, 6000)
       return result
     } catch (error) {
       if (token.isCancellationRequested || error instanceof vscode.CancellationError) return
@@ -56,8 +57,10 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
       executeCommand: (command, args, next) => command === 'dx.checkWorkspace' ?
         checkWorkspace(client, command) : next(command, args)
     },
-    synchronize: {fileEvents: watch},
-    initializationOptions: {trusted: vscode.workspace.isTrusted, assets: {editor, kit, protocol, standard}}
+    // The language client omits a false leaf value when sending settings.
+    synchronize: {fileEvents: watch, configurationSection: 'dx.lint'},
+    initializationOptions: {trusted: vscode.workspace.isTrusted, assets: {editor, kit, protocol, standard},
+      lint: {unusedLocals: vscode.workspace.getConfiguration('dx.lint').get('unusedLocals', false)}}
   })
   const runtime = buildCommands(context, client)
   context.subscriptions.push(watch, client, ...workspaceAccess(client), ...runtime.commands)

@@ -18,6 +18,7 @@ The [Git pins](pins/lib.dx) select the packages and the [lockfile](pins/dx.lock)
 The [vendor directory](vendor) contains those sources and tests so a fresh checkout can build the help reader, run the linter and test the examples offline.
 The [tool manifest](lib.dx) uses ordinary path dependencies.
 The [editor protocol](editor-protocol.dx) and [compiler archive reader](editor-kit.dx) build as Wasm modules for the [language server](../plugins/vscode/README.md#build-from-source).
+For [unread name warnings](../plugins/vscode/README.md#find-unread-names-before-saving), the protocol adapter checks the binding report against the exact editor text before calling the same [lint rule](vendor/analysis/lint.dx) as `dx lint`.
 The [bundle command](editor-bundle.dx) writes the standard library and standalone language server archives.
 VS Code uses virtual documents in both extension hosts.
 The standalone server ships the same modules as read-only source files so other editors can open definitions directly.

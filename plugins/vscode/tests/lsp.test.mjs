@@ -21,7 +21,7 @@ async function extract() {
 const binary = process.env.DX_LSP ?? await extract()
 const standard = name => pathToFileURL(join(dirname(binary), '..', 'std', name)).href
 
-async function server(t, inputs, capabilities = {}) {
+async function server(t, inputs, capabilities = {}, initializationOptions = {}) {
   const root = await mkdtemp(join(tmpdir(), 'dx lsp-'))
   const uri = file => pathToFileURL(join(root, file)).href
   for (const [name, source] of Object.entries(inputs)) {
@@ -53,7 +53,7 @@ async function server(t, inputs, capabilities = {}) {
       await rm(root, {recursive: true, force: true})
     }
   })
-  const response = await request('initialize', {processId: null, capabilities, rootUri: uri('')})
+  const response = await request('initialize', {processId: null, capabilities, initializationOptions, rootUri: uri('')})
   assert.equal(response.capabilities.positionEncoding, 'utf-16')
   assert.equal(response.capabilities.textDocumentSync.change, 2)
   assert.equal(response.capabilities.callHierarchyProvider, true)
@@ -318,6 +318,59 @@ test('overlays, closes and watched file changes recheck dependent buffers', {tim
   await writeFile(new URL(uri(price)), '(export/fn cost [] bool/T false)')
   await notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri(price), type: 2}]})
   await diagnostics(main, broken)
+})
+
+test('unread names are opt-in and update with the document and configuration', async t => {
+  const file = 'main.dx'
+  const source = '; 📦\r\n(fn f [(x i32/T)] i32/T (let x 1 x))'
+  const {open, change, diagnostics, notify} = await server(t, {[file]: source})
+  await open(file)
+  const next = async version => (await diagnostics(file, e => e.version === version)).diagnostics
+  const configure = unusedLocals => notify('workspace/didChangeConfiguration',
+    {settings: {dx: {lint: {unusedLocals}}}})
+  assert.deepEqual(await next(1), [])
+  await configure(true)
+  const warning = (await next(1))[0]
+  assert.equal(warning.source, 'dX')
+  assert.equal(warning.code, 'unused-local')
+  assert.equal(warning.severity, 2)
+  assert.deepEqual(warning.tags, [1])
+  assert.deepEqual(warning.range, {start: {line: 1, character: 8}, end: {line: 1, character: 9}})
+  assert.equal(warning.message, "No read of 'x' in this snapshot.")
+  await change(file, 2, {text: source.replace('1 x', 'x x')})
+  assert.deepEqual(await next(2), [])
+  await change(file, 3, {text: source.replace('1 x', '1 missing')})
+  const error = await next(3)
+  assert.equal(error.length, 1)
+  assert.equal(error[0].severity, 1)
+  assert.match(error[0].message, /missing/)
+  await change(file, 4, {text: source})
+  assert.deepEqual(await next(4), [warning])
+  await configure(false)
+  assert.deepEqual(await next(4), [])
+})
+
+test('workspace lint counts warnings separately and clears closed reports when disabled', async t => {
+  const {open, request, notify, diagnostics, change} = await server(t, {
+    'lib.dx': '(library "shop")',
+    'price.dx': '(export/fn cost [(qty i32/T)] i32/T 10)',
+    'use.dx': '(import price)\n(fn total [] i32/T (price/cost 2))'
+  }, {}, {lint: {unusedLocals: true}})
+  const scan = () => request('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  await open('use.dx')
+  const expected = {checked: 2, errors: 0, warnings: 1, skipped: 0}
+  assert.deepEqual(await scan(), expected)
+  const [warning] = (await diagnostics('price.dx', e => e.diagnostics.length)).diagnostics
+  assert.equal(warning.code, 'unused-local')
+  assert.match(warning.message, /qty/)
+  assert.deepEqual(await scan(), expected)
+  await diagnostics('price.dx', e => e.diagnostics.length)
+  await change('use.dx', 2, {text: '(import price)\n(fn total [] i32/T (price/missing 2))'})
+  assert.deepEqual(await scan(), {...expected, errors: 1})
+  await diagnostics('price.dx', e => e.diagnostics.length)
+  await notify('workspace/didChangeConfiguration', {settings: {dx: {lint: {unusedLocals: false}}}})
+  await diagnostics('price.dx', e => !e.diagnostics.length)
+  assert.deepEqual(await scan(), {checked: 2, errors: 1, skipped: 0})
 })
 
 test('a workspace check catches closed callers of an unsaved API and clears repaired errors', {timeout: 15000}, async t => {
