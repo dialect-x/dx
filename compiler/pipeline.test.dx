@@ -95,6 +95,64 @@
             (_ false))))
       (_ false))))
 
+(test "call snapshots keep written trait calls without inventing source for their forwarders"
+  (let/* [
+    (object (editor (text/format
+      "(export/trait/object Count :type Cursor :pack cursor (step [Self] Self))\n"
+      "(fn forward [(x Cursor)] Cursor (step x))\n"
+      "(fn use [(x Cursor)] Cursor (let f step (forward (f x))))\n"
+      "(fn native [(x Cursor)] Cursor (apply (ref/func step) x))\n"
+      "(fn piped [(x Cursor)] Cursor (|> (ref/func step) (apply x)))\n")))
+    (view (editor (text/format
+      "(trait Show (show [Self] Self))\n"
+      "(trait/view T :of Show :pack pack)\n"
+      "(fn id [(x i32/T)] i32/T x)\n"
+      "(impl Show i32/T (show id))\n"
+      "(fn wrap [(n i32/T)] T (pack (id n)))\n"
+      "(fn explicit [(n i32/T)] T ((pack i32/T) n))\n"
+      "(fn piped [(n i32/T)] T (|> n ((pack i32/T))))\n")))
+    (reports (lambda [(prepared pipeline/Prepared) (expected text/T)]
+      (match (array/literal (result/T text/T text/T)
+        (pipeline/calls prepared false) (pipeline/calls prepared true) (pipeline/bindings prepared))
+        ((:array (Ok plain) (Ok combined) (Ok locals))
+          (and
+            (text/ends-with plain (text/format expected ")"))
+            (text/ends-with combined (text/format expected " " locals ")"))))
+        (_ false))))]
+    (and
+      (reports object (text/format
+        " (decl 0 0 73 114 77 84)"
+        " (call 0 105 113 (indirect 106 110) (arg 0 111 112))"
+        " (call 1 155 170 (direct 0) (arg 0 164 169))"
+        " (call 2 164 169 (indirect 165 166) (arg 0 167 168))"
+        " (call 3 204 229 (indirect 211 226) (arg 0 227 228))"
+        " (call 4 261 291 (indirect 265 280) (arg 0 288 289))"))
+      (reports view (text/format
+        " (decl 0 0 67 94 71 73)"
+        " (call 0 146 159 (indirect 147 151) (arg 0 152 158))"
+        " (call 1 152 158 (direct 0) (arg 0 156 157))"
+        " (call 2 188 204 (indirect 189 201) (arg 0 202 203))"
+        " (call 3 230 251 (indirect 237 249) (arg 0 234 235))")))))
+
+(test "call snapshots leave generated JSON and CSV getters out of the declaration table"
+  (let/* [
+    (loaded (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok (text/format
+          "(import \"settings.json\" :as cfg)\n"
+          "(import \"data.csv\" :as data)\n"
+          "(fn port [] i32/T (+ (cfg/port) (immutable-array/length (data/port))))\n")))
+        ("settings.json" (variant _ Ok "{\"port\":42}"))
+        ("data.csv" (variant _ Ok "port\n42\n"))
+        (_ (variant _ Err path))))))
+    (graph (match loaded ((Ok value) value) (_ (trap))))
+    (prepared (match (pipeline/prepare graph "function" "") ((Ok item) item) (_ (trap))))]
+    (match (pipeline/calls prepared false)
+      ((Ok rows)
+        (and (! (text/contains rows "(file 1 ")) (! (text/contains rows "(decl "))
+          (text/ends-with rows " (call 0 118 129 (indirect 119 128)) (call 1 83 93 (indirect 84 92)))")))
+      (_ false))))
+
 (fn saved [(prepared pipeline/Prepared)] (option/T position/Checked)
   (match (get prepared positions)
     ((Some cache) (position/saved cache))

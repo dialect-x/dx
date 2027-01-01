@@ -122,6 +122,9 @@ It reports unknown inputs separately and leaves the language’s type rules unch
 [`dx calls FILE`](../../.claude/skills/dx/references/commands/analysis.md#call-snapshots) reports checked calls, declaration identities and result spans in the entry file.
 Supplied arguments retain source order and carry their formal slots.
 Omitted slots have no caller span.
+A call to a generated trait constructor, forwarding method or data getter keeps its written arguments and reports the callee as indirect.
+These functions have no written dX declaration to reference.
+The report omits calls inside the generated implementation and never asks a reader to parse JSON or CSV as dX.
 The binding query stays independent of call extraction.
 
 The [analysis package](https://github.com/dialect-x/pkg/tree/main/incubator/tooling/analysis) validates binding snapshots and reports unread names in source order.

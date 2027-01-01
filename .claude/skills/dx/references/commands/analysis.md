@@ -44,6 +44,8 @@ Pair a positive `(:as (:or ...) name)` case with a disjunction that binds the sa
 - `(call ID START END TARGET INPUT ...)` gives each result its own identity and records the range of the invocation.
   A `(direct DECL)` target refers to a resolved declaration, including a chain of immutable aliases for one function or native reference.
   An `(indirect START END)` target locates a callee expression whose declaration is unknown to this query.
+  This includes calls to generated trait functions and JSON or CSV getters with no written dX declaration.
+  The report skips calls inside generated trait functions.
 - `(arg SLOT START END)` records a supplied value in written order and identifies its zero-based parameter slot.
   `(omitted SLOT)` follows the supplied arguments for each defaulted or absent parameter.
 

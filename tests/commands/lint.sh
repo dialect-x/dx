@@ -90,8 +90,12 @@ check_lint_rules "$work/rules"
   printf '%s\n' '(export/fn = [(left bool/T) (right bool/T)] bool/T (let spare 0 (if left right false)))' > "$work/operator"
   sed 's/spare/_/' "$work/operator" > "$work/updated"
   dx lint --workspace . --preview-fix --stdin-file std/bool.dx < "$work/operator" | cmp - "$work/updated"
-  dx lint --workspace . --rule all --sexp std/bool.dx > "$work/boolean"
-  grep -Fq '"std/bool.dx"' "$work/boolean"
+  # Check both local and imported traits with the same strict call reader as an installed command.
+  views=(std/bool.dx std/display.dx std/lookup.dx tests/fixtures/bound-method.dx)
+  dx lint --workspace . --rule all --sexp "${views[@]}" > "$work/combined"
+  for path in "${views[@]}"; do
+    grep -Fq "(source \"$path\" (all 1 " "$work/combined"
+  done
   mkdir -p "$work/project/std"
   cp "$work/operator" "$work/project/std/bool.dx"
   expect_status 1 dx lint --workspace "$work/project" "$work/project/std" > "$work/no-report" 2> "$work/not-standard"

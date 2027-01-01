@@ -65,11 +65,19 @@
   (if (get arg omitted) (text/format " (omitted " (get arg slot) ")")
     (text/format " (arg " (get arg slot) " " (span (get (get arg value) form)) ")")))
 
+; A generated trait call reuses its head span, while a written call extends beyond its head.
+; Pipeline calls can share their start with the applied input.
+(fn encloses [(form reader/Form) (head reader/Form)] bool/T
+  (and (<= (get form start) (get head start)) (<= (get head end) (get form end))
+    (or (< (get form start) (get head start)) (< (get head end) (get form end)))))
+
 ; An immutable alias inherits a single checked function identity.
 ; Calls through choices, parameters and computed values stay indirect.
 (fn resolve [(state State) (expr body/Expr)] (option/T symbol/Definition)
   (match (get expr op)
-    ((:or (Function item _) (Native item _)) (variant _ Some item))
+    ; A written declaration starts before its name, unlike trait forwarders and JSON or CSV getters.
+    ((:or (Function item _) (Native item _)) :when (< (get (get item form) start) (get (get item token) start))
+      (variant _ Some item))
     ((Local token)
       (let bucket (option/value-or (map/get (get state aliases) (get token start)) (list/empty))
         (option/map (list/find bucket (lambda [entry] (ref/same token (get entry token))))
@@ -88,15 +96,27 @@
         (map/put table at (list/prepend (new Alias token item) bucket))))
     (_ ())))
 
+; A named native or explicitly specialized call keeps the resolved token in the checked target.
+; Report the complete written callee when a generated function has no declaration row.
+(fn callee-form [(form reader/Form) (target body/Expr)] reader/Form
+  (let token (get target form)
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "apply")}
+        (:as {value (Group 40 (:array {value (Symbol (:or "ref/func" "ref/values"))} name))} head) :rest))
+        :when (ref/same token name) head)
+      ((Group 40 (:array (:as {value (Group 40 (:array name :rest))} head) :rest))
+        :when (ref/same token name) head)
+      (_ token))))
+
 (fn inspect [(state State) (expr body/Expr)] unit/T
   (match (get expr op)
     ((Let entries _) (array/for-each entries (lambda [entry] (learn state entry))))
-    ((Call target args)
+    ((Call target args) :when (encloses (get expr form) (get target form))
       (let/* [
         (rows (get state calls))
         (callee (match (resolve state target)
           ((Some item) (text/format "(direct " (declaration state item) ")"))
-          (_ (text/format "(indirect " (span (get target form)) ")"))))]
+          (_ (text/format "(indirect " (span (callee-form (get expr form) target)) ")"))))]
         (vector/push rows (text/format " (call " (vector/length rows) " " (span (get expr form)) " "
           callee (text/join (array/map args argument) "") ")"))))
     (_ ())))
