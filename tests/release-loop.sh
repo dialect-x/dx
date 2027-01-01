@@ -1190,6 +1190,8 @@ check_package_example() (
 
 # Compare the release example with the installed command without executing shell text from Markdown.
 check_lint_example() (
+  local duration
+  duration="$(cd "${1%/*}/../std" && pwd)/duration.dx"
   mkdir "$work/lint-example"
   cp "$1" "$work/lint-example/notes.md"
   cd "$work/lint-example"
@@ -1197,9 +1199,19 @@ check_lint_example() (
   release_example notes.md text > expected
   dx check timeout.dx
   dx lint timeout.dx > actual
-  dx lint --rule flow --explain timeout.dx >> actual
+  dx lint --rule flow timeout.dx >> actual
   cmp expected actual
-  dx lint --rule all --explain timeout.dx | cmp expected -
+  dx lint --rule all timeout.dx | cmp expected -
+  # Keep the historical output intact and check both new annotation links against the shipped source.
+  {
+    head -n 2 expected
+    awk '$0 == "; @returns-unit ms" {print "  result std/duration.dx:" NR ":3 @returns-unit ms"}' "$duration"
+    awk '$0 == "; @param-unit n ns" {print "  parameter std/duration.dx:" NR ":3 @param-unit n ns"}' "$duration"
+    tail -n 2 expected
+  } > explained
+  [[ $(wc -l < explained) -eq 6 ]]
+  dx lint --rule all --explain timeout.dx | cmp explained -
+  dx lint --rule flow --explain timeout.dx | cmp <(tail -n +2 explained) -
   for rule in unused-local flow all; do
     expect_status 3 dx lint --rule "$rule" --deny-warnings timeout.dx > /dev/null
   done

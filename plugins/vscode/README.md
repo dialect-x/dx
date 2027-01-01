@@ -231,17 +231,20 @@ Try this in `timeout.dx`.
 ```
 
 Open **Problems** and expand the `unit-mismatch` warning at `(elapsed)`.
-Follow the related locations through the read of `duration` to `(expired duration)`.
+The related locations start at `@returns-unit ms` and follow the read of `duration` through `(expired duration)` to `@param-unit seconds s`.
+Select a location to open the declaration even when it lives in another file.
 The result is in milliseconds but the function expects seconds.
 To compare milliseconds throughout, use `; @param-unit duration ms` and `(fn expired [(duration i32/T)] bool/T (>= duration 2000))`.
 
 The inner `(quote "late")` already returns JSON.
 The outer call would quote the result a second time.
+Both calls refer to the same `@encode` tag, so the editor lists that location once.
 Remove one call to clear `double-encoding`.
 
 Run **dX: Check Workspace** to include closed files.
 On the command line, run `dx lint --rule flow --explain timeout.dx` for the warnings and any inputs the rules could not trace.
-For example, the checker cannot infer an encoding from a string literal.
+In the development CLI, `--explain` also shows the tags with their file, line and column.
+The checker cannot infer an encoding from a string literal.
 An incomplete trace alone produces no warning.
 Use `--rule all` to include unread names.
 
@@ -378,10 +381,11 @@ For the whole buffer, use `"context":{"only":["source.fixAll.dx"],"diagnostics":
 Apply the returned document change only if the open buffer still has the indicated version.
 
 With the 0.8.0 preview, set `initializationOptions` to `{"lint":{"flow":true}}` for [unit and encoding checks](#trace-units-and-repeated-encoding).
-Advertise `textDocument.publishDiagnostics.relatedInformation` for clickable locations from the result to the receiving call.
+Advertise `textDocument.publishDiagnostics.relatedInformation` for clickable locations from the result annotation through the receiving call to its parameter annotation.
 Set both `flow` and `unusedLocals` to `true` to run them together.
 Changing one flag through `workspace/didChangeConfiguration` preserves the other.
-When a referenced function has an invalid annotation, `flow-annotation` points to the original comment during a workspace check.
+When a referenced function has an invalid annotation, `flow-annotation` selects the invalid tag during a workspace check.
+For duplicate tags, it selects the later one.
 
 For test discovery, send `dx/testList` with the open document's `{"uri":"file:///project/order.dx","version":1}`.
 Each result has a `name` such as `dx.test:two orders` and UTF-16 offsets `start` and `end` for its expression, excluding the end.

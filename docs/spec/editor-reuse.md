@@ -119,19 +119,23 @@ The public [call snapshot](bindings.md) keeps the same version 1 rows.
 A check with only `dx.lint.unusedLocals` skips call collection.
 
 The [editor adapter](../../support/editor-lint.dx) checks the entry identity, its open text and the digest of each referenced file.
-The [shared analysis package](https://github.com/dialect-x/pkg/blob/aefe1c133216483181e88410ac716fdaa49eeeb4a247d1bd483202126c7dd687/incubator/tooling/analysis/README.md#checking-typed-annotations) reads annotations from the same declarations as `dx lint --rule flow`.
+The [shared analysis package](https://github.com/dialect-x/pkg/blob/06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615/incubator/tooling/analysis/README.md#checking-typed-annotations) reads annotations from the same declarations as `dx lint --rule flow`.
 Each rule gets its own [visit budget](bindings.md#flow-analysis).
 Only proven mismatches and repeated encodings produce flow warnings.
 Incomplete inputs remain available through `dx lint --rule flow --explain`.
 
 The producer range carries `unit-mismatch` or `double-encoding`.
-Clients supporting `relatedInformation` get the ordered intermediate locations followed by the consumer.
+Clients supporting `relatedInformation` get the result annotation, ordered intermediate locations, consumer and parameter annotation.
+A repeated call to the same encoder links to its shared tag once.
+The host resolves imported paths to project or bundled library URIs before the prepared revision caches the report.
 Diagnostic messages number parameters from one.
 The CLI and the wire format number slots from zero.
 A warning never changes compilation or offers a conversion automatically.
 
 An invalid annotation stops flow checks for the entry and leaves unread name checks available.
-Live diagnostics link from the open caller to the offending documentation in an import.
+Live diagnostics link from the open caller to the offending tag in an import.
+The range starts at `@` and excludes the line break, even with CRLF, indentation or a fenced copy of the tag.
+A duplicate selects the later tag.
 A workspace check groups the same `flow-annotation` warning once at its defining file.
 The workspace index counts the encoded warnings, annotation locations and trace links against its size limit.
 Changes to either setting invalidate cached reports and cancel unfinished scans.

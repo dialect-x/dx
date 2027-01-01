@@ -759,7 +759,9 @@ test('the workspace index charges trace locations as well as source and warning 
   const short = await size(true, false)
   const full = await size(true, true)
   assert.ok(short.units >= plain.units + short.warnings[0].message.length)
-  assert.equal(full.warnings[0].relatedInformation.length, 2)
+  assert.deepEqual(full.warnings[0].relatedInformation.map(step => step.message), [
+    'Result unit declared here.', 'Read here.', 'Received as parameter 1.', 'Parameter unit declared here.'
+  ])
   const links = full.warnings[0].relatedInformation.reduce((count, {location, message}) =>
     count + location.uri.length + message.length, 0)
   assert.ok(full.units >= short.units + links)

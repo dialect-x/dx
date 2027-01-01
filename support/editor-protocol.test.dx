@@ -76,14 +76,22 @@
           {code (Some (String "unit-mismatch")) severity (Some 2)
             range {start {line 2 character 26} end {line 2 character 41}}
             relatedInformation (Some (:array
+              {location {uri "timer.dx" range {start {line 1 character 2} end {line 1 character 18}}}
+                message "Result unit declared here."}
               {location {uri "memory:main" range {start {line 3 character 23} end {line 3 character 24}}}}
               {location {uri "memory:main" range {start {line 3 character 4} end {line 3 character 31}}}
-                message "Received as parameter 2."}))}
-          {code (Some (String "double-encoding")) severity (Some 2) relatedInformation (Some (:array _ _))})}) true)
+                message "Received as parameter 2."}
+              {location {uri "timer.dx" range {start {line 4 character 2} end {line 4 character 21}}}
+                message "Parameter unit declared here."}))}
+          {code (Some (String "double-encoding")) severity (Some 2)
+            relatedInformation (Some (:array
+              {location {uri "timer.dx" range {start {line 2 character 2} end {line 2 character 19}}}}
+              _ _
+              {location {uri "timer.dx" range {start {line 5 character 2} end {line 5 character 19}}}}))})}) true)
         (_ false))
       (match (protocol/discard-edits facts) ((Ok "[]") true) (_ false)))))
 
-(test "an invalid imported annotation keeps the independent discard and locates the offending block"
+(test "an invalid imported annotation keeps the independent discard and locates the offending tag"
   (let/* [
     (file (protocol/open "memory:main" "dx" 8 (draft)))
     (files (sources (text/replace (timer) "param-unit delay" "param-unit delai")))
@@ -95,7 +103,7 @@
           (and
             (text/contains value "\"code\":\"unused-local\"")
             (text/contains value "\"annotation\":{\"path\":\"timer.dx\"")
-            (text/contains value "\"start\":{\"line\":4,\"character\":0},\"end\":{\"line\":5,\"character\":19}")
+            (text/contains value "\"start\":{\"line\":4,\"character\":2},\"end\":{\"line\":4,\"character\":21}")
             (text/contains value "\"message\":\"unknown parameter delai\"")
             (text/contains value "\"code\":\"flow-annotation\"")
             (! (text/contains value "unit-mismatch"))))

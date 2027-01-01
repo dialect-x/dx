@@ -1,40 +1,72 @@
 ; @module
 ; Reads flow annotations from the leading documentation of a checked declaration.
 
+(import analysis/binding)
 (import analysis/call)
 (import analysis/flow)
 (import doc/tag)
 (import std/array)
+(import std/map)
+(import std/option)
 (import std/result)
 (import std/text)
 (import std/vector)
 
-(fn add [(out (vector/T flow/Annotation)) (hint tag/T)] (result/T unit/T text/T)
+(fn parse [(hint tag/T)] (result/T (option/T flow/Annotation) text/T)
   (match (get hint name)
     ("encode"
       (match (array/of-iter (text/words (get hint value)))
-        ((:array {value name} {value codec}) (variant _ Ok (vector/push out (variant _ Encode name codec))))
+        ((:array {value name} {value codec}) (variant _ Ok (variant _ Some (variant _ Encode name codec))))
         (_ (raise "expected @encode NAME CODEC"))))
     ("decode"
       (match (array/of-iter (text/words (get hint value)))
-        ((:array {value codec}) (variant _ Ok (vector/push out (variant _ Decode codec))))
+        ((:array {value codec}) (variant _ Ok (variant _ Some (variant _ Decode codec))))
         (_ (raise "expected @decode CODEC"))))
     ("returns-unit"
       (match (array/of-iter (text/words (get hint value)))
-        ((:array {value label}) (variant _ Ok (vector/push out (variant _ ResultUnit label))))
+        ((:array {value label}) (variant _ Ok (variant _ Some (variant _ ResultUnit label))))
         (_ (raise "expected @returns-unit UNIT"))))
     ("param-unit"
       (match (array/of-iter (text/words (get hint value)))
-        ((:array {value name} {value label}) (variant _ Ok (vector/push out (variant _ ParameterUnit name label))))
+        ((:array {value name} {value label}) (variant _ Ok (variant _ Some (variant _ ParameterUnit name label))))
         (_ (raise "expected @param-unit NAME UNIT"))))
-    (_ (variant _ Ok ()))))
+    (_ (variant _ Ok (variant _ None)))))
 
 ; Converts recognized tags outside fenced examples to typed annotations for both rules.
 (export/fn try-read [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
   (match (get item leading)
     ((Some block)
-      (let/* [
-        (out ((vector/create flow/Annotation)))
-        (_ (try/result (array/try-for-each (tag/collect (get block markdown)) (lambda [hint] (add out hint)))))]
-        (variant _ Ok (array/of-vector out))))
+      (let values (try/result (array/try-map (tag/collect (get block markdown)) parse))
+        (variant _ Ok (array/filter-map values (lambda [value] value)))))
     (_ (variant _ Ok (array/literal flow/Annotation)))))
+
+(fn read-block [(item call/Declaration) (sources (map/T text/T text/T))]
+  (result/T (array/T flow/Sourced) flow/Problem)
+  (match (get item leading)
+    ((None) (variant _ Ok (array/literal flow/Sourced)))
+    ((Some block)
+      (let/* [
+        (outer (new binding/Span (get block start) (get block end)))
+        (source (match (map/get sources (get (get item file) path))
+          ((Some value) value)
+          (_ (raise (new flow/Problem outer "missing annotation source")))))
+        (tags (try/result (tag/try-collect-block source block) :map-error (lambda [why] (new flow/Problem outer why))))
+        (out ((vector/create flow/Sourced)))
+        (_ (try/result (array/try-for-each tags (lambda [located] (result/T unit/T flow/Problem)
+          (let/* [
+            (span (new binding/Span (get located start) (get located end)))
+            (hint (try/result (parse (get located tag)) :map-error (lambda [why] (new flow/Problem span why))))]
+            (variant _ Ok (match hint
+              ((Some value) (vector/push out (new flow/Sourced value span)))
+              (_ ()))))))))]
+        (variant _ Ok (array/of-vector out))))))
+
+; Retains exact tag locations from the same verified sources that supplied the call snapshot.
+(export/fn try-prepare [(facts call/T) (sources (map/T text/T text/T))] (result/T flow/T flow/AnnotationError)
+  (flow/try-prepare-sourced facts (lambda [item] (read-block item sources))))
+
+; Checks whether the same encoder annotation supplies both sides of a warning.
+(export/fn shared [(a flow/Origin) (b flow/Origin)] bool/T
+  (and (= (get (get a file) id) (get (get b file) id))
+    (= (get (get a span) start) (get (get b span) start))
+    (= (get (get a span) end) (get (get b span) end))))

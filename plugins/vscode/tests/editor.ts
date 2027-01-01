@@ -271,9 +271,12 @@ export async function run() {
     check(line, 'The terminal and editor disagree on ' + code)
     if (code === 'unused-local') continue
     const steps = finding.relatedInformation?.map(info => info.location)
-    check(steps?.length === 2 && steps.every(loc => loc.uri.toString() === main.uri.toString()),
-      'Missing read or consumer in ' + code)
-    check(line.includes('via ' + span(steps[0].range)) && line.endsWith('at ' + span(steps[1].range) + '.'),
+    check(steps?.length === 4 && steps.every(loc => loc.uri.toString() === main.uri.toString()),
+      'Missing annotation, read or consumer in ' + code)
+    const tags = code === 'unit-mismatch' ? ['@returns-unit ms', '@param-unit delay s'] : ['@encode value url', '@encode delay url']
+    check(main.getText(steps[0].range) === tags[0] && main.getText(steps[3].range) === tags[1],
+      'The related locations must select both tags in ' + code)
+    check(line.includes('via ' + span(steps[1].range)) && line.endsWith('at ' + span(steps[2].range) + '.'),
       'The terminal and editor disagree on the path for ' + code)
   }
   await lint().update('flow', false, vscode.ConfigurationTarget.Workspace)

@@ -53,13 +53,42 @@
     (_ (try/result (unread file facts out)))]
     (variant _ Ok (new T file (variant _ Some facts) (new Report (array/of-vector out) (variant _ None))))))
 
-(fn trace [(file document/Snapshot) (item diagnostic/Finding)] (result/T (array/T issue/Related) text/T)
+(struct Sources [(entry document/Snapshot) (code (map/T text/T text/T)) (opened (map/T i32/T document/Snapshot))])
+
+; Keep imported compiler paths until the host resolves project and standard library URIs.
+(fn target [(files Sources) (origin call/File)] (result/T document/Snapshot text/T)
   (let/* [
-    (uri (get (document/item file) uri))
+    (id (get origin id))
+    (path (get origin path))]
+    (if (= id 0) (variant _ Ok (get files entry))
+      (match (map/get (get files opened) id)
+        ((Some file) (variant _ Ok file))
+        (_ (match (map/get (get files code) path)
+          ((Some code)
+            (let file (document/open (new document/Item path "dx" 0 code))
+              (do
+                (map/put (get files opened) id file)
+                (variant _ Ok file))))
+          (_ (raise "missing annotation source"))))))))
+
+(fn link [(out (vector/T issue/Related)) (file document/Snapshot) (span binding/Span) (message text/T)] (result/T unit/T text/T)
+  (let location (new navigation/Location (get (document/item file) uri) (try/result (range file span)))
+    (variant _ Ok (vector/push out (new issue/Related location message)))))
+
+(fn trace [(files Sources) (state flow/T) (item diagnostic/Finding)] (result/T (array/T issue/Related) text/T)
+  (let/* [
+    (pair (match (diagnostic/evidence state item)
+      ((Some value) value)
+      (_ (raise "missing flow annotation"))))
+    (producer (get pair producer))
+    (consumer (get pair consumer))
+    (shared (flow-tag/shared producer consumer))
+    (unit (match (get item kind) ((UnitMismatch _ _) true) (_ false)))
     (out ((vector/create issue/Related)))
-    (add (lambda [(span binding/Span) (message text/T)] (result/T unit/T text/T)
-      (let location (new navigation/Location uri (try/result (range file span)))
-        (variant _ Ok (vector/push out (new issue/Related location message))))))
+    (add (lambda [(span binding/Span) (message text/T)] (link out (get files entry) span message)))
+    (_ (try/result (link out (try/result (target files (get producer file))) (get producer span)
+      (if shared "Both calls use this encoder."
+        (if unit "Result unit declared here." "Result encoding declared here.")))))
     (_ (try/result (array/try-for-each (get item steps) (lambda [step] (result/T unit/T text/T)
       (match step
         ((Read use) (add (get use span) "Read here."))
@@ -74,10 +103,13 @@
         ((Arm span) (add span "Returned by this match arm."))
         ((Last span) (add span "Final value of this do block."))
         ((Body span) (add span "Returned by this binding body.")))))))
-    (_ (try/result (add (get item consumer) (text/format "Received as parameter " (+ (get item slot) 1) "."))))]
+    (_ (try/result (add (get item consumer) (text/format "Received as parameter " (+ (get item slot) 1) "."))))
+    (_ (if shared ()
+      (try/result (link out (try/result (target files (get consumer file))) (get consumer span)
+        (if unit "Parameter unit declared here." "Input encoding declared here.")))))]
     (variant _ Ok (array/of-vector out))))
 
-(fn group [(file document/Snapshot) (section diagnostic/Group) (related bool/T) (out (vector/T issue/T))]
+(fn group [(files Sources) (state flow/T) (section diagnostic/Group) (related bool/T) (out (vector/T issue/T))]
   (result/T unit/T text/T)
   (array/try-for-each (get section findings) (lambda [item] (result/T unit/T text/T)
     (let/* [
@@ -90,19 +122,16 @@
           (text/format "Result encoded with " codec " reaches parameter " slot " of another " codec " encoder."))
         ; Incomplete paths stay available through dx lint --explain.
         (_ (return (variant _ Ok ())))))
-      (value (try/result (warning file (get item primary) (diagnostic/id (get section rule) kind) message)))
-      (result (if related (with value {relatedInformation (variant _ Some (try/result (trace file item)))}) value))]
+      (value (try/result (warning (get files entry) (get item primary) (diagnostic/id (get section rule) kind) message)))
+      (result (if related (with value {relatedInformation (variant _ Some (try/result (trace files state item)))}) value))]
       (variant _ Ok (vector/push out result))))))
 
-(fn annotation [(file document/Snapshot) (sources (map/T text/T text/T)) (failure flow/AnnotationError)]
+(fn annotation [(files Sources) (failure flow/AnnotationError)]
   (result/T Annotation text/T)
   (let/* [
     (origin (get failure file))
     (path (get origin path))
-    (target (if (= (get origin id) 0) file
-      (match (map/get sources path)
-        ((Some code) (document/open (new document/Item path "dx" 0 code)))
-        (_ (raise "missing annotation source")))))
+    (target (try/result (target files origin)))
     (value (try/result (warning target (get failure span) "flow-annotation" (get failure message))))]
     (variant _ Ok (new Annotation path value))))
 
@@ -121,12 +150,13 @@
       (_ (raise "expected binding facts for flow checks"))))
     (out ((vector/create issue/T)))
     (_ (if unused (try/result (unread file bindings out)) ()))
-    (invalid (match (flow/try-prepare-located facts flow-tag/try-read)
-      ((Err failure) (variant (option/T Annotation) Some (try/result (annotation file sources failure))))
+    (files (new Sources file sources (map/create)))
+    (invalid (match (flow-tag/try-prepare facts sources)
+      ((Err failure) (variant (option/T Annotation) Some (try/result (annotation files failure))))
       ((Ok state)
         (let results (diagnostic/collect state (call/default-budget))
           (do
-            (try/result (array/try-for-each (get results groups) (lambda [section] (group file section related out))))
+            (try/result (array/try-for-each (get results groups) (lambda [section] (group files state section related out))))
             (variant _ None))))))
     (locals (if unused (get facts bindings) (variant _ None)))]
     (variant _ Ok (new T file locals (new Report (array/of-vector out) invalid)))))

@@ -124,14 +124,25 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
   }
 
   function lint(file: Buffer, entry: string, files: Map<string, string>, report: string,
-    unused: boolean, flow: boolean, related: boolean) {
+    unused: boolean, flow: boolean, resolve?: (path: string) => string) {
     const checked = flow
-      ? api['flow-lint'](file.snapshot, pack(localPath(entry)), inputs(files, report), pack(report), unused, related)
+      ? api['flow-lint'](file.snapshot, pack(localPath(entry)), inputs(files, report), pack(report), unused, !!resolve)
       : api['local-lint'](file.snapshot, pack(report))
     // Charge the index for messages, annotation locations and trace links without serializing them again.
     const encoded = answer(api.warnings(checked))
     const findings: Report = JSON.parse(encoded)
     findings.warningUnits = encoded.length
+    // Resolve imported compiler paths once before caching the report for Quick Fixes.
+    if (resolve) {
+      for (const warning of findings.warnings) {
+        for (const {location} of warning.relatedInformation ?? []) {
+          if (location.uri === file.uri) continue
+          const uri = resolve(location.uri)
+          findings.warningUnits += uri.length - location.uri.length
+          location.uri = uri
+        }
+      }
+    }
     return {findings, discards: (): TextEdit[] => JSON.parse(answer(api['discard-edits'](checked)))}
   }
 

@@ -310,7 +310,10 @@ A parameter may have both `@param-unit` and `@encode`.
 Use `./dx lint --rule unit FILE` to check units or `./dx lint --rule encoding FILE` to check repeated encoding.
 Use `./dx lint --rule flow FILE` to run both rules on one checked snapshot.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
-Add `--explain` for a note showing where each incomplete trace stopped.
+Add `--explain` to see which tags supplied the labels and where each incomplete trace stopped.
+The development command prints each tag with its path, one-based line and Unicode scalar column.
+If both calls use the same `@encode` tag, its location appears once.
+For a duplicate declaration tag, the error identifies the later one.
 For a workspace library, put `--workspace DIR` before `--rule`.
 Use [`--stdin-file FILE.dx`](../docs/spec/bindings.md) as the final argument pair to check unsaved source against the same project.
 The launcher obtains one call and binding snapshot and supplies the project and standard library roots to the checker.
@@ -334,8 +337,8 @@ For example, check the tool itself from the repository root.
 
 ```sh
 (
-  set -- std/map.dx std/cli.dx std/array.dx std/text.dx std/command.dx
-  for path in support/check-flow.dx support/flow-source.dx support/vendor/analysis/*.dx; do
+  set -- std/array.dx std/cli.dx std/command.dx std/line-index.dx std/map.dx std/path.dx std/text.dx
+  for path in support/check-flow.dx support/flow-source.dx support/flow-tag.dx support/vendor/analysis/*.dx; do
     set -- "$@" "${path#support/}=$path"
   done
   ./dx calls --bindings support/check-flow.dx |
@@ -353,6 +356,8 @@ Warnings leave the exit status at zero unless `--deny-warnings` is present.
 
 Add `--sexp` for a [versioned report](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics) with all warnings and incomplete paths.
 The `--explain` flag affects only human-readable output.
+Use [the tag reader](https://github.com/dialect-x/pkg/blob/06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615/stable/tooling/documentation/README.md) on the original comment block to get the half-open UTF-16 range of each tag.
+The [analysis package](https://github.com/dialect-x/pkg/blob/06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615/incubator/tooling/analysis/README.md#checking-typed-annotations) associates these ranges with a verified file identity.
 For example, use this pipeline while the unit fixture above is still on disk.
 
 ```sh

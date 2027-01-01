@@ -161,12 +161,12 @@ export function language(assets: Assets | Installed) {
     // Store only diagnostics in the workspace index.
     let review: ReturnType<typeof documents.lint> | undefined
     let discards: TextEdit[] | undefined
-    function lint(file: Buffer, scan: Ref | undefined, unused: boolean, flow: boolean, related: boolean): Report {
+    function lint(file: Buffer, scan: Ref | undefined, unused: boolean, flow: boolean, resolve?: (path: string) => string): Report {
       if (review) return review.findings
       const reply = scan ? api['check-lint'](scan, revision, prepared, flow) : api['lint-report'](revision, prepared, flow)
       const error = text(api.diagnostic(reply))
       if (error) return {error: JSON.parse(error), warnings: []}
-      review = documents.lint(file, input.entry, files, text(api.answer(reply)), unused, flow, related)
+      review = documents.lint(file, input.entry, files, text(api.answer(reply)), unused, flow, resolve)
       return review.findings
     }
 

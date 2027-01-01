@@ -506,7 +506,9 @@ test('flow links follow an unsaved named argument and survive independent unread
     assert.equal(d.source, 'dX')
     assert.deepEqual(d.range, point(2, 26, 41))
     assert.deepEqual(d.relatedInformation.map(step => step.location), [
-      {uri: uri(file), range: point(3, 23, 24)}, {uri: uri(file), range: point(3, 4, 31)}
+      {uri: uri('timer.dx'), range: d.code === 'unit-mismatch' ? point(0, 2, 18) : point(1, 2, 19)},
+      {uri: uri(file), range: point(3, 23, 24)}, {uri: uri(file), range: point(3, 4, 31)},
+      {uri: uri('timer.dx'), range: d.code === 'unit-mismatch' ? point(3, 2, 21) : point(4, 2, 19)}
     ])
   }
   assert.match(warnings[0].message, /ms.*parameter 2.* s\./)
@@ -559,7 +561,11 @@ test('flow links cross aliases, a lambda, a returned parameter and a branch only
   assert.deepEqual(warnings.map(d => d.code), ['unit-mismatch', 'double-encoding'])
   for (const warning of warnings) {
     assert.equal(selected(warning.range), '(clock/stamp 4)')
-    assert.deepEqual(warning.relatedInformation.map(({location, message}) => {
+    const steps = warning.relatedInformation
+    const unit = warning.code === 'unit-mismatch'
+    assert.deepEqual(steps[0].location, {uri: uri('timer.dx'), range: unit ? point(0, 2, 18) : point(1, 2, 19)})
+    assert.deepEqual(steps.at(-1).location, {uri: uri('timer.dx'), range: unit ? point(3, 2, 21) : point(4, 2, 19)})
+    assert.deepEqual(steps.slice(1, -1).map(({location, message}) => {
       assert.equal(location.uri, uri(file))
       return [selected(location.range), message]
     }), [
@@ -580,6 +586,58 @@ test('flow links cross aliases, a lambda, a returned parameter and a branch only
   assert.deepEqual(await scan(), {checked: 2, errors: 0, warnings: 0, skipped: 0})
 })
 
+test('flow links use the bundled standard library and keep a same-named project source distinct', async t => {
+  const file = 'clock.dx'
+  const source = '(import std/duration)\n(fn run [(d duration/T)] duration/T (duration/of-nanoseconds (duration/milliseconds d)))'
+  const {open, diagnostics, request, uri} = await server(t, {
+    [file]: source, 'std/duration.dx': '(fn fake [] i32/T 0)'
+  }, {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
+  await open(file)
+  const [warning] = (await diagnostics(file, e => e.version === 1)).diagnostics
+  const library = await request('dx/standard', {path: 'std/duration.dx'})
+  const lines = library.split(/\r?\n/)
+  const site = tag => {
+    const row = lines.indexOf('; ' + tag)
+    assert.ok(row >= 0)
+    return {uri: standard('duration.dx'), range: point(row, 2, lines[row].length)}
+  }
+  assert.equal(warning.code, 'unit-mismatch')
+  const [producer, call, consumer] = warning.relatedInformation
+  assert.deepEqual(producer.location, site('@returns-unit ms'))
+  assert.equal(call.location.uri, uri(file))
+  assert.deepEqual(consumer.location, site('@param-unit n ns'))
+})
+
+test('a shared encoder tag appears once and unsaved parser errors select only the failing line', async t => {
+  const file = 'draft.dx'
+  const source = ['; 🐾 Description.', '; ~~~', '; @encode broken', '; ~~~', '  ;@encode n url',
+    '(fn escape [(n i32/T)] i32/T n)', '(fn run [] i32/T (escape (escape 7)))'].join('\r\n')
+  const {open, change, diagnostics, uri} = await server(t, {[file]: source},
+    {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
+  const next = async version => (await diagnostics(file, e => e.version === version)).diagnostics
+  await open(file)
+  const [warning] = await next(1)
+  assert.equal(warning.code, 'double-encoding')
+  assert.equal(warning.relatedInformation.length, 2)
+  assert.deepEqual(warning.relatedInformation[0], {
+    location: {uri: uri(file), range: point(4, 3, 16)}, message: 'Both calls use this encoder.'
+  })
+  for (const [version, tag, message] of [
+    [2, '@decode url', 'duplicate encoding result'],
+    [3, '@param-unit old s', 'unknown parameter old'],
+    [4, '@encode 💡', 'expected @encode NAME CODEC'],
+    [5, '@encode n url', 'duplicate encoding result']
+  ]) {
+    await change(file, version, {text: source.replace('(fn escape', '  ; ' + tag + '\r\n(fn escape')})
+    const [problem] = await next(version)
+    assert.equal(problem.code, 'flow-annotation')
+    assert.equal(problem.message, message)
+    assert.deepEqual(problem.range, point(5, 4, 4 + tag.length))
+  }
+  await change(file, 6, {text: source})
+  assert.deepEqual(await next(6), [warning])
+})
+
 test('flow warnings use the current imported annotations and locate invalid tags in an open module', async t => {
   const file = 'main.dx'
   const {open, change, diagnostics, uri, id, notify} = await server(t, {[file]: timed, 'timer.dx': timer},
@@ -596,7 +654,7 @@ test('flow warnings use the current imported annotations and locate invalid tags
   assert.equal(invalid.severity, 2)
   assert.match(invalid.message, /timer\.dx.*unknown parameter missing/)
   assert.deepEqual(invalid.relatedInformation, [{
-    location: {uri: uri('timer.dx'), range: {start: {line: 3, character: 0}, end: {line: 4, character: 19}}},
+    location: {uri: uri('timer.dx'), range: point(3, 2, 23)},
     message: 'unknown parameter missing'
   }])
   await notify('textDocument/didClose', {textDocument: id('timer.dx')})
@@ -613,7 +671,7 @@ test('workspace flow checks group shared annotation problems and clear closed ca
   const [problem] = (await diagnostics('timer.dx', e => e.diagnostics.length === 1)).diagnostics
   assert.equal(problem.code, 'flow-annotation')
   assert.match(problem.message, /^unknown parameter missing$/)
-  assert.deepEqual(problem.range, {start: {line: 3, character: 0}, end: {line: 4, character: 19}})
+  assert.deepEqual(problem.range, point(3, 2, 23))
   await writeFile(new URL(uri('timer.dx')), timer)
   await notify('workspace/didChangeWatchedFiles', {changes: [{uri: uri('timer.dx'), type: 2}]})
   await diagnostics('timer.dx', e => !e.diagnostics.length)

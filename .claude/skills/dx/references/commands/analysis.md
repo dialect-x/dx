@@ -84,6 +84,8 @@ An unread name can still have an initializer with effects.
 
 Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../support/README.md#running-the-flow-rules).
 Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete inputs.
+In the development command, follow the printed `result` and `parameter` locations back to their tags before deciding which conversion or label to change.
+A single `both calls` location identifies a repeated application of the same encoder.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
 When the file is nested below the source root, include its [enclosing manifest](../../../../../docs/spec/commands.md#finding-the-library-for-a-nested-entry) in the workspace.

@@ -422,7 +422,8 @@ export class Project {
   /** Chooses one compiler pass for both live and workspace diagnostics. */
   diagnostics(file: Buffer, compiler: Prepared, scan?: Ref, metadata?: boolean): Report {
     if ((this.unusedLocals || this.flow) && !(metadata ?? compiler.context().metadata)) {
-      return compiler.lint(file, scan, this.unusedLocals, this.flow, this.relatedInformation)
+      const resolve = this.relatedInformation ? (path: string) => this.target(file, path) : undefined
+      return compiler.lint(file, scan, this.unusedLocals, this.flow, resolve)
     }
     return {error: compiler.problem(scan), warnings: []}
   }

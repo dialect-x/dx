@@ -207,6 +207,26 @@ SH
   cmp units grouped
   grep -Fq 'warning unit-mismatch' grouped
   grep -Fq '"./std/view.dx"' grouped
+  # Both modes point back to the declared tags even with a nested workspace and local std directory.
+  dx lint --workspace shop --rule unit --explain shop/std/view.dx > explained
+  grep -Fxq '  result shop/time.dx:1:3 @returns-unit ms' explained
+  grep -Fxq '  parameter shop/std/view.dx:2:3 @param-unit delay s' explained
+  dx lint --workspace shop --rule unit --explain --stdin-file shop/std/view.dx < shop/std/view.dx | cmp - explained
+  dx lint --workspace shop --rule unit --explain shop/lib.dx shop/std/view.dx shop/time.dx > all-tags
+  dx lint --workspace shop --rule unit --explain shop | cmp - all-tags
+  # Preserve original CRLF positions, skip a fenced decoy and show one tag for a repeated encoder.
+  printf '%s\r\n' '; 🐾' '; ~~~dx' '; @encode old url' '; ~~~' '  ;@encode n url' \
+    '(fn encode [(n i32/T)] i32/T n)' '(fn run [] i32/T (encode (encode 0)))' > repeated
+  dx lint --rule encoding --explain --stdin-file draft.dx < repeated > codec
+  grep -Fxq '  both calls draft.dx:5:4 @encode n url' codec
+  [[ $(grep -c '@encode' codec) == 1 ]]
+  grep -Fq 'note [encoding-incomplete]' codec
+  # Locate the second tag even when its text matches an earlier one.
+  printf '%s\r\n' '; @returns-unit ms' '; Time in milliseconds.' '  ; @returns-unit ms' \
+    '(fn clock [] i32/T 0)' '(fn run [] i32/T (clock))' > duplicate
+  expect_status 1 dx lint --rule unit --explain --stdin-file draft.dx < duplicate > discarded 2> duplicate-error
+  [[ ! -s discarded ]]
+  grep -Fq 'draft.dx:3:5 duplicate @returns-unit' duplicate-error
   # A complete group reads all staged snapshots once, even when its first entry triggers status 3.
   mkdir good
   second=$'good/b space\n=clock.dx'
@@ -240,7 +260,7 @@ SH
   expect_status 1 dx lint --rule all --explain --deny-warnings good > together 2> together-err
   cmp singles together
   cmp issues together-err
-  grep -Fq 'unknown parameter missing' issues
+  grep -Fq 'good/c.dx:1:3 unknown parameter missing' issues
   grep -Fq 'good/d.dx:' together
   # A complete-looking prefix must never escape when the producer or the decoder fails.
   cp group/00.dx pair/a.dx
@@ -291,8 +311,8 @@ SH
 
 # Check the source mappings from the flow example against a live report.
 (
-  set -- std/map.dx std/cli.dx std/array.dx std/text.dx std/command.dx
-  for path in support/check-flow.dx support/flow-source.dx support/vendor/analysis/*.dx; do
+  set -- std/array.dx std/cli.dx std/command.dx std/line-index.dx std/map.dx std/path.dx std/text.dx
+  for path in support/check-flow.dx support/flow-source.dx support/flow-tag.dx support/vendor/analysis/*.dx; do
     set -- "$@" "${path#support/}=$path"
   done
   ./dx calls --bindings support/check-flow.dx |
