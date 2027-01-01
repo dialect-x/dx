@@ -1,10 +1,13 @@
 """Exercises the packaged launcher on a pseudo-terminal with the host's Bash."""
 
+import fcntl
 import os
 import select
 import signal
+import struct
 import subprocess
 import sys
+import termios
 import time
 
 
@@ -23,24 +26,36 @@ def read_prompt(master):
     return output.replace(b"\r\n", b"\n")
 
 
+def finish(master, child):
+    """Drains the last echo while waiting for the launcher to exit."""
+    deadline = time.monotonic() + 10
+    output = bytearray()
+    try:
+        while child.poll() is None or select.select([master], [], [], 0)[0]:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Launcher did not exit after the last command")
+            if select.select([master], [], [], 0.05)[0]:
+                output.extend(os.read(master, 4096))
+                if output.endswith(b"dx> ") or len(output) > 4096:
+                    raise AssertionError("Unexpected output after the last command")
+        if child.returncode != 0:
+            raise AssertionError(f"Prompt exited with status {child.returncode}")
+    finally:
+        sys.stdout.buffer.write(output.replace(b"\r\n", b"\n"))
+
+
 def replay(master, child):
     """Sends one input line per prompt and records the terminal until the last command exits."""
     for line in sys.stdin.buffer:
         sys.stdout.buffer.write(read_prompt(master))
         os.write(master, line.rstrip(b"\n") + b"\r")
-    status = child.wait(timeout=10)
-    if status != 0:
-        raise AssertionError(f"Prompt exited with status {status}")
-    # The parent's slave descriptor stays open until the final echo has drained.
-    while select.select([master], [], [], 0)[0]:
-        part = os.read(master, 4096)
-        if not part:
-            break
-        sys.stdout.buffer.write(part.replace(b"\r\n", b"\n"))
+    finish(master, child)
 
 
 master, slave = os.openpty()
 try:
+    # Give Readline a stable width even on hosts with no parent terminal.
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
     env = dict(os.environ, TERM="dumb", INPUTRC="/dev/null")
     child = subprocess.Popen([sys.argv[1]], stdin=slave, stdout=slave, stderr=slave,
                              env=env, start_new_session=True)
@@ -58,7 +73,11 @@ try:
             assert status == 0, status
     finally:
         if child.poll() is None:
-            os.killpg(child.pid, signal.SIGKILL)
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except (PermissionError, ProcessLookupError):
+                if child.poll() is None:
+                    child.kill()
             child.wait()
 finally:
     os.close(master)

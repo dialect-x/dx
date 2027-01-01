@@ -30,7 +30,10 @@ cd "$work"
 # Drive the host one line per prompt so pasted input cannot hide a missing reply.
 sed -n 's/^dx> //p' session > commands
 [[ $(tail -n 1 commands) == :quit ]]
-python3 -IS "$repo/tests/terminal.py" "$bundle/dx" --replay < commands > actual
+if ! python3 -IS "$repo/tests/terminal.py" "$bundle/dx" --replay < commands > actual; then
+  diff -u session actual >&2 || :
+  exit 1
+fi
 diff -u session actual
 
 [[ ! -e $HOME/calls ]]
