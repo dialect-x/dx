@@ -102,7 +102,8 @@
       "(fn forward [(x Cursor)] Cursor (step x))\n"
       "(fn use [(x Cursor)] Cursor (let f step (forward (f x))))\n"
       "(fn native [(x Cursor)] Cursor (apply (ref/func step) x))\n"
-      "(fn piped [(x Cursor)] Cursor (|> (ref/func step) (apply x)))\n")))
+      "(fn piped [(x Cursor)] Cursor (|> (ref/func step) (apply x)))\n"
+      "(fn flagged [(x Cursor)] Cursor (call/frequency 5 (apply (ref/func step) x)))\n")))
     (view (editor (text/format
       "(trait Show (show [Self] Self))\n"
       "(trait/view T :of Show :pack pack)\n"
@@ -110,7 +111,8 @@
       "(impl Show i32/T (show id))\n"
       "(fn wrap [(n i32/T)] T (pack (id n)))\n"
       "(fn explicit [(n i32/T)] T ((pack i32/T) n))\n"
-      "(fn piped [(n i32/T)] T (|> n ((pack i32/T))))\n")))
+      "(fn piped [(n i32/T)] T (|> n ((pack i32/T))))\n"
+      "(fn make [(n i32/T)] T (call/frequency 7 (|> n ((pack i32/T)))))\n")))
     (reports (lambda [(prepared pipeline/Prepared) (expected text/T)]
       (match (array/literal (result/T text/T text/T)
         (pipeline/calls prepared false) (pipeline/calls prepared true) (pipeline/bindings prepared))
@@ -126,13 +128,15 @@
         " (call 1 155 170 (direct 0) (arg 0 164 169))"
         " (call 2 164 169 (indirect 165 166) (arg 0 167 168))"
         " (call 3 204 229 (indirect 211 226) (arg 0 227 228))"
-        " (call 4 261 291 (indirect 265 280) (arg 0 288 289))"))
+        " (call 4 261 291 (indirect 265 280) (arg 0 288 289))"
+        " (call 5 325 369 (indirect 350 365) (arg 0 366 367))"))
       (reports view (text/format
         " (decl 0 0 67 94 71 73)"
         " (call 0 146 159 (indirect 147 151) (arg 0 152 158))"
         " (call 1 152 158 (direct 0) (arg 0 156 157))"
         " (call 2 188 204 (indirect 189 201) (arg 0 202 203))"
-        " (call 3 230 251 (indirect 237 249) (arg 0 234 235))")))))
+        " (call 3 230 251 (indirect 237 249) (arg 0 234 235))"
+        " (call 4 276 316 (indirect 301 313) (arg 0 298 299))")))))
 
 (test "call snapshots leave generated JSON and CSV getters out of the declaration table"
   (let/* [

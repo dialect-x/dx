@@ -76,6 +76,62 @@
               (_ false)))))))
     (_ false)))
 
+; Captured with dx calls on the exact source, including both forms of call/targets.
+(fn hinted [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "hints.dx" (text/format
+        "; @returns-unit ms\n(fn now [] i32/T 42)\n"
+        "; @param-unit n s\n(fn take [(n i32/T)] i32/T n)\n"
+        "(fn direct [] i32/T (call/frequency 2 (take (call/frequency 1 (now)))))\n"
+        "(fn pipe [] i32/T (call/frequency 3 (|> (now) take)))\n"
+        "(fn via [(f (FnRef i32/T i32/T))] i32/T (call/targets [(take 90)] (apply f (now))))\n"
+        "(fn through [(f (FnRef i32/T i32/T))] i32/T (call/targets [(take 90)] :frequency 4 (|> f (apply (now)))))\n"))
+      files)))
+
+(test "call hints preserve complete producer results and only expose invocation inputs"
+  (let/* [
+    (files (hinted))
+    (wire (text/format
+      "(calls 1 (file 0 \"hints.dx\" \"sha256:98eeab22cf3c291b306a6585b341aea9104d82363806a4339d8f344bb80372ec\")"
+      " (decl 0 0 58 87 62 66) (decl 1 0 19 39 23 26)"
+      " (call 0 108 158 (direct 0) (arg 0 132 156)) (call 1 132 156 (direct 1))"
+      " (call 2 178 212 (direct 0) (arg 0 200 205)) (call 3 200 205 (direct 1))"
+      " (call 4 254 296 (indirect 287 288) (arg 0 289 294)) (call 5 289 294 (direct 1))"
+      " (call 6 342 402 (indirect 385 386) (arg 0 394 399)) (call 7 394 399 (direct 1)))"))
+    (bad (lambda [(before text/T) (after text/T)]
+      (match (call/try-parse files (text/replace wire before after)) ((Err _) true) (_ false))))]
+    (and
+      (match (call/try-parse files wire)
+        ((Ok facts)
+          (let values (edges facts)
+            (and (= (array/length values) 4)
+              (array/all values (lambda [edge]
+                (= (get (get edge producer) id) (+ 1 (get (get edge consumer) id))))))))
+        (_ false))
+      (bad "arg 0 132 156" "arg 0 124 125")
+      (bad "arg 0 132 156" "arg 0 150 155")
+      (bad "arg 0 289 294" "arg 0 268 279")
+      (bad "indirect 287 288" "indirect 254 296")
+      (bad "arg 0 394 399" "arg 0 385 386"))))
+
+(test "apply inputs keep their positional slots and cannot stand in for omitted arguments"
+  (let/* [
+    (files ((map/create text/T text/T)))
+    (_ (map/put files "baseline.dx" "(fn pass [(h (-> i32/T i32/T i32/T))] i32/T (|> h (apply 10 3)))\n"))
+    (wire (text/format
+      "(calls 1 (file 0 \"baseline.dx\" \"sha256:bb2ad91ea6fe643cb798b1ef5300ca3a5bf24291885a0ae50d5625223c334a04\")"
+      " (call 0 44 63 (indirect 48 49) (arg 0 57 59) (arg 1 60 61)))"))
+    (bad (lambda [(replacement text/T)]
+      (match (call/try-parse files (text/replace wire "(arg 0 57 59) (arg 1 60 61)" replacement))
+        ((Err _) true)
+        (_ false))))]
+    (and
+      (result/is-ok (call/try-parse files wire))
+      (bad "(arg 1 57 59) (arg 0 60 61)")
+      (bad "(arg 0 57 59) (omitted 1)")
+      (bad "(arg 0 60 61)"))))
+
 (fn annotations [(id i32/T)] (array/T flow/Annotation)
   (match id
     (0 (array/literal flow/Annotation (variant _ Encode "value" "url")))

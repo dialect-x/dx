@@ -142,14 +142,18 @@
   (let/* [
     (count (- (array/length parts) 5))
     (seen (array/repeat false count))
-    (step (stage entry form))
+    (call (snapshot/invocation form))
+    (step (stage entry call))
     (children (match step
       ((Some item) (get item operands))
-      (_ (match (get form value) ((Group 40 values) values) (_ (raise "expected a call"))))))
+      (_ (match (get call value) ((Group 40 values) values) (_ (raise "expected a call"))))))
     (incoming (match step ((Some {applied false}) true) (_ false)))
-    (start (match (get form value)
-      ((Group 40 (:array {value (Symbol "apply")} :rest)) 2)
-      (_ 1)))
+    (applied (match step
+      ((Some item) (get item applied))
+      (_ (match children ((:array {value (Symbol "apply")} :rest) true) (_ false)))))
+    ; An apply stage puts the incoming callee first and omits the written apply token.
+    (start (if (and applied (option/is-none step)) 2 1))
+    (_ (if (and applied (!= count (- (array/length children) start))) (raise "wrong apply argument count") ()))
     (_ (if (and incoming (= count 0)) (raise "missing pipeline input") ()))
     (cursor (new Cursor (get form start)))
     (slot (lambda [(key reader/Form)] (result/T i32/T text/T)
@@ -163,6 +167,7 @@
             (let/* [
               (value (try/result (form-at entry lo hi)))
               (position (try/result (slot key)))
+              (_ (if (and applied (!= position i)) (raise "expected positional apply argument") ()))
               (at (array/lower-bound-by children (get value start) (lambda [item] (get (snapshot/unannotated item) start))))
               (_ (match (array/maybe-get children at)
                 ((Some item) :when (and (if first (and (= at 0) (= position 0)) (>= at start))
@@ -170,7 +175,7 @@
                   (set cursor end (get value end)))
                 (_ (raise "expected a complete argument in source order"))))]
               (variant _ Ok (new Input position (variant _ Some value)))))
-          ((Group 40 (:array {value (Symbol "omitted")} key)) :when (! first)
+          ((Group 40 (:array {value (Symbol "omitted")} key)) :when (and (! first) (! applied))
             (do (set cursor end (get form end))
               (variant _ Ok (new Input (try/result (slot key)) (variant _ None)))))
           (_ (raise "invalid call input"))))))))

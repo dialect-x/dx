@@ -127,6 +127,8 @@ These functions have no written dX declaration to reference.
 The report omits calls inside the generated implementation and never asks a reader to parse JSON or CSV as dX.
 A forwarding lambda can be checked at several types.
 Each written read and each call still appears once, while separate pipeline stages retain their own result ranges.
+The [analysis reader](https://github.com/dialect-x/pkg/blob/576a4f93d45166f2c45fcc53de4173b6eac5361b4eba378e9f52ce4381361308/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) retains the result range of each `call/frequency` or `call/targets` expression.
+Only arguments inside the annotated invocation can fill its slots.
 The binding query stays independent of call extraction.
 
 The [analysis package](https://github.com/dialect-x/pkg/tree/main/incubator/tooling/analysis) validates binding snapshots and reports unread names in source order.

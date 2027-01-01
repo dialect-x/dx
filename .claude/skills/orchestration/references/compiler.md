@@ -47,6 +47,8 @@ Default lint only reads bindings.
 Include a generated trait function, an imported data getter and a lambda used at two types.
 The [lint group](../../../../tests/commands/lint.sh) checks these cases with the reader that ships in the tool archive.
 Check that repeated visits to one source call produce one result and that pipeline stages sharing a start keep their distinct ends.
+When extending a reported callee range, preserve the checked name token for diagnostics and navigation.
+Compare explicit generic calls and native references with [position queries](../../../../compiler/position.test.dx) and [error locations](../../../../compiler/program.test.dx).
 
 ## Declaration visibility
 

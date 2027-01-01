@@ -82,14 +82,26 @@
     ((Group 40 (:array {value (Symbol "as")} _ value)) (unannotated value))
     (_ form)))
 
+; Finds the invocation whose inputs and callee belong to a hinted result.
+; The result itself still spans the complete hint.
+(export/fn invocation [(form reader/Form)] reader/Form
+  (match (get form value)
+    ((Group 40 (:or
+      (:array {value (Symbol "call/frequency")} _ inner)
+      (:array {value (Symbol "call/targets")} {value (Group 91 _)} inner)
+      (:array {value (Symbol "call/targets")} {value (Group 91 _)} {value (Keyword "frequency")} _ inner)))
+      (unannotated inner))
+    (_ form)))
+
 ; Locates the written callee of a call, explicit application or pipeline stage.
 (export/fn applied-head [(index Index) (form reader/Form)] (option/T reader/Form)
-  (match (map/get (get index stages) (range form))
-    ((Some stage) (variant _ Some (unannotated (get stage head))))
-    (_ (match (get form value)
-      ((Group 40 (:array {value (Symbol "apply")} callee :rest)) (variant _ Some (unannotated callee)))
-      ((Group 40 (:array callee :rest)) (variant _ Some callee))
-      (_ (variant _ None))))))
+  (let call (invocation form)
+    (match (map/get (get index stages) (range call))
+      ((Some stage) (variant _ Some (unannotated (get stage head))))
+      (_ (match (get call value)
+        ((Group 40 (:array {value (Symbol "apply")} callee :rest)) (variant _ Some (unannotated callee)))
+        ((Group 40 (:array callee :rest)) (variant _ Some callee))
+        (_ (variant _ None)))))))
 
 ; Resolves exact source ranges including complete intermediate pipeline results.
 (export/fn find [(index Index) (start i32/T) (end i32/T)] (option/T reader/Form)

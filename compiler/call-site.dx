@@ -3,6 +3,7 @@
 
 (import binding)
 (import body)
+(import call)
 (import demand)
 (import source)
 (import symbol)
@@ -104,6 +105,14 @@
 (fn callee-form [(form reader/Form) (target body/Expr)] reader/Form
   (let token (get target form)
     (match (get form value)
+      ; Hints keep their outer result range even when the callee belongs to a pipeline inside.
+      ((Group 40 (:as (:array {value (Symbol (:or "call/frequency" "call/targets" "as"))} _ _ :rest) parts))
+        (callee-form (array/get parts (- (array/length parts) 1)) target))
+      ((Group 40 (:as (:array {value (Symbol "|>")} input _ :rest) parts))
+        (match (get (array/get parts (- (array/length parts) 1)) value)
+          ((Group 40 (:as (:array _ :rest) terms))
+            (callee-form (with form {value (variant _ Group 40 (call/stage terms input))}) target))
+          (_ token)))
       ((Group 40 (:array {value (Symbol "apply")}
         (:as {value (Group 40 (:array {value (Symbol (:or "ref/func" "ref/values"))} name))} head) :rest))
         :when (ref/same token name) head)

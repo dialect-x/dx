@@ -13,8 +13,8 @@
   "libraries": {
     "analysis": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "7c6747cf44698243e631c09b4f536b331e701c7363f08e784b9749dd33fdcd2c",
-      "digest": "8c0783768d41549c425d624493089895338908339cfc594b77a2846e389de4c8",
+      "commit": "576a4f93d45166f2c45fcc53de4173b6eac5361b4eba378e9f52ce4381361308",
+      "digest": "a4143c183a285e03705df550268c05c20d2b09738b56dba2e4cf2e1f33eaa085",
       "files": [
         "batch.dx",
         "batch.test.dx",
