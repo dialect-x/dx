@@ -1644,6 +1644,8 @@ check_greet_example() (
   release_example "$guide" sh 1 'Read a list of changed paths' > changed-paths.sh
   release_example "$guide" sh 1 'Test an unsaved import' > draft-import.sh
   release_example "$guide" sh 1 'Check all callers before saving' > check.sh
+  release_example "$guide" sh 1 'Preview a fix for an unread name' > lint-preview.sh
+  release_example "$guide" text 1 'Preview a fix for an unread name' > lint-expected
   release_example "$guide" sh 1 'Preview the rename across callers' > references.sh
   release_example "$guide" sh 2 'Preview the rename across callers' > preview.sh
   release_example "$guide" sh 1 'Apply a reviewed rename' > review.sh
@@ -1688,6 +1690,9 @@ check_greet_example() (
   cmp original greeting.dx
   dx test --affected greeting.dx --filter loud > saved.out
   grep -Fxq '1 passed, 0 failed, 0 file errors' saved.out
+  bash -euCo pipefail ../lint-preview.sh > previewed
+  cmp ../lint-expected previewed
+  [[ ! -e ready.dx && ! -L ready.dx ]]
   expect_status 1 bash -euCo pipefail ../check.sh > callers.out 2> callers.err
   grep -Fxq '3 checked, 0 errors, 0 skipped' callers.out
   grep -Fq "greeting.test.dx:6:37: unbound name 'greeting/arguments'" callers.err

@@ -137,6 +137,33 @@ Neither command runs the program or the tests.
 Run `dx check --all` again to confirm that the saved project still passes.
 Use [a workspace grant](../spec/commands.md#checking-a-project) when the project depends on a sibling library.
 
+### Preview a fix for an unread name
+
+With the development CLI from `main`, try this draft from the `demo` directory.
+The name `sent` is never read, but the initializer prints a message when the program runs.
+
+```sh
+draft='(import std/cli)
+(fn main [] unit/T
+  (let sent (cli/println "Ready") ()))'
+printf '%s\n' "$draft" | dx lint --stdin-file ready.dx
+printf '%s\n' "$draft" | dx lint --preview-fix --stdin-file ready.dx
+```
+
+The first command reports the warning and the second prints a checked copy.
+
+```text
+ready.dx:43..47 warning [unused-local] No read of 'sent' in this snapshot.
+(import std/cli)
+(fn main [] unit/T
+  (let _ (cli/println "Ready") ()))
+```
+
+Neither command writes `ready.dx` or runs the program.
+The [preview](../spec/bindings.md) replaces only unread names bound directly by `let` or `let/*`.
+A caller can use a parameter name as a label, so the preview preserves it.
+In the [VS Code preview](../../plugins/vscode/README.md#find-unread-names-before-saving), enable `dx.lint.unusedLocals` to fix one warning or all eligible bindings in the open file.
+
 ### Preview the rename across callers
 
 Start at the call in `main.dx`.
