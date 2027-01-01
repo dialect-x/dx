@@ -6,7 +6,7 @@ import {
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {URI} from 'vscode-uri'
 import type {Buffer} from './document'
-import {InputLimitError, language} from './engine'
+import {InputLimitError, language, type Prepared} from './engine'
 import {compiler} from './kit'
 import {hierarchy, location, prepareCalls, range, references, word} from './navigation'
 import {Project} from './project'
@@ -350,11 +350,11 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const call = await callAt(file, token, at, project.engine.testSource(file.getText(), at))
     return call ? call.snapshot.signature(call.site, labelOffsets) : null
   }))
-  // Resolve the two possible imports as independent revisions, including unsaved project modules.
+  // Resolve the visible import paths as independent revisions, including unsaved project modules.
   // An absent local module or an oversized graph must not hide a usable standard function.
-  async function* importedCalls(file: Buffer, source: string, start: number, check: () => void) {
+  async function* importedCalls(file: Buffer, source: string, current: Prepared, start: number, check: () => void) {
     if (project.standardPath(file.uri)) return
-    for (const choice of project.engine.importChoices(source, start)) {
+    for (const choice of current.importChoices(start)) {
       const {at, text, alias, target} = choice
       if (target.startsWith('std/') ? !project.engine.standard.has(target + '.dx') : !project.root(file.uri)) continue
       if (source.slice(0, at) !== file.getText().slice(0, at)) continue
@@ -395,15 +395,15 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       textEdit: {range: replace, newText: s.name}
     })
     const fixed = alias && project.engine.repair(source)
-    const symbols = alias ?
-      (await project.prepare(file, fixed === source ? example : fixed)).members(alias) : project.engine.symbols(source)
-    if (!alias || symbols.length || example !== undefined || fixed.slice(0, end) !== source.slice(0, end)) {
+    const current = alias ? await project.prepare(file, fixed === source ? example : fixed) : undefined
+    const symbols = current ? current.members(alias) : project.engine.symbols(source)
+    if (!current || symbols.length || example !== undefined || fixed.slice(0, end) !== source.slice(0, end)) {
       return symbols.filter(s => s.kind !== 'test' && s.kind !== 'library').map(item)
     }
 
     const result = []
     const member = prefix.slice(slash + 1)
-    for await (const {choice, functions} of importedCalls(file, fixed, start, project.checkpoint(token))) {
+    for await (const {choice, functions} of importedCalls(file, fixed, current, start, project.checkpoint(token))) {
       const matches = functions.filter(fn => fn.name.startsWith(member))
       if (!matches.length) continue
       const items = project.engine.documents.importCompletions(file, at, start + slash + 1, end, {...choice, functions: matches})
@@ -460,7 +460,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       const error = issue && problem(project, file, issue)
       if (error && !error.relatedInformation && nearby.some(d => sameRange(d.range, error.range) && d.message === error.message)) {
         const start = cursor(file, error.range.start)
-        for await (const {choice, edit, prepared, functions} of importedCalls(file, file.getText(), start, check)) {
+        for await (const {choice, edit, prepared, functions} of importedCalls(file, file.getText(), current, start, check)) {
           if (!functions.some(fn => fn.name === choice.member) || prepared.problem()) continue
           append({title: 'Import ' + choice.target, kind: CodeActionKind.QuickFix, diagnostics: [error]}, [edit])
         }

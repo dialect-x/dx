@@ -1,13 +1,38 @@
 (import editor-import)
+(import library)
 (import std/array)
 (import std/json)
 (import std/option)
+(import std/result)
 (import std/text)
 
 (struct Choice [(target text/T) (alias text/T) (member text/T) (at i32/T) (text text/T)] :derive [json/Decode])
 
 (fn plans [(s text/T) (token text/T)] text/T
   (editor-import/choices s (option/value-or (text/index-of s token) -1)))
+
+(test "manifest candidates use direct exposed paths and the project's own dependency names"
+  (let/* [
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("lib.dx" (variant _ Ok (text/format "(library \"shop\" (expose cart shelf/cart) "
+          "(depend z (path \"tax\")) (depend sale (path \"deal\")))")))
+        ("tax/lib.dx" (variant _ Ok "(library \"tax\" (expose cart sub/cart cart/a) (depend other (path \"extra\")))"))
+        ("tax/extra/lib.dx" (variant _ Ok "(library \"other\" (expose cart))"))
+        ("deal/lib.dx" (variant _ Ok "(library \"deal\" (expose promo/cart cartwheel))"))
+        (_ (trap)))))
+    (graph (match (library/resolve "." load) ((Ok graph) graph) (_ (trap))))
+    (resolver (variant option/T Some (library/resolver graph)))
+    (s "(fn total [] i32/T (cart/count))")
+    (at (option/value-or (text/index-of s "cart/count") -1))]
+    (and
+      (match (editor-import/plans s at resolver)
+        ((:array {target "cart"} {target "std/cart"} {target "sale/promo/cart"} {target "shelf/cart"}
+          {target "z/cart"} {target "z/sub/cart" text "(import z/sub/cart)\n\n"}) true)
+        (_ false))
+      (match (editor-import/plans (text/format s "\n(import z/cart :as items)") at resolver)
+        ((:array _ _ {target "sale/promo/cart"} {target "shelf/cart"} {target "z/sub/cart"}) true)
+        (_ false)))))
 
 (test "the project and standard choices name their modules and preserve the header"
   (let/* [

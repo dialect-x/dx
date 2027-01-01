@@ -174,7 +174,7 @@
     (pinned (source/replacement draft))
     (read (lambda [(file text/T)] (result/T text/T text/T)
       (if (text/= file "main.dx") (variant _ Ok "(import price)") (raise file))))
-    (locked (new source/Resolver
+    (locked (source/resolver
       (lambda [_ _ _] (variant _ Ok "pkg/price"))
       (lambda [_] "price.dx")
       (lambda [_ _ _] (variant _ Ok "(export/fn value [] i32/T 1)"))))]
@@ -198,7 +198,7 @@
         ("std/text.dx" (variant _ Ok "(export/fn original [] i32/T 2)"))
         ("main.dx" (variant _ Ok "(import text)"))
         (_ (raise file)))))
-    (locked (new source/Resolver
+    (locked (source/resolver
       (lambda [_ _ _] (variant _ Ok "pkg/text"))
       (lambda [_] "std/text.dx")
       (lambda [_ _ _] (variant _ Ok "(export/fn pinned [] i32/T 3)"))))]
@@ -338,7 +338,7 @@
 
 (fn revision [(cache source/Cache) (target text/T) (body text/T)] (result/T source/Program source/Error)
   (let/* [
-    (resolver (new source/Resolver
+    (resolver (source/resolver
       (lambda [_ _ _] (variant _ Ok target))
       (lambda [name] (text/format name ".dx"))
       (lambda [_ path load] (apply load path))))
@@ -379,7 +379,7 @@
 (test "switching to a custom resolver and back rebinds unchanged dependencies"
   (let/* [
     (cache (source/cache))
-    (custom (new source/Resolver
+    (custom (source/resolver
       (lambda [_ name _] (variant _ Ok (if (text/= name "item") "other" name)))
       (lambda [name] (text/format name ".dx"))
       (lambda [_ path load] (apply load path))))
@@ -455,7 +455,7 @@
     (reads ((vector/create text/T)))
     (load (lambda [(name text/T) (code text/T)] (result/T source/Program source/Error)
       (let/* [
-        (resolver (new source/Resolver
+        (resolver (source/resolver
           (lambda [_ target _] (variant _ Ok (if (text/= target "item") name target)))
           (lambda [id] (text/format id ".dx"))
           (lambda [_ path read] (apply read path))))

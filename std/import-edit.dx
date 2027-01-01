@@ -20,6 +20,7 @@
 (import std/path)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/text)
 
 ; Inserts text before the UTF-16 code unit at the given offset.
@@ -97,22 +98,21 @@
           (position forms (+ i 1) target name only-new (get form end) present))
         (_ (position forms (+ i 1) target name only-new anchor present))))))
 
-; Plans one file-level import, returning None when the same path already supplies the requested name.
-; An empty alias selects the final path component.
-; A different binding under that name, a malformed source or an invalid spelling yields an error.
-; @param only-new Also returns None if another alias already imports the requested module.
-(export/fn plan [(source text/T) (target text/T) (alias text/T :default "") (only-new bool/T :default false)] (result/T (option/T Insertion) text/T)
-  (let/* [
+(fn roots [(source text/T)] (result/T (array/T reader/Form) text/T)
+  (do
     ; Moving an invalid byte order mark into the body would hide the compiler's diagnostic.
-    (_ (if (text/starts-with source "\ufeff") (raise "unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM.") ()))
+    (if (text/starts-with source "\ufeff") (raise "unexpected byte order mark (U+FEFF). Save the file as UTF-8 without a BOM.") ())
+    (result/map-error (reader/read-roots source) reader/error-message)))
+
+(fn propose [(source text/T) (forms (array/T reader/Form)) (target text/T) (alias text/T) (only-new bool/T)]
+  (result/T (option/T Insertion) text/T)
+  (let/* [
     (_ (if (and (path/is-module target) (symbol target)) ()
       (raise (text/format "invalid import path '" target "'"))))
     (base (option/value-or (path/file-name target) target))
     (name (if (text/= alias "") base alias))
     (_ (if (or (text/contains name "/") (and (! (text/= alias "")) (! (symbol name))))
       (raise (text/format "invalid import alias '" name "'")) ()))
-    (forms (try/result (reader/read-roots source)
-      :map-error (lambda [error] (reader/error-message error))))
     (anchor (match (try/result (position forms 0 target name only-new 0 false))
       ((Some at) at)
       (_ (return (variant _ Ok (variant _ None))))))
@@ -121,3 +121,27 @@
     (variant _ Ok (variant _ Some (if (= anchor 0)
       (before source forms line nl)
       (after source anchor line nl))))))
+
+; Plans one file-level import, returning None when the same path already supplies the requested name.
+; An empty alias selects the final path component.
+; A different binding under that name, a malformed source or an invalid spelling yields an error.
+; @param only-new Also returns None if another alias already imports the requested module.
+(export/fn plan [(source text/T) (target text/T) (alias text/T :default "") (only-new bool/T :default false)] (result/T (option/T Insertion) text/T)
+  (propose source (try/result (roots source)) target alias only-new))
+
+; Pairs a possible module path with its insertion in the original source.
+(export/struct Suggestion [(target text/T) (edit Insertion)])
+
+; Plans independent imports from one parse, preserving the order of the first occurrence of each target.
+; Skips invalid paths, occupied names and modules already imported under any alias.
+; A malformed source gives no suggestions.
+(export/fn alternatives [(source text/T) (targets (array/T text/T))] (array/T Suggestion)
+  (let/* [
+    (forms (match (roots source) ((Ok items) items) (_ (return (array/literal _)))))
+    (seen ((set/create text/T)))]
+    (array/filter-map targets (lambda [target]
+      (if (set/insert seen target)
+        (match (propose source forms target "" true)
+          ((Ok (Some edit)) (variant (option/T Suggestion) Some (new Suggestion target edit)))
+          (_ (variant _ None)))
+        (variant _ None))))))

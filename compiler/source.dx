@@ -84,8 +84,15 @@
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
 
 ; Maps each import to a namespace identity and each identity to a source file.
+; The optional candidates callback lists additional public paths for a default local name.
 (export/struct Resolver [(target module/Resolver) (file (-> text/T text/T))
-  (read (-> text/T text/T Loader (result/T text/T text/T)))])
+  (read (-> text/T text/T Loader (result/T text/T text/T)))
+  (candidates (option/T (-> text/T (array/T text/T))))])
+
+; Builds a resolver with optional import suggestions for the entry's project.
+(export/fn resolver [(target module/Resolver) (file (-> text/T text/T)) (read (-> text/T text/T Loader (result/T text/T text/T)))
+  (candidates (option/T (-> text/T (array/T text/T))) :optional)] Resolver
+  (new Resolver target file read candidates))
 
 (struct Registered [(unit Unit) (document reader/Document) (namespaces (array/T Unit))
   (plain bool/T)])

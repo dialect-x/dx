@@ -184,6 +184,9 @@ The result contains `Some` with one insertion, `None` if that binding already ex
 Pass `:only-new true` for automatic suggestions to skip a module already imported under another name.
 Each insertion records a UTF-16 offset in `at` and the exact `text` to insert there.
 Apply it with `(import-edit/insert source edit)` to the same revision.
+For several possible paths, use `(import-edit/alternatives source targets)` to parse the file once.
+Each result pairs a target with an independent edit against the original source.
+Choose one edit and check it before writing.
 The planner reads the direct import and namespace headers with `declaration/maybe-import`.
 It never opens other files.
 Check the revised source against its dependencies before publishing it, as [`dx fix --import`](../commands/patch.md#add-a-checked-import) does.

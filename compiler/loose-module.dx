@@ -13,7 +13,7 @@
 
 ; Resolves imports from the directory of a loose program or its caller.
 (export/fn resolver [(root text/T)] source/Resolver
-  (new source/Resolver
+  (source/resolver
     (lambda [_ name _] (variant _ Ok name))
     (lambda [name] (path/resolve root (module/source-path name)))
     (lambda [_ file loader] (apply loader file))))

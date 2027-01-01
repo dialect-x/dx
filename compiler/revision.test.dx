@@ -2255,7 +2255,7 @@
     (redirected (array/clone units))
     (_ (array/set redirected 0 (with entry {body (with body {imports imports})})))
     (_ (array/set changed 2 (with worker {source (source/create "elsewhere.dx" (get (get worker source) text))})))
-    (resolver (new source/Resolver
+    (resolver (source/resolver
       (lambda [_ name _] (variant _ Ok name))
       (lambda [name] (text/format name ".dx"))
       (lambda [_ path load] (apply load path))))
@@ -2275,7 +2275,7 @@
   (let/* [
     (before (edit "1"))
     (units (get before units))
-    (custom (new source/Resolver
+    (custom (source/resolver
       (lambda [_ name _] (variant _ Ok name))
       (lambda [name] (text/format name ".dx"))
       (lambda [_ path load] (apply load path))))

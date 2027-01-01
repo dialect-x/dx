@@ -251,6 +251,7 @@ In the checkout, [find a missing import](docs/guide/inspection.md#find-a-missing
 [Preview the checked source](.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `./dx fix --import std/cli main.dx`.
 In [an editor built from these sources](plugins/vscode/README.md#add-a-missing-import), complete `cli/pri` or open **Quick Fix** on `cli/println`.
 Choose the module by its path and follow the call to its definition before saving.
+The CLI and the editor also find exposed modules in the project and its direct dependencies using the nicknames in `lib.dx`.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

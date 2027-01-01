@@ -187,6 +187,14 @@
     (text/format "{\"metadata\":" metadata ",\"relative\":" (get revision relative)
       ",\"modules\":[" (text/join modules ",") "]}")))
 
+; Suggests import paths visible to a qualified call in this revision.
+(export/fn import-choices [(revision Revision) (at i32/T)] text/T
+  (match (get revision graph)
+    ((Some graph)
+      (let entry (get (array/get (get graph units) 0) source)
+        (editor-import/choices (get entry text) at (get graph resolver))))
+    (_ "[]")))
+
 ; Resolves the public members of an import alias against the selected library graph.
 (export/fn members [(revision Revision) (alias text/T)] text/T
   (match (get revision graph)
@@ -453,7 +461,6 @@
 (export "pack" adapter/pack) ; Seals a well-formed UTF-16 string.
 (export "length" transfer/unit-count) ; Counts result units.
 (export "copy-text" transfer/write-text) ; Copies one output page.
-(export "import-choices" editor-import/choices) ; Plans imports for a qualified call at its written name.
 (export "symbols" editor-symbol/describe-source) ; Describes complete top-level declarations.
 (export "parameter" editor-symbol/describe-parameter) ; Describes the parameter at a checked definition.
 (export "call-at" editor-call/locate) ; Finds a direct call before requesting imports.

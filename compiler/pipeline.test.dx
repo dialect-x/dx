@@ -728,7 +728,7 @@
       "(test \"focus\" (and " (pool-terms) " (= (bridge/read 1) 24)))"))
     (run (lambda [(n i32/T) (target text/T) (patch bool/T)]
       (let/* [
-        (resolver (new source/Resolver
+        (resolver (source/resolver
           (lambda [owner name _]
             (variant _ Ok (if (and (text/= owner "bridge") (text/= name "first")) target name)))
           (lambda [name] (if (text/= name "leaf") "std/leaf.dx" (text/format name ".dx")))

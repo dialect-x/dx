@@ -1,3 +1,4 @@
+(import std/array)
 (import std/import-edit)
 (import std/option)
 (import std/reader)
@@ -80,6 +81,24 @@
       (match (import-edit/plan (text/format s "\n(import custom/text)") "std/text" :only-new true)
         ((Err _) true)
         (_ false)))))
+
+(test "alternative imports share the original header and skip repeated, invalid and occupied names"
+  (let/* [
+    (paths (array/literal _ "std/text" "std/cli" "../bad" "wo rk" "shop/rate" "shop/rate" "std/rate" "payment"))
+    (header "(import std/text :as t) ; 🐾")
+    (s (text/format header "\r\n(namespace cli)\r\n(import store/payment)"))]
+    (and
+      (match (import-edit/alternatives s paths)
+        ((:array {target "shop/rate" edit draft} {target "std/rate" edit other})
+          (and
+            (= (get draft at) (text/code-unit-length s))
+            (= (get draft at) (get other at))
+            (text/= (get draft text) "\r\n(import shop/rate)")
+            (text/= (get other text) "\r\n(import std/rate)")))
+        (_ false))
+      (= (array/length (import-edit/alternatives "(fn incomplete" paths)) 0)
+      (= (array/length (import-edit/alternatives "\ufeff" paths)) 0)
+      (= (array/length (import-edit/alternatives "(import foo :as)" paths)) 0))))
 
 (test "the source and each inserted symbol must be complete"
   (and

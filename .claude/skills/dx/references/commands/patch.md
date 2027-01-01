@@ -75,7 +75,9 @@ Use `--json` immediately after `--suggest-import` for an array of objects with `
 A file that already checks gives an empty array.
 If no single import fixes the first error, the command reports that error on stderr and exits with status 2.
 Use `--stdin-file` and the same workspace options as for a preview.
-For a nested path or a different alias, specify the import explicitly.
+In a library, a call such as `price/cost` can also find an exposed path like `shop/price`.
+The lookup uses the project's own exposures and those of direct dependencies under their declared nicknames.
+For other nested paths or a different alias, specify the import explicitly.
 
 When a call uses `cli/println` and its module is missing, preview `./dx fix --import std/cli main.dx`.
 The command prints the complete source only if the revised file passes type checking.

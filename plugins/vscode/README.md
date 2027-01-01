@@ -142,6 +142,8 @@ A fix appears only if the revised file checks with the current unsaved modules.
 If both `cli.dx` in your project and the standard library supply a suitable function, choose the module by its import path.
 
 This works on qualified calls in a function or test body.
+A library can also suggest an exposed module from the project or a direct dependency.
+For example, `price/cost` can come from `shop/price` when your project calls the dependency `shop` and that dependency exposes `price`.
 An existing alias stays in effect.
 The editor skips private functions, strings, comments and examples inside comments.
 Suggestions use the project's available sources and the bundled standard library without downloading packages or changing a manifest.

@@ -106,6 +106,23 @@ invoke 0 $'[]\n' /dev/null "${choices[@]}" --json --workspace store --find-libra
 invoke 2 '' /dev/null "${choices[@]}" --workspace store --find-library store/cmd/broken.dx
 grep -Fq "unbound name 'c/price'" err
 
+# Suggest only a declared path reachable from the caller's library and preserve its nickname.
+mkdir -p customer/src supplier/tiers supplier/internal
+printf '%s\n' '(library "client" (source "src") (depend wholesale (path "../supplier")))' >customer/lib.dx
+printf '%s\n' '(library "supplier" (expose tiers/rate) (depend hidden (path "internal")))' >supplier/lib.dx
+printf '%s\n' '(library "internal" (expose rate))' >supplier/internal/lib.dx
+printf '%s\n' '; Calculates the price.' '(export/fn price [] i32/T 42)' >supplier/tiers/rate.dx
+cp supplier/tiers/rate.dx supplier/internal/rate.dx
+cp supplier/tiers/rate.dx supplier/rate.dx
+printf '%s\n' '(fn total [] i32/T (rate/price))' > customer/src/order.dx
+provider=$'(import wholesale/tiers/rate)\n(fn price [] i32/T)\nCalculates the price.\n'
+invoke 0 "$provider" /dev/null "${choices[@]}" --workspace . --as-module customer/src/order.dx
+invoke 0 "$provider" customer/src/order.dx "${choices[@]}" --workspace . --find-library --stdin-file customer/src/draft.dx
+invoke 2 '' /dev/null "${choices[@]}" --workspace customer --as-module customer/src/order.dx
+grep -Fq 'outside' err
+printf '%s\n' '(fn total [] i32/T (rate/price))' | cmp - customer/src/order.dx
+[[ ! -e customer/src/draft.dx && ! -e customer/dx.lock ]]
+
 # A direct standard import needs no workspace, even for a standalone pipe.
 say='(fn main [] unit/T (cli/println "hello"))'
 printf %s "$say" > greeting

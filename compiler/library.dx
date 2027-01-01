@@ -334,9 +334,27 @@
       (variant _ Ok (text/format (get data name) "/" name))
       (raise (text/format entry ": expected a local .dx module under " base)))))
 
+; Match the default alias using only the root's exposures and its direct dependencies.
+; Return written import paths so a dependency keeps the nickname chosen by this project.
+(fn candidates [(graph Graph) (alias text/T)] (array/T text/T)
+  (let/* [
+    (names ((set/create text/T)))
+    (suffix (text/format "/" alias))
+    (add (lambda [name]
+      (if (text/ends-with name suffix) (do (set/insert names name) ()) ())))
+    (root (root-manifest graph))
+    (_ (array/for-each (get root exposed) add))
+    (_ (array/for-each (get root dependencies) (lambda [edge]
+      (let/* [
+        (dir (path/resolve (get (get graph root) directory) (get edge directory)))
+        (provider (get (lookup (get graph directories) dir) manifest))]
+        (array/for-each (get provider exposed) (lambda [name]
+          (apply add (text/format (get edge nickname) "/" name))))))))]
+    (array/sorted (set/values names))))
+
 ; Resolves aliases and source paths using the library that owns each import.
 (export/fn resolver [(graph Graph)] source/Resolver
-  (new source/Resolver
+  (source/resolver
     (lambda [owner path inline] (target graph owner path inline))
     (lambda [name] (file graph name))
     (lambda [(name text/T) (path text/T) (load source/Loader)] (result/T text/T text/T)
@@ -347,7 +365,8 @@
               ((Some text) (variant _ Ok text))
               (_ :when (module/mapped name) (raise "data file is missing from dx.lock"))
               (_ (raise "namespace is missing from dx.lock"))))
-          (_ (apply load path)))))))
+          (_ (apply load path)))))
+    :candidates (lambda [alias] (candidates graph alias))))
 
 ; Resolves one import in a generated entry beside the entry itself.
 ; All imports in the selected module still use the library's source root.

@@ -45,10 +45,11 @@
     (issue (match (try/result (pipeline/first-error prepared))
       ((Some problem) problem)
       (_ (return (variant _ Ok (if structured "[]" "No import needed."))))))
-    (entry (get (array/get (get (get prepared graph) units) 0) source))
+    (graph (get prepared graph))
+    (entry (get (array/get (get graph units) 0) source))
     (_ (if (ref/same entry (get issue source)) () (raise (signature/format-error issue))))
     (code (get entry text))
-    (plans (editor-import/plans code (get (get issue token) start)))
+    (plans (editor-import/plans code (get (get issue token) start) (get graph resolver)))
     (out ((vector/create Suggestion)))
     (_ (array/for-each plans (lambda [choice]
       (let edit (new import-edit/Insertion (get choice at) (get choice text))

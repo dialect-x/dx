@@ -268,7 +268,7 @@
 
 (test "lookup distinguishes an empty resolved import from a missing alias"
   (let/* [
-    (resolver (new source/Resolver
+    (resolver (source/resolver
       (lambda [_ _ _] (variant _ Ok ""))
       (lambda [_] (trap))
       (lambda [_ _ _] (trap))))

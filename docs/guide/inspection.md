@@ -86,6 +86,7 @@ Neither step changes `lib.dx` or needs a download.
 
 If two modules supply the same function, compare both signatures and choose a path explicitly.
 For example, a local `cli.dx` and `std/cli` can both supply `cli/println`.
+In a library, suggestions can also come from an exposed module of a [direct dependency](first-package.md) that you already have locally.
 In [the editor built from this checkout](../../plugins/vscode/README.md#add-a-missing-import), choose a module in **Quick Fix** or complete `cli/pri` to insert both the function name and its import.
 See [checked imports](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import) for aliases, JSON output and library workspaces.
 

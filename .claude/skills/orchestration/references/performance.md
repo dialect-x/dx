@@ -115,6 +115,10 @@ Check compiler flags separately from the options used to run scripts and tests.
 
 ## Command and test timings
 
+When an editor and a CLI share a planner, time the isolated plan, the complete command and requests against an open document separately.
+Vary the number of matching modules, compare the full results and reverse the run order.
+Report completion and Quick Fix separately because checking a proposed edit can dominate the second request.
+
 When a [launcher change](../../../../docs/spec/launcher.md) shares code between checkout and installed commands, time both with fresh and warm engine caches.
 A warm run can hide the cost of compiling code used only by the other entry point.
 For installed comparisons, unpack both archives into fresh directories and give each its own cache.

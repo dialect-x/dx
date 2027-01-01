@@ -32,7 +32,7 @@ interface Editor {
   'has-test'(source: Ref): number
   'affected-tests'(revision: Ref, file: Ref): Ref
   members(revision: Ref, alias: Ref): Ref
-  'import-choices'(source: Ref, at: number): Ref
+  'import-choices'(revision: Ref, at: number): Ref
   'call-at'(source: Ref, offset: number): Ref | null
   'call-suffix'(site: Ref): Ref
   'signature-help'(input: Ref, site: Ref): Ref
@@ -228,16 +228,13 @@ export function language(assets: Assets | Installed) {
         const failure = text(await resume(ref => api['rename-visit'](plan, ref, prepared)))
         if (failure) throw new Error(failure)
       },
-      members: (alias: string): SymbolInfo[] => JSON.parse(text(api.members(revision, pack(alias))))
+      members: (alias: string): SymbolInfo[] => JSON.parse(text(api.members(revision, pack(alias)))),
+      importChoices: (at: number): ImportChoice[] => JSON.parse(text(api['import-choices'](revision, at)))
     }
   }
 
   return {
     documents, prepare, standard, symbols, testSource,
-    /** Returns candidate imports for the written call at the start of a qualified name. */
-    importChoices(source: string, at: number): ImportChoice[] {
-      return JSON.parse(text(api['import-choices'](pack(source), at)))
-    },
     /** Avoids project reads until the reader has located a call. */
     callAt(source: string, at: number) {
       const content = pack(source)

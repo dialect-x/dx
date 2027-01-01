@@ -1938,6 +1938,44 @@ test('missing import completion names both sources and edits only the member and
   assert.equal(result.uri, uri('cli.dx'))
 })
 
+test('missing import choices use live exposed paths and direct nicknames only', async t => {
+  const file = 'shop/src/menu/order.dx'
+  const dep = 'tax/src/band/rate.dx'
+  const main = '(fn total [] i32/T (rate/cost 3))'
+  const cost = '; Calculates a price.\n(export/fn cost [(n i32/T)] i32/T (+ n 1))'
+  const caps = {workspace: {workspaceEdit: {documentChanges: true}},
+    textDocument: {completion: {completionItem: {labelDetailsSupport: true}}}}
+  const {request, open, change, diagnostics, at, id, uri} = await server(t, {
+    'shop/lib.dx': '(library "shop" (source "src") (expose shelf/rate) ' +
+      '(depend wholesale (path "../tax")) (depend bargain (path "../sale")))',
+    [file]: main, 'shop/src/shelf/rate.dx': cost,
+    'tax/lib.dx': '(library "tax" (source "src") (expose band/rate) (depend extra (path "../common")))',
+    [dep]: cost, 'tax/src/hidden/rate.dx': cost,
+    'common/lib.dx': '(library "common" (expose rate))', 'common/rate.dx': cost,
+    'sale/lib.dx': '(library "sale" (expose rate))', 'sale/rate.dx': cost
+  }, caps)
+  await open(file)
+  const [error] = (await diagnostics(file, e => e.version === 1)).diagnostics
+  assert.match(error.message, /unbound name 'rate\/cost'/)
+  const complete = () => request('textDocument/completion', at(file, 0, main.indexOf('cost') + 2))
+  const fix = () => request('textDocument/codeAction', {textDocument: id(file),
+    range: error.range, context: {diagnostics: [error], only: ['quickfix']}})
+  const paths = ['bargain/rate', 'shelf/rate', 'wholesale/band/rate']
+  const all = await complete()
+  assert.deepEqual(all.map(i => i.labelDetails.description), paths)
+  assert.deepEqual((await fix()).map(a => a.title), paths.map(p => 'Import ' + p))
+  await open('sale/lib.dx', '(library "sale")')
+  assert.deepEqual((await complete()).map(i => i.labelDetails.description), paths.slice(1))
+  await open('shop/src/shelf/rate.dx', '(export/fn cost [(n text/T)] i32/T 1)')
+  const actions = await fix()
+  assert.deepEqual(actions.map(a => a.title), ['Import wholesale/band/rate'])
+  const [edit] = actions[0].edit.documentChanges[0].edits
+  assert.deepEqual(edit, all[2].additionalTextEdits[0])
+  await change(file, 2, {range: edit.range, text: edit.newText})
+  const def = await request('textDocument/definition', at(file, 2, main.indexOf('cost')))
+  assert.equal(def.uri, uri(dep))
+})
+
 test('missing import completion reads the live project and respects explicit aliases and non-code', async t => {
   const file = 'shop/src/menu/order.dx'
   const dep = 'shop/src/price.dx'

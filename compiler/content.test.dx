@@ -100,7 +100,7 @@
 (test "changing a resolved file between JSON, CSV and dX invalidates its syntax"
   (let/* [
     (cache (source/cache))
-    (resolver (new source/Resolver
+    (resolver (source/resolver
       (lambda [_ name _] (variant _ Ok name))
       (lambda [_] "shared")
       (lambda [_ path load] (apply load path))))

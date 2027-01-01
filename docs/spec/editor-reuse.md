@@ -156,11 +156,15 @@ Both [extension hosts](../../plugins/vscode/tests/editor.ts) compare warning loc
 The [editor reader](../../compiler/editor-import.dx) recognizes the head of a qualified call in a function or test body.
 It shares the signature help check for open declaration headers and the [insertion planner](../../std/import-edit.dx) used by [`dx fix --import`](../../.claude/skills/dx/references/commands/patch.md#add-a-checked-import).
 For `price/cost`, the server tries `price` and `std/price` independently.
-A binding named `price` rules out both guesses.
+In a library it also checks exposed paths ending in `/price` from the [project and its direct dependencies](../../compiler/library.dx).
+It uses each dependency's nickname and sorts these additional paths by their written names.
+Discovery reads the project's resolved manifests without walking unrelated directories or following transitive dependencies for suggestions.
+A binding named `price` rules out every candidate.
 A module imported under another name rules out only that path.
+The planner reads the caller once for all the alternative insertions.
 
 The server reads available modules through the same project and open buffers used for navigation.
-It offers only exported functions and keeps both providers when the names match.
+It offers only exported functions and keeps each provider when the names match.
 The [completion encoder](../../support/editor-protocol.dx) validates the member replacement and import insertion against the original UTF-16 snapshot.
 The server includes the path in the item detail and in the label description when the client supports it.
 An unfinished call may need its closing delimiters before the file checks.
