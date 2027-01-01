@@ -245,7 +245,7 @@ Use [`dx lint --rule flow --explain job.dx`](releases/v0.48.0.md#trace-a-job-url
 Check [unread names](docs/spec/bindings.md) with `dx lint` or enable `dx.lint.unusedLocals` for checked fixes in the editor.
 
 The [v0.50.0 milestone](docs/spec/milestones.md#v0500-release-milestone) starts a project and tries local and Git dependencies before acceptance.
-In a development checkout, [build an HTML greeting and transfer it offline](docs/guide/first-package.md) starting with `dx new`.
+In a development checkout, [build an HTML greeting and transfer it offline](docs/guide/first-package.md) starting with `dx new hello` and `dx run hello Ada`.
 In dialect-X 0.10.0, [create the same project](plugins/vscode/README.md#start-a-project) and [run the command](plugins/vscode/README.md#run-a-command) with unsaved changes on desktop or the web.
 Add dependencies to a [draft](docs/spec/dependencies.md#adding-dependencies-without-fetching) with `dx fetch --prepare-update`.
 Check [which Git revisions the draft allows](docs/spec/dependencies.md#comparing-root-fetch-plans) with `dx fetch --plan --summary --candidate review shop`.

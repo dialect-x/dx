@@ -66,6 +66,56 @@ mkdir 'work space'
   "$dx" build --target hello-2 -o hello.wasm
   wasmtime run hello.wasm | grep -Fx 'Hello, world!'
 )
+# The caller's own target cannot stand in for the requested project.
+(
+  cd 'work space'
+  printf '%s\n' '(library "parent" (target parent (command "missing.dx")))' >lib.dx
+  "$dx" check hello-2
+  "$dx" run hello-2/ Ada | cmp - <(printf 'Hello, Ada!\n')
+  "$dx" build "$PWD/hello-2" -o child.wasm
+  cmp child.wasm hello-2/hello.wasm
+  mkdir hello-2/src
+  mv hello-2/main.dx hello-2/src/start.dx
+  # Warm the loose entry with a different import before selecting it through the manifest.
+  sed 's/Hello, /Loose, /' hello-2/greeting.dx >hello-2/src/greeting.dx
+  "$dx" run hello-2/src/start.dx Ada | cmp - <(printf 'Loose, Ada!\n')
+  printf '%s\n' '(library "child" (target greet (command "src/start.dx")))' >| hello-2/lib.dx
+  "$dx" check --workspace . hello-2
+  "$dx" run --workspace . hello-2 Lin | cmp - <(printf 'Hello, Lin!\n')
+  "$dx" build --workspace . hello-2 -o nested.wasm
+  (
+    cd hello-2
+    "$dx" run --workspace .. --target greet Ada | cmp - <(printf 'Hello, Ada!\n')
+    "$dx" build --workspace .. --target greet -o ../explicit.wasm
+  )
+  cmp nested.wasm explicit.wasm
+  "$dx" build hello-2
+  cmp nested.wasm hello-2/src/start.wasm
+  "$dx" run hello-2/src/start.dx Ada | cmp - <(printf 'Loose, Ada!\n')
+  if "$dx" check --workspace hello-2 ../hello >out 2>err; then exit 1; fi
+  grep -Fq 'project inside the workspace' err
+  if "$dx" run '../shared labels' >| out 2>| err; then exit 1; fi
+  grep -Fq 'no command target' err
+  # Explicit grants start in the caller's directory, independently of the source workspace.
+  mkdir data reader reader/data
+  printf '%s' caller >data/note.txt
+  printf '%s' project >reader/data/note.txt
+  printf '%s\n' '(library "reader" (target show (command "print.dx")))' >reader/lib.dx
+  cat >reader/print.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T
+  (match (cli/read-file-text "note.txt")
+    ((Ok value) (cli/println value))
+    ((Err _) (cli/println "no access"))))
+DX
+  "$dx" run --workspace . reader | cmp - <(printf 'no access\n')
+  "$dx" run --workspace . --read-dir data reader | cmp - <(printf 'caller\n')
+  mv hello-2/src hello-2/original
+  ln -s original hello-2/src
+  if "$dx" build hello-2 -o nested.wasm >| out 2>| err; then exit 1; fi
+  grep -Fq 'regular command entry' err
+  cmp nested.wasm explicit.wasm
+)
 # Add a local library and a package from a nested directory at the same time.
 mkdir -p registry/stable/text
 cp -R 'shared labels' registry/stable/text/words

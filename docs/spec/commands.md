@@ -84,7 +84,8 @@ The [project checks](../../tests/commands/new-project.sh) build and run both kin
 
 With v0.40.0 or later, use `dx check --all [DIR]` to check a folder recursively.
 Omit `DIR` for the current folder.
-Use `dx check .` to check just the only command target in the current library.
+Use [`dx check DIR`](components.md#named-commands) to check the only command target in a library and its imports.
+For the current project, use `dx check .`.
 
 ```sh
 dx check --all shop

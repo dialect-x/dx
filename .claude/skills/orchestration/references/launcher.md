@@ -114,6 +114,10 @@ Hold stdin open without sending bytes to check the native reader's deadline.
 For a [checkout launcher change](../../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
 Give each [first listing or target lookup](../../../../tests/checkout-portable.sh) its own empty cache because an earlier build can hide a Node fallback.
 
+For a [nested command](../../../../tests/commands/new-project.sh), give its directory and the declaring library different implementations of the same import.
+Run the loose file, the target and the loose file again with one cache.
+Check all three results with default and explicit compiler selection because the two paths can reach different build helpers.
+
 For a [portable walkthrough](../../../../host/README.md#offline-scene-player), run the exact commands with a fresh home, an empty cache and both `XDG_DATA_HOME` and `WASMTIME_C_API` unset.
 Keep normal shell utilities on the path, including `mkfifo` and `timeout` on Linux.
 When the guide omits wasm-tools, check the documented compiler selection with Node blocked.

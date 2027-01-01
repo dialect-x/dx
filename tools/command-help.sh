@@ -55,14 +55,14 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate DIR|LOCK|- FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate DIR --stdin-file FILE.dx'
-    'dx check [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME)'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] (DIR | --target NAME)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdio | --stdin-file FILE.dx] [DIR]'
     'dx cli [--workspace DIR] FILE.dx [ARG ...]'
     'dx jsonrpc [--workspace DIR] [--port PORT [--count N] [--timeout MS]] FILE.dx'
     'dx mcp [--workspace DIR] FILE.dx'
     'dx rest [--workspace DIR] --port PORT [--count N] [--timeout MS] FILE.dx'
-    'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (. | --target NAME) [ARG ...]'
-    'dx build [--compiler FILE.wasm] [--workspace DIR] (. | --target NAME) [-o OUTPUT]'
+    'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (DIR | --target NAME) [ARG ...]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] (DIR | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx new [--lib] [--name NAME] DIR'
     'dx example --list'
@@ -116,8 +116,8 @@ print_command_forms() {
   done
   return "$found"
 }
-project_note='Use . for the only command in the current lib.dx.
-Use --target NAME to choose among several commands.'
+project_note='Use a directory for the only command in its lib.dx, or . for the current project.
+In a project with several commands, use --target NAME.'
 if [[ $1 == direct || $1 == synopsis ]]; then
   command_forms
   print_command_forms "$2" 'Usage: ' "$1" || exit 2

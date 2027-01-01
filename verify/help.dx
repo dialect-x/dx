@@ -457,8 +457,8 @@
         "Use --provider-target NAME TARGET to locate builds in a selected editable dependency."))
       (direct "test" (array/literal text/T))
       (let/* [
-        (one "Use . for the only command in the current lib.dx.")
-        (many "Use --target NAME to choose among several commands.")]
+        (one "Use a directory for the only command in its lib.dx, or . for the current project.")
+        (many "In a project with several commands, use --target NAME.")]
         (do
           (direct "check" (array/literal text/T one many
             "Use --all to check every source and test in a directory without running it."))
@@ -510,10 +510,10 @@
           (contains page (array/literal _ "[--workspace DIR]" "{--review | --apply}" "(PLAN.json | -)"))
           (contains page (array/literal _ "--review PLAN.json" "changed lines" "without writing files"))
           (contains page (array/literal _ "implicitWasmExport" "automatic Wasm export")))))
-      (includes "topic-check" "(. | --target NAME)")
-      (includes "topic-run" "(. | --target NAME) [ARG ...]")
-      (includes "topic-build" "(. | --target NAME) [-o OUTPUT]")
-      (includes "topic-run" "Use . for the only command in the current lib.dx.")
+      (includes "topic-check" "(DIR | --target NAME)")
+      (includes "topic-run" "(DIR | --target NAME) [ARG ...]")
+      (includes "topic-build" "(DIR | --target NAME) [-o OUTPUT]")
+      (includes "topic-run" "Use a directory for the only command in its lib.dx, or . for the current project.")
       (contains "topic-run" (array/literal _ "dx run " "--allow-run"))
       (contains "topic-select" (array/literal _ "(exact FORM)"))
       (contains "topic-type" type)

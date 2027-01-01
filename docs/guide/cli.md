@@ -25,6 +25,8 @@ The command prints `Hello, Ada!` and the Wasm file prints `Hello, world!`.
 Change `greeting/message` in `greeting.dx` and run `dx test` to see which expectation needs updating.
 Use `dx run . --help` to inspect the arguments declared in `main.dx`.
 The command target in `lib.dx` takes its name from the directory.
+From its parent, use `dx check hello`, `dx run hello Ada` or `dx build hello -o hello.wasm`.
+An explicit output path starts in the directory where you ran `dx`.
 
 To start a library, run the following commands from the parent directory.
 

@@ -16,7 +16,7 @@ Run the blocks in order in an empty directory in the same shell.
 ```sh
 dx new hello
 dx new --lib labels
-dx run hello/main.dx 'Ada & Lin'
+dx run hello 'Ada & Lin'
 ```
 
 The command prints `Hello, Ada & Lin!`.
@@ -110,7 +110,7 @@ dx check --workspace . --candidate review --stdin-file hello/main.dx < next.dx
 dx test --workspace . --candidate review --stdin-file hello/main.dx < next.dx
 dx build --workspace . --candidate review --stdin-file hello/main.dx -o preview.wasm < next.dx
 wasmtime run preview.wasm 'Ada & Lin'
-dx run hello/main.dx 'Ada & Lin'
+dx run hello 'Ada & Lin'
 ```
 
 Each dX review command reads `next.dx` as if it were `hello/main.dx` and resolves the [proposed dependencies](../spec/commands.md#trying-an-unsaved-caller-with-a-proposal).
@@ -137,7 +137,7 @@ cd recipient
 ```sh
 dx fetch --workspace . --locked --from review/packages --candidate review hello
 dx test --workspace . --candidate review --stdin-file hello/main.dx < next.dx
-dx run hello/main.dx 'Ada & Lin'
+dx run hello 'Ada & Lin'
 ```
 
 Restoring verifies the snapshots against the proposed lock.
@@ -156,8 +156,8 @@ dx fetch --workspace . --accept-update review hello
 mv hello/main.dx review/original.dx
 mv next.dx hello/main.dx
 dx test --workspace . --inline hello
-dx run --workspace . hello/main.dx 'Ada & Lin'
-dx build --workspace . hello/main.dx -o hello.wasm
+dx run --workspace . hello 'Ada & Lin'
+dx build --workspace . hello -o hello.wasm
 wasmtime run hello.wasm 'Ada & Lin'
 cmp ../preview.wasm hello.wasm
 ```

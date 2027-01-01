@@ -1409,7 +1409,11 @@ Remove a dedicated build directory when its readers have finished to reclaim spa
 The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `lib.dx`.
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
 With a single command, `dx check .`, `dx run .` and `dx build .` select it even if the same manifest declares component targets.
-The compiler accepts `.` or `./` for the current project and resolves its manifest on each invocation.
+Use a directory to select the only command from its own `lib.dx`, such as `dx run hello Ada` after [creating a project](commands.md#creating-a-project).
+The launcher resolves the manifest on every invocation.
+The selected project must be inside any explicit `--workspace`.
+Relative workspace, grant and output paths still start at the caller's working directory.
+The default build output stays beside the entry source.
 A project without a command reports the missing target.
 If more than one command is available, the diagnostic lists the names in declaration order and requires an explicit choice.
 Selection errors leave existing output files intact.

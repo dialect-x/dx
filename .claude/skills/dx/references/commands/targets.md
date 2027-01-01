@@ -79,9 +79,10 @@ dx run --target greet "Hello!"
 
 When the project declares exactly one command, `dx check .`, `dx build . -o greet.wasm` and `dx run . "Hello!"` select that command.
 Component targets do not count toward the choice.
-With several commands, use `--target NAME` to choose one.
+From a parent, use `dx check demo`, `dx run demo Ada` or `dx build demo -o demo.wasm` for the only command in `demo/lib.dx`.
+With several commands, enter that directory and use `--target NAME` to choose one.
 
-Place compiler selection, workspace and host options before `.` or `--target`.
+Place compiler selection, workspace and host options before the project directory or `--target`.
 Arguments after the name go to the script for `run`.
 Build options and default output names follow the resolved file.
 Every invocation reads the manifest again.
