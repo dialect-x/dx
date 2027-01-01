@@ -15,6 +15,8 @@ case $1 in
   --package) dx=$(cd -P -- "$2" && pwd)/dx ;;
   *) exit 2 ;;
 esac
+# Resolve the default SDK before giving the generated projects an empty home.
+sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 mkdir "$work/bin" "$work/home"
 export HOME=$work/home DX_CACHE_DIR=$work/cache PATH=$work/bin:$PATH
 printf '%s\n' '#!/bin/sh' 'echo node >> "$HOME/calls"' 'exit 99' > "$work/bin/node"
@@ -110,10 +112,12 @@ mkdir 'work space'
 DX
   "$dx" run --workspace . reader | cmp - <(printf 'no access\n')
   # A directory grant needs an installed runner or the optional Wasmtime C SDK.
-  if [[ -x ${dx%/*}/lib/read-host || -n ${WASMTIME_C_API-} ]]; then
-    "$dx" run --workspace . --read-dir data reader | cmp - <(printf 'caller\n')
+  runners=${dx%/*}/lib
+  case $HOSTTYPE in arm64|aarch64) runners+=/${OSTYPE%%[-0-9]*}-arm64 ;; esac
+  if [[ -x $runners/read-host || -f $sdk/include/wasmtime.h ]]; then
+    WASMTIME_C_API=$sdk "$dx" run --workspace . --read-dir data reader | cmp - <(printf 'caller\n')
   else
-    echo 'Skipped the directory grant check without WASMTIME_C_API' >&2
+    echo 'Skipped the directory grant check without a native runner or Wasmtime C SDK' >&2
   fi
   mv hello-2/src hello-2/original
   ln -s original hello-2/src
