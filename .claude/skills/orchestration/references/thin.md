@@ -386,6 +386,9 @@ For binding questions, use `dx bindings FILE` to confirm which names the operati
 For a tools-off implementation, show the exact parameter types and a legal helper name, such as `(fn is-dash [(c i32/T)] bool/T (= c 45))`.
 For a parser that returns variants, show a local binding with an explicit enum name and use `text/=` for words.
 A constructor that infers its type in the return position may lack that context in a `let` binding.
+For a batch reporter, specify the `unit/T` callback required by `array/for-each` and collect warning status separately.
+Put a clean entry after a warning and compare every emitted record with independent checks.
+A short-circuiting predicate can return the expected status while dropping the last report.
 Check the unedited form in a disposable copy with its declarations in scope before making any repairs.
 If the reader reports an unclosed form, inspect `dx fix --edits FILE` and the full `dx fix FILE` preview before requesting another turn.
 Review the repaired diff and verify the behavior, including the failing test under a deliberate mutation.
