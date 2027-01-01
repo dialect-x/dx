@@ -119,40 +119,14 @@
   (iter/map (iter/of-vector (get files order)) (lambda [key]
     (match (map/get (get files labels) key) ((Some name) name) (_ (trap))))))
 
-; Rejects an incomplete list before any consumer can process a prefix.
-(fn complete-names [(data text/T)] (option/T (iter/T text/T))
-  (let/* [
-    (names (text/split data "\u0000"))
-    (end (iter/find-index (iter/of-array names) (lambda [name] (text/= name ""))))]
-    (match end
-      ((Some n) :when (= n (- (array/length names) 1))
-        (variant _ Some (iter/take (iter/of-array names) n)))
-      (_ (variant _ None)))))
-
 ; Combines NUL-terminated names from consecutive walks using the same path identity as a single walk.
 (export/fn merge-batches [(cwd text/T) (data text/T)] (option/T (iter/T text/T))
   (let/* [
     (files (new Files cwd (vector/create) (map/create)))
-    (names (try/option (complete-names data)))]
+    (names (try/option (repository-path/complete-names data)))]
     (do
       (iter/for-each names (lambda [name] (add files name)))
       (variant _ Some (labels files)))))
-
-; Encodes Git's repository paths for affected discovery without opening deleted files.
-; A directory record for an untracked nested repository supplies no input file.
-(export/fn git-inputs [(root text/T) (data text/T) (explain bool/T)] (option/T text/T)
-  (let/* [
-    (names (try/option (complete-names data)))
-    (out (text/builder))]
-    (do
-      (iter/for-each names (lambda [name]
-        (if (text/ends-with name "/") ()
-          (do
-            (text/append out (path/join root name))
-            (text/append out "\u0000")
-            (if explain (do (text/append out name) (text/append out "\u0000")) ())))))
-      (if (> (text/builder-length out) 0) (text/append out "\u0000") ())
-      (variant _ Some (text/of-builder out)))))
 
 (struct Watched [(content cli/FileContent) (imports (array/T text/T))])
 (type/alias Scan (map/T text/T (option/T Watched)))
@@ -356,7 +330,7 @@
           (_ (cli/exit 2))))
       ((:array "--watch" :rest roots) (watch roots))
       ((:array "--git-inputs" root explain)
-        (match (git-inputs root (require (cli/read-stdin-text)) (text/= explain "1"))
+        (match (repository-path/git-inputs root (require (cli/read-stdin-text)) (text/= explain "1"))
           ((Some inputs) (cli/print inputs))
           (_ (cli/exit 2))))
       ((:array "--merge" cwd filter)

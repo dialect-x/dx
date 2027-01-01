@@ -129,6 +129,27 @@ For the registry use a temporary copy of [the package tree](https://github.com/d
 From `incubator/tooling/wasi-host`, run `dx deps --workspace ../../.. --wit --target app --write-adapters app` with dX v0.47.0.
 Return to the root and run `dx lint --workspace . --rule all --sexp stable incubator`.
 
+### Lint after a library edit
+
+Start with separate temporary copies of [the applications](https://github.com/dialect-x/app/tree/c717defb185d2d9eb0b3f8da48ec0e28f41fdc856555ec07daf32ba72c5f65b4) and [the registry](https://github.com/dialect-x/pkg/tree/06ab39f734096d6f573568812ee2eff1eedc91aecd25910957abe53c4bb38615).
+Prepare the registry adapters as in [the reader comparison](#sharing-the-report-reader).
+Commit each baseline to a temporary Git repository, then append a newline to the named input in each copy.
+
+| Tree | Edited file | Selected | Full | Changed | List only |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Applications | `app/chart/font.dx` | 3 of 78 | 2.314 s | 0.540 s | 0.466 s |
+| Registry | `incubator/tooling/analysis/binding.dx` | 9 of 291 | 5.173 s | 1.235 s | 0.911 s |
+
+Run `dx lint --workspace . --rule all --sexp app` and add `--changed` before the directory for the second command.
+Use `dx lint --workspace . --changed --print0 app` to time selection alone.
+For the registry replace `app` with `stable incubator` in all three commands.
+Each median covers three runs with alternating order after one warmup on Linux amd64 using the same installed command.
+
+The full scans and explicit lists produced the same 2,024 and 10,629 bytes for the selected entries as the changed scans.
+Every command returned zero with empty standard error.
+The [selection](../docs/spec/bindings.md#linting-a-git-working-tree) reads the dependency graph on each run.
+Edits to widely used modules can leave most of the checking work in place.
+
 ## Flow rules
 
 Build [check-flow](../support/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.

@@ -1884,39 +1884,9 @@ run_plan() {
   local -a report=(--batch "$first_seed" "$cases")
   report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
-# Resolve moving branches through Git so packed refs and linked worktrees behave the same.
-test_git_commit() {
-  git -C "$1" rev-parse --verify --quiet "${test_base:-HEAD}^{commit}"
-}
-# Resolve the Git working tree and comparison before starting a one-shot or repeated run.
-test_git_base() {
-  local up commit
-  if ! type -P git >/dev/null; then echo 'dx test --changed requires Git.' >&2; return 1; fi
-  if ! up=$(git rev-parse --show-cdup 2>/dev/null) || ! physical_directory "${up:-.}"; then
-    echo 'Run dx test --changed inside a Git working tree.' >&2
-    return 1
-  fi
-  if commit=$(test_git_commit "$root"); then
-    tracked=(diff --no-ext-diff --no-renames --name-only -z "$commit" --)
-  elif [[ -z $test_base ]] && git -C "$root" symbolic-ref -q HEAD >/dev/null; then
-    # An initial checkout has no base commit and every staged file is new.
-    tracked=(ls-files --cached -z)
-  else
-    printf 'Cannot resolve test base commit: %s\n' "${test_base:-HEAD}" >&2
-    return 1
-  fi
-}
-# A Git path names an input for comparison only, even when its directory has been removed.
-# Run both Git queries from the same physical root and finish them before starting any suite.
 write_git_inputs() {
   local root
-  local -a tracked=()
-  test_git_base || return 1
-  if ! git -C "$root" "${tracked[@]}" >"$work/git-inputs" ||
-     ! git -C "$root" ls-files --others --exclude-standard -z >>"$work/git-inputs"; then
-    echo 'Cannot read Git working tree changes.' >&2
-    return 1
-  fi
+  changed_paths test "$test_base" || return 1
   if [[ -s $work/git-inputs ]]; then
     ensure_test_reader || return 1
     "${compiler_runner[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" --git-inputs "$root" "$test_explain" \
@@ -1973,7 +1943,7 @@ watch_tests() {
   local git_root= last_commit= commit burst=4
   local -a paths=() roots=() grants=() tracked=() stats=(-L -c '%d:%i' --)
   if (( test_changed )); then
-    test_git_base || exit 1
+    changed_base test "$test_base" || exit 1
     git_root=$root
   fi
   if [[ $OSTYPE == darwin* ]]; then stats=(-L -f '%d:%i'); fi
@@ -2035,7 +2005,7 @@ watch_tests() {
     fi
     # Compare only the revision between edits and leave the diff to the child command.
     if (( test_changed )) && [[ $reply == changed || $initial == 1 || $quiet -ge $burst ]]; then
-      commit=$(test_git_commit "$git_root" 2>/dev/null) || commit=
+      commit=$(changed_commit "$git_root" "$test_base" 2>/dev/null) || commit=
       if [[ $commit != "$last_commit" ]]; then reply=changed; fi
       last_commit=$commit
     fi

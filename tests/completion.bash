@@ -98,6 +98,11 @@ check_launcher '' lint --rule flow --p
 check_launcher '' lint --sexp --p
 check_launcher '--stdin-file' lint --preview-fix --s
 check_launcher 'unused-local' lint --preview-fix --rule ''
+check_launcher '--changed' lint --ch
+check_launcher '--base' lint --changed --b
+check_launcher '--list' lint --changed --base HEAD --l
+check_launcher '--print0' lint --changed --pr
+check_launcher '--sexp' lint --changed --s
 check_launcher '--origins' bindings --as-module --o
 check_launcher '--stdin-file' bindings --origins --
 check_launcher '--copilot' skill install --co

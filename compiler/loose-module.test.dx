@@ -5,10 +5,12 @@
 (import std/directory)
 (import std/option)
 (import std/result)
+(import std/set)
 (import std/text)
 
 (fn lookup [(script text/T) (top text/T) (nested text/T)
-  (complete bool/T :default true)] (result/T (option/T source/Program) text/T)
+  (complete bool/T :default true) (observe (option/T (-> text/T unit/T)) :optional)]
+  (result/T (option/T source/Program) text/T)
   (let/* [
     (entry "app/shared/price.dx")
     (read (lambda [(file text/T)] (result/T text/T text/T)
@@ -28,7 +30,7 @@
         (_ (trap)))
         (variant _ Some (array/map names (lambda [name] (new directory/Entry name (variant _ File))))))))]
     (match (project/program entry (variant _ None) read (source/cache))
-      ((Err issue) (loose-module/resolve entry issue read list))
+      ((Err issue) (loose-module/resolve entry issue read list :observe observe))
       (_ (trap)))))
 
 (fn helper [] text/T "(import shared/cost) (export/fn price [] i32/T (cost/cost))")
@@ -38,6 +40,19 @@
     ((Ok (Some {entry "shared/price" units (:array {source {path "app/shared/price.dx"}}
       {source {path "app/shared/cost.dx" text "(export/fn cost [] i32/T 20)"}})})) true)
     (_ false)))
+
+(test "affected inputs include the absent closer module and every confirmed caller"
+  (let seen ((set/create text/T))
+    (match (lookup (helper) "(fn extra [] i32/T 0)" "(import bridge)"
+      :observe (lambda [file] (do (set/insert seen file) ())))
+      ((Ok (Some _))
+        (and
+          (set/contains seen "app/shared/shared/cost.dx")
+          (set/contains seen "app/first.dx")
+          (set/contains seen "app/next.dx")
+          (set/contains seen "app/bridge.dx")
+          (! (set/contains seen "main.dx"))))
+      (_ false))))
 
 (test "a workspace caller can resolve the same name outside the module directory"
   (match (lookup (helper) "(import app/shared/price)" "")

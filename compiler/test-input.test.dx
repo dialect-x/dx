@@ -42,6 +42,18 @@
       (! (test-input/included request (variant _ None)))
       (text/= (get request cause) ""))))
 
+(test "a resolved graph selects the first matching physical input and clears an earlier hit"
+  (match (explain "/repo/lib.dx\u0000lib.dx\u0000/repo/b.dx\u0000b.dx\u0000\u0000")
+    ((Some request)
+      (let locate (lambda [(name text/T)] (text/format "/repo/" name))
+        (and
+          (test-input/intersects request (array/literal _ "a.dx" "b.dx" "lib.dx") locate)
+          (text/= (get request cause) "b.dx")
+          (! (test-input/intersects request (array/literal _ "a.dx" "sub/b.dx") locate))
+          (text/= (get request cause) "")
+          (test-input/intersects (test-input/all) (array/literal text/T) locate))))
+    (_ false)))
+
 (test "malformed input prefixes cannot widen selection to every suite"
   (and
     (option/is-none (plain ""))

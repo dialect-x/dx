@@ -193,7 +193,8 @@
   (example (option/T text/T) :default (variant _ None))
   (import-source (option/T source/Source) :default (variant _ None))
   (trial (option/T source/Replacement) :default (variant _ None))
-  (named bool/T :default false) (project-entry bool/T :default false)] (result/T source/Program text/T)
+  (named bool/T :default false) (project-entry bool/T :default false)
+  (observe (option/T (-> text/T unit/T)) :optional)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -248,7 +249,7 @@
             (do
               (if (and project-entry find standard (option/is-none graph) (option/is-none block) (option/is-none import-source))
                 (match (try/result (loose-module/resolve path problem load
-                  (lambda [root] (option/of-result (cli/read-directory root)))))
+                  (lambda [root] (option/of-result (cli/read-directory root))) :observe observe))
                   ((Some program)
                     (do
                       (match edit ((Some revision) (set revision from-caller true)) (_ ()))
@@ -637,10 +638,7 @@
                     (_ ())))
                 (_ ())))
             ; A miss can save the graph without checking or executing unrelated tests.
-            (if (or (= (map/size (get affected paths)) 0)
-              (let locate (lambda [(file InputFile)] (apply (get record locate) (get file path)))
-                (test-input/included affected (option/map (array/find read (lambda [file]
-                  (map/contains (get affected paths) (locate file)))) locate))))
+            (if (test-input/intersects affected read (lambda [file] (apply (get record locate) (get file path))))
               report
               (do
                 (if (text/= (get record slot) "") ()
@@ -1558,6 +1556,27 @@
           ((Err message) (frame (encoded message) true))
           (_ (trap)))
         (framed-batch entry query names blocks (+ at 1) documents)))))
+
+; Inspect the same source graph as a binding or call report before checking any bodies.
+; Keep unresolved entries so the ordinary lint path can diagnose them.
+(fn affected-entries [(entry Input) (request test-input/Filter) (root text/T) (standard text/T)
+  (names (array/T text/T))] unit/T
+  (let/* [
+    (documents (source/cache))
+    (locate (locations root standard false))]
+    (array/for-each names (lambda [name]
+      (let/* [
+        (files ((vector/create InputFile)))
+        (current (with entry {entry (variant _ Some name)}))
+        ; A deleted local import can switch a loose module to its caller's root.
+        ; Include failed probes alongside the paths that reached the final program.
+        (graph (program current (variant _ Some files) :reuse (variant _ Some documents) :project-entry true
+          :observe (lambda [file] (vector/push files (new InputFile file (variant _ None))))))]
+        (match graph
+          ((Ok loaded)
+            (cli/print (if (test-input/intersects request (source-files loaded files)
+              (lambda [file] (locate (get file path)))) "+" "-")))
+          ((Err _) (cli/print "+"))))))))
 
 ; Build each selected sibling through the same input report as a one-shot module.
 (fn module-report [(entry Input) (first text/T) (documents source/Cache) (line text/T)]
@@ -2736,6 +2755,15 @@
       (match (get entry entry)
         ((Some first) (stream-modules entry first))
         ((None) (do (cli/eprintln "module-inputs --stream requires --entry") (cli/exit 1)))))
+    ((Bindings) :when (and (! (get entry block)) (option/is-none owner) (option/is-some (get entry entry))
+      (match names ((:array "--inputs" _ _ :rest) true) (_ false)))
+      (match (test-input/filter names (lambda [] (option/of-result (cli/read-stdin-text))))
+        ((Some request) :when (text/= (get request records) "")
+          (match (get request args)
+            ((:array root standard :rest rest)
+              (affected-entries entry request root standard (array/prepend (option/value-or (get entry entry) "") rest)))
+            (_ (cli/exit 2))))
+        (_ (cli/exit 2))))
     ((:or (Tests) (TestList) (Build) (Plain) (ModuleInputs) (Bindings) (CallsWithBindings)) :when (and (session-request/is-batch names)
       (or (! (get entry block)) (match query ((:or (Tests) (TestList)) true) (_ false)))
       (match (get entry entry) ((Some _) true) (_ false))

@@ -42,6 +42,7 @@ fi
 if "$portable" && [[ $part != project ]]; then
   bash "$tests/portable-cache.sh" "$bundle"
   bash "$tests/portable-suite.sh" "$bundle"
+  bash "$tests/commands/lint-changed.sh" --package "$bundle"
   bash "$tests/commands/test-changed.sh" --package "$bundle"
   bash "$tests/commands/test-inline.sh" --package "$bundle"
   bash "$tests/commands/test-watch.sh" --package "$bundle"

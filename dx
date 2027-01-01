@@ -140,7 +140,9 @@ inspection_forms() {
   case $1 in
     calls) forms=("$head [--bindings] $entry") ;;
     lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)"
-      "$head [--rule unused-local] --preview-fix (FILE.dx | --stdin-file FILE.dx)") ;;
+      "$head [--rule unused-local] --preview-fix (FILE.dx | --stdin-file FILE.dx)"
+      "$head --changed [--base REV] [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] [PATH...]"
+      "$head --changed [--base REV] (--list | --print0) [PATH...]") ;;
     bindings) forms=("$head [--origins] $entry") ;;
     effects) forms=("$head $entry {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1445,6 +1447,40 @@ physical_directory() {
   root=${root%/}
   [[ $root != *::* ]]
 }
+# Resolve moving branches through Git so packed refs and linked worktrees behave the same.
+changed_commit() {
+  local revision=$2
+  git -C "$1" rev-parse --verify --quiet "${revision:-HEAD}^{commit}"
+}
+# Resolve the Git working tree and comparison before starting a one-shot or repeated run.
+changed_base() {
+  local action=$1 revision=$2 up commit
+  if ! type -P git >/dev/null; then echo "dx $action --changed requires Git." >&2; return 1; fi
+  if ! up=$(git rev-parse --show-cdup 2>/dev/null) || ! physical_directory "${up:-.}"; then
+    echo "Run dx $action --changed inside a Git working tree." >&2
+    return 1
+  fi
+  if commit=$(changed_commit "$root" "$revision"); then
+    tracked=(diff --no-ext-diff --no-renames --name-only -z "$commit" --)
+  elif [[ -z $revision ]] && git -C "$root" symbolic-ref -q HEAD >/dev/null; then
+    # An initial checkout has no base commit and every staged file is new.
+    tracked=(ls-files --cached -z)
+  else
+    printf 'Cannot resolve %s base commit: %s\n' "$action" "${revision:-HEAD}" >&2
+    return 1
+  fi
+}
+# A Git path names an input for comparison only, even when its directory has been removed.
+# Run both Git queries from the same physical root and finish them before starting any checks.
+changed_paths() {
+  local -a tracked=()
+  changed_base "$@" || return 1
+  if ! git -C "$root" "${tracked[@]}" >"$work/git-inputs" ||
+     ! git -C "$root" ls-files --others --exclude-standard -z >>"$work/git-inputs"; then
+    echo 'Cannot read Git working tree changes.' >&2
+    return 1
+  fi
+}
 # Resolve the parent of a named entry without following or requiring its final component.
 physical_source() {
   local root
@@ -1779,10 +1815,25 @@ if [[ $mode == lint ]]; then
   lint_rule=
   lint_explain=
   lint_preview=
-  while (( $# > 1 )); do
+  lint_changed=
+  lint_base=
+  lint_list=
+  while (( $# )); do
     case $1 in
+      --changed)
+        [[ -z $lint_changed ]] || inspection_usage 2
+        lint_changed=1
+        shift ;;
+      --base)
+        [[ -z $lint_base && -n ${2-} && $2 != -* ]] || inspection_usage 2
+        lint_base=$2
+        shift 2 ;;
+      --list|--print0)
+        [[ -z $lint_list ]] || inspection_usage 3
+        lint_list=$1
+        shift ;;
       --rule)
-        [[ -z $lint_rule ]] || inspection_usage 0
+        [[ -z $lint_rule && $# -gt 1 ]] || inspection_usage 0
         case $2 in unused-local|unit|encoding|flow|all) lint_rule=$2 ;; *) inspection_usage 0 ;; esac
         shift 2 ;;
       --explain)
@@ -1800,6 +1851,12 @@ if [[ $mode == lint ]]; then
       *) break ;;
     esac
   done
+  if [[ -n $lint_changed ]]; then
+    [[ -z $lint_preview && ${1-} != --stdin-file ]] || inspection_usage 2
+    if [[ -n $lint_list && ( -n $lint_explain || -n ${lint_flags[0]-} || -n $lint_rule ) ]]; then inspection_usage 3; fi
+    if (( ! $# )); then set -- .; fi
+  elif [[ -n $lint_list || -n $lint_base ]]; then inspection_usage 2
+  fi
   (( $# )) || inspection_usage 0
   lint_stdin=
   if [[ $1 == --stdin-file ]]; then
@@ -1835,11 +1892,97 @@ if [[ $mode == lint ]]; then
     helper=check-flow
     implementation=check-flow
   fi
+  walker=
+  lint_image=
+  lint_walker() {
+    if [[ -n $walker ]]; then return 0; fi
+    walker=$repo/lib/lint-files.wasm
+    if [[ -f $repo/tools/bootstrap.sh ]]; then
+      walker=$work/lint-files.wasm
+      "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/tools/lint-files.dx" -o "$walker"
+    fi
+  }
+  lint_prepare_image() {
+    local compiler=$repo/lib/dx.wasm
+    if [[ -n $lint_image ]]; then return 0; fi
+    if [[ -n ${lint_compiler[1]-} ]]; then
+      lint_image=${lint_compiler[1]}
+      if [[ $lint_image != /* ]]; then lint_image=$PWD/$lint_image; fi
+    elif [[ -n ${DX_COMPILER-} ]]; then
+      require_compiler_override
+      lint_image=$DX_COMPILER
+    else
+      if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_for_query; fi
+      lint_image=$compiler
+    fi
+  }
+  if [[ -n $lint_changed ]]; then
+    changed_paths lint "$lint_base" || exit 1
+    if [[ -s $work/git-inputs ]]; then
+      lint_walker
+      if ! "${plain_compiler[@]}" "$walker" --git-inputs "$root" < "$work/git-inputs" > "$work/changed"; then
+        echo 'Invalid Git lint input list.' >&2
+        exit 1
+      fi
+    fi
+    if [[ -s $work/changed ]]; then
+      physical_directory "$repo" || exit 1
+      lint_toolchain=$root
+      lint_prepare_image
+    fi
+  fi
   reader=$repo/lib/$helper.wasm
-  if [[ -f $repo/tools/bootstrap.sh ]]; then
+  if [[ -z $lint_list && -f $repo/tools/bootstrap.sh && ( -z $lint_changed || -s $work/changed ) ]]; then
     reader=$work/$helper.wasm
     "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/support/$implementation.dx" -o "$reader" </dev/null
   fi
+  # Load dependencies under the same grant as lint without checking unrelated bodies.
+  lint_select() {
+    local item name
+    local -a entries=() library=(--library --find-library)
+    if [[ ${1%/*} -ef $repo/std ]]; then library=(); fi
+    for item in "$@"; do
+      name=${item#"${lint_scope%/}/"}
+      if (( ! ${#library[@]} )); then name=std/${item##*/}; fi
+      entries+=("$name")
+    done
+    if ! states=$(
+      "${plain_compiler[@]}" --dir "$lint_scope::." --dir "$repo/std::std" "$lint_image" \
+        --std-preopen --entry "${entries[0]}" ${library[@]+"${library[@]}"} bindings -- \
+        --inputs "$lint_scope" "$lint_toolchain" "${entries[@]:1}" < "$work/changed"
+    ) || [[ ${#states} != $# || $states == *[!+-]* ]]; then
+      echo "$file: cannot select affected sources with this compiler" >&2
+      return 1
+    fi
+  }
+  lint_selected() {
+    local states i=0 item
+    lint_select "$@" || return 1
+    for item in "$@"; do
+      if [[ ${states:i:1} == + ]]; then printf '%s\0' "${item#"${lint_root%/}/"}" || return 1; fi
+      i=$((i + 1))
+    done
+  }
+  # Preserve traversal order even when a checkout includes the toolchain's own standard modules.
+  lint_filter() {
+    local child item standard previous=
+    local -a paths=()
+    while IFS= read -r -d '' child; do
+      item=${lint_root%/}/$child
+      standard=0
+      if [[ ${item%/*} -ef $repo/std ]]; then standard=1; fi
+      if (( ${#paths[@]} )) && [[ ${#paths[@]} == 64 || $standard != "$previous" ]]; then
+        lint_selected "${paths[@]}" || return 1
+        paths=()
+      fi
+      previous=$standard
+      paths+=("$item")
+    done
+    if (( ${#paths[@]} )); then lint_selected "${paths[@]}" || return 1; fi
+  }
+  lint_path() {
+    if [[ $lint_list == --print0 ]]; then printf '%s\0' "$1"; else printf '%s\n' "$1"; fi
+  }
   lint_snapshot() {
     if [[ -n $prepared ]]; then return 0; fi
     "$repo/dx" "$verb" ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
@@ -1983,16 +2126,13 @@ if [[ $mode == lint ]]; then
   }
   # Share the compiler and parsed imports while keeping one checked result per directory entry.
   lint_group() {
-    local compiler=$repo/lib/dx.wasm child states i label query=bindings
+    local child states i label query=bindings
     local -a entries=() library=()
     if (( $# == 1 )); then
       lint_entry "${file%/}/$1" "${lint_root%/}/$1" "$lint_scope"
       return
     fi
-    if [[ -z $lint_image ]]; then
-      if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_for_query; fi
-      lint_image=$compiler
-    fi
+    lint_prepare_image
     if [[ $helper != lint ]]; then query=calls-with-bindings; fi
     case $group_kind in
       standard) for child in "$@"; do entries+=("std/${child##*/}"); done ;;
@@ -2031,18 +2171,37 @@ if [[ $mode == lint ]]; then
     done
   }
   status=0
-  walker=
-  lint_image=
   for file in "$@"; do
     lexical_source "$file"
-    if [[ ! -d $resolved ]]; then lint_entry "$file" "$resolved" "$lint_workspace"; continue; fi
-    if [[ -z $walker ]]; then
-      walker=$repo/lib/lint-files.wasm
-      if [[ -f $repo/tools/bootstrap.sh ]]; then
-        walker=$work/lint-files.wasm
-        "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/tools/lint-files.dx" -o "$walker"
+    if [[ -n $lint_changed ]]; then
+      # Validate explicit roots even when Git reports no changes.
+      if [[ -d $resolved ]]; then
+        physical_directory "$resolved" || { echo "Cannot resolve lint directory: $file" >&2; status=1; continue; }
+        resolved=$root
+      elif ! physical_source "$file" || [[ ! -f $resolved || -L $resolved ]]; then
+        echo "Cannot resolve lint source: $file" >&2
+        status=1
+        continue
       fi
+      if [[ -n $lint_workspace && $resolved != "$lint_workspace" && $resolved != "${lint_workspace%/}/"* ]]; then
+        echo 'Expected an entry inside the granted workspace' >&2
+        status=1
+        continue
+      fi
+      if [[ ! -s $work/changed ]]; then continue; fi
     fi
+    if [[ ! -d $resolved ]]; then
+      if [[ -n $lint_changed ]]; then
+        lint_scope=${lint_workspace:-${resolved%/*}}
+        lint_scope=${lint_scope:-/}
+        if ! lint_select "$resolved"; then status=1; continue; fi
+        if [[ $states == - ]]; then continue; fi
+        if [[ -n $lint_list ]]; then lint_path "$file"; continue; fi
+      fi
+      lint_entry "$file" "$resolved" "$lint_workspace"
+      continue
+    fi
+    lint_walker
     # Finish discovery before checking entries so a failed traversal cannot look complete.
     if [[ $resolved == *::* ]] || ! "${plain_compiler[@]}" --dir "$resolved::." "$walker" >| "$work/files"; then
       echo "$file: lint discovery failed" >&2
@@ -2054,6 +2213,15 @@ if [[ $mode == lint ]]; then
     lint_root=$root
     lint_prefix=
     if [[ $lint_root != "$lint_scope" ]]; then lint_prefix=${lint_root#"${lint_scope%/}/"}/; fi
+    candidates=$work/files
+    if [[ -n $lint_changed ]]; then
+      if ! lint_filter < "$work/files" >| "$work/selected"; then status=1; continue; fi
+      candidates=$work/selected
+      if [[ -n $lint_list ]]; then
+        while IFS= read -r -d '' child; do lint_path "${file%/}/$child"; done < "$candidates"
+        continue
+      fi
+    fi
     # Explicit compilers can predate framed analysis reports.
     group=()
     group_kind=
@@ -2081,7 +2249,7 @@ if [[ $mode == lint ]]; then
       else
         lint_entry "${file%/}/$child" "${resolved%/}/$child" "$lint_scope" </dev/null
       fi
-    done < "$work/files"
+    done < "$candidates"
     if (( ${#group[@]} )); then lint_group "${group[@]}" </dev/null; fi
   done
   exit "$status"

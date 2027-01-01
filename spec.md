@@ -246,6 +246,7 @@ The development CLI and editor link the declared tags, intermediate reads and re
 Use the one-based line and column in `--explain` to follow a link from the terminal.
 The [workspace checks](docs/spec/editor-reuse.md#unit-and-encoding-warnings) can include closed files and group invalid annotations at the failing tag.
 The development command [groups directory checks](bench/queries.md#directory-lint-with-all-rules) for all rules.
+Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-working-tree) with `dx lint --workspace . --changed --list` and check them with `dx lint --workspace . --changed --rule all`.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.

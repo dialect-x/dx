@@ -2,7 +2,34 @@
 (import std/directory)
 (import std/iter)
 (import std/path)
+(import std/option)
 (import std/text)
+
+; Rejects an incomplete list before any consumer can process a prefix.
+(export/fn complete-names [(data text/T)] (option/T (iter/T text/T))
+  (let/* [
+    (names (text/split data "\u0000"))
+    (end (iter/find-index (iter/of-array names) (lambda [name] (text/= name ""))))]
+    (match end
+      ((Some n) :when (= n (- (array/length names) 1))
+        (variant _ Some (iter/take (iter/of-array names) n)))
+      (_ (variant _ None)))))
+
+; Encodes Git's repository paths for affected discovery without opening deleted files.
+; A directory record for an untracked nested repository supplies no input file.
+(export/fn git-inputs [(root text/T) (data text/T) (explain bool/T)] (option/T text/T)
+  (let/* [
+    (names (try/option (complete-names data)))
+    (out (text/builder))]
+    (do
+      (iter/for-each names (lambda [name]
+        (if (text/ends-with name "/") ()
+          (do
+            (text/append out (path/join root name))
+            (text/append out "\u0000")
+            (if explain (do (text/append out name) (text/append out "\u0000")) ())))))
+      (if (> (text/builder-length out) 0) (text/append out "\u0000") ())
+      (variant _ Some (text/of-builder out)))))
 
 ; Keeps each parent step because a preceding component may be a symbolic link.
 ; Only the display label changes, leaving the original directory grant intact.

@@ -196,6 +196,11 @@ Compare the published generation before and after each rejected import.
 
 ## Paths and grants
 
+For [affected lint](../../../../tests/commands/lint-changed.sh), delete a nearer import while a caller can supply another implementation with a different unit.
+Check that the unchanged module gets a new warning and an unrelated sibling edit leaves it out of the selection.
+Compare the selected paths with compiler inputs, since a diagnostic report can omit transitive files.
+Run `tests/commands.sh lint-changed test-changed` to check both Git consumers.
+
 When changing one-shot output checks, run [`deps`](../../../../tests/commands/deps.sh) and [`component`](../../../../tests/commands/component.sh) together.
 Check both a hard link to the manifest and a missing lockfile.
 The launcher and the component publisher can reject the same destination with different exit statuses.

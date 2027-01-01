@@ -36,6 +36,13 @@
 (fn main [] unit/T
   (match (cli/args)
     ((:array) (discover))
+    ((:array "--git-inputs" root)
+      (match (cli/read-stdin-text)
+        ((Ok data)
+          (match (repository-path/git-inputs root data false)
+            ((Some inputs) (cli/print inputs))
+            (_ (cli/exit 2))))
+        (_ (cli/exit 1))))
     ((:array "--split" count)
       (match (cli/read-stdin-bytes 67108864)
         ((Ok input) (split input 0 0 count))

@@ -25,7 +25,7 @@
       "build\tDevelop\tBuild.\tdx build --target NAME [--format wasm|wat|native]\tdx build --module --target NAME\n"
       "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run --target NAME\n"
       "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\n"
-      "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\n"
+      "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [PATH...]\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\n")))
@@ -62,6 +62,17 @@
     (text/= (choices (array/literal _ "run" "--example" "json-csv" "--ex")) "")
     (text/= (choices (array/literal _ "run" "--target" "demo" "--ex")) "")))
 
+(test "changed lint accepts a base for reports and previews with separate output modes"
+  (and
+    (text/= (choices (array/literal _ "lint" "--b")) "")
+    (text/= (choices (array/literal _ "lint" "--l")) "")
+    (text/= (choices (array/literal _ "lint" "--changed" "--b")) "--base")
+    (text/= (choices (array/literal _ "lint" "--changed" "--p")) "--print0")
+    (text/= (choices (array/literal _ "lint" "--changed" "--s")) "--sexp")
+    (text/= (choices (array/literal _ "lint" "--changed" "--list" "--")) "--base")
+    (text/= (choices (array/literal _ "lint" "--changed" "--base" "main" "--print0" "--")) "")
+    (text/= (choices (array/literal _ "lint" "--sexp" "--changed" "--l")) "")))
+
 (test "lint previews and reports offer only compatible rules and flags"
   (and
     (text/= (choices (array/literal _ "lint" "--preview-fix" "--")) "--rule --stdin-file")
@@ -78,7 +89,7 @@
 (test "inspection modifiers follow the compiler and workspace before the entry"
   (and
     (text/= (choices (array/literal _ "lint" "--compiler" "tool" "--w")) "--workspace")
-    (text/= (choices (array/literal _ "lint" "--workspace" "project" "--c")) "")
+    (text/= (choices (array/literal _ "lint" "--workspace" "project" "--co")) "")
     (text/= (choices (array/literal _ "bindings" "--workspace" "project" "--as-module" "--o")) "--origins")
     (text/= (choices (array/literal _ "bindings" "--origins" "--")) "--stdin-file")
     (text/= (choices (array/literal _ "bindings" "--stdin-file" "a.dx" "--o")) "")))

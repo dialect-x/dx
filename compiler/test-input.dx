@@ -52,6 +52,12 @@
         true))
     (_ (do (set request cause "") (= (map/size (get request paths)) 0)))))
 
+; Matches physical paths in read order so the first affected input supplies the reason.
+(export/fn (intersects T) [(request Filter) (files (array/T T)) (locate (-> T text/T))] bool/T
+  (if (= (map/size (get request paths)) 0) true
+    (included request (option/map (array/find files (lambda [file]
+      (map/contains (get request paths) (apply locate file)))) locate))))
+
 (fn shown [(name text/T)] text/T
   (if (or (text/contains name "\n") (text/contains name "\r") (text/contains name "\u001b")) (json/quote name) name))
 

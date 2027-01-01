@@ -1,4 +1,5 @@
 (import test-files)
+(import repository-path)
 (import std/array)
 (import std/directory)
 (import std/option)
@@ -106,17 +107,17 @@
 (test "Git selection keeps repository names and includes deleted parents"
   (let files "old/sub/word.dx\u0000other/\u0000line\nbreak λ.dx\u0000"
     (and
-      (text/= (option/value-or (test-files/git-inputs "/project" files false) "")
+      (text/= (option/value-or (repository-path/git-inputs "/project" files false) "")
         "/project/old/sub/word.dx\u0000/project/line\nbreak λ.dx\u0000\u0000")
-      (text/= (option/value-or (test-files/git-inputs "/" files true) "")
+      (text/= (option/value-or (repository-path/git-inputs "/" files true) "")
         "/old/sub/word.dx\u0000old/sub/word.dx\u0000/line\nbreak λ.dx\u0000line\nbreak λ.dx\u0000\u0000"))))
 
 (test "Git selection distinguishes an empty tree from truncated names"
   (and
-    (text/= (option/value-or (test-files/git-inputs "/repo" "" false) "missing") "")
-    (text/= (option/value-or (test-files/git-inputs "/repo" "nested/\u0000" true) "missing") "")
-    (option/is-none (test-files/git-inputs "/repo" "one\u0000\u0000" false))
-    (option/is-none (test-files/git-inputs "/repo" "one\u0000two" true))))
+    (text/= (option/value-or (repository-path/git-inputs "/repo" "" false) "missing") "")
+    (text/= (option/value-or (repository-path/git-inputs "/repo" "nested/\u0000" true) "missing") "")
+    (option/is-none (repository-path/git-inputs "/repo" "one\u0000\u0000" false))
+    (option/is-none (repository-path/git-inputs "/repo" "one\u0000two" true))))
 
 (test "directory batches keep the first position and the last spelling for each suite"
   (let paths (text/format "a.test.dx\u0000b/../x: 🙂\tpage.md\u0000"

@@ -494,6 +494,8 @@ if [[ $1 == inspection ]]; then
   if [[ $2 == lint ]]; then
     printf '%s\n' 'Find unread names and check annotated data flow.' 'Use --stdin-file FILE.dx to lint an unsaved entry with its usual imports.' 'Use --preview-fix to print checked source with unread let names replaced by _.' 'Use --rule flow for both unit and encoding checks and --explain for incomplete inputs.' 'Use --rule all to include unread names with both flow checks.' 'Use --sexp for a versioned report with source revisions.' \
       'Check paths in order and discover .dx files recursively in directories.' \
+      'Use --changed to check files affected by Git changes since HEAD or --base REV.' \
+      'Add --list to preview paths or --print0 to separate them with NUL bytes.' \
       'Use --deny-warnings to exit with status 3 for warnings unless a file failed to check.'
     return
   fi
@@ -798,6 +800,10 @@ The preview preserves initializers and leaves parameters, patterns and files on 
 Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
 Check paths in order and continue after errors.
 Directories include visible .dx files recursively and skip links, _build and node_modules.
+Use --changed to check saved files whose inputs changed in the Git working tree.
+Include untracked files and compare tracked paths with HEAD or --base REV.
+Omit the paths to scan the current directory.
+Add --list to preview the affected paths or --print0 to separate them with NUL bytes.
 A failed check exits with status 1 even when --deny-warnings would otherwise return 3.
 Use --sexp for a versioned report with the source revision.
 With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'

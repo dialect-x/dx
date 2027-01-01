@@ -158,6 +158,43 @@ An unused name never justifies an automatic deletion of its initializer.
 The report includes the entry file revision and half-open UTF-16 spans.
 Ordinary builds skip the snapshot entirely.
 
+## Linting a Git working tree
+
+Use `dx lint --changed` for saved changes in the current Git working tree.
+With no paths it scans the current directory.
+Pass a workspace and one or more paths to limit which files can produce reports while retaining their imports.
+
+```sh
+dx lint --workspace . --changed --list app
+dx lint --workspace . --changed --rule all --deny-warnings app
+```
+
+For example, a change to a result unit in a sibling library selects an unchanged caller under `app`.
+An intermediate import can pass that dependency along to another caller.
+Use `--list` to print the selected paths in discovery order or `--print0` to terminate each path with a NUL byte.
+Both previews stop before checking function bodies.
+Omit the preview option to use the usual rules, reports and exit statuses.
+
+The [Git comparison](../../dx) uses the same paths as [affected tests](tests.md#testing-a-git-working-tree).
+It compares saved contents with `HEAD`, including staged, unstaged and untracked files.
+Use `--changed --base REV` to compare with another commit.
+Before the first commit, staged and untracked files count as new.
+Git supplies both sides of a rename and skips ignored untracked files.
+A clean tree or empty selection succeeds without printing any reports.
+An invalid base or missing input path fails the request.
+
+The compiler loads each entry under its current grant and compares its physical inputs with the changed paths.
+Those inputs include imported data, searched manifests and the library lock, including absent paths.
+When a loose module needs a caller, selection also accounts for the missing local import and the complete callers that establish the import root.
+If loading fails, the entry stays in the selection so the normal lint command can report the error.
+A report still checks its own source revision.
+There is no saved lint result to invalidate.
+
+The [command tests](../../tests/commands/lint-changed.sh) compare selected reports with explicit inputs and exercise a deleted local dependency that changes which annotation applies.
+See the [application and registry timings](../../bench/queries.md#lint-after-a-library-edit).
+Use a matching compiler for `--changed`.
+The option works with saved files and excludes `--stdin-file` and `--preview-fix`.
+
 ## Flow analysis
 
 The [analysis library](../../support/vendor/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.

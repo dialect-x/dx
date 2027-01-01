@@ -17,11 +17,14 @@ source "$repo/tests/commands/git-fixture.sh"
 source "$repo/tools/scratch.sh"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 run_test() {
-  local expected=$1 status=0
-  shift
-  "$dx" test "$@" >|"$work/out" 2>|"$work/err" || status=$?
+  run_selection test "$@"
+}
+run_selection() {
+  local action=$1 expected=$2 status=0
+  shift 2
+  "$dx" "$action" "$@" >|"$work/out" 2>|"$work/err" || status=$?
   if [[ $status != "$expected" ]]; then
-    printf 'dx test %s returned %s, expected %s\n' "$*" "$status" "$expected" >&2
+    printf 'dx %s %s returned %s, expected %s\n' "$action" "$*" "$status" "$expected" >&2
     cat "$work/out" "$work/err" >&2
     exit 1
   fi

@@ -95,6 +95,12 @@ For a loose module such as `examples/shared/csv-input.dx`, include the directory
 Use `./dx lint --workspace . examples` in the checkout to include dependencies such as `support/vendor/frame`.
 Check the unknown and exhausted counts before treating an empty warning list as complete analysis.
 
+In a Git checkout, preview the [affected entries](../../../../../docs/spec/bindings.md#linting-a-git-working-tree) with `./dx lint --workspace . --changed --list examples`.
+Use `--print0` in place of `--list` to preserve embedded newlines in a script.
+Run `./dx lint --workspace . --changed --rule all --deny-warnings examples` to check those files.
+Include the import root in the workspace even when you want reports only for a subdirectory.
+Use `--changed --base main` on a topic branch to include committed changes since the chosen base.
+
 To lint an unsaved edit, pass one `.dx` path after `--stdin-file`.
 The parent directory must exist.
 The file can be new.

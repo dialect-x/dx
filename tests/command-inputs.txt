@@ -174,7 +174,7 @@ releases/v0.15.0.md packed-view
 releases/v0.5.0.md lint
 support/README.md lint
 support/check-docs.dx documentation
-support/check-flow.dx lint
+support/check-flow.dx lint lint-changed
 support/check-links.dx documentation
 support/editor-lint.dx lint
 support/editor-protocol.dx lint
@@ -224,13 +224,13 @@ tests/commands/binary.sh script-runner command-exports packed-view callback-orde
 tests/commands/callback-fixture.sh callback-results callback-fields callback-parameters
 tests/commands/depth-fixture.sh expression-depth constructor-depth
 tests/commands/edit-fixture.sh fix select-calls select-output select-patch select-source select-tree select-typed
-tests/commands/git-fixture.sh git-graph git-libraries git-transfer git-update manifest-review service test-changed test-inline test-watch vendor
+tests/commands/git-fixture.sh git-graph git-libraries git-transfer git-update lint-changed manifest-review service test-changed test-inline test-watch vendor
 tests/commands/project-fixture.sh callback-order callback-results callback-fields callback-parameters reference-widening library-effects expression-depth constructor-depth derived-traits packed-view fix select-calls select-output select-patch select-source select-tree select-typed
 tests/commands/query-fixture.sh checkout-build checkout-check checkout-session local-definitions position-queries repository-queries select-data select-directory select-resident select-session type-query type-reports
 tests/commands/replace-fixture.sh list-law select-typed search-reuse
 tests/commands/saved-listing.sh test-buffer test-filter
 tests/commands/select-fixture.sh select-data select-resident
-tests/commands/test-fixture.sh test-changed test-inline test-watch
+tests/commands/test-fixture.sh lint-changed test-changed test-inline test-watch
 tests/commands/tool-checkout.sh cold-tools search-reuse checkout-stdin checkout-suite checkout-batch checkout-markdown checkout-workspace checkout-session checkout-check checkout-build
 tests/commands/type-cli.sh type-query
 tests/comment.test.dx guide-examples
@@ -408,7 +408,7 @@ tools/dx-completion.fish completion offline-help
 tools/dx-completion.zsh completion offline-help
 tools/example.sh completion offline-help packaging extension component-contract component-records component-choices service
 tools/examples.txt completion offline-help packaging extension component-contract component-records component-choices service
-tools/lint-files.dx lint
+tools/lint-files.dx lint lint-changed
 tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider

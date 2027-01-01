@@ -27,44 +27,59 @@
       (_ (variant _ None)))))
 
 ; A complete import graph establishes the root even when its caller has a type error.
-(fn reaches [(root text/T) (entry text/T) (files (array/T directory/Entry)) (read source/Loader)] bool/T
+(fn reaches [(root text/T) (entry text/T) (files (array/T directory/Entry)) (read source/Loader)
+  (observe (option/T (-> text/T unit/T)))] bool/T
   (let/* [
     (cache (source/cache))
-    (name (source/local-path entry))]
-    (array/any files (lambda [file]
+    (name (source/local-path entry))
+    (caller (lambda [(file directory/Entry)] bool/T
       (match file
         ({kind (File) name leaf} :when (and (text/ends-with leaf ".dx") (! (text/starts-with leaf "."))
           (! (text/contains leaf "/")))
           (match (project/program (path/resolve root leaf) (variant _ None) read cache)
-            ((Ok program) (array/any (project/modules program) (lambda [item] (text/= item name))))
+            ((Ok program) :when (array/any (project/modules program) (lambda [item] (text/= item name)))
+              (do
+                (match observe
+                  ((Some visit) (array/for-each (get program units) (lambda [unit]
+                    (apply visit (get (get unit source) path)))))
+                  (_ ()))
+                true))
             (_ false)))
-        (_ false))))))
+        (_ false))))]
+    ; Include all complete callers in the selection independently of directory order.
+    (match observe
+      ((Some _) (array/fold files false (lambda [found file] (or (caller file) found))))
+      (_ (array/any files caller)))))
 
 ; Supplies the direct entries of a possible caller directory when its listing is available.
 (export/type Candidates (-> text/T (option/T (array/T directory/Entry))))
 
 (fn search [(root text/T) (entry text/T) (read source/Loader) (list Candidates)
-  (found (option/T source/Program))] (result/T (option/T source/Program) text/T)
+  (found (option/T source/Program)) (observe (option/T (-> text/T unit/T)))] (result/T (option/T source/Program) text/T)
   (let next (match (under root entry read)
     ((Some program)
       (let files (match (apply list root)
         ((Some files) files)
         (_ (return (variant _ Ok (variant _ None)))))
-        (if (reaches root entry files read)
+        (if (reaches root entry files read observe)
           (if (option/is-some found) (raise (text/format entry ": loose callers use different import roots"))
             (variant _ Some program))
           found)))
     (_ found))
-    (if (text/= root ".") (variant _ Ok next) (search (path/parent root) entry read list next))))
+    (if (text/= root ".") (variant _ Ok next) (search (path/parent root) entry read list next observe))))
 
 ; Tries ancestor directories only for a nested module with a missing direct import.
 ; Preserves the entry revision while loading candidate callers and rejects conflicting roots.
 ; A missing directory listing cannot establish a unique root.
-(export/fn resolve [(entry text/T) (problem source/Error) (read source/Loader) (list Candidates)]
+; @param observe Records the missing local path and the sources of callers that establish the import root.
+(export/fn resolve [(entry text/T) (problem source/Error) (read source/Loader) (list Candidates)
+  (observe (option/T (-> text/T unit/T)) :default (variant _ None))]
   (result/T (option/T source/Program) text/T)
   (match problem
-    ((Import origin _ _ _) :when (project/needs-caller entry (variant _ None) problem)
+    ((Import origin _ missing _) :when (project/needs-caller entry (variant _ None) problem)
       (let load (lambda [(file text/T)] (result/T text/T text/T)
         (if (text/= file (get origin path)) (variant _ Ok (get origin text)) (apply read file)))
-        (search (path/parent (path/parent entry)) entry load list (variant _ None))))
+        (do
+          (match observe ((Some visit) (apply visit missing)) (_ ()))
+          (search (path/parent (path/parent entry)) entry load list (variant _ None) observe))))
     (_ (variant _ Ok (variant _ None)))))

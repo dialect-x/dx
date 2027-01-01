@@ -54,7 +54,7 @@
     (usage (command-page (text/format "usage-" command)))
     (lines (forms usage "Usage: "))]
     (do
-      (require (= (array/length lines) (match command ((:or "type" "rename") 3) ((:or "references" "lint") 2) (_ 1))) command)
+      (require (= (array/length lines) (match command ((:or "type" "rename") 3) ("references" 2) ("lint" 4) (_ 1))) command)
       (require (equal/same lines (array/filter (text/split detail "\n") (lambda [line] (text/starts-with line "dx ")))) command))))
 
 (fn ordered [(line text/T) (terms (array/T text/T)) (index i32/T)] bool/T
@@ -485,6 +485,8 @@
       (array/for-each (array/literal text/T "topic-lint" "usage-lint") (lambda [page]
         (do
           (contains page (array/literal _ "dx lint" "--sexp" "--deny-warnings" "(PATH... | --stdin-file FILE.dx)"))
+          (contains page (array/literal _ "dx lint" "--changed [--base REV]" "[--deny-warnings] [PATH...]"))
+          (contains page (array/literal _ "dx lint" "--changed [--base REV]" "(--list | --print0) [PATH...]"))
           (contains page (array/literal _ "dx lint" "[--rule unused-local]" "--preview-fix (FILE.dx | --stdin-file FILE.dx)")))))
       (array/for-each (array/literal text/T "topic-references" "usage-references") (lambda [page]
         (do
