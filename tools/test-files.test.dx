@@ -1,5 +1,8 @@
 (import test-files)
+(import std/array)
+(import std/directory)
 (import std/option)
+(import std/result)
 (import std/text)
 
 (test "page diagnostics replace a local position while preserving the quoted source"
@@ -43,6 +46,32 @@
       (test-files/inline-tests (text/format marked body))
       (! (test-files/inline-tests (text/format "; @module\n; ```" body)))
       (! (test-files/inline-tests (text/format marked "dx\n; (fn test [] bool/T true)\n; ```\n"))))))
+
+(struct Scans [(mut count i32/T)])
+
+(test "a vanished child during enumeration leaves its siblings in the same watch cycle"
+  (let/* [
+    (scans (new Scans 0))
+    (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (do
+        (set scans count (+ (get scans count) 1))
+        (if (and (text/= path "orders") (= (get scans count) 2))
+          (variant _ Ok (array/literal _ (new directory/Entry "total.test.dx" (variant _ File))))
+          (variant _ Err (variant _ Io 44))))))]
+    (match (test-files/watch-directory read "orders")
+      ((Ok (:array {name "total.test.dx"})) (= (get scans count) 2))
+      (_ false))))
+
+(test "a deleted watch directory gets one retry and other errors return immediately"
+  (let/* [
+    (scans (new Scans 0))
+    (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (do
+        (set scans count (+ (get scans count) 1))
+        (variant _ Err (variant _ Io (if (text/= path "gone") 44 2))))))]
+    (and
+      (match (test-files/watch-directory read "gone") ((Err (Io 44)) (= (get scans count) 2)) (_ false))
+      (match (test-files/watch-directory read "denied") ((Err (Io 2)) (= (get scans count) 3)) (_ false)))))
 
 (test "a watched project follows source and lock changes and skips its build output"
   (and

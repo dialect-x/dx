@@ -4,6 +4,7 @@
 (import std/byte-array)
 (import std/cli)
 (import std/comment)
+(import std/directory)
 (import std/iter)
 (import std/json)
 (import std/map)
@@ -156,7 +157,8 @@
 (struct Watched [(content cli/FileContent) (imports (array/T text/T))])
 (type/alias Scan (map/T text/T (option/T Watched)))
 (struct Candidate [(fd i32/T) (root text/T) (path text/T)])
-(struct Observation [(files Scan) (imports (set/T text/T)) (data (vector/T Candidate)) (mut changed bool/T)])
+(struct Observation [(files Scan) (imports (set/T text/T)) (data (vector/T Candidate))
+  (mut changed bool/T) (mut incomplete bool/T)])
 
 ; Selects dX sources and library locks on every scan.
 (export/fn watch-input [(name text/T)] bool/T
@@ -230,16 +232,28 @@
               (map/put (get next files) key (variant _ None))
               (match old ((Some (None)) ()) (_ (set next changed true))))))))))
 
+; Retries a missing directory listing once because a child can vanish during enumeration.
+; A failed scan must not turn a single save into removal and restoration of the entire subtree.
+(export/fn watch-directory [(read directory/Reader) (path text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (match (apply read path)
+    ((Err (Io 44)) (apply read path))
+    ((:as _ reply) reply)))
+
 (fn observe-root [(previous Scan) (next Observation) (root text/T) (fd i32/T)] unit/T
-  (let entries (repository-path/files "." (lambda [path] (cli/read-directory-at fd path)) :dependencies true)
+  (let/* [
+    (read (lambda [(path text/T)] (cli/read-directory-at fd path)))
+    (entries (repository-path/files "." (lambda [path] (watch-directory read path)) :dependencies true))]
     (iter/for-each entries (lambda [step]
       (match step
         ((Ok item)
           (let path (get item path)
             (if (watch-input (get item name)) (observe-file previous next fd root path)
               (if (data-file path) (vector/push (get next data) (new Candidate fd root path)) ()))))
-        ; A directory can disappear between the parent listing and the descent.
-        ((Err {cause (Io 44)}) ())
+        ; Under sustained edits both listings can lose a child while the directory still exists.
+        ((Err {cause (Io 44) path path})
+          (match (cli/inspect-at fd path)
+            ((Ok {kind (Directory)}) (set next incomplete true))
+            (_ ())))
         ((Err problem)
           (let key (text/format (path/join root (get problem path)) "/")
             (do
@@ -247,10 +261,12 @@
               (map/put (get next files) key (variant _ None))))))))))
 
 (fn observe [(roots (array/T text/T)) (previous Scan)] Observation
-  (let next (new Observation (map/create) (set/create) (vector/create) false)
+  (let next (new Observation (map/create) (set/create) (vector/create) false false)
     (do
       (iter/for-each (iter/range 0 (array/length roots)) (lambda [i]
         (observe-root previous next (array/get roots i) (+ 3 i))))
+      ; Defer an unstable observation until the next poll without losing the last complete snapshot.
+      (if (get next incomplete) (return (with next {files previous changed false})) ())
       ; A data file can precede its importer in the walk.
       (iter/for-each (iter/of-vector (get next data)) (lambda [item]
         (if (set/contains (get next imports) (path/join (get item root) (get item path)))

@@ -41,7 +41,7 @@ expect() {
 }
 quiet() {
   local line
-  if IFS= read -r -t 1 line <&9; then printf 'Unexpected cycle: %s\n' "$line" >&2; exit 1; fi
+  if IFS= read -r -t 1 line <&9; then printf 'Unexpected cycle after %s: %s\n' "$1" "$line" >&2; exit 1; fi
   kill -0 "$watcher"
 }
 # Expose one complete revision per save, even when Git or a copy takes several scans.
@@ -83,7 +83,7 @@ mkdir _build .ignored node_modules
 for dir in _build .ignored node_modules; do printf '(\n' > "$dir/extra.test.dx"; done
 printf 'report\n' > app/note.txt
 save .deps/value.dx < "$work/old"
-quiet
+quiet "replacing a dependency with identical bytes"
 stop
 [[ -z $(ls -A "$TMPDIR") ]]
 
@@ -142,14 +142,14 @@ expect '2 passed, 0 failed'
 rm orders/stock.csv
 expect 'stock.csv'
 # The next directory listing should agree with the missing file even if the last read raced the removal.
-quiet
+quiet 'deleting the imported CSV'
 printf '%s\n' name apple | save orders/stock.csv
 expect 'FAIL stock'
 printf '%s\n' name berry | save orders/stock.csv
 expect '2 passed, 0 failed'
 cp orders/stock.csv archived/stock.csv
 printf '%s\n' '{}' > orders/other.json
-quiet
+quiet 'adding unrelated data files'
 stop
 
 # Replacing the root must switch the observer to the new directory.

@@ -119,6 +119,9 @@ It checks again at short intervals during active editing and about every quarter
 An edit during a run is visible to the next scan.
 Several saves between scans produce one new run for the resulting files.
 A file or directory removed after its parent was listed counts as absent in that scan, so the next listing does not repeat the run.
+A child can also disappear while the host lists its parent.
+The reader retries a missing directory listing once.
+If both reads fail with a missing path while the directory still exists, the next poll compares against the last complete scan.
 Replacing a file atomically with identical bytes produces no run.
 Truncating it before copying the same bytes back can expose an empty file to a scan.
 To publish one complete edit, write a temporary file beside the destination and rename it into place.
