@@ -60,6 +60,26 @@ These local samples used an Intel Core i9-9980HK with Node 26.15.0 and Wasmtime 
 They measure unchanged inputs only.
 An edit invalidates the checked graph and its replies.
 
+### Unchanged lint previews
+
+Run `dx lint --preview-fix --stdin-file FILE.dx < FILE.dx` with a packaged command from a checkout that includes [lint previews](../docs/spec/bindings.md).
+The binding query checks the graph before proposing edits.
+When the preview matches the checked source, the launcher can skip a second compiler invocation.
+Changed previews still check the complete proposal against current dependencies.
+
+On Linux amd64 with a Ryzen 9 7950X3D and Wasmtime 48.0.11, two packages differed only in the launcher.
+The baseline was `171360e96`.
+After one warm-up per file and launcher, three measured runs alternated the two launchers and compared each result with the input.
+These medians cover process startup, the binding report, the preview and receipt of all output.
+
+| Entry | Always recheck | Reuse the unchanged check |
+| --- | ---: | ---: |
+| [Array](../std/array.dx) | 149 ms | 80 ms |
+| [Editor compiler](../compiler/editor.dx) | 4,086 ms | 2,112 ms |
+
+The [launcher test](../tests/commands/lint.sh) counts compiler invocations and changes an imported function's return type before checking a changed preview.
+It requires empty standard output on failure.
+
 ## Flow rules
 
 Build [check-flow](../support/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.

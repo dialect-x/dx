@@ -1886,8 +1886,11 @@ if [[ $mode == lint ]]; then
     if [[ -n $lint_preview ]]; then
       # Check the whole proposal at the original path before printing any part of it.
       "${plain_compiler[@]}" "${grants[@]}" "$reader" --preview-fix "${inputs[@]}" < "$work/snapshot" > "$work/preview" || return 1
-      "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} \
-        --stdin-file "$label" < "$work/preview" >&2 || return 1
+      # The binding report already checked this exact source when no names changed.
+      if ! type -P cmp >/dev/null || ! cmp -s "$work/source" "$work/preview"; then
+        "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} \
+          --stdin-file "$label" < "$work/preview" >&2 || return 1
+      fi
       cat "$work/preview"
     else
       "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"

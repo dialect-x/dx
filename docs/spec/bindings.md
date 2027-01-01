@@ -60,7 +60,8 @@ The [analysis library](../../support/vendor/analysis/binding.dx) reads both vers
 
 Use [`dx lint --preview-fix`](../../.claude/skills/dx/references/commands/analysis.md#binding-snapshots) on one file or one unsaved entry.
 The [preview](../../support/vendor/analysis/lint.dx) applies eligible spans in source order against the checked revision.
-The launcher checks the complete proposal with `dx check --stdin-file` at the original path before printing it.
+When the preview matches the verified source byte for byte, the [binding query already checked it](../../bench/queries.md#unchanged-lint-previews).
+For a changed proposal or an unavailable comparison, the launcher runs `dx check --stdin-file` at the original path before printing it.
 No source is printed if the original or proposed file fails to check.
 The preview requires the default `unused-local` rule and excludes report flags.
 The [installed command tests](../../tests/release-loop.sh) compare a draft with the same saved source and run the result to check that an effect still happens once.
