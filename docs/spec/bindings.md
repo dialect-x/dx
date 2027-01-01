@@ -201,6 +201,12 @@ The [JSON timestamp walkthrough](../guide/cli.md#check-a-json-timestamp) exercis
 The [unit fixtures](../../tests/fixtures/lint-time.dx) also check time zone offsets, reordered clock fields and host timeouts.
 The checker reads the declarations without running any host function.
 
+For [a URL component](../guide/cli.md#encode-a-url-component-once), the encoding label on `url/encode-component` applies to its successful result.
+The [analysis package](https://github.com/dialect-x/pkg/blob/51c7ca8f6584bb9d4def8503f035541898db899095538d480841429593419b16/incubator/tooling/analysis/README.md#checking-typed-annotations) follows one `try/result` per path, including in pipelines.
+The shared diagnostic format records the implicit `Ok` branch as an `arm`.
+The reader locates that branch in the verified source and rejects paths through the error mapper.
+[The regression tests](../../support/vendor/analysis/encoding.test.dx) distinguish an intact result from a payload after a branch and a shared alias.
+
 The [analysis library](../../support/vendor/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.
 The [call tests](../../support/vendor/analysis/call.test.dx) distinguish a return inside a nested lambda from one in the helper and cover a bare propagation stage in a pipeline.
 

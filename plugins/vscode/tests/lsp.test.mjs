@@ -623,6 +623,32 @@ test('flow links use the bundled standard library and keep a same-named project 
   assert.deepEqual((await diagnostics(file, e => e.version === 3)).diagnostics, [])
 })
 
+test('a successful URL encoding points to its pipeline prefix and vanishes after decoding', async t => {
+  const file = 'segment.dx'
+  const source = '(import std/url)\r\n(import std/result)\r\n(fn segment [] (result/T text/T url/Error)\r\n'
+  const encoded = '"🐾/y" url/encode-component'
+  const payload = encoded + ' try/result'
+  const call = '(|> ' + payload + ' url/encode-component)'
+  const text = source + '  ' + call + ')'
+  const {open, change, diagnostics, request, uri} = await server(t, {[file]: text},
+    {textDocument: {publishDiagnostics: {relatedInformation: true}}}, {lint: {flow: true}})
+  await open(file)
+  const issues = (await diagnostics(file, e => e.version === 1)).diagnostics
+  assert.deepEqual(issues.map(issue => issue.code), ['double-encoding'])
+  const tag = '; @encode-ok s url'
+  const lines = (await request('dx/standard', {path: 'std/url.dx'})).split(/\r?\n/)
+  const row = lines.indexOf(tag)
+  assert.ok(row >= 0)
+  assert.deepEqual(issues[0].range, point(3, 6, 6 + encoded.length))
+  assert.deepEqual(issues[0].relatedInformation, [
+    {location: {uri: standard('url.dx'), range: point(row, 2, tag.length)}, message: 'Both calls use this encoder.'},
+    {location: {uri: uri(file), range: point(3, 6, 6 + payload.length)}, message: 'Extracted the Ok payload here.'},
+    {location: {uri: uri(file), range: point(3, 2, 2 + call.length)}, message: 'Received as parameter 1.'}
+  ])
+  await change(file, 2, {text: text.replace('url/encode-component', 'url/decode-component')})
+  assert.deepEqual((await diagnostics(file, e => e.version === 2)).diagnostics, [])
+})
+
 test('a shared encoder tag appears once and unsaved parser errors select only the failing line', async t => {
   const file = 'draft.dx'
   const source = ['; 🐾 Description.', '; ~~~', '; @encode broken', '; ~~~', '  ;@encode n url',

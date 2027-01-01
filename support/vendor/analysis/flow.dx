@@ -5,6 +5,8 @@
 (import call)
 (import snapshot)
 (import std/array)
+(import std/bool)
+(import std/list)
 (import std/map)
 (import std/option)
 (import std/reader)
@@ -35,8 +37,8 @@
 
 (struct Label [(value text/T) (origin Origin)])
 (enum Mark (Measure Label) (Encoded Label) (Decoded Label))
-(struct Model [(parameters (map/T i32/T Label)) (mut result (option/T Mark))])
-(struct Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T))])
+(struct Model [(parameters (map/T i32/T Label)) (mut result (option/T Mark)) (mut payload bool/T)])
+(struct Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T)) (payloads bool/T)])
 
 ; Keeps a shared call index with separate return summaries for each rule.
 (export/struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (indirect i32/T)])
@@ -55,7 +57,9 @@
     (_ (raise "expected a named function parameter"))))
 
 ; Describes the unit of a result or parameter, a named encoder input or a decoded result.
-(export/enum Annotation (ResultUnit text/T) (ParameterUnit text/T text/T) (Encode text/T text/T) (Decode text/T))
+; EncodeOk and DecodeOk label only the Ok payload reached through try/result.
+(export/enum Annotation (ResultUnit text/T) (ParameterUnit text/T text/T)
+  (Encode text/T text/T) (Decode text/T) (EncodeOk text/T text/T) (DecodeOk text/T))
 
 ; Associates a typed annotation with its exact, half-open UTF-16 source range.
 (export/struct Sourced [(hint Annotation) (span binding/Span)])
@@ -65,18 +69,21 @@
 
 (fn annotate [(units Model) (codec Model) (form reader/Form) (hint Annotation) (origin Origin)] (result/T unit/T text/T)
   (match hint
-    ((Encode name label)
+    ((:or (Encode name label) (EncodeOk name label))
       (let slot (try/result (parameter form name))
         (match (get codec result)
           ((Some _) (raise "duplicate encoding result"))
           (_ (let encoded (new Label label origin)
             (variant _ Ok (do
+              (set codec payload (match hint ((EncodeOk _ _) true) (_ false)))
               (map/put (get codec parameters) slot encoded)
               (set codec result (variant _ Some (variant _ Encoded encoded))))))))))
-    ((Decode label)
+    ((:or (Decode label) (DecodeOk label))
       (match (get codec result)
         ((Some _) (raise "duplicate encoding result"))
-        (_ (variant _ Ok (set codec result (variant _ Some (variant _ Decoded (new Label label origin))))))))
+        (_ (variant _ Ok (do
+          (set codec payload (match hint ((DecodeOk _) true) (_ false)))
+          (set codec result (variant _ Some (variant _ Decoded (new Label label origin)))))))))
     ((ResultUnit label)
       (match (get units result)
         ((Some _) (raise "duplicate @returns-unit"))
@@ -93,7 +100,7 @@
     (match (map/get models (get item id))
       ((Some {result (None)}) true)
       (_ false))))
-    (new Policy models returns)))
+    (new Policy models returns (array/any (map/values-unsorted models) (lambda [m] (get m payload))))))
 
 ; Identifies the failing annotation, its documentation block or an undocumented declaration.
 (export/struct AnnotationError [(file call/File) (span binding/Span) (message text/T)])
@@ -115,8 +122,8 @@
 (fn collect [(measures (map/T i32/T Model)) (encodings (map/T i32/T Model))
   (item call/Declaration) (hints (array/T Sourced))] (result/T unit/T Problem)
   (let/* [
-    (units (new Model (map/create) (variant _ None)))
-    (codec (new Model (map/create) (variant _ None)))
+    (units (new Model (map/create) (variant _ None) false))
+    (codec (new Model (map/create) (variant _ None) false))
     (outer (bounds item))
     (_ (try/result (array/try-for-each hints (lambda [hint]
       (let span (get hint span)
@@ -188,12 +195,20 @@
 (fn explain [(totals Totals) (input call/Origins) (reason Reason)] unit/T
   (vector/push (get totals details) (new Detail (get input consumer) (get input slot) reason)))
 
-(fn compare [(models (map/T i32/T Model)) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
-  (match (expected models (get input consumer) (get input slot))
+; A declaration can occur on both an extracted and an intact path to the same argument.
+(fn mark-for [(policy Policy) (path call/Flow)] (option/T Mark)
+  (let/* [
+    (model (try/option (lookup (get policy models) (get path producer))))
+    (payload (and (get policy payloads) (list/any (get path steps) (lambda [step]
+      (match step ((Success _) true) (_ false))))))]
+    (if (bool/= payload (get model payload)) (get model result) (variant _ None))))
+
+(fn compare [(policy Policy) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
+  (match (expected (get policy models) (get input consumer) (get input slot))
     ((None) ())
     ((Some {value wanted})
       (let unknown (array/fold (get input flows) (match (get input unknown) ((Some _) true) (_ false)) (lambda [gap flow]
-        (match (result-of models (get flow producer))
+        (match (mark-for policy flow)
           ((None) (do (explain totals input (variant _ Unlabeled flow)) true))
           ((Some (:or (Encoded {value other}) (Decoded {value other}))) :when (! (text/= other wanted))
             (do (explain totals input (variant _ OtherCodec flow other)) true))
@@ -220,8 +235,9 @@
     (out ((vector/create Mismatch)))
     (include (lambda [(consumer call/Site) (slot i32/T)]
       (match (expected models consumer slot) ((Some _) true) (_ false))))
-    (inputs (call/origins (get state index) budget :returns (variant _ Some (get policy returns)) :include (variant _ Some include)))
-    (_ (array/for-each inputs (lambda [input] (compare models totals out input))))
+    (inputs (call/origins (get state index) budget :returns (variant _ Some (get policy returns)) :include (variant _ Some include)
+      :success (get policy payloads)))
+    (_ (array/for-each inputs (lambda [input] (compare policy totals out input))))
     (warnings (array/sorted-by (array/of-vector out)
       (lambda [item] (snapshot/range (get (get (get item flow) producer) form)))))]
     (new Report warnings (array/of-vector (get totals details)) (get totals checked) (get totals unknown) (get totals exhausted)

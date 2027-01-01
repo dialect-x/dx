@@ -67,11 +67,13 @@ DX
       work=$job
       export PATH="${cli%/*}:$PATH"
       source "$checkout/tests/release-loop.sh"
-      mkdir "$job/timestamp"
-      cd "$job/timestamp"
-      timestamp_sources
-      cp stamp.dx "$job/workspace/stamp.txt"
-      cp corrected.dx "$job/workspace/corrected.txt"
+      mkdir "$job/lint"
+      cd "$job/lint"
+      lint_example_sources 'Check a JSON timestamp' stamp corrected
+      lint_example_sources 'Encode a URL component once' segment once
+      for name in stamp corrected segment once; do
+        cp "$name.dx" "$job/workspace/$name.txt"
+      done
     )
     mkdir -p shop/sub
     printf '%s\n' '(import sub/total)' > shop/run.dx

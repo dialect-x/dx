@@ -1,0 +1,160 @@
+(import call)
+(import diagnostic)
+(import flow)
+(import std/array)
+(import std/map)
+(import std/result)
+(import std/text)
+
+; Captured with dx calls --bindings on the exact source text.
+(fn branch-files [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "paths-branch.dx" (text/format
+        "(import std/result)\n"
+        "(import std/text)\n"
+        "(type/alias R (result/T text/T i32/T))\n"
+        "(fn (wrap A) [(x A)] (result/T A i32/T) (variant _ Ok x))\n"
+        "(fn join [(v R)] R v)\n"
+        "(fn pick [(f bool/T)] R\n"
+        "  (let/* [\n"
+        "    (outer (wrap (variant R Ok \"a\")))\n"
+        "    (flat (wrap \"b\"))\n"
+        "    (chosen (if f (try/result outer) flat))\n"
+        "    (alias chosen)]\n"
+        "    (join alias)))\n"))
+      files)))
+
+(fn branch-calls [] text/T
+  (text/format
+    "(calls 1 (file 0 \"paths-branch.dx\" \"sha256:8511419ee810e6ed433c33eea96144c3ea6c4ccf1497a31bf0d5cc4b1b3bc403\")"
+    " (decl 0 0 135 156 139 143) (decl 1 0 77 134 82 86) (call 0 320 332 (direct 0) (arg 0 326 331))"
+    " (call 1 240 250 (direct 1) (arg 0 246 249)) (call 2 203 228 (direct 1) (arg 0 209 227))"
+    " (bindings 1 (file \"paths-branch.dx\" \"sha256:8511419ee810e6ed433c33eea96144c3ea6c4ccf1497a31bf0d5cc4b1b3bc403\")"
+    " (bind 0 \"x\" 92 93) (read 0 131 132) (bind 1 \"v\" 146 147) (read 1 154 155) (bind 2 \"f\" 168 169)"
+    " (bind 3 \"outer\" 197 202) (bind 4 \"flat\" 235 239) (bind 5 \"chosen\" 257 263) (bind 6 \"alias\" 301 306)"
+    " (read 6 326 331) (read 5 307 313) (read 2 268 269) (read 3 282 287) (read 4 289 293)))"))
+
+(fn branch-hints [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+  (variant _ Ok (array/literal _
+    (if (= (get item id) 1) (variant flow/Annotation EncodeOk "x" "test") (variant _ Encode "v" "test")))))
+
+(test "two calls to a generic encoder label only the extracted result on their shared route"
+  (let files (branch-files)
+    (match (result/and-then (call/try-parse files (branch-calls)) (lambda [facts] (flow/try-prepare facts branch-hints)))
+      ((Ok state)
+        (match (flow/encoding state (call/default-budget))
+          ({checked 1 unknown 3 exhausted 0
+            warnings (:array {flow {producer {id 2} consumer {id 0} steps (Link (Read {id 3})
+              (Link (Success {start 270 end 288}) (Link (Then _) (Link (Read {id 5}) (Link (Read {id 6}) (Empty))))))}})
+            details (:array _ _ {reason (Unlabeled {producer {id 1} steps (Link (Read {id 4}) (Link (Else _) _))})})} true)
+          (_ false)))
+      (_ false))))
+
+(test "a result remains opaque by default and extracting its payload costs a visit"
+  (match (call/try-parse (branch-files) (branch-calls))
+    ((Ok facts)
+      (let/* [
+        (index (call/index facts))
+        (select (lambda [(site call/Site) (_ i32/T)] (= (get site id) 0)))
+        (trace (lambda [(n i32/T) (payload bool/T)] (call/origins index n :include (variant _ Some select) :success payload)))]
+        (and
+          (match (call/origins index 20 :include (variant _ Some select))
+            ((:array {flows (:array {producer {id 1}}) unknown (Some {span {start 270 end 288}}) exhausted false}) true)
+            (_ false))
+          (match (apply trace 7 true)
+            ((:array {flows (:array {producer {id 1}}) unknown (None) exhausted true}) true)
+            (_ false))
+          (match (apply trace 8 true)
+            ((:array {flows (:array {producer {id 1}} {producer {id 2}}) unknown (None) exhausted false}) true)
+            (_ false)))))
+    (_ false)))
+
+; Captured with dx calls --bindings on the exact source text.
+(fn stage-files [] (map/T text/T text/T)
+  (let files ((map/create text/T text/T))
+    (do
+      (map/put files "paths-stage.dx" (text/format
+        "(import std/result)\n"
+        "(import std/text)\n"
+        "(type/alias R (result/T text/T i32/T))\n"
+        "(fn read [] text/T \"ab\")\n"
+        "(fn encode [(x text/T)] R (variant _ Ok x))\n"
+        "(fn decode [(x text/T)] R (variant _ Ok x))\n"
+        "(fn intact [(x text/T)] R (variant _ Ok x))\n"
+        "(fn emit [(x text/T)] text/T x)\n"
+        "(fn (keep A) [(x A)] A x)\n"
+        "(fn paths [] R\n"
+        "  (do\n"
+        "    (|> (read) encode try/result encode)\n"
+        "    (encode (|> (read) encode try/result))\n"
+        "    (encode (try/result (keep (encode (read))) :map-error (lambda [e] e)))\n"
+        "    (encode (try/result (decode \"ab\")))\n"
+        "    (encode (try/result (intact \"ab\")))\n"
+        "    (encode (emit \"ab\"))))\n"))
+      files)))
+
+(fn stage-calls [] text/T
+  (text/format
+    "(calls 1 (file 0 \"paths-stage.dx\" \"sha256:05dc68622b29a9c496598fd11c35acb8484cf057547a9709b177ec443633cebf\")"
+    " (decl 0 0 102 145 106 112) (decl 1 0 234 265 238 242) (decl 2 0 190 233 194 200)"
+    " (decl 3 0 146 189 150 156) (decl 4 0 266 291 271 275) (decl 5 0 77 101 81 85)"
+    " (call 0 556 576 (direct 0) (arg 0 564 575)) (call 1 564 575 (direct 1) (arg 0 570 574))"
+    " (call 2 516 551 (direct 0) (arg 0 524 550)) (call 3 536 549 (direct 2) (arg 0 544 548))"
+    " (call 4 476 511 (direct 0) (arg 0 484 510)) (call 5 496 509 (direct 3) (arg 0 504 508))"
+    " (call 6 401 471 (direct 0) (arg 0 409 470)) (call 7 421 443 (direct 4) (arg 0 427 442))"
+    " (call 8 427 442 (direct 0) (arg 0 435 441)) (call 9 435 441 (direct 5))"
+    " (call 10 358 396 (direct 0) (arg 0 366 395)) (call 11 370 383 (direct 0) (arg 0 370 376))"
+    " (call 12 370 376 (direct 5)) (call 13 317 353 (direct 0) (arg 0 321 345))"
+    " (call 14 321 334 (direct 0) (arg 0 321 327)) (call 15 321 327 (direct 5))"
+    " (bindings 1 (file \"paths-stage.dx\" \"sha256:05dc68622b29a9c496598fd11c35acb8484cf057547a9709b177ec443633cebf\")"
+    " (bind 0 \"x\" 115 116) (read 0 142 143) (bind 1 \"x\" 159 160) (read 1 186 187) (bind 2 \"x\" 203 204)"
+    " (read 2 230 231) (bind 3 \"x\" 245 246) (read 3 263 264) (bind 4 \"x\" 281 282) (read 4 289 290)"
+    " (bind 5 \"e\" 464 465) (read 5 467 468)))"))
+
+(fn stage-hints [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+  (variant _ Ok (match (get item id)
+    (0 (array/literal _ (variant flow/Annotation EncodeOk "x" "url")))
+    ((:or 1 2) (array/literal _ (variant flow/Annotation Encode "x" "url")))
+    (3 (array/literal _ (variant flow/Annotation DecodeOk "url")))
+    (5 (array/literal _ (variant flow/Annotation Decode "url")))
+    (_ (array/literal flow/Annotation)))))
+
+(fn stages [] (result/T flow/T text/T)
+  (flow/try-prepare (try/result (call/try-parse (stage-files) (stage-calls))) stage-hints))
+
+(test "a pipeline prefix, a final stage and an error mapper keep the encoded success"
+  (match (stages)
+    ((Ok state)
+      (match (flow/encoding state (call/default-budget))
+        ({checked 8 unknown 3 exhausted 0 warnings (:array
+          {flow {producer {id 14} consumer {id 13} steps (Link (Success {start 321 end 345}) (Empty))}}
+          {flow {producer {id 11} consumer {id 10} steps (Link (Success {start 366 end 395}) (Empty))}}
+          {flow {producer {id 8} consumer {id 6} steps (Link (Returned _ 0) (Link (Success {start 409 end 470}) (Empty)))}}
+          {flow {producer {id 1} consumer {id 0} steps (Empty)}})} true)
+        (_ false)))
+    (_ false)))
+
+(test "version 1 recovers the implicit Ok arm from the verified source"
+  (match (stages)
+    ((Ok state)
+      (let wire (diagnostic/write (diagnostic/collect state (call/default-budget) :rule (variant _ Some (variant _ Encoding))))
+        (and
+          (text/contains wire "(via (arm 321 345))")
+          (match (diagnostic/try-parse (stage-files) wire)
+            ((Ok (:as {groups (:array {findings (:array {steps (:array (Success {start 321 end 345}))} :rest)})} report))
+              (text/= (diagnostic/write report) wire))
+            (_ false)))))
+    (_ false)))
+
+(test "the error mapper cannot supply a successful payload"
+  (match (stages)
+    ((Ok state)
+      (let/* [
+        (wire (diagnostic/write (diagnostic/collect state 100)))
+        (forged (text/replace wire "(at 427 442) (input 401 471 0) (via (returned 421 443 0)"
+          "(at 455 469) (input 401 471 0) (via"))]
+        (match (diagnostic/try-parse (stage-files) forged)
+          ((Err "expected the operand of try/result") true)
+          (_ false))))
+    (_ false)))

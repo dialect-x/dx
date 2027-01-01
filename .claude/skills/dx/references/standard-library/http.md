@@ -7,6 +7,7 @@ It keeps an escaped question mark inside the path and distinguishes an absent qu
 Split a path into segments before calling `url/decode-component` so an encoded slash stays in its segment.
 `url/encode-component` leaves ASCII letters, digits and `-._~` unchanged and percent-encodes other UTF-8 bytes.
 Component decoding preserves a literal plus sign.
+In the development command, use `dx lint --rule encoding --explain FILE` to [trace a component that was escaped twice](../../../../../docs/guide/cli.md#encode-a-url-component-once) through `try/result`.
 
 `url/read-query` takes the raw form data without a leading question mark.
 It separates fields at ampersands and splits each field at its first equals sign before decoding.

@@ -70,6 +70,12 @@
       (fails "; @decode url hex\n" "\n" "expected @decode CODEC")
       (fails "" "\n; @encode delay url\n; @decode url\n" "duplicate encoding result")
       (fails "" "\n; @encode delay url\n; @encode id hex\n" "duplicate encoding result")
+      (fails "" "\n; @encode-ok old url\n" "unknown parameter old")
+      (fails "" "\n; @encode-ok delay\n" "expected @encode-ok NAME CODEC")
+      (fails "; @decode-ok url hex\n" "\n" "expected @decode-ok CODEC")
+      (fails "" "\n; @encode-ok delay url\n; @encode id url\n" "duplicate encoding result")
+      (fails "" "\n; @decode url\n; @decode-ok url\n" "duplicate encoding result")
+      (fails "" "\n; @encode-ok delay url\n; @decode-ok url\n" "duplicate encoding result")
       (fails "; @returns-unit ms s\n" "\n" "expected @returns-unit")
       (fails "; @returns-unit ms\n; @returns-unit s\n" "\n" "duplicate @returns-unit"))))
 

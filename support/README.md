@@ -273,6 +273,7 @@ encoding checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0
 
 `@encode NAME CODEC` marks a function that encodes the named argument and returns an encoded value.
 `@decode CODEC` marks a result as decoded for that codec.
+Use `@encode-ok NAME CODEC` or `@decode-ok CODEC` when the function can fail and only the successful payload carries the label.
 These annotations describe the author’s intent.
 They do not prove that a codec is correct or grant any permissions.
 
@@ -280,6 +281,13 @@ The standard [JSON encoder](../std/json.dx) marks `json/quote` with `@encode val
 See [the timestamp example](../docs/guide/cli.md#check-a-json-timestamp) for the effect of quoting an already quoted string.
 Inspect the receiving format before removing a second call.
 A protocol can intentionally carry a JSON string inside another JSON string.
+
+The [URL example](../docs/guide/cli.md#encode-a-url-component-once) traces `@encode-ok s url` on `url/encode-component` through `try/result`.
+Passing the whole result preserves the distinction between `Ok` and `Err` and leaves the payload label out of that comparison.
+The analysis accepts one extraction per path and ignores the error mapper.
+The matching `@decode-ok url` on `url/decode-component` ends the trace at a decoded success.
+A second extraction, an arbitrary transformation or an unknown result leaves the input incomplete.
+The compiler checks each expression independently of its annotations.
 
 This example uses identity functions as stand-ins for a codec.
 The checker never executes the program.

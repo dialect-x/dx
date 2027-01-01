@@ -1234,17 +1234,17 @@ DX
 )
 
 # Use the same saved example and proposed revision in the CLI and both editor hosts.
-timestamp_sources() {
-  local page=${BASH_SOURCE[0]%/*}/../docs/guide/cli.md heading='Check a JSON timestamp'
-  release_example "$page" dx 1 "$heading" > stamp.dx
-  release_example "$page" sexp 1 "$heading" > stamp.sexp
-  dx select --check --source "$(cat stamp.sexp)" stamp.dx > corrected.dx
+lint_example_sources() {
+  local page=${BASH_SOURCE[0]%/*}/../docs/guide/cli.md heading=$1 example=$2 edited=$3
+  release_example "$page" dx 1 "$heading" > "$example.dx"
+  release_example "$page" sexp 1 "$heading" > "$example.sexp"
+  dx select --check --source "$(cat "$example.sexp")" "$example.dx" > "$edited.dx"
 }
 
 check_timestamp_example() (
   mkdir "$1"
   cd "$1"
-  timestamp_sources
+  lint_example_sources 'Check a JSON timestamp' stamp corrected
   expect '"\"1970-01-01T00:16:40Z\""' dx run stamp.dx
   expect_status 3 dx lint --rule all --explain --deny-warnings stamp.dx > problems
   grep -Fq 'warning [unit-mismatch] Result in ms reaches parameter 1 expecting s.' problems
@@ -1257,10 +1257,30 @@ check_timestamp_example() (
   expect '"1970-01-01T00:00:01Z"' dx run corrected.dx
 )
 
+check_segment_example() (
+  mkdir "$1"
+  cd "$1"
+  lint_example_sources 'Encode a URL component once' segment once
+  expect 'x%252Fy' dx run segment.dx
+  expect_status 3 dx lint --rule encoding --explain --deny-warnings segment.dx > problems
+  grep -Fq 'segment.dx:6:16 warning [double-encoding] Result encoded with url' problems
+  grep -Fq 'Both calls use this encoder. @encode-ok s url' problems
+  grep -Fxq '  segment.dx:7:39 Read here.' problems
+  grep -Fxq '  segment.dx:7:27 Extracted the Ok payload here.' problems
+  grep -Fxq '  segment.dx:7:5 Received as parameter 1.' problems
+  [[ $(grep -c 'warning \[' problems) == 1 ]]
+  dx lint --rule encoding --deny-warnings once.dx > clean
+  expect 'x%2Fy' dx run once.dx
+  # A successful decode before the next encode is a known comparison.
+  sed 's/let escaped (url\/encode-component/let escaped (url\/decode-component/' segment.dx > decoded.dx
+  dx lint --rule encoding --deny-warnings decoded.dx | grep -Fx 'encoding checked 1, unknown inputs 0, exhausted inputs 0, indirect calls 0' > decoded
+)
+
 # Exercise annotation changes across libraries without changing the consumer.
 check_lint_rules() (
   cd "$1"
   check_timestamp_example "$1/timestamp"
+  check_segment_example "$1/segment"
   cat > duration.dx <<'DX'
 (import std/duration)
 (fn incorrect [(d duration/T)] duration/T

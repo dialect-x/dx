@@ -43,6 +43,7 @@
               (add head (text/format "Passed through lambda parameter " (+ slot 1) "."))
               (if (<= (get head end) (get invocation start)) (add invocation "Lambda called here.") ())))
           ((Returned span slot) (add span (text/format "Returns parameter " (+ slot 1) " unchanged.")))
+          ((Success span) (add span "Extracted the Ok payload here."))
           ((Then span) (add span "Selected by the then branch."))
           ((Else span) (add span "Selected by the else branch."))
           ((Arm span) (add span "Returned by this match arm."))

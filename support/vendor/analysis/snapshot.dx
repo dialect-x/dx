@@ -37,8 +37,9 @@
 ; For apply the first operand is the callee itself.
 (export/struct Stage [(form reader/Form) (head reader/Form) (operands (array/T reader/Form)) (applied bool/T)])
 
-; Separates checked prefix ranges from written tokens used by binding reports.
-(export/struct Index [(written (map/T i32/T reader/Form)) (stages (map/T Range Stage))])
+; Separates pipeline prefixes and successful result operands from the original tokens.
+(export/struct Index [(written (map/T i32/T reader/Form)) (stages (map/T Range Stage))
+  (successes (map/T Range reader/Form))])
 
 ; Reconstructs only complete pipeline steps, preserving the written outer form for the last one.
 (fn pipeline [(index Index) (form reader/Form) (parts (array/T reader/Form)) (i i32/T) (input reader/Form)] unit/T
@@ -56,6 +57,9 @@
     (applied (match (get head value) ((Symbol "apply") true) (_ false)))
     (operands (array/init (array/length terms) (lambda [n] (if (= n 0) input (array/get terms n)))))]
     (do
+      (match (get head value)
+        ((Symbol "try/result") (map/put (get index successes) (range result) (unannotated input)))
+        (_ ()))
       (map/put (get index stages) (range result) (new Stage result (if applied input head) operands applied))
       (if last () (pipeline index form parts (+ i 1) result)))))
 
@@ -64,13 +68,16 @@
 (export/fn index [(source text/T) (pipelines bool/T :default true)] (result/T Index text/T)
   (let/* [
     (doc (try/result (reader/read source) :map-error (lambda [_] "invalid source syntax")))
-    (out (new Index (map/create) (map/create)))]
+    (out (new Index (map/create) (map/create) (map/create)))]
     (do
       (array/for-each (get doc written) (lambda [form]
         (do
           (map/put (get out written) (get form start) form)
           (if pipelines
             (match (get form value)
+              ((Group 40 (:or (:array {value (Symbol "try/result")} input)
+                (:array {value (Symbol "try/result")} input {value (Keyword "map-error")} _)))
+                (map/put (get out successes) (range form) (unannotated input)))
               ((Group 40 (:as (:array {value (Symbol "|>")} input _ :rest) parts))
                 (pipeline out form parts 2 input))
               (_ ())) ()))))

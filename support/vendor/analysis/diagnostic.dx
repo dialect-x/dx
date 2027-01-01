@@ -9,6 +9,7 @@
 (import std/json)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/reader)
 (import std/result)
 (import std/set)
@@ -104,7 +105,8 @@
     ((Returned s slot) (text/format " (returned " (span s) " " slot ")"))
     ((Then s) (text/format " (then " (span s) ")"))
     ((Else s) (text/format " (else " (span s) ")"))
-    ((Arm s) (text/format " (arm " (span s) ")"))
+    ; Version 1 represents the implicit Ok arm of try/result like any other arm.
+    ((:or (Arm s) (Success s)) (text/format " (arm " (span s) ")"))
     ((Last s) (text/format " (last " (span s) ")"))
     ((Body s) (text/format " (body " (span s) ")"))))
 
@@ -211,7 +213,9 @@
           ("else" (variant _ Else s))
           ("body" (variant _ Body s))
           ("last" (variant _ Last s))
-          ("arm" (variant _ Arm s))
+          ("arm"
+            (if (map/contains (get tokens successes) (pair/make (get s start) (get s end)))
+              (variant _ Success s) (variant _ Arm s)))
           (_ (raise "unknown explanation step"))))))
     (_ (raise "invalid explanation step"))))
 
@@ -241,11 +245,16 @@
   (and (<= (get outer start) (get inner start)) (> (get outer end) (get inner end))))
 
 ; An alias moves from its initializer to a later read while other steps wrap the prior value.
-(fn advance [(prior binding/Span) (item call/Step)] (result/T binding/Span text/T)
+(fn advance [(tokens snapshot/Index) (prior binding/Span) (item call/Step)] (result/T binding/Span text/T)
   (match item
     ((Read use)
       (let s (get use span)
         (if (<= (get prior end) (get s start)) (variant _ Ok s) (raise "out of order diagnostic read"))))
+    ((Success s)
+      (match (map/get (get tokens successes) (pair/make (get s start) (get s end)))
+        ((Some operand) :when (and (<= (get operand start) (get prior start)) (<= (get prior end) (get operand end)))
+          (variant _ Ok s))
+        (_ (raise "expected the operand of try/result"))))
     ((:or (Applied s _ _) (Returned s _) (Then s) (Else s) (Body s) (Last s) (Arm s))
       (if (encloses s prior) (variant _ Ok s) (raise "out of order diagnostic step")))))
 
@@ -269,7 +278,7 @@
                 (!= (get primary end) (get consumer end)))
                 (raise "budget note must identify only the consumer") ()))
             (_
-              (if (encloses consumer (try/result (array/try-fold steps primary advance))) ()
+              (if (encloses consumer (try/result (array/try-fold steps primary (lambda [prior step] (advance tokens prior step))))) ()
                 (raise "diagnostic path does not reach its consumer"))))
           (variant _ Ok (new Finding kind primary consumer slot steps)))))
     (_ (raise "invalid diagnostic finding"))))

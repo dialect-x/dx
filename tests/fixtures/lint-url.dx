@@ -1,0 +1,28 @@
+(import std/result)
+(import std/text)
+(import std/url)
+
+(type/alias Component (result/T text/T url/Error))
+
+; @encode-ok v url
+(fn nest [(v Component)] (result/T Component url/Error) (variant _ Ok v))
+
+; @encode source url
+(fn direct [(source text/T)] Component (variant _ Ok source))
+
+; @encode x url
+(fn intact [(x Component)] Component x)
+
+; These calls consume a whole result, a nested result or a transformed value.
+; Only the decoded value is a known comparison.
+(fn check [(name text/T)] Component
+  (do
+    (intact (url/encode-component name))
+    (url/encode-component (try/result (direct name)))
+    (url/encode-component (try/result (try/result (nest (url/decode-component name)))))
+    (url/encode-component (try/result (url/decode-component name)))
+    (url/encode-component (text/format (try/result (url/encode-component name)) "!"))))
+
+; Only this final pipeline escapes an already encoded value.
+(fn propagation [(s text/T)] Component
+  (|> s url/encode-component (try/result :map-error (lambda [why] why)) url/encode-component))

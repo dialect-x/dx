@@ -325,6 +325,56 @@ The patch keeps the second argument of the `let`, which is the first call to `js
 Each edit expects one match.
 The corrected command prints `"1970-01-01T00:00:01Z"`.
 
+## Encode a URL component once
+
+Suppose a service stores an identifier such as `x/y` in one path segment.
+The slash belongs to the identifier.
+The server splits the path into segments and [decodes each one once](../../.claude/skills/dx/references/standard-library/http.md).
+Save this example as `segment.dx`.
+
+```dx
+(import std/cli)
+(import std/result)
+(import std/url)
+
+(fn segment [(id text/T)] (result/T text/T url/Error)
+  (let escaped (url/encode-component id)
+    (url/encode-component (try/result escaped))))
+
+(fn main [] unit/T
+  (cli/println (result/value-or (segment "x/y") "invalid identifier")))
+```
+
+```sh
+dx run segment.dx
+dx lint --rule encoding --explain segment.dx
+```
+
+The command prints `x%252Fy`.
+The first call escapes the slash as `%2F` and the second escapes the percent sign as `%25`.
+The server would read the identifier as `x%2Fy`.
+
+The development checker follows the [encoder](../../std/url.dx) through the read of `escaped` to the successful payload of `try/result`.
+If encoding fails, the error returns immediately and the second call never runs.
+To keep the first result, including its error, replace the `let` with its initializer.
+
+```sexp
+(rewrite (form let escaped) (:use 2) :expect 1)
+```
+
+Save the rewrite as `segment.sexp` and check the change before using it.
+
+```sh
+dx select --check --source "$(cat segment.sexp)" segment.dx > once.dx
+dx lint --rule encoding --deny-warnings once.dx
+dx run once.dx
+```
+
+The corrected command prints `x%2Fy`.
+After one decode the server receives `x/y`.
+Check the receiver before removing another layer of encoding.
+An entire URL embedded in a different URL can require both layers.
+
 ## Keep a stable Wasm export
 
 A module can give the host a permanent name while its dX callers adopt a new one.

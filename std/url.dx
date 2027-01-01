@@ -102,6 +102,7 @@
         (if (direct b true) (field-text s (+ at 1)) (escape s true at))))))
 
 ; Percent-encodes one UTF-8 component using uppercase hex and RFC 3986 unreserved characters.
+; @encode-ok s url
 (export/fn encode-component [(s text/T)] (result/T text/T Error)
   (encode s false 0))
 
@@ -145,6 +146,7 @@
       (lambda [i] (variant Error InvalidUtf8 (+ base (source-offset s 0 i)))))))
 
 ; Decodes percent escapes exactly once, preserves literal plus signs and rejects invalid UTF-8.
+; @decode-ok url
 (export/fn decode-component [(s text/T)] (result/T text/T Error)
   (let/* [
     (n (text/code-unit-length s))

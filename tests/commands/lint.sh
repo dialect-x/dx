@@ -29,6 +29,13 @@ grep -Fq 'Result in s reaches parameter 3 expecting min.' "$work/time"
 [[ $(grep -c '^  std/process.dx:.*@param-unit .*ms ms$' "$work/time") == 3 ]]
 grep -Fxq 'unit checked 21, unknown inputs 0, exhausted inputs 0, indirect calls 0' "$work/time"
 
+# A mapper handles only the error and the last pipeline still encodes its successful payload twice.
+expect_status 3 dx lint --rule encoding --explain --deny-warnings tests/fixtures/lint-url.dx > "$work/url"
+[[ $(grep -c 'warning \[' "$work/url") == 1 ]]
+grep -Fq 'lint-url.dx:28:7 warning [double-encoding]' "$work/url"
+grep -Fq 'lint-url.dx:28:7 Extracted the Ok payload here.' "$work/url"
+grep -Fxq 'encoding checked 2, unknown inputs 9, exhausted inputs 0, indirect calls 0' "$work/url"
+
 # Rechecking the edited file alone cannot detect a read rebound to the outer cost.
 (
   cd "$work"

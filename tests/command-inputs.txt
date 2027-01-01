@@ -196,6 +196,7 @@ support/vendor/analysis/call.test.dx lint vendor
 support/vendor/analysis/check.dx lint vendor
 support/vendor/analysis/combined.dx lint vendor
 support/vendor/analysis/diagnostic.dx lint vendor
+support/vendor/analysis/encoding.test.dx lint vendor
 support/vendor/analysis/flow.dx lint vendor
 support/vendor/analysis/lib.dx lint snapshots vendor
 support/vendor/analysis/lint.dx lint vendor
@@ -285,6 +286,7 @@ tests/fixtures/imported-definitions.dx local-definitions
 tests/fixtures/label/check.dx component-string
 tests/fixtures/label/page.wast component-string
 tests/fixtures/lint-time.dx lint
+tests/fixtures/lint-url.dx lint
 tests/fixtures/local-definitions.dx local-definitions
 tests/fixtures/markers/bridge.dx command-markers
 tests/fixtures/markers/collision.dx command-markers

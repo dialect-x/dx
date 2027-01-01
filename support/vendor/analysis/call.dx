@@ -33,10 +33,11 @@
 (export/struct Site [(id i32/T) (form reader/Form) (target Target) (inputs (array/T Input))])
 
 ; Collects checked call sites in the entry file.
-(export/struct T [(entry File) (files (array/T File)) (sites (array/T Site)) (bindings (option/T binding/T))])
+(export/struct T [(entry File) (files (array/T File)) (sites (array/T Site)) (bindings (option/T binding/T))
+  (successes (option/T (map/T (pair/T i32/T i32/T) reader/Form)) :optional)])
 
-; Describes how a source expression forwards a value toward an argument.
-(export/enum Step (Read binding/Read) (Returned binding/Span i32/T)
+; Describes the path to an argument, distinguishing an extracted Ok payload from an unchanged result.
+(export/enum Step (Read binding/Read) (Returned binding/Span i32/T) (Success binding/Span)
   (Applied binding/Span binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
 
 ; Retains a shortest explanation in producer-to-consumer order.
@@ -232,7 +233,7 @@
       (lambda [row] (site entry targets ids spans row)))))]
     (variant _ Ok (new T file (array/sorted-by
       (array/map-vector (get rows files) (lambda [source] (get source file)))
-      (lambda [item] (get item id))) sites locals))))
+      (lambda [item] (get item id))) sites locals (variant _ Some (get (get entry tokens) successes))))))
 
 (struct Link [(read binding/Read) (local binding/Local)])
 
@@ -262,16 +263,17 @@
       (variant _ Some link))
     (_ (variant _ None))))
 
-(struct Pending [(value reader/Form) (steps (list/T Step))])
-(struct Search [(index Index)
+(struct Pending [(value reader/Form) (payload bool/T) (steps (list/T Step))])
+(struct Search [(index Index) (success bool/T)
   (returns (map/T i32/T i32/T)) (mut remaining i32/T)])
-(struct Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T snapshot/Range))
+(struct Work [(consumer Site) (slot i32/T) (found (vector/T Flow))
+  (seen (set/T snapshot/Range)) (payloads (set/T snapshot/Range))
   (mut pending (queue/T Pending)) (mut unknown (option/T Gap))])
 
-; Queue each form once per argument so shared aliases cannot multiply the work.
-(fn enqueue [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
-  (if (set/insert (get work seen) (snapshot/range value))
-    (set work pending (queue/push (get work pending) (new Pending value steps))) ()))
+; Keep distinct searches for the value and its Ok payload when aliases converge.
+(fn enqueue [(work Work) (payload bool/T) (value reader/Form) (steps (list/T Step))] unit/T
+  (if (set/insert (if payload (get work payloads) (get work seen)) (snapshot/range value))
+    (set work pending (queue/push (get work pending) (new Pending value payload steps))) ()))
 
 (fn record-gap [(work Work) (value reader/Form) (reason Stop) (steps (list/T Step))] unit/T
   (match (get work unknown)
@@ -324,26 +326,26 @@
         (variant _ Some body))
       (_ (variant _ None)))))
 
-(fn forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
+(fn forward [(work Work) (payload bool/T) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
     (match (forwarding value)
       ((Both yes no)
         (do
-          (enqueue work yes (list/prepend (variant Step Then span) steps))
-          (enqueue work no (list/prepend (variant Step Else span) steps))))
+          (enqueue work payload yes (list/prepend (variant Step Then span) steps))
+          (enqueue work payload no (list/prepend (variant Step Else span) steps))))
       ((Arms parts handlers)
         (do
-          (if handlers (enqueue work (array/get parts 1) (list/prepend (variant Step Body span) steps)) ())
+          (if handlers (enqueue work payload (array/get parts 1) (list/prepend (variant Step Body span) steps)) ())
           (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
             (let arm (array/get parts i)
               (match (arm-body arm handlers)
                 ((Some body)
-                  (enqueue work body (list/prepend (variant Step Arm
+                  (enqueue work payload body (list/prepend (variant Step Arm
                     (new binding/Span (get arm start) (get arm end))) steps)))
                 (_ (record-gap work arm (variant Stop Expression) steps))))))))
       ((Exit) ())
-      ((Last last) (enqueue work last (list/prepend (variant Step Last span) steps)))
-      ((Body body) (enqueue work body (list/prepend (variant Step Body span) steps)))
+      ((Last last) (enqueue work payload last (list/prepend (variant Step Last span) steps)))
+      ((Body body) (enqueue work payload body (list/prepend (variant Step Body span) steps)))
       ((Other) (record-gap work value (variant Stop Expression) steps)))))
 
 ; Only checked immutable aliases with earlier initializers can lead to a local lambda.
@@ -372,30 +374,37 @@
           (variant _ Applied span (new binding/Span (get head start) (get head end)) slot)))
       (_ (variant _ Returned span slot)))))
 
-(fn visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
+(fn visit [(search Search) (work Work) (payload bool/T) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get (get search index) results) (snapshot/range value))
     ((Some producer) :when (ref/same value (get producer form))
       (match (map/get (get search returns) (summary-key (get search index) producer))
         ((Some slot)
           (match (array/find (get producer inputs) (lambda [input] (= slot (get input slot))))
             ((Some {value (Some argument)})
-              (enqueue work argument (list/prepend (returned (get search index) producer slot) steps)))
+              (enqueue work payload argument (list/prepend (returned (get search index) producer slot) steps)))
             (_ (record-gap work value (variant Stop Omitted slot) steps))))
         (_ (vector/push (get work found) (new Flow producer (get work consumer) (get work slot) steps)))))
     (_ (match (resolve (get (get search index) aliases) value)
       ((Some {read use local {initial (Some init)}})
-        (enqueue work init (list/prepend (variant Step Read use) steps)))
-      (_ (forward work value steps))))))
+        (enqueue work payload init (list/prepend (variant Step Read use) steps)))
+      (_
+        (match (if (and (get search success) (! payload))
+          (map/get (get (get search index) successes) (snapshot/range value))
+          (variant (option/T reader/Form) None))
+          ((Some source)
+            (let span (new binding/Span (get value start) (get value end))
+              (enqueue work true source (list/prepend (variant Step Success span) steps))))
+          (_ (forward work payload value steps))))))))
 
 (fn walk [(search Search) (work Work)] bool/T
   (match (queue/pop (get work pending))
     ((None) false)
     ((Some _) :when (<= (get search remaining) 0) true)
-    ((Some [{value value steps steps} rest])
+    ((Some [{value value payload payload steps steps} rest])
       (do
         (set search remaining (- (get search remaining) 1))
         (set work pending rest)
-        (visit search work value steps)
+        (visit search work payload value steps)
         (walk search work)))))
 
 ; Limits the total number of expression visits across selected arguments.
@@ -403,7 +412,7 @@
 
 ; Stores the result sites, source order and immutable bindings shared by rules on one snapshot.
 (export/struct/opaque Index [(ordered (array/T Site)) (results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))
-  (callbacks (map/T i32/T reader/Form))])
+  (callbacks (map/T i32/T reader/Form)) (successes (map/T snapshot/Range reader/Form))])
 
 ; Indexes the checked snapshot once before any rule spends its traversal budget.
 (export/fn index [(facts T)] Index
@@ -419,7 +428,7 @@
           (match (get item target)
             ((Indirect head) (map/put callbacks (get item id) (callback aliases head)))
             (_ ())))))
-      (new Index ordered results aliases callbacks))))
+      (new Index ordered results aliases callbacks (match (get facts successes) ((Some items) items) (_ (map/create)))))))
 
 ; Finds a checked call by its exact half-open result range in the entry source.
 (export/fn site-at [(index Index) (span binding/Span)] (option/T Site)
@@ -585,12 +594,14 @@
 ; Optional return summaries come from returned-slots for the same snapshot.
 ; A shared budget is spent in consumer source order and then written argument order.
 ; Unknown or exhausted alternatives do not discard producers already found.
+; @param success Allows a single Success step per path for consumers that distinguish Ok payloads.
 (export/fn origins [(index Index) (budget i32/T)
   (returns (option/T (map/T i32/T i32/T)) :default (variant _ None))
-  (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))] (array/T Origins)
+  (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))
+  (success bool/T :default false)] (array/T Origins)
   (let/* [
     (summary (match returns ((Some table) table) (_ ((map/create i32/T i32/T)))))
-    (search (new Search index summary budget))
+    (search (new Search index success summary budget))
     (out ((vector/create Origins)))]
     (do
       (array/for-each (get index ordered) (lambda [consumer]
@@ -599,8 +610,9 @@
             (match (get input value)
               ((Some value) :when (match include ((Some keep) (keep consumer slot)) (_ true))
                 (let/* [
-                  (work (new Work consumer slot (vector/create) (set/create) (queue/empty) (variant _ None)))
-                  (_ (enqueue work value (list/empty)))
+                  (seen ((set/create snapshot/Range)))
+                  (work (new Work consumer slot (vector/create) seen (if success (set/create) seen) (queue/empty) (variant _ None)))
+                  (_ (enqueue work false value (list/empty)))
                   (exhausted (walk search work))]
                   (vector/push out (new Origins consumer slot (array/of-vector (get work found))
                     (get work unknown) exhausted))))

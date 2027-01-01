@@ -263,6 +263,10 @@ Follow the warning from `duration/milliseconds` to the seconds parameter in `std
 The second warning points into `std/json`, where `json/quote` marks its input and result.
 The guide includes a checked edit for both problems.
 
+In [the URL example](https://github.com/dialect-x/dx/blob/main/docs/guide/cli.md#encode-a-url-component-once), follow the first call through `escaped` and `try/result` to the second encoder.
+The `@encode-ok` link in `std/url` describes the encoded payload on success.
+Returning the first result preserves any error and clears the warning.
+
 ## Run tests
 
 In a trusted folder, open `order.dx` from the navigation example and add a test.

@@ -323,5 +323,21 @@ export async function run() {
   await replaceDraft('corrected.txt')
   await until(() => !problems().length, 'The checked correction should clear both warnings')
   console.log('dX followed the timestamp through standard library annotations and checked its correction')
+
+  await replaceDraft('segment.txt')
+  await until(() => problems().length === 1 && problems()[0].code === 'double-encoding' &&
+    main.getText(problems()[0].range) === '(url/encode-component id)', 'Missing URL component warning')
+  const [encoder, read, success, receiver] = problems()[0].relatedInformation ?? []
+  check(encoder?.location.uri.scheme === 'dx-std' && encoder.location.uri.path.endsWith('/url.dx'),
+    'Expected the URL encoder declaration')
+  const url = await vscode.workspace.openTextDocument(encoder.location.uri)
+  check(url.getText(encoder.location.range) === '@encode-ok s url', 'Wrong URL encoder annotation')
+  check(read && main.getText(read.location.range) === 'escaped' &&
+    success && main.getText(success.location.range) === '(try/result escaped)' &&
+    receiver && main.getText(receiver.location.range) === '(url/encode-component (try/result escaped))',
+    'Expected a read, the extracted Ok payload and a second call')
+  await replaceDraft('once.txt')
+  await until(() => !problems().length, 'Returning the first result should clear the warning')
+  console.log('dX followed URL encoding through try/result and cleared the warning')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

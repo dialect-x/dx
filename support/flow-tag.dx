@@ -14,14 +14,16 @@
 
 (fn parse [(hint tag/T)] (result/T (option/T flow/Annotation) text/T)
   (match (get hint name)
-    ("encode"
+    ((:as (:or "encode" "encode-ok") tag)
       (match (array/of-iter (text/words (get hint value)))
-        ((:array {value name} {value codec}) (variant _ Ok (variant _ Some (variant _ Encode name codec))))
-        (_ (raise "expected @encode NAME CODEC"))))
-    ("decode"
+        ((:array {value name} {value codec})
+          (variant _ Ok (variant _ Some (if (text/= tag "encode-ok") (variant _ EncodeOk name codec) (variant _ Encode name codec)))))
+        (_ (raise (text/format "expected @" tag " NAME CODEC")))))
+    ((:as (:or "decode" "decode-ok") tag)
       (match (array/of-iter (text/words (get hint value)))
-        ((:array {value codec}) (variant _ Ok (variant _ Some (variant _ Decode codec))))
-        (_ (raise "expected @decode CODEC"))))
+        ((:array {value codec})
+          (variant _ Ok (variant _ Some (if (text/= tag "decode-ok") (variant _ DecodeOk codec) (variant _ Decode codec)))))
+        (_ (raise (text/format "expected @" tag " CODEC")))))
     ("returns-unit"
       (match (array/of-iter (text/words (get hint value)))
         ((:array {value label}) (variant _ Ok (variant _ Some (variant _ ResultUnit label))))
