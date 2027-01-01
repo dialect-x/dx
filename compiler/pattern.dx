@@ -267,6 +267,7 @@
     (variant _ Ok (new declaration/Pattern form type (variant _ Record fields members)))))
 
 ; Project pairs through their declared fields after checking nominal identity.
+; The implied labels take no space, so a cursor on a name selects the binding.
 (fn pair [(scope Scope) (type signature/Type) (form reader/Form) (items (array/T reader/Form))
   (binding bool/T)] (result/T declaration/Pattern signature/Error)
   (match items
@@ -274,8 +275,8 @@
       (match (signature/underlying type)
         ({head (Named {owner "std/pair" token {value (Symbol "T")}})}
           (record scope type form (array/literal reader/Form head
-            (with left {value (variant _ Symbol "first")}) left
-            (with right {value (variant _ Symbol "second")}) right) binding))
+            (with left {end (get left start) value (variant _ Symbol "first")}) left
+            (with right {end (get right start) value (variant _ Symbol "second")}) right) binding))
         (_ (raise (error scope form (text/format "pattern expects pair/T, got " (signature/render-type type)))))))
     (_ (raise (error scope form (text/format "pair pattern expects two entries, got "
       (- (array/length items) 1) ". Use [left right]"))))))

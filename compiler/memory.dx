@@ -462,11 +462,13 @@
 (export/fn segment [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form)] (result/T Segment signature/Error)
   (match (get form value)
     ((Group 40 (:array {value (Symbol "passive-data")} (:as {value (Symbol _)} token) {value (Group 91 items)}))
-      (variant _ Ok (variant _ Passive token (try/result (contents file items)))))
+      (do (symbol/refer symbols file token file token)
+        (variant _ Ok (variant _ Passive token (try/result (contents file items))))))
     ((Group 40 (:array {value (Symbol "data")} target address {value (Group 91 items)}))
       (active symbols owner file (variant _ None) target address items))
     ((Group 40 (:array {value (Symbol "data")} (:as {value (Symbol _)} token) target address {value (Group 91 items)}))
-      (active symbols owner file (variant _ Some token) target address items))
+      (do (symbol/refer symbols file token file token)
+        (active symbols owner file (variant _ Some token) target address items)))
     (_ (raise (signature/problem file form "invalid data segment")))))
 
 ; Distinguishes memory and segment operands before emitting bulk operations.
