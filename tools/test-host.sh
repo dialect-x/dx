@@ -2,6 +2,9 @@
 # Builds the native test engine, test reporters and checkout display helpers.
 set -euCo pipefail
 [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo 'The test host requires Linux amd64.' >&2; exit 2; }
+# Follow the launcher's choice when Wasmtime cannot use its cache directory.
+wasmtime_cache=()
+if [[ ${DX_WASMTIME_CACHE-} == 0 ]]; then wasmtime_cache=(-C cache=n); fi
 host_inputs() {
   sha256sum tools/{test-host.sh,compile-host.sh,test-host.c,compiler-worker.h,command-engine.h,scalar-host.h,scalar-options.txt}
 }
