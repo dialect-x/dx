@@ -37,7 +37,8 @@
     (end (+ start size))
     (_ (if (= 10 (byte-array/get bytes end)) () (raise "Missing Git blob terminator")))
     (_ (try/result (utf8/scalar-count-range bytes start end)
-      :map-error (lambda [offset] (text/format "Invalid Git UTF-8 at byte " offset))))]
+      ; The batch offset means nothing to an author, so count from the start of the file.
+      :map-error (lambda [offset] (text/format "Invalid Git UTF-8 in " (json/quote (get blob path)) " at byte " (- offset start)))))]
     (variant _ Ok (new Frame (get blob path) start end bytes))))
 
 ; Checks a JSON selection line and its complete git cat-file --batch response before any file is created.

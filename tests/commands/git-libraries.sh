@@ -577,7 +577,7 @@ assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
   printf '\xff' > "$lib/share/include/greeting.h"
   revision=$(snapshot)
   plan "$revision"
-  reject 'Invalid Git UTF-8' fetch
+  reject 'Invalid Git UTF-8 in "share/include/greeting.h" at byte 0' fetch
   cmp ../updated dx.lock
   rm "$lib/share/include/greeting.h"
   ln -s ../../src/api.dx "$lib/share/include/greeting.h"
