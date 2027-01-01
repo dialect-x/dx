@@ -273,8 +273,10 @@
 
 (fn write [(out cli/Writer) (data byte-array/T)] unit/T
   (match (cli/write-chunk out data)
-    ((Err _) (cli/exit 0))
-    ((Ok _) ())))
+    ((Ok _) ())
+    ; A reader that stops early closes the pipe, reported as EIO by Wasmtime and EPIPE by other hosts.
+    ((Err (:or 29 64)) (cli/exit 0))
+    ((Err code) (stop (text/format "stdout error " code)))))
 
 ; At most three continuation bytes can still belong to a scalar that began before this cut.
 (fn boundary [(at i32/T) (limit i32/T)] i32/T

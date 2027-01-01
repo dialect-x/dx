@@ -105,6 +105,15 @@ closed_output 1 /dev/null "${query[@]}" --source '(replace (atom x) y)' "$name"
 # A parse error in the second input must preserve complete rows from the first.
 printf '(f)' >"$broken"
 listing 0 both --spans '(form f)' "$name" "$broken"
+# A full device must not look like a reader that closed the pipe early.
+if [[ -c /dev/full ]]; then
+  for view in --spans --forms; do
+    status=0
+    "$repo/dx" "${query[@]}" "$view" '(form f)' "$name" </dev/null >/dev/full 2>full || status=$?
+    [[ $status == 2 ]] || { echo "Expected status 2 from a full device, got $status" >&2; exit 1; }
+    printf 'stdout error 51\n' | cmp - full
+  done
+fi
 printf '(f) (' >"$broken"
 listing 2 spans --spans '(form f)' "$name" "$broken"
 grep -Fq 'unclosed delimiter' err
