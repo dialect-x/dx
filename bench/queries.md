@@ -80,6 +80,19 @@ These medians cover process startup, the binding report, the preview and receipt
 The [launcher test](../tests/commands/lint.sh) counts compiler invocations and changes an imported function's return type before checking a changed preview.
 It requires empty standard output on failure.
 
+### Directory lint
+
+Run `dx lint --workspace . --sexp app` at the root of [the application checkout](https://github.com/dialect-x/app/tree/95344dc9f34939fa3cc48d4beead6c3016fb46f5007f9740fe88b6ec9e9c5c0c).
+The 78 entries include shared modules, manifests and generated WIT adapters.
+The default [unread name check](../docs/spec/bindings.md) sends groups of up to 16 entries to the compiler and verifies each successful snapshot against the source.
+
+On Linux amd64 with a Ryzen 9 7950X3D and Wasmtime 48.0.11, the installed command at `c9586d2dd` took 5.85 seconds and the grouped command took 1.57 seconds.
+These medians include discovery, compiler startup, source validation and receipt of all 13,892 output bytes.
+Each package used a separate empty Wasmtime cache and ran once to warm it.
+Three measured pairs alternated which package ran first.
+Both packages produced byte-identical reports with status zero and empty standard error on every run.
+The [launcher test](../tests/commands/lint.sh) compares both streams when some entries fail and checks that incomplete batches cannot report success.
+
 ## Flow rules
 
 Build [check-flow](../support/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.

@@ -389,12 +389,15 @@ tests/terminal.py eval-prompt
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
+tools/compiler-frame.dx lint
+tools/compiler-frame.test.dx lint
 tools/doctor.sh doctor
 tools/dx-completion.bash completion offline-help
 tools/dx-completion.fish completion offline-help
 tools/dx-completion.zsh completion offline-help
 tools/example.sh completion offline-help packaging extension component-contract component-records component-choices service
 tools/examples.txt completion offline-help packaging extension component-contract component-records component-choices service
+tools/lint-files.dx lint
 tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider

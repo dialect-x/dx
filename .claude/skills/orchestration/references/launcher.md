@@ -11,6 +11,10 @@ For a [loopback service check](../../../../tests/release-loop.sh), start the lis
 Check failure cleanup with a child that prints a partial line and ignores termination.
 Confirm that no client ran and that the child was reaped within the test deadline.
 
+The [command runner](../../../../tests/commands.sh) exports `DX_COMPILER` to script groups.
+For a fast path that depends on default compiler selection, unset it inside the fixture and trace the actual compiler requests.
+Compare the [same inputs](../../../../tests/commands/lint.sh) with explicit selection and check both output streams and status.
+
 For a [Bash 3.2 test run](../../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 
 For a Linux amd64 check of Bash 3.2 session handling, use the [installed tools](../../../../docs/guide/installation.md) and compare them with a Bash 5 checkout.

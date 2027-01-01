@@ -1841,11 +1841,12 @@ if [[ $mode == lint ]]; then
     "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/support/$implementation.dx" -o "$reader" </dev/null
   fi
   lint_snapshot() {
+    if [[ -n $prepared ]]; then return 0; fi
     "$repo/dx" "$verb" ${lint_compiler[@]+"${lint_compiler[@]}"} ${context[@]+"${context[@]}"} \
       ${query[@]+"${query[@]}"} "$label" < "$input" >| "$work/snapshot"
   }
   lint_file() {
-    local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir verb=bindings
+    local label=$2 scope=$3 compiler=${lint_compiler[1]-} entry dir verb=bindings prepared=${4-}
     local input=/dev/null leaf=--defer-heap find_library=0 library_option=--find-library probe
     local -a source=() grants=() inputs=() query=() context=()
     # Keep the written label in reports while checking the same physical file as the compiler.
@@ -1898,7 +1899,10 @@ if [[ $mode == lint ]]; then
       lint_snapshot || return 1
     fi
     if [[ $helper == lint ]]; then
-      if [[ -z $lint_stdin ]]; then cat < "$label" >| "$work/source" || return 1; fi
+      if [[ -z $lint_stdin ]]; then
+        [[ -z $prepared || ( $label == "$2" && -f $label && ! -L $label ) ]] || return 1
+        cat < "$label" >| "$work/source" || return 1
+      fi
       grants=(--dir "$work::.")
       inputs=(-- source "$1")
     else
@@ -1931,7 +1935,7 @@ if [[ $mode == lint ]]; then
       fi
       cat "$work/preview"
     else
-      "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
+      "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "${prepared:-$work/snapshot}"
     fi
   }
   lint_entry() {
@@ -1943,8 +1947,46 @@ if [[ $mode == lint ]]; then
       status=1
     fi
   }
+  # Share the compiler and parsed imports while keeping one checked result per directory entry.
+  lint_group() {
+    local compiler=$repo/lib/dx.wasm child states i label
+    local -a entries=()
+    if (( $# == 1 )); then
+      lint_entry "${file%/}/$1" "${lint_root%/}/$1" "$lint_scope"
+      return
+    fi
+    if [[ -z $lint_image ]]; then
+      if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_for_query; fi
+      lint_image=$compiler
+    fi
+    for child in "$@"; do entries+=("$lint_prefix$child"); done
+    # Check both pipeline statuses and the reply count before publishing anything from this group.
+    if ! states=$(
+      set -o pipefail
+      "${plain_compiler[@]}" --dir "$lint_scope::." --dir "$repo/std::std" "$lint_image" \
+        --std-preopen --entry "${entries[0]}" --library --find-library bindings -- --batch "${entries[@]:1}" |
+        "${plain_compiler[@]}" --dir "$work::." "$walker" --split "$#"
+    ) || [[ ${#states} != $# || $states == *[!+-]* ]]; then
+      echo "$file: lint batch failed" >&2
+      status=1
+      return
+    fi
+    i=0
+    for child in "$@"; do
+      label=${file%/}/$child
+      if [[ ${states:i:1} == - ]]; then
+        source_error "$lint_scope" "${entries[i]}" 'Compiler failed' < "$work/part-$i"
+        echo "$label: lint failed" >&2
+        status=1
+      else
+        lint_entry "$label" "${lint_root%/}/$child" "$lint_scope" "$work/part-$i"
+      fi
+      i=$((i + 1))
+    done
+  }
   status=0
   walker=
+  lint_image=
   for file in "$@"; do
     lexical_source "$file"
     if [[ ! -d $resolved ]]; then lint_entry "$file" "$resolved" "$lint_workspace"; continue; fi
@@ -1963,9 +2005,23 @@ if [[ $mode == lint ]]; then
     fi
     physical_directory "$resolved" || { echo "Cannot resolve lint directory: $file" >&2; status=1; continue; }
     lint_scope=${lint_workspace:-$root}
+    lint_root=$root
+    lint_prefix=
+    if [[ $lint_root != "$lint_scope" ]]; then lint_prefix=${lint_root#"${lint_scope%/}/"}/; fi
+    # Explicit compilers can predate framed binding reports.
+    group=()
     while IFS= read -r -d '' child; do
-      lint_entry "${file%/}/$child" "${resolved%/}/$child" "$lint_scope" </dev/null
+      if [[ $helper == lint && -z ${lint_compiler[1]-} && -z ${DX_COMPILER-} && $lint_prefix != /* ]]; then
+        group+=("$child")
+        if (( ${#group[@]} == 16 )); then
+          lint_group "${group[@]}" </dev/null
+          group=()
+        fi
+      else
+        lint_entry "${file%/}/$child" "${resolved%/}/$child" "$lint_scope" </dev/null
+      fi
     done < "$work/files"
+    if (( ${#group[@]} )); then lint_group "${group[@]}" </dev/null; fi
   done
   exit "$status"
 fi

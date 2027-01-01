@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export PATH="$repo:$PATH"
 cd "$repo"
-./dx test support/vendor/analysis/*.test.dx support/flow-{lint,source}.test.dx
+./dx test tools/compiler-frame.test.dx support/vendor/analysis/*.test.dx support/flow-{lint,source}.test.dx
 source "$repo/tests/release-loop.sh"
 mkdir "$work/rules"
 check_lint_example "$repo/releases/v0.5.0.md"
@@ -80,6 +80,61 @@ check_lint_rules "$work/rules"
   expect_status 1 dx lint --workspace . --rule all app/shared/price.dx > orphan 2> missing
   [[ ! -s orphan ]]
   grep -Fq 'shared/cost.dx: not found' missing
+)
+
+# Check the actual batch boundary and compare both output streams with independent file checks.
+(
+  mkdir -p "$work/replies/bin" "$work/replies/group" "$work/replies/pair"
+  cd "$work/replies"
+  export engine="$(command -v wasmtime)" trace="$PWD/batches"
+  cat >bin/wasmtime <<'SH'
+#!/usr/bin/env bash
+set -eu
+case " $* " in
+  *" bindings -- --batch "*)
+    echo group >> "$trace"
+    case ${fault-} in
+      truncated) printf '3\nabc4\nx'; exit 0 ;;
+      short) printf '3\nabc'; exit 0 ;;
+      extra) printf '1\nx1\ny1\nz'; exit 0 ;;
+      stopped) printf '1\nx1\ny'; exit 1 ;;
+    esac ;;
+esac
+exec "$engine" "$@"
+SH
+  chmod 700 bin/wasmtime
+  export PATH="$PWD/bin:$PATH"
+  files=()
+  for i in 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17; do
+    path=group/$i.dx
+    case $i in
+      00|17) code='(fn f [] i32/T (let spare 2 7))' ;;
+      01) code='(import missing)' ;;
+      02) path=$'group/02 space\nbreak.dx'; code='(fn f [] i32/T true)' ;;
+      16) code='(fn f [] i32/T false)' ;;
+      *) code='(fn f [] i32/T 7)' ;;
+    esac
+    echo "$code" > "$path"
+    files+=("$path")
+  done
+  expect_status 1 dx lint --workspace . --deny-warnings --sexp "${files[@]}" >serial 2>serial-err
+  [[ ! -e $trace ]]
+  # The command runner normally supplies an explicit compiler, which may predate batch support.
+  unset DX_COMPILER
+  expect_status 1 dx lint --workspace . --deny-warnings --sexp group/ >ordered 2>ordered-err
+  printf '%s\n' group group | cmp - "$trace"
+  cmp serial ordered
+  cmp serial-err ordered-err
+  grep -Fq 'group/17.dx' ordered
+  grep -Fq 'group/16.dx: lint failed' ordered-err
+  # A complete-looking prefix must never escape when the producer or the decoder fails.
+  cp group/00.dx pair/a.dx
+  cp group/17.dx pair/b.dx
+  for failure in truncated short extra stopped; do
+    expect_status 1 env fault="$failure" dx lint --sexp pair >result-"$failure" 2>error-"$failure"
+    [[ ! -s result-$failure ]]
+    grep -Fq 'pair: lint batch failed' "error-$failure"
+  done
 )
 
 # An unmodified source has already passed the checked binding query.

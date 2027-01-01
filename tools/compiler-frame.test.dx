@@ -1,0 +1,32 @@
+(import compiler-frame)
+(import std/array)
+(import std/byte-array)
+(import std/text)
+(import std/utf8)
+
+(fn bytes [(input text/T)] byte-array/T
+  (match (utf8/encode input) ((Ok data) data) (_ (trap))))
+
+(test "compiler frames count bytes across binary payloads and adjacent diagnostics"
+  (let input (bytes "4\né\u0000\n-3\né!")
+    (match (compiler-frame/read input 0)
+      ((Ok first)
+        (and (! (get first error)) (= (get first next) 6)
+          (= (byte-array/length (get first data)) 4) (= (byte-array/get (get first data) 2) 0)
+          (match (compiler-frame/read input (get first next))
+            ((Ok last)
+              (and (get last error) (= (get last next) (byte-array/length input))
+                (match (utf8/decode (get last data)) ((Ok msg) (text/= msg "é!")) (_ false))))
+            (_ false))))
+      (_ false))))
+
+(test "compiler frames reject empty, padded, oversized and malformed counts"
+  (array/all (array/literal _ "" "-" "\n" "1" "0\n" "-0\n" "01\nx" "--1\nx" "+1\nx" "1\r\nx" "1000000000\n")
+    (lambda [raw]
+      (match (compiler-frame/read (bytes raw) 0) ((Err (Invalid)) true) (_ false)))))
+
+(test "compiler frames distinguish missing payload bytes from invalid headers"
+  (and
+    (match (compiler-frame/read (bytes "-2\nx") 0) ((Err (Truncated)) true) (_ false))
+    (match (compiler-frame/read (bytes "999999999\n") 0) ((Err (Truncated)) true) (_ false))
+    (match (compiler-frame/read (bytes "1\nx") 3) ((Err (Invalid)) true) (_ false))))

@@ -39,6 +39,15 @@ Commands, tests and modules with a complete graph keep their own import roots an
 At each directory argument, the [dX discovery command](../../tools/lint-files.dx) walks visible regular `.dx` files in depth-first order with siblings sorted by name.
 It skips hidden entries, symbolic links, `_build` and `node_modules` within the tree.
 The launcher reads NUL-terminated paths so whitespace and newlines cannot split an entry.
+For the default unread name check the launcher sends up to 16 paths at a time to the compiler shipped with the command.
+The compiler rereads each entry and its imports before reusing parsed source.
+It returns one [length-prefixed result](../../tools/compiler-frame.dx) for each path.
+The launcher verifies that the group is complete before publishing any reports from it.
+A source error occupies one result and leaves the other entries eligible for checking.
+A truncated group, extra result or compiler interruption fails the group.
+An explicit compiler or a different rule keeps the single-file queries.
+See the [directory lint measurements](../../bench/queries.md#directory-lint).
+
 An empty directory contributes no reports.
 If traversal fails, the launcher discards the partial listing for that directory and continues with subsequent arguments.
 Put options before the first path.

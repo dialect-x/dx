@@ -1,17 +1,43 @@
 ; @module
 ; Lists regular dX sources in one granted repository tree.
 
+(import compiler-frame)
 (import repository-path)
 (import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/iter)
 (import std/text)
 
+; Stage only numbered files in the private grant and keep diagnostic bytes intact.
+(fn split [(input byte-array/T) (at i32/T) (index i32/T) (count text/T)] unit/T
+  (if (text/= count (text/format index))
+    (if (= at (byte-array/length input)) () (cli/exit 1))
+    (match (compiler-frame/read input at)
+      ((Ok frame)
+        (match (cli/write-file (text/format "part-" index) (get frame data))
+          ((Ok _)
+            (do
+              (cli/print (if (get frame error) "-" "+"))
+              (split input (get frame next) (+ index 1) count)))
+          (_ (cli/exit 1))))
+      (_ (cli/exit 1)))))
+
 ; Emits NUL-terminated relative paths in repository order and fails on a traversal error.
-(fn main [] unit/T
+(fn discover [] unit/T
   (let files (repository-path/files "." cli/read-directory :suffixes (array/literal text/T ".dx"))
     (iter/for-each files (lambda [step]
       (match step
         ((Ok item) (cli/print (text/format (get item path) "\u0000")))
         ((Err problem)
           (do (cli/eprintln (text/format "Cannot list directory: " (get problem path))) (cli/exit 1))))))))
+
+; Lists directory entries or unpacks the corresponding compiler replies in order.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (discover))
+    ((:array "--split" count)
+      (match (cli/read-stdin-bytes 67108864)
+        ((Ok input) (split input 0 0 count))
+        (_ (cli/exit 1))))
+    (_ (cli/exit 2))))
