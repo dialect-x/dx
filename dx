@@ -117,9 +117,16 @@ prepare_directory_export() {
   leaf=${target##*/}
   case $leaf in ''|.|..) echo "Expected a new $label directory." >&2; exit 1 ;; esac
   if [[ $target == */* ]]; then parent=${target%/*}; else parent=.; fi
-  parent=$(cd -P -- "${parent:-/}" && printf '%s/' "$PWD")
+  if ! parent=$(cd -P -- "${parent:-/}" 2>/dev/null && printf '%s/' "$PWD"); then
+    echo "Cannot open the parent directory of $1." >&2
+    exit 1
+  fi
   target=${parent%/}/$leaf
-  if [[ $target == *::* || -e $target || -L $target ]]; then
+  if [[ -e $target || -L $target ]]; then
+    echo "Expected a new $label directory but $1 already exists." >&2
+    exit 1
+  fi
+  if [[ $target == *::* ]]; then
     echo "Expected a new $label directory without :: in its path: $1" >&2
     exit 1
   fi
