@@ -1,11 +1,14 @@
 import {readFileSync, readdirSync, promises as fs} from 'node:fs'
 import {join} from 'node:path'
 import {parentPort} from 'node:worker_threads'
-import {createConnection, PortMessageReader, PortMessageWriter} from 'vscode-languageserver/node'
+import {
+  createConnection, PortMessageReader, PortMessageWriter, StreamMessageWriter, type Message
+} from 'vscode-languageserver/node'
 import {URI} from 'vscode-uri'
 import {serve} from './server'
 import {inputPath, inputLimit, searchLimit, skipped} from './worker'
 import {projectPath} from './bridge'
+import {Spellings} from './uri'
 import type {Files} from './protocol'
 
 function directory(root: string) {
@@ -54,6 +57,12 @@ const files: Files = {
   }
 }
 
+/** Writes each message with the URI spellings of a client other than VS Code. */
+class ClientWriter extends StreamMessageWriter {
+  constructor(private readonly spellings: Spellings) { super(process.stdout) }
+  override write(message: Message) { return super.write(this.spellings.outgoing(message)) }
+}
+
 if (parentPort) {
   serve(createConnection(new PortMessageReader(parentPort), new PortMessageWriter(parentPort)))
 } else {
@@ -65,5 +74,10 @@ if (parentPort) {
   }
   if (!standard.has('std/text.dx')) throw new Error('Extract the complete dx-lsp archive, including std/')
   const assets = {editor: load('editor.wasm'), protocol: load('protocol.wasm'), standard}
-  serve(createConnection(process.stdin, process.stdout), {files, assets, root})
+  const spellings = new Spellings()
+  // Keep stdin as a stream so the connection still exits when the client closes it.
+  const output = new ClientWriter(spellings) as unknown as NodeJS.WritableStream
+  serve(createConnection(process.stdin, output, {
+    messageStrategy: {handleMessage: (message, next) => next(spellings.incoming(message))}
+  }), {files, assets, root})
 }
