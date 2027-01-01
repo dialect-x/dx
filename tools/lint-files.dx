@@ -36,10 +36,10 @@
 (fn main [] unit/T
   (match (cli/args)
     ((:array) (discover))
-    ((:array "--git-inputs" root)
+    ((:array (:as (:or "--git-inputs" "--explain-git-inputs") mode) root)
       (match (cli/read-stdin-text)
         ((Ok data)
-          (match (repository-path/git-inputs root data false)
+          (match (repository-path/git-inputs root data (text/= mode "--explain-git-inputs"))
             ((Some inputs) (cli/print inputs))
             (_ (cli/exit 2))))
         (_ (cli/exit 1))))

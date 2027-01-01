@@ -496,6 +496,7 @@ if [[ $1 == inspection ]]; then
       'Check paths in order and discover .dx files recursively in directories.' \
       'Use --changed to check files affected by Git changes since HEAD or --base REV.' \
       'Add --list to preview paths or --print0 to separate them with NUL bytes.' \
+      'Add --explain to either preview to show the reason for each path on standard error.' \
       'Use --deny-warnings to exit with status 3 for warnings unless a file failed to check.'
     return
   fi
@@ -804,6 +805,7 @@ Use --changed to check saved files whose inputs changed in the Git working tree.
 Include untracked files and compare tracked paths with HEAD or --base REV.
 Omit the paths to scan the current directory.
 Add --list to preview the affected paths or --print0 to separate them with NUL bytes.
+Add --explain to either preview to show the reason for each path on standard error.
 A failed check exits with status 1 even when --deny-warnings would otherwise return 3.
 Use --sexp for a versioned report with the source revision.
 With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'

@@ -142,7 +142,7 @@ inspection_forms() {
     lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)"
       "$head [--rule unused-local] --preview-fix (FILE.dx | --stdin-file FILE.dx)"
       "$head --changed [--base REV] [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] [PATH...]"
-      "$head --changed [--base REV] (--list | --print0) [PATH...]") ;;
+      "$head --changed [--base REV] (--list | --print0) [--explain] [PATH...]") ;;
     bindings) forms=("$head [--origins] $entry") ;;
     effects) forms=("$head $entry {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1853,7 +1853,7 @@ if [[ $mode == lint ]]; then
   done
   if [[ -n $lint_changed ]]; then
     [[ -z $lint_preview && ${1-} != --stdin-file ]] || inspection_usage 2
-    if [[ -n $lint_list && ( -n $lint_explain || -n ${lint_flags[0]-} || -n $lint_rule ) ]]; then inspection_usage 3; fi
+    if [[ -n $lint_list && ( -n ${lint_flags[0]-} || -n $lint_rule ) ]]; then inspection_usage 3; fi
     if (( ! $# )); then set -- .; fi
   elif [[ -n $lint_list || -n $lint_base ]]; then inspection_usage 2
   fi
@@ -1867,7 +1867,7 @@ if [[ $mode == lint ]]; then
   for file in "$@"; do
     [[ -n $file && $file != - && $file != --* && $file != -h ]] || inspection_usage 0
   done
-  if [[ ${lint_rule:-unused-local} == unused-local && -n $lint_explain ]]; then inspection_usage 0; fi
+  if [[ -z $lint_list && ${lint_rule:-unused-local} == unused-local && -n $lint_explain ]]; then inspection_usage 0; fi
   lint_batch=
   if [[ -n $lint_workspace ]]; then
     physical_directory "$lint_workspace" || { echo "Cannot resolve lint workspace: $lint_workspace" >&2; exit 1; }
@@ -1917,10 +1917,16 @@ if [[ $mode == lint ]]; then
     fi
   }
   if [[ -n $lint_changed ]]; then
+    lint_inputs=--inputs
+    lint_git_inputs=--git-inputs
+    if [[ -n $lint_list && -n $lint_explain ]]; then
+      lint_inputs=--explain-inputs
+      lint_git_inputs=--explain-git-inputs
+    fi
     changed_paths lint "$lint_base" || exit 1
     if [[ -s $work/git-inputs ]]; then
       lint_walker
-      if ! "${plain_compiler[@]}" "$walker" --git-inputs "$root" < "$work/git-inputs" > "$work/changed"; then
+      if ! "${plain_compiler[@]}" "$walker" "$lint_git_inputs" "$root" < "$work/git-inputs" > "$work/changed"; then
         echo 'Invalid Git lint input list.' >&2
         exit 1
       fi
@@ -1938,18 +1944,24 @@ if [[ $mode == lint ]]; then
   fi
   # Load dependencies under the same grant as lint without checking unrelated bodies.
   lint_select() {
-    local item name
+    local tree=$1 item name
+    shift
     local -a entries=() library=(--library --find-library)
     if [[ ${1%/*} -ef $repo/std ]]; then library=(); fi
     for item in "$@"; do
       name=${item#"${lint_scope%/}/"}
       if (( ! ${#library[@]} )); then name=std/${item##*/}; fi
       entries+=("$name")
+      if [[ $lint_inputs == --explain-inputs ]]; then
+        if [[ -n $tree ]]; then entries+=("${file%/}/${item#"${tree%/}/"}")
+        else entries+=("$file")
+        fi
+      fi
     done
     if ! states=$(
       "${plain_compiler[@]}" --dir "$lint_scope::." --dir "$repo/std::std" "$lint_image" \
         --std-preopen --entry "${entries[0]}" ${library[@]+"${library[@]}"} bindings -- \
-        --inputs "$lint_scope" "$lint_toolchain" "${entries[@]:1}" < "$work/changed"
+        "$lint_inputs" "$lint_scope" "$lint_toolchain" "${entries[@]:1}" < "$work/changed"
     ) || [[ ${#states} != $# || $states == *[!+-]* ]]; then
       echo "$file: cannot select affected sources with this compiler" >&2
       return 1
@@ -1957,7 +1969,7 @@ if [[ $mode == lint ]]; then
   }
   lint_selected() {
     local states i=0 item
-    lint_select "$@" || return 1
+    lint_select "$lint_root" "$@" || return 1
     for item in "$@"; do
       if [[ ${states:i:1} == + ]]; then printf '%s\0' "${item#"${lint_root%/}/"}" || return 1; fi
       i=$((i + 1))
@@ -2194,7 +2206,7 @@ if [[ $mode == lint ]]; then
       if [[ -n $lint_changed ]]; then
         lint_scope=${lint_workspace:-${resolved%/*}}
         lint_scope=${lint_scope:-/}
-        if ! lint_select "$resolved"; then status=1; continue; fi
+        if ! lint_select '' "$resolved"; then status=1; continue; fi
         if [[ $states == - ]]; then continue; fi
         if [[ -n $lint_list ]]; then lint_path "$file"; continue; fi
       fi

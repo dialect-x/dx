@@ -61,6 +61,7 @@
 (fn shown [(name text/T)] text/T
   (if (or (text/contains name "\n") (text/contains name "\r") (text/contains name "\u001b")) (json/quote name) name))
 
-; Formats one reason for a nonempty selection after the name filter.
-(export/fn reason [(request Filter) (suite text/T)] text/T
-  (text/format (shown suite) ": input " (shown (get request cause))))
+; Explains the first matching input or an entry kept because its graph failed to load.
+(export/fn reason [(request Filter) (entry text/T) (unresolved bool/T :default false)] text/T
+  (if unresolved (text/format (shown entry) ": could not resolve inputs")
+    (text/format (shown entry) ": input " (shown (get request cause)))))

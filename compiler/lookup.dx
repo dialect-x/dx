@@ -1564,20 +1564,30 @@
   (names (array/T text/T))] unit/T
   (let/* [
     (documents (source/cache :share-standard (and (get entry separate) (get entry find-library))))
-    (locate (locations root standard false))]
-    (array/for-each names (lambda [name]
+    (locate (locations root standard false))
+    ; With explanations each compiler name is followed by its original display label.
+    (explain (test-input/explaining request))
+    (stride (if explain 2 1))
+    (size (array/length names))
+    (_ (if (!= (i32/rem-unsigned size stride) 0) (return (cli/exit 2)) ()))]
+    (iter/for-each (iter/range 0 (i32/div-unsigned size stride)) (lambda [i]
       (let/* [
+        (at (* i stride))
+        (name (array/get names at))
         (files ((vector/create InputFile)))
         (current (with entry {entry (variant _ Some name)}))
         ; A deleted local import can switch a loose module to its caller's root.
         ; Include failed probes alongside the paths that reached the final program.
         (graph (program current (variant _ Some files) :reuse (variant _ Some documents) :project-entry true
-          :observe (lambda [file] (vector/push files (new InputFile file (variant _ None))))))]
-        (match graph
-          ((Ok loaded)
-            (cli/print (if (test-input/intersects request (source-files loaded files)
-              (lambda [file] (locate (get file path)))) "+" "-")))
-          ((Err _) (cli/print "+"))))))))
+          :observe (lambda [file] (vector/push files (new InputFile file (variant _ None))))))
+        (selected (match graph
+          ((Ok loaded) (test-input/intersects request (source-files loaded files)
+            (lambda [file] (locate (get file path)))))
+          ((Err _) true)))]
+        (do
+          (if (and selected explain)
+            (cli/eprintln (test-input/reason request (array/get names (+ at 1)) :unresolved (result/is-err graph))) ())
+          (cli/print (if selected "+" "-"))))))))
 
 ; Build each selected sibling through the same input report as a one-shot module.
 (fn module-report [(entry Input) (first text/T) (documents source/Cache) (line text/T)]
@@ -2757,7 +2767,7 @@
         ((Some first) (stream-modules entry first))
         ((None) (do (cli/eprintln "module-inputs --stream requires --entry") (cli/exit 1)))))
     ((Bindings) :when (and (! (get entry block)) (option/is-none owner) (option/is-some (get entry entry))
-      (match names ((:array "--inputs" _ _ :rest) true) (_ false)))
+      (match names ((:array (:or "--inputs" "--explain-inputs") _ _ :rest) true) (_ false)))
       (match (test-input/filter names (lambda [] (option/of-result (cli/read-stdin-text))))
         ((Some request) :when (text/= (get request records) "")
           (match (get request args)

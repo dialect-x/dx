@@ -117,9 +117,9 @@
         (_ :when (text/= name "bindings") (or (! (set/contains seen "--origins")) (text/= key "--stdin-file")))
         (_ :when (set/contains seen "--preview-fix") (match key ((:or "--rule" "--stdin-file") true) (_ false)))
         ("--base" (set/contains seen "--changed"))
-        (_ :when (or (set/contains seen "--list") (set/contains seen "--print0")) false)
+        (_ :when (or (set/contains seen "--list") (set/contains seen "--print0")) (text/= key "--explain"))
         ((:or "--list" "--print0")
-          (and (set/contains seen "--changed") (! (or (set/contains seen "--rule") (set/contains seen "--explain")
+          (and (set/contains seen "--changed") (! (or (set/contains seen "--rule")
             (set/contains seen "--sexp") (set/contains seen "--deny-warnings")))))
         ("--stdin-file" (! (set/contains seen "--changed")))
         ("--preview-fix"

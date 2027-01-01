@@ -102,6 +102,9 @@ check_launcher '--changed' lint --ch
 check_launcher '--base' lint --changed --b
 check_launcher '--list' lint --changed --base HEAD --l
 check_launcher '--print0' lint --changed --pr
+check_launcher '--explain' lint --changed --list --ex
+check_launcher '--print0' lint --changed --explain --pr
+check_launcher '' lint --changed --print0 --explain --ex
 check_launcher '--sexp' lint --changed --s
 check_launcher '--origins' bindings --as-module --o
 check_launcher '--stdin-file' bindings --origins --

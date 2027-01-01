@@ -32,6 +32,8 @@ fixture_git add .
 run_lint 0 --changed --list
 printf './%s\n' app/delay.dx app/lib.dx app/other.dx app/std/view.dx clock/lib.dx clock/time.dx | cmp - "$work/out"
 fixture_git commit -qm baseline
+run_lint 0 --changed --list --explain
+[[ ! -s $work/out && ! -s $work/err ]]
 run_lint 0 --changed --rule all
 [[ ! -s $work/out && ! -s $work/err ]]
 run_lint 1 --changed missing.dx
@@ -49,6 +51,9 @@ for pass in unstaged staged; do
   [[ ! -s $work/err ]]
   if [[ $pass == unstaged ]]; then fixture_git add clock/time.dx; fi
 done
+run_lint 0 --workspace . --changed --explain --list app
+printf '%s\n' app/delay.dx app/std/view.dx | cmp - "$work/out"
+printf '%s\n' 'app/delay.dx: input clock/time.dx' 'app/std/view.dx: input clock/time.dx' | cmp - "$work/err"
 run_lint 3 --workspace . --changed --rule all --deny-warnings --sexp app
 grep -Fq 'warning unit-mismatch' "$work/out"
 [[ ! -s $work/err ]]
@@ -61,8 +66,9 @@ run_lint 0 --workspace . --changed --list app
 cd app
 run_lint 3 --workspace .. --changed --base HEAD^ --rule unit --deny-warnings --explain delay.dx
 grep -Fq 'Result unit declared here. @returns-unit ms' "$work/out"
-run_lint 0 --workspace .. --base HEAD^ --changed --list std/view.dx other.dx delay.dx
-printf '%s\n' std/view.dx delay.dx | cmp - "$work/out"
+run_lint 0 --workspace .. --base HEAD^ --changed --list --explain std/view.dx other.dx ./delay.dx
+printf '%s\n' std/view.dx ./delay.dx | cmp - "$work/out"
+printf '%s\n' 'std/view.dx: input clock/time.dx' './delay.dx: input clock/time.dx' | cmp - "$work/err"
 cd ..
 
 # Probe missing locks, ancestor manifests and deleted modules as graph inputs.
@@ -74,8 +80,9 @@ printf '\n' > app/dx.lock
 fixture_git add app/dx.lock
 fixture_git commit -qm stale
 mv app/dx.lock "$work/lock"
-run_lint 0 --workspace . --changed --list app/delay.dx
+run_lint 0 --workspace . --changed --list --explain app/delay.dx
 printf '%s\n' app/delay.dx | cmp - "$work/out"
+printf '%s\n' 'app/delay.dx: input app/dx.lock' | cmp - "$work/err"
 run_lint 0 --workspace . --changed --sexp app/delay.dx
 grep -Fq '(lint 1 ' "$work/out"
 fixture_git add -u
@@ -83,10 +90,18 @@ fixture_git commit -qm removed
 odd=$'app/new λ\ncase.dx'
 printf '%s\n' '(fn fresh [] i32/T (let spare 1 0))' > "$odd"
 run_lint 0 --workspace . --changed --print0 app
+[[ ! -s $work/err ]]
+mv "$work/out" "$work/paths"
+run_lint 0 --workspace . --changed --print0 --explain app
+cmp "$work/paths" "$work/out"
 printf '%s\0' "$odd" | cmp - "$work/out"
+printf '%s\n' '"app/new λ\ncase.dx": input "app/new λ\ncase.dx"' | cmp - "$work/err"
 run_lint 3 --workspace . --deny-warnings --changed app
 grep -Fq "No read of 'spare'" "$work/out"
 mv clock/time.dx "$work/removed"
+run_lint 0 --workspace . --changed --list --explain "$odd" app/delay.dx app/other.dx
+printf '%s\n' "$odd" app/delay.dx | cmp - "$work/out"
+printf '%s\n' '"app/new λ\ncase.dx": input "app/new λ\ncase.dx"' 'app/delay.dx: could not resolve inputs' | cmp - "$work/err"
 run_lint 1 --workspace . --changed --rule all --deny-warnings app
 grep -Fq 'time.dx: not found' "$work/err"
 grep -Fq "No read of 'spare'" "$work/out"
@@ -102,6 +117,9 @@ run_lint 2 --changed --base --help app
 run_lint 2 --changed --stdin-file app/delay.dx </dev/null
 run_lint 2 --preview-fix --changed app/delay.dx
 run_lint 2 --changed --sexp --list
+run_lint 2 --changed --list --explain --rule all
+run_lint 2 --changed --print0 --explain --deny-warnings
+run_lint 2 --changed --explain app
 
 # A missing local import can change which implementation supplies a unit annotation.
 mkdir -p "$work/loose/sub"
@@ -118,8 +136,9 @@ fixture_git add .
 fixture_git commit -qm local
 run_lint 0 --workspace . --rule unit --deny-warnings sub/reader.dx
 mv sub/word.dx "$work/local"
-run_lint 0 --workspace . --changed --list sub
+run_lint 0 --workspace . --changed --list --explain sub
 printf '%s\n' sub/reader.dx | cmp - "$work/out"
+printf '%s\n' 'sub/reader.dx: input sub/word.dx' | cmp - "$work/err"
 run_lint 3 --workspace . --changed --rule unit --deny-warnings sub
 grep -Fq 'warning [unit-mismatch]' "$work/out"
 fixture_git add -u
@@ -128,6 +147,7 @@ printf '%s\n' '{"price":3}' >| prices.json
 run_lint 0 --changed --list
 printf '%s\n' ./cost.dx | cmp - "$work/out"
 printf '\n' >> main.dx
-run_lint 0 --workspace . --changed --list sub
+run_lint 0 --workspace . --changed --list --explain sub
 printf '%s\n' sub/reader.dx | cmp - "$work/out"
+printf '%s\n' 'sub/reader.dx: input main.dx' | cmp - "$work/err"
 echo 'Git changes selected the affected lint reports and preserved their order, warnings and failures'

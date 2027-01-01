@@ -25,7 +25,7 @@
       "build\tDevelop\tBuild.\tdx build --target NAME [--format wasm|wat|native]\tdx build --module --target NAME\n"
       "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run --target NAME\n"
       "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\n"
-      "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [PATH...]\n"
+      "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\n")))
@@ -69,8 +69,11 @@
     (text/= (choices (array/literal _ "lint" "--changed" "--b")) "--base")
     (text/= (choices (array/literal _ "lint" "--changed" "--p")) "--print0")
     (text/= (choices (array/literal _ "lint" "--changed" "--s")) "--sexp")
-    (text/= (choices (array/literal _ "lint" "--changed" "--list" "--")) "--base")
-    (text/= (choices (array/literal _ "lint" "--changed" "--base" "main" "--print0" "--")) "")
+    (text/= (choices (array/literal _ "lint" "--changed" "--list" "--")) "--explain --base")
+    (text/= (choices (array/literal _ "lint" "--changed" "--base" "main" "--print0" "--")) "--explain")
+    (text/= (choices (array/literal _ "lint" "--changed" "--explain" "--l")) "--list")
+    (text/= (choices (array/literal _ "lint" "--changed" "--explain" "--p")) "--print0")
+    (text/= (choices (array/literal _ "lint" "--changed" "--list" "--explain" "--")) "--base")
     (text/= (choices (array/literal _ "lint" "--sexp" "--changed" "--l")) "")))
 
 (test "lint previews and reports offer only compatible rules and flags"

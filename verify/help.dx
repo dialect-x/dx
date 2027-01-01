@@ -486,7 +486,8 @@
         (do
           (contains page (array/literal _ "dx lint" "--sexp" "--deny-warnings" "(PATH... | --stdin-file FILE.dx)"))
           (contains page (array/literal _ "dx lint" "--changed [--base REV]" "[--deny-warnings] [PATH...]"))
-          (contains page (array/literal _ "dx lint" "--changed [--base REV]" "(--list | --print0) [PATH...]"))
+          (contains page (array/literal _ "dx lint" "--changed [--base REV]" "(--list | --print0) [--explain] [PATH...]"))
+          (contains page (array/literal _ "--explain" "reason for each path" "standard error"))
           (contains page (array/literal _ "dx lint" "[--rule unused-local]" "--preview-fix (FILE.dx | --stdin-file FILE.dx)")))))
       (array/for-each (array/literal text/T "topic-references" "usage-references") (lambda [page]
         (do

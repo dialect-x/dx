@@ -39,6 +39,7 @@
       (text/= (test-input/reason request "suite") "suite: input ./link/a")
       (test-input/included request (variant _ Some "/work/b"))
       (text/= (test-input/reason request "a\nb") "\"a\\nb\": input \"two\\nlines\"")
+      (text/= (test-input/reason request "a\rb" :unresolved true) "\"a\\rb\": could not resolve inputs")
       (! (test-input/included request (variant _ None)))
       (text/= (get request cause) ""))))
 

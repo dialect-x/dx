@@ -165,7 +165,7 @@ With no paths it scans the current directory.
 Pass a workspace and one or more paths to limit which files can produce reports while retaining their imports.
 
 ```sh
-dx lint --workspace . --changed --list app
+dx lint --workspace . --changed --list --explain app
 dx lint --workspace . --changed --rule all --deny-warnings app
 ```
 
@@ -173,7 +173,15 @@ For example, a change to a result unit in a sibling library selects an unchanged
 An intermediate import can pass that dependency along to another caller.
 Use `--list` to print the selected paths in discovery order or `--print0` to terminate each path with a NUL byte.
 Both previews stop before checking function bodies.
-Omit the preview option to use the usual rules, reports and exit statuses.
+
+Add `--explain` to either preview to see one reason per selected path on standard error.
+For example, editing `clock/time.dx` can produce `app/delay.dx: input clock/time.dx`.
+The entry keeps the spelling from the path list and the input is relative to the Git root.
+If several inputs changed, the first match follows the compiler's input order.
+A missing import or malformed source can prevent the compiler from loading the graph.
+In that case the preview includes the path with `could not resolve inputs`.
+Omit the preview option to see the full diagnostic or run the usual rules.
+With a flow report, `--explain` [traces the data flow](#flow-analysis) instead.
 
 The [Git comparison](../../dx) uses the same paths as [affected tests](tests.md#testing-a-git-working-tree).
 It compares saved contents with `HEAD`, including staged, unstaged and untracked files.

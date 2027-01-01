@@ -97,6 +97,8 @@ Check the unknown and exhausted counts before treating an empty warning list as 
 
 In a Git checkout, preview the [affected entries](../../../../../docs/spec/bindings.md#linting-a-git-working-tree) with `./dx lint --workspace . --changed --list examples`.
 Use `--print0` in place of `--list` to preserve embedded newlines in a script.
+Add `--explain` to either preview to see the first changed input for each entry on standard error.
+If an entry says `could not resolve inputs`, run the check to see the load error.
 Run `./dx lint --workspace . --changed --rule all --deny-warnings examples` to check those files.
 Include the import root in the workspace even when you want reports only for a subdirectory.
 Use `--changed --base main` on a topic branch to include committed changes since the chosen base.
