@@ -501,6 +501,14 @@ copy_revision() {
   hash -r 2>/dev/null || :
   command -p cat < "$1" >| "$2"
 }
+# Opening a file for writing empties it, so put the source back if the revision does not fit.
+publish_revision() {
+  copy_revision "$1" "$3" && return 0
+  if copy_revision "$2" "$3"; then echo "Cannot write $4, restored its source" >&2
+  else echo "Cannot write $4 or restore its source" >&2
+  fi
+  return 1
+}
 # Keep binary and oversized batches in private files when in-memory staging is unavailable.
 stage_format_files() {
   local selected=$1 work= run_module path report size status i=0 failed=0
@@ -552,14 +560,14 @@ stage_format_files() {
       exec 3< "$path" || exit 1
       if [[ ! $path -ef /proc/self/fd/3 ]]; then echo 'File changed during edit' >&2; exit 1; fi
       if cmp -s "$work/$i.src" /proc/self/fd/3; then
-        copy_revision "$work/$i.out" /proc/self/fd/3 || exit 1
+        publish_revision "$work/$i.out" "$work/$i.src" /proc/self/fd/3 "$path" || exit 1
       elif ! cmp -s "$work/$i.out" /proc/self/fd/3; then
         echo 'File changed during edit' >&2
         exit 1
       fi
       exec 3<&-
     else
-      cat < "$work/$i.out" >| "$path" || exit 1
+      publish_revision "$work/$i.out" "$work/$i.src" "$path" "$path" || exit 1
     fi
   done
   exit 0
@@ -620,7 +628,13 @@ format_files() (
     fd=${held[i]}
     if ! { builtin printf '%s' "${edits[i]}" >"/proc/self/fd/$fd"; } 2>/dev/null; then
       builtin printf '%s' "${edits[i]}" |
-        command -p cat >| "/proc/self/fd/$fd" || exit 1
+        command -p cat >| "/proc/self/fd/$fd" && continue
+      if builtin printf '%s' "${sources[i]}" | command -p cat >| "/proc/self/fd/$fd"; then
+        echo "Cannot write ${files[i*2]}, restored its source" >&2
+      else
+        echo "Cannot write ${files[i*2]} or restore its source" >&2
+      fi
+      exit 1
     fi
   done
   exit 0
@@ -777,7 +791,7 @@ publish_edit() {
   fi
   [[ -w $1 ]] || { echo "Cannot write $1" >&2; exit 1; }
   # A short write needs the complete revision again, never a read of the partial source.
-  copy_revision "$work/result" /proc/self/fd/3 || exit 1
+  publish_revision "$work/result" "$work/source" /proc/self/fd/3 "$1" || exit 1
   exit 0
 }
 stage_edit() {
