@@ -463,7 +463,8 @@ Use the same spelling you would put in `lib.dx`, even when the proposal lives el
 For a package below a repository root, put `--directory DIR` immediately after its full commit ID.
 The directory starts at the root of the Git tree.
 
-For example, create a command, a local library and a proposal from a common parent directory.
+Follow [the first package walkthrough](../guide/first-package.md) to try both kinds of dependencies and reproduce a proposed build on another machine.
+For a shorter example, create a command, a local library and a proposal from a common parent directory.
 Choose three unused names.
 
 ```sh

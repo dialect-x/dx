@@ -75,8 +75,21 @@ cp -R 'shared labels' registry/stable/text/words
   sed 's/Hello, /Welcome, /' greeting.dx > next
   mv next greeting.dx
 )
+# A second package implements just the separator used in the guide.
+mkdir -p registry/extras/display
+printf '%s\n' '(library "small-page" (expose view))' > registry/extras/display/lib.dx
+cat > registry/extras/display/view.dx <<'DX'
+(import std/text)
+
+; Keeps the greeting as plain text.
+(export/fn text [(value text/T)] text/T value)
+
+; Escapes the separator between the two sample names.
+(export/fn render [(value text/T)] text/T
+  (text/join (text/split value "&") "&amp;"))
+DX
 git -C registry init -q --template=
-git -C registry add stable/text/words/{lib,greeting}.dx
+git -C registry add stable/text/words/{lib,greeting}.dx extras/display
 git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false \
   -c core.hooksPath=/dev/null commit -qm Words
 revision=$(git -C registry rev-parse HEAD)
@@ -114,6 +127,61 @@ DX
 cmp hello/lib.dx review/lib.dx
 cmp hello/dx.lock review/dx.lock
 "$dx" test --workspace . hello/consumer.test.dx
+# Replay the walkthrough with the independent local package and no network dependency.
+# Only the resolution command can see Git.
+(
+  mkdir walkthrough
+  cd walkthrough
+  source_block() {
+    "$dx" run "$repo/tools/release-example.dx" sh 1 "$1" < "$repo/docs/guide/first-package.md" > "$2.sh"
+  }
+  source_block 'Start with a plain greeting' start
+  source_block 'Review the proposed changes' prepare
+  source_block 'Resolve the proposal' resolve
+  source_block 'Try a call' call
+  source_block 'Write the revision separately' write
+  source_block 'Check the revision before saving it' preview
+  source_block 'Send the review' transfer
+  source_block 'Restore without Git' restore
+  source_block 'Accept the change' accept
+  repository=../../registry
+  package_dir=extras/display
+  source ./start.sh > start.out
+  grep -Fxq 'Hello, Ada & Lin!' start.out
+  cp hello/main.dx original.dx
+  source ./prepare.sh > plan
+  grep -Fq '"directory":"extras/display"' plan
+  grep -Fq "$revision" plan
+  [[ ! -e review/dx.lock && ! -e hello/dx.lock ]] || exit 1
+  (export PATH=$online; source ./resolve.sh)
+  source ./call.sh > call.out
+  grep -Fq '(depend "page" "small-page")' call.out
+  grep -Fxq '"Hello, Ada &amp; Lin!" : text/T' call.out
+  source ./write.sh
+  source ./preview.sh > preview.out
+  grep -Fxq 'ok hello/main.dx · escapes the separator' preview.out
+  printf '%s\n' 'Hello, Ada &amp; Lin!' 'Hello, Ada & Lin!' > expected
+  tail -n 2 preview.out | cmp - expected
+  cmp hello/lib.dx review/base/lib.dx
+  cmp hello/main.dx original.dx
+  [[ ! -e hello/dx.lock ]] || exit 1
+  source ./transfer.sh
+  [[ ! -e hello/_build && ! -e hello/dx.lock ]] || exit 1
+  export DX_CACHE_DIR=$PWD/cold-cache
+  source ../restore.sh > restored
+  grep -Fxq 'Hello, Ada & Lin!' restored
+  cmp hello/lib.dx review/base/lib.dx
+  cmp hello/main.dx ../original.dx
+  [[ ! -e hello/dx.lock ]] || exit 1
+  source ../accept.sh > accepted
+  grep -Fxq '2 passed, 0 failed, 0 file errors' accepted
+  printf '%s\n' 'Hello, Ada &amp; Lin!' 'Hello, Ada &amp; Lin!' > expected
+  tail -n 2 accepted | cmp - expected
+  cmp hello/lib.dx review/lib.dx
+  cmp hello/dx.lock review/dx.lock
+  cmp review/original.dx ../original.dx
+  cmp hello/main.dx ../next.dx
+)
 export PATH=$online
 
 # A second invocation cannot replace an edited source or turn the library into a command.

@@ -39,6 +39,7 @@ The manifest exposes the `greeting` module.
 Help shows the public import `labels/greeting` and the prompt uses `greeting` from inside the library.
 Use [`--name`](../spec/commands.md#creating-a-project) when the directory and project need different names.
 To use a library from another project, [propose a dependency](../spec/dependencies.md#adding-dependencies-without-fetching) and check the caller before accepting it.
+The [first package walkthrough](first-package.md) uses both an editable library and a pinned HTML renderer.
 
 ## Start a command project
 

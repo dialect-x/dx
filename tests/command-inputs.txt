@@ -2,6 +2,7 @@
 .claude/skills/dx/references/commands/evaluate.md eval-prompt
 docs/guide/cli.md guide-examples lint new-project
 docs/guide/component.md component-guide
+docs/guide/first-package.md new-project
 docs/guide/installation.md checkout-portable
 docs/guide/library.md component-contract
 docs/guide/method-effects.md packed-view
