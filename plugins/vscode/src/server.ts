@@ -65,6 +65,27 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   let versionedEdits = false
   let annotations = false
   let labelOffsets = false
+  let parameterNames: 'none' | 'literals' | 'all' = 'literals'
+  let refreshSupport = false
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+  const hinted = new Set<string>()
+
+  // Refresh only when a setting or another buffer changes a previously requested view.
+  function refreshHints() {
+    if (!refreshSupport || !hinted.size) return
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(() => {
+      void connection.languages.inlayHint.refresh().catch(reason => connection.console.warn(message(reason)))
+    }, 160)
+  }
+
+  function configureHints(mode: unknown) {
+    if (mode !== parameterNames && (mode === 'none' || mode === 'literals' || mode === 'all')) {
+      parameterNames = mode
+      refreshHints()
+    }
+  }
+
   const workspace = new WorkspaceChecks(connection)
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const cancel = (uri: string) => {
@@ -87,6 +108,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     project = new Project(language(assets), files, !!local || params.initializationOptions?.trusted === true, local?.root)
     project.relatedInformation = params.capabilities.textDocument?.publishDiagnostics?.relatedInformation === true
     project.configure(params.initializationOptions?.lint)
+    refreshSupport = params.capabilities.workspace?.inlayHint?.refreshSupport === true
+    configureHints(params.initializationOptions?.inlayHints?.parameterNames)
     const roots = params.workspaceFolders?.map(folder => folder.uri) ?? (params.rootUri ? [params.rootUri] : [])
     for (const uri of roots) project.roots.set(uri, URI.parse(uri))
     return {
@@ -94,7 +117,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       capabilities: {
         positionEncoding: 'utf-16', textDocumentSync: {openClose: true, change: TextDocumentSyncKind.Incremental},
         hoverProvider: true, definitionProvider: true, referencesProvider: true, callHierarchyProvider: true,
-        documentSymbolProvider: true, workspaceSymbolProvider: true,
+        documentSymbolProvider: true, workspaceSymbolProvider: true, inlayHintProvider: true,
         signatureHelpProvider: {triggerCharacters: [' ', ',']},
         executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
         documentFormattingProvider: true, renameProvider: {prepareProvider: true, workDoneProgress: true},
@@ -107,7 +130,8 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   const publish = (file: Buffer, diagnostics: Diagnostic[]) =>
     connection.sendDiagnostics({uri: file.uri, version: file.version, diagnostics})
 
-  function schedule(files: Buffer[]) {
+  function schedule(files: Buffer[], changed?: string) {
+    if (parameterNames !== 'none' && files.some(file => file.uri !== changed && hinted.has(file.uri))) refreshHints()
     workspace.invalidate(project)
     for (const file of files) {
       const {uri} = file
@@ -133,12 +157,13 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   }
 
   connection.onDidChangeConfiguration(({settings}) => {
+    configureHints(settings?.dx?.inlayHints?.parameterNames)
     if (project.configure(settings?.dx?.lint)) schedule(project.invalidate())
   })
   connection.onDidOpenTextDocument(({textDocument}) => {
     const file = project.buffer(textDocument)
     project.open.set(file.uri, file)
-    schedule(project.invalidate(file.uri))
+    schedule(project.invalidate(file.uri), file.uri)
   })
   connection.onDidChangeTextDocument(event => {
     const uri = event.textDocument.uri
@@ -147,13 +172,14 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     try {
       const file = project.engine.documents.change(before, event)
       project.open.set(uri, file)
-      schedule(project.invalidate(uri))
+      schedule(project.invalidate(uri), uri)
     } catch (error) {
       connection.console.warn('dX ignored an invalid document change. ' + message(error))
     }
   })
   connection.onDidCloseTextDocument(({textDocument}) => {
     cancel(textDocument.uri)
+    hinted.delete(textDocument.uri)
     schedule(project.close(textDocument.uri))
     void connection.sendDiagnostics({uri: textDocument.uri, diagnostics: []})
   })
@@ -161,7 +187,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     for (const {uri, type} of changes) {
       // A delayed save notification cannot change the buffer that supplies this input.
       if (type === FileChangeType.Changed && project.open.has(uri)) continue
-      schedule(project.invalidate(uri))
+      schedule(project.invalidate(uri), uri)
     }
   })
   connection.onNotification('workspace/didChangeWorkspaceFolders', ({event}) => {
@@ -173,7 +199,10 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     project.trusted = true
     schedule(project.invalidate())
   })
-  connection.onShutdown(() => { for (const uri of timers.keys()) cancel(uri) })
+  connection.onShutdown(() => {
+    clearTimeout(refreshTimer)
+    for (const uri of timers.keys()) cancel(uri)
+  })
 
   async function revision<T>(uri: string, token: CancellationToken, run: (file: Buffer) => T | Promise<T>): Promise<T> {
     const file = project.open.get(uri)
@@ -303,6 +332,15 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     current()
     return {snapshot, site: call.site}
   }
+  connection.languages.inlayHint.on(({textDocument, range}, token) => revision(textDocument.uri, token, async file => {
+    hinted.add(file.uri)
+    const mode = parameterNames
+    if (mode === 'none') return []
+    const hints = await project.argumentHints(file, file.offsetAt(range.start), file.offsetAt(range.end),
+      mode === 'literals', project.checkpoint(token))
+    if (mode !== parameterNames) throw modified()
+    return project.engine.documents.argumentHints(file, hints)
+  }))
   connection.onSignatureHelp(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
     const at = project.engine.documents.offset(file, position)
     const call = await callAt(file, token, at, project.engine.testSource(file.getText(), at))

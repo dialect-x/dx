@@ -183,3 +183,24 @@ The [signature library](../../support/vendor/lsp/signature.dx) checks the spans 
 A client that advertises label offsets gets a half-open UTF-16 range for each parameter.
 Other clients receive its text.
 The [compiler tests](../../compiler/editor-call.test.dx) exercise incomplete calls and the [language server tests](../../plugins/vscode/tests/lsp.test.mjs) cover both client capabilities.
+
+## Parameter names at positional arguments
+
+[Parameter hints](../../plugins/vscode/README.md#insert-an-argument-label) use the checked body of the open entry.
+The [compiler](../../compiler/editor-hint.dx) takes the parameter slot from each supplied argument and the insertion point from the original expression.
+This preserves the start of a nested call even if the checker adds an optional wrapper.
+For a function with defaulted parameters `a`, `b`, `c` and `d`, the second argument of `(f :c 1 2)` belongs to `d`.
+Inserting `:b` instead can change the result without causing a type error.
+
+The compiler checks the callee's identity against the written head or explicit specialization.
+It skips the implicit pipeline receiver, omissions, named arguments and [slots without labels](../../.claude/skills/dx/references/language/arguments.md).
+A function value can resolve to a declaration for call hierarchy while still requiring positional arguments.
+Only insertion points inside the requested half-open UTF-16 range are returned.
+Adjacent forms get a separating space when the hint is accepted.
+
+The [language server](../../plugins/vscode/src/project.ts) combines ordinary sites with calls from [marked examples](tests.md).
+A broken example does not remove hints in ordinary code.
+The [LSP library](../../support/vendor/lsp/inlay-hint.dx) checks all positions against the original document before sending any insertions.
+Each hint carries a single zero-width edit.
+A change during an import read invalidates the pending request.
+Clients that support `workspace/inlayHint/refresh` receive a refresh when a setting or dependency affects a previously requested document.

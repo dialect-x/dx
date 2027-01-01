@@ -4,9 +4,9 @@ function check(value: unknown, reason: string): asserts value {
   if (!value) throw new Error(reason)
 }
 
-async function until(test: () => boolean, message: string) {
+async function until(test: () => boolean | Promise<boolean>, message: string) {
   for (let i = 0; i < 120; i++) {
-    if (test()) return
+    if (await test()) return
     await new Promise(resolve => setTimeout(resolve, 50))
   }
   throw new Error(message)
@@ -253,13 +253,32 @@ export async function run() {
   check(renamed?.checked === fileCount && !renamed.errors && !renamed.skipped, 'The accepted rename broke a caller')
   console.log('dX renamed an exported function across an unsaved source, two callers and a marked example')
   {
-    const caller = '\n(fn subtotal [(tax i32/T)] i32/T (p/quote 12 :tax tax))\n'
+    const caller = '\n(fn subtotal [(tax i32/T)] i32/T (p/quote 12 tax))\n'
     const signature = '\n; Returns the total.\n; @param tax Extra cents.\n' +
       '(export/fn quote [(base i32/T) (tax i32/T :default 0)] i32/T (+ base tax))\n'
     const append = new vscode.WorkspaceEdit()
     append.insert(main.uri, main.positionAt(main.getText().length), caller)
     append.insert(price.uri, price.positionAt(price.getText().length), signature)
     check(await vscode.workspace.applyEdit(append), 'Could not add unsaved named arguments')
+    const options = () => vscode.workspace.getConfiguration('dx.inlayHints')
+    const first = at('12 tax')
+    const last = first.translate(0, 3)
+    const hints = () => execute<vscode.InlayHint[]>('vscode.executeInlayHintProvider', main.uri,
+      new vscode.Range(first, last.translate(0, 3)))
+    const initial = await hints()
+    check(initial.length === 1 && initial[0].label === ':base' && initial[0].position.isEqual(first),
+      'Expected just the literal argument to show its parameter by default')
+    await options().update('parameterNames', 'all', vscode.ConfigurationTarget.Workspace)
+    await until(async () => (await hints()).length === 2, 'Enabling all parameter hints did not include the variable')
+    const [, argument] = await hints()
+    check(argument.label === ':tax' && argument.position.isEqual(last) && argument.kind === vscode.InlayHintKind.Parameter &&
+      argument.textEdits?.length === 1 && argument.textEdits[0].newText === ':tax ', 'Missing insertion for tax')
+    const insertion = new vscode.WorkspaceEdit()
+    insertion.set(main.uri, argument.textEdits)
+    check(await vscode.workspace.applyEdit(insertion), 'Could not insert the parameter label')
+    check(main.getText().includes('(p/quote 12 :tax tax)'), 'A hint changed the argument value')
+    await options().update('parameterNames', undefined, vscode.ConfigurationTarget.Workspace)
+    console.log('dX inserted the parameter label suggested for an unsaved positional argument')
     const label = at(':tax tax').translate(0, 1)
     const target = price.positionAt(price.getText().indexOf('tax i32'))
     const jump = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', main.uri, label)

@@ -33,6 +33,7 @@ interface Editor {
   'call-suffix'(site: Ref): Ref
   'signature-help'(input: Ref, site: Ref): Ref
   'argument-labels'(input: Ref, site: Ref): Ref
+  'argument-hints'(input: Ref, start: number, end: number, literals: boolean): Ref
   details(input: Ref, offset: number): Ref
   references(input: Ref, offset: number): Ref
   local(input: Ref, offset: number): number
@@ -202,6 +203,8 @@ export function language(assets: Assets | Installed) {
         if (issue) throw new Error(issue.message)
         return JSON.parse(answer(api.expression(revision, pack(request))))
       },
+      argumentHints: (start: number, end: number, literals: boolean): {start: number, label: string, insert: string}[] =>
+        JSON.parse(text(api['argument-hints'](prepared, start, end, literals))),
       argumentLabels: (site: Ref) => documents.argumentLabels(text(api['argument-labels'](prepared, site))),
       signature: (site: Ref, offsets: boolean) => documents.signature(text(api['signature-help'](prepared, site)), offsets),
       context: (): {metadata: boolean, relative: boolean, modules: string[]} => JSON.parse(text(api.context(revision))),

@@ -69,8 +69,9 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
         checkWorkspace(client, command) : next(command, args)
     },
     // The language client omits a false leaf value when sending settings.
-    synchronize: {fileEvents: watch, configurationSection: 'dx.lint'},
+    synchronize: {fileEvents: watch, configurationSection: ['dx.lint', 'dx.inlayHints']},
     initializationOptions: {trusted: vscode.workspace.isTrusted, assets: {editor, kit, protocol, standard},
+      inlayHints: {parameterNames: vscode.workspace.getConfiguration('dx.inlayHints').get('parameterNames', 'literals')},
       lint: {
         unusedLocals: vscode.workspace.getConfiguration('dx.lint').get('unusedLocals', false),
         flow: vscode.workspace.getConfiguration('dx.lint').get('flow', false)

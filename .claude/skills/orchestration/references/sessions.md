@@ -93,6 +93,8 @@ Compare references at both ends with a same-named project module present.
 When changing how the editor identifies an entry, run the [sweep of all bundled modules](../../../../plugins/vscode/tests/runtime.test.mjs) as well.
 Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.
 Wait for the client to send an unsaved change before checking the refreshed workspace symbols.
+After a multi-file edit in headless Neovim, observe `LspNotify` for `textDocument/didChange` on each affected open URI before checking the whole workspace.
+A synchronous request for the caller can leave a change to its imported declaration pending.
 For a versioned rename, verify the client's advertised `workspace.workspaceEdit.documentChanges` and compare the applied buffers with the terminal preview.
 Check a closed document's null version on the wire because clients can omit null fields when decoding the response.
 When a Neovim script makes several edits in one Lua call, finish each undo block with `vim.cmd("let &g:undolevels = &g:undolevels")` before the next edit.
@@ -121,6 +123,8 @@ Check which declaration the shared call reaches from each root before and after 
 Both programs can still type-check after a shared call silently switches to a different function.
 For named arguments, call a function with `:x x` while `y` holds a different value of the same type.
 Rename the parameter to `y` and check that the argument reads `:y x` and the program returns its original result.
+When checking a label insertion, have the reviewer give a legal alternative that type-checks and returns a different value.
+For [four defaulted parameters](../../../../compiler/editor.test.dx) named `a` through `d`, compare `(f :c 1 2)` with both `(f :c 1 :d 2)` and `(f :c 1 :b 2)` using a function that returns `d`.
 For record shorthand, include a function that could silently supply the field after a parameter moves and try the reverse capture too.
 Compare the automatic export warning with the actual exports of a module build, including a function in an inline namespace.
 Test the accepted edits in both VS Code hosts and compare them with the CLI preview.

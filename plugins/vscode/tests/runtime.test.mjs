@@ -616,7 +616,7 @@ test('a discard rechecks current dependencies and rejects edits during the check
 test('fix all rechecks dependencies and rejects cancellation during the proposal', {timeout: 8000},
   t => pendingDiscard(t, true))
 
-async function pendingCall(t, labels) {
+async function pendingCall(t, method) {
   const blocked = Promise.withResolvers()
   const resume = Promise.withResolvers()
   const rpc = await client(t, {read: ({path}) => {
@@ -628,12 +628,13 @@ async function pendingCall(t, labels) {
   const main = 'file:///project/main.dx'
   const open = (uri, text) => rpc.sendNotification('textDocument/didOpen',
     {textDocument: {uri, languageId: 'dx', version: 1, text}})
-  const call = '(fn f [] i32/T (price/total ' + (labels ? ':' : '')
+  const prefix = '(fn f [] i32/T (price/total '
+  const call = prefix + (method === 'inlayHint' ? '42))' : method === 'completion' ? ':' : '')
   await open(price, '(export/fn total [(units i32/T)] i32/T units)')
   await open(main, '(import price)\n(import wait)\n' + call)
-  const method = labels ? 'textDocument/completion' : 'textDocument/signatureHelp'
-  const hint = () => rpc.sendRequest(method, {textDocument: {uri: main},
-    position: {line: 2, character: call.length}})
+  const position = {line: 2, character: call.length}
+  const params = method === 'inlayHint' ? {range: {start: {line: 2, character: prefix.length}, end: position}} : {position}
+  const hint = () => rpc.sendRequest('textDocument/' + method, {textDocument: {uri: main}, ...params})
   const pending = hint()
   await blocked.promise
   await rpc.sendNotification('textDocument/didChange', {
@@ -646,13 +647,18 @@ async function pendingCall(t, labels) {
 }
 
 test('signature help rejects a stale dependency while an unfinished call waits for imports', {timeout: 8000}, async t => {
-  const hint = await pendingCall(t, false)
+  const hint = await pendingCall(t, 'signatureHelp')
   assert.equal(hint.signatures[0].label, '(fn total [(qty i32/T)] i32/T)')
 })
 
 test('argument label completion rejects stale imports and shows the new name', {timeout: 8000}, async t => {
-  const items = await pendingCall(t, true)
+  const items = await pendingCall(t, 'completion')
   assert.deepEqual(items.map(item => item.label), [':qty'])
+})
+
+test('an inlay edit cannot insert an obsolete parameter name after an imported file changes', {timeout: 8000}, async t => {
+  const hints = await pendingCall(t, 'inlayHint')
+  assert.deepEqual(hints.map(h => [h.label, h.textEdits[0].newText]), [[':qty', ':qty ']])
 })
 
 test('a completion on repaired input cannot return an obsolete imported export', {timeout: 8000}, async t => {

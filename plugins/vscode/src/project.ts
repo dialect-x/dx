@@ -381,6 +381,14 @@ export class Project {
     return hits
   }
 
+  /** Collects insertions from checked calls and marked examples in the visible range. */
+  async argumentHints(file: Buffer, start: number, end: number, literals: boolean, check: () => void) {
+    check()
+    if (start >= end) return []
+    const {sites} = await this.sites(file, check, entry => entry.argumentHints(start, end, literals))
+    return sites.sort((a, b) => a.start - b.start)
+  }
+
   /** Retains checked edges until the entry or one of its inputs changes. */
   async calls(file: Buffer, check: () => void) {
     check()

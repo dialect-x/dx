@@ -45,6 +45,18 @@
     "configuration": {
       "title": "dX",
       "properties": {
+        "dx.inlayHints.parameterNames": {
+          "type": "string",
+          "enum": ["none", "literals", "all"],
+          "enumDescriptions": [
+            "Hide parameter names.",
+            "Show labels before literal values such as 42, true and text.",
+            "Show labels before every positional argument that accepts one."
+          ],
+          "default": "literals",
+          "scope": "window",
+          "markdownDescription": "Show parameter names in direct dX calls. Double-click a hint to insert its label."
+        },
         "dx.lint.unusedLocals": {
           "type": "boolean",
           "default": false,

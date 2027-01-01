@@ -184,6 +184,27 @@ A missing closing delimiter at the end of a call can be supplied temporarily for
 Your file stays unchanged.
 An unknown label, a duplicate argument or a private member of an imported module yields no hint.
 
+## Insert an argument label
+
+With a development build, try the [array example](#check-a-call-as-you-type) with its label removed.
+The call should read `(|> items (array/maybe-get 1))`.
+The editor shows `:index` before `1` because the pipeline already supplies `items`.
+This hint is not part of the file.
+Double-click the hint to insert `:index 1` and use **F12** on `:index` to jump to its declaration.
+
+Set `dx.inlayHints.parameterNames` to control where names appear.
+
+| Value | Effect |
+| --- | --- |
+| `literals` (default) | Show names before numbers, text, booleans and null. |
+| `all` | Include variables, calls and other positional expressions. |
+| `none` | Hide parameter names while keeping signature help and label completion. |
+
+If no hints appear, check **Editor: Inlay Hints** and fix any errors in the call or its imports.
+Only direct calls to dX functions accept labels.
+The editor skips discarded and destructured parameters, omitted values and arguments that already have labels.
+When names change the order, the next positional value goes to the parameter after the most recent label.
+
 ## Explore a service
 
 Use [dX v0.43.0 or later](https://github.com/dialect-x/dx/blob/main/docs/guide/installation.md) to create a project with `dx example catalog demo`.
@@ -487,6 +508,9 @@ node /path/to/dx-lsp/dist/server.js --stdio
 
 The preview supports [signature help](#check-a-call-as-you-type) through `textDocument/signatureHelp`.
 It accepts clients with either text labels or UTF-16 label offsets.
+A development server returns [argument labels](#insert-an-argument-label) through `textDocument/inlayHint`.
+Use `initializationOptions.inlayHints.parameterNames` at startup or `settings.dx.inlayHints.parameterNames` in `workspace/didChangeConfiguration`.
+Clients can apply the hint's `textEdits` while the source and its imports are current.
 
 Keep the extracted `dist/` and `std/` directories together.
 Definitions in the bundled standard library point to ordinary files under `dx-lsp/std/`.
@@ -550,6 +574,7 @@ Open `order.dx` from the example and move the cursor to `p/cost`.
 Use `:lua vim.lsp.buf.definition()` to jump to the declaration.
 Use `:lua vim.lsp.buf.references()` to find both calls and the declaration.
 Use `:lua vim.lsp.buf.incoming_calls()` to see the two call sites in `total`.
+To see [positional argument names](#insert-an-argument-label) in this buffer with a development server, use `:lua vim.lsp.inlay_hint.enable(true, { bufnr = 0 })`.
 The `documentChanges` setting tells the server that Neovim can apply versioned edits.
 With a [project rename preview](#rename-an-exported-function), try `:lua vim.lsp.buf.rename("charge")` on `p/cost`.
 Review both changed buffers before saving.

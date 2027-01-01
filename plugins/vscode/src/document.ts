@@ -1,6 +1,6 @@
 import type {
   AnnotatedTextEdit, CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, DidChangeTextDocumentParams,
-  Diagnostic, Position, PublishDiagnosticsParams, Range, SignatureHelp, TextDocumentEdit, TextDocumentItem, TextEdit
+  Diagnostic, InlayHint, Position, PublishDiagnosticsParams, Range, SignatureHelp, TextDocumentEdit, TextDocumentItem, TextEdit
 } from 'vscode-languageserver'
 import {TextDocument} from 'vscode-languageserver-textdocument'
 import {exchange, type Ref} from './bridge'
@@ -19,6 +19,7 @@ interface Protocol {
   calls(sources: Ref, report: Ref): Ref
   hierarchy(sites: Ref, incoming: boolean): Ref
   'signature-help'(input: Ref, offsets: boolean): Ref
+  'argument-hints'(file: Ref, input: Ref): Ref
   'argument-labels'(input: Ref): Ref
   'local-lint'(file: Ref, report: Ref): Ref
   'flow-lint'(file: Ref, entry: Ref, sources: Ref, report: Ref, unused: boolean, related: boolean): Ref
@@ -119,6 +120,10 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return report ? JSON.parse(answer(api['signature-help'](pack(report), offsets))) : null
   }
 
+  function argumentHints(file: Buffer, hints: {start: number, label: string, insert: string}[]): InlayHint[] {
+    return hints.length ? JSON.parse(answer(api['argument-hints'](file.snapshot, pack(JSON.stringify(hints))))) : []
+  }
+
   function argumentLabels(report: string): {label: string, detail: string, documentation?: string}[] {
     return report ? JSON.parse(answer(api['argument-labels'](pack(report)))) : []
   }
@@ -150,5 +155,5 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     if (!findings.length || removed?.length === 0) return []
     return JSON.parse(answer(api.reports(pack(JSON.stringify(findings)), pack(removed ? JSON.stringify(removed) : ''))))
   }
-  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, lint, reports}
+  return {open, change, offset, replacements, calls, incoming, outgoing, signature, argumentLabels, argumentHints, lint, reports}
 }

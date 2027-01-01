@@ -36,6 +36,8 @@ async function server(t, inputs, capabilities = {}, initializationOptions = {}) 
   const notify = (method, params) => rpc.sendNotification(method, params)
   const events = []
   const messages = []
+  // Reject pending requests if the server exits before sending a reply.
+  rpc.onClose(() => rpc.dispose())
   rpc.onNotification('textDocument/publishDiagnostics', event => events.push(event))
   rpc.onNotification('window/showMessage', event => messages.push(event))
   rpc.listen()
@@ -75,7 +77,8 @@ async function server(t, inputs, capabilities = {}, initializationOptions = {}) 
     }
     assert.fail('Missing diagnostic event for ' + name + ' in ' + JSON.stringify(events))
   }
-  return {at, change, diagnostics, events, id, messages, notify, open, progress, request, uri, capabilities: response.capabilities}
+  return {at, change, diagnostics, events, id, messages, notify, open, progress, request, uri,
+    onRequest: rpc.onRequest.bind(rpc), capabilities: response.capabilities}
 }
 
 test('stdio prepares a caller from unsaved modules without running it in the language server', async t => {
@@ -1559,6 +1562,82 @@ test('signature help follows imports, live declarations and label order in unfin
   assert.equal(updated.signatures[0].label, '(fn charge [(amount i32/T)] i32/T)')
   await change('price.dx', 2, {text: '(fn charge [(amount i32/T)] i32/T amount)'})
   assert.equal(await hint('(fn run [] i32/T (p/charge '), null)
+})
+
+test('inlay hints name the checked slot and follow unsaved imports', {timeout: 12000}, async t => {
+  const file = 'main.dx'
+  const dep = 'price.dx'
+  const declaration = last => '(export/fn charge [(a i32/T :default 0) (b i32/T :default 0) ' +
+    '(c i32/T :default 0) (' + last + ' i32/T :default 0)] i32/T ' + last + ')'
+  const proof = '(test "price 💡" (= (p/charge :c 1 2) 2))'
+  const pipeline = '(fn total [(tax i32/T)] i32/T (|> 1 (p/charge tax :d 4)))'
+  const source = ['(import price :as p)', proof, pipeline].join('\r\n')
+  const {open, id, change, request, onRequest, notify, capabilities} = await server(t,
+    {[file]: source, [dep]: declaration('d')}, {workspace: {inlayHint: {refreshSupport: true}}})
+  assert.equal(capabilities.inlayHintProvider, true)
+  const position = (line, character) => ({line, character})
+  const start = position(1, proof.indexOf('2'))
+  const end = position(1, start.character + 1)
+  const hints = (from = position(0, 0), to = position(3, 0)) => request('textDocument/inlayHint', {
+    textDocument: id(file), range: {start: from, end: to}
+  })
+  const refresh = () => new Promise(resolve => {
+    const subscription = onRequest('workspace/inlayHint/refresh', () => {
+      subscription.dispose()
+      resolve()
+      return null
+    })
+  })
+  const configure = async parameterNames => {
+    const ready = refresh()
+    await notify('workspace/didChangeConfiguration', {settings: {dx: {inlayHints: {parameterNames}}}})
+    await ready
+  }
+  await open(file)
+  const [hint] = await hints()
+  assert.deepEqual(hint, {label: ':d', kind: 2, paddingRight: true, position: start,
+    textEdits: [{range: {start, end: start}, newText: ':d '}]})
+  assert.deepEqual(await hints(start, end), [hint])
+  assert.deepEqual(await hints(undefined, start), [])
+  assert.deepEqual(await hints(end), [])
+  await configure('all')
+  assert.deepEqual((await hints()).map(h => [h.label, h.position]), [
+    [':d', start], [':b', position(2, pipeline.indexOf('tax :d'))]
+  ])
+  const ready = refresh()
+  await open(dep, '; unsaved\n' + declaration('fee'))
+  await ready
+  // The explicit :d in the pipeline is now invalid.
+  assert.deepEqual(await hints(), [])
+  await change(file, 2, {text: source.replace(':d 4', ':fee 4')})
+  const [updated] = await hints(start, end)
+  assert.equal(updated.label, ':fee')
+  const edited = proof.slice(0, start.character) + updated.textEdits[0].newText + proof.slice(start.character)
+  assert.ok(edited.includes('(p/charge :c 1 :fee 2)'))
+  await change(file, 3, {text: source.replace(proof, edited).replace(':d 4', ':fee 4')})
+  assert.deepEqual((await hints()).map(h => h.label), [':b'])
+  await configure('none')
+  assert.deepEqual(await hints(), [])
+})
+
+test('inlay hints keep ordinary calls when a marked example breaks and skip implicit and omitted inputs', async t => {
+  const file = 'sample.dx'
+  const example = '; (test "extra" (= (choose 3 4) 4))'
+  const source = ['(import std/option :as o)', '; @example', '; ~~~dx', example, '; ~~~',
+    '(fn (choose A) [(first A) (replacement (o/T A) :optional)] A (o/value-or replacement first))',
+    '(fn f [] i32/T (|> (choose 1) ((choose i32/T) 2)))'].join('\n')
+  const {open, change, notify, request, id} = await server(t, {[file]: source}, {},
+    {inlayHints: {parameterNames: 'none'}})
+  const hints = () => request('textDocument/inlayHint', {textDocument: id(file),
+    range: {start: {line: 0, character: 0}, end: {line: 8, character: 0}}})
+  await open(file)
+  assert.deepEqual(await hints(), [])
+  await notify('workspace/didChangeConfiguration', {settings: {dx: {inlayHints: {parameterNames: 'literals'}}}})
+  const rows = async () => (await hints()).map(h => [h.position.line, h.label])
+  const ordinary = [[6, ':first'], [6, ':replacement']]
+  assert.deepEqual(await rows(), [[3, ':first'], [3, ':replacement'], ...ordinary])
+  await change(file, 2, {text: source.replace(example, '; (test "broken" missing)')})
+  assert.deepEqual(await rows(), ordinary)
 })
 
 test('signature help accounts for pipeline receivers and shows documentation for a named argument', async t => {
