@@ -1,5 +1,5 @@
 import {createHash, hash as checksum, randomUUID} from 'node:crypto'
-import {closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname} from 'node:path'
 
 const digestSize = 32
@@ -65,6 +65,13 @@ export function readArtifact(path, last) {
   } catch {
     return undefined
   }
+}
+
+/** Replaces an output by atomic rename and keeps the permission bits of an existing file. */
+export function replaceOutput(file, output) {
+  const previous = lstatSync(output, {throwIfNoEntry: false})
+  if (previous?.isFile()) chmodSync(file, previous.mode & 0o777)
+  renameSync(file, output)
 }
 
 /**
