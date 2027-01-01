@@ -721,6 +721,44 @@
       (at code 4 20 "(memory i32/T 3)" false)
       (at code 4 20 "sample.dx:2:9"))))
 
+(test "a binding in a pair pattern keeps its references together"
+  (let/* [
+    (code (text/format
+      "(import std/pair)\n"
+      "(fn let-pair [(p (pair/T i32/T i32/T))] i32/T (let [a b] p (+ a b)))\n"
+      "(fn match-pair [(p (pair/T i32/T i32/T))] i32/T (match p ([c d] (+ d c))))\n"
+      "(fn nested [([e [g h]] (pair/T i32/T (pair/T i32/T i32/T)))] i32/T (+ e (+ g h)))"))
+    (input (match (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok code))
+        ("std/pair.dx" (variant _ Ok "(export/struct (T A B) [(first A) (second B)])"))
+        (_ (variant _ Err path)))) :standard true) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
+    (groups (array/literal _
+      (array/literal i32/T 70 80)
+      (array/literal i32/T 72 82)
+      (array/literal i32/T 146 156)
+      (array/literal i32/T 148 154)
+      (array/literal i32/T 176 232)
+      (array/literal i32/T 179 237)
+      (array/literal i32/T 181 239)))]
+    (array/all groups (lambda [sites]
+      (array/all sites (lambda [at]
+        (match (position/references-at input index at)
+          ((Ok {:forms}) (equal/same (array/map forms (lambda [form] (get form start))) sites))
+          (_ false))))))))
+
+(test "references to a named data segment include its declaration"
+  (reference-groups (text/format
+    "(memory heap 1)\n"
+    "(passive-data bytes [42])\n"
+    "(data boot heap 0 [7])\n"
+    "(fn init [] unit/T (memory/init heap bytes 0 0 1))\n"
+    "(fn discard [] unit/T (do (data/drop bytes) (data/drop boot)))")
+    (array/literal _
+      (array/literal i32/T 30 102 153)
+      (array/literal i32/T 48 171))))
+
 (test "table and segment operands navigate to distinct declarations with the same name"
   (let code "(table cells funcref 1)\n(passive-elements cells [])\n(fn init [(n i32/T)] unit/T\n  (table/init cells cells n 0 0))\n(fn discard [] unit/T (elements/drop cells))"
     (and (at code 1 8 "(table funcref 1)" false)
