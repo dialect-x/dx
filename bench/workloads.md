@@ -854,10 +854,14 @@ Repeat with `bench/eval.sh --timeout 100` to include the per-call deadline in bo
 Use `bench/eval.sh --type` to check the same expressions without emitting or running their modules.
 The resident check requires exactly the success flag and inferred type.
 Use `bench/eval.sh --import std/path` for path resolution and append `--type` for type queries over the same calls.
+Use `bench/eval.sh --import evaluation` for a project call through the compiler's own import graph.
+The project case passes consecutive integers to `evaluation/scalar-value`, checks their printed values and repeats the last call 250 more times in the same session.
+This separates the cost of checking a changed argument from repeating an identical expression.
+Keep `compiler/` unchanged between comparisons and use a separate absolute `DX_CACHE_DIR` for each compiler.
 Alternate runs on the same host to account for load and engine cache variation.
 The driver builds the compiler once before measurement unless `DX_COMPILER` selects an existing command.
 The benchmark checks 12 different expressions in separate launcher processes and runs 251 in one resident session starting with those same expressions.
-It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean and 95th percentile of the 250 subsequent round trips.
+It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean, 50th percentile and 95th percentile of each group of 250 round trips.
 The [dX driver](eval.dx) starts the resident evaluator after validating all fresh results and publishes timings only after a successful exit.
 The engine may cache compiler code between processes.
 

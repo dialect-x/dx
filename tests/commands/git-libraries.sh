@@ -24,6 +24,37 @@ reject() {
   grep -Fq "$reason" ../err || { cat ../err >&2; exit 1; }
 }
 
+# Keep a caller open across a changed lock, a damaged unimported asset and a repair.
+check_evaluation_refresh() (
+  local client=$PWD
+  work=$(mktemp -d "$work/evaluation.XXXXXXXX")
+  source "$repo/tests/stdio-session.sh"
+  cd "$work"
+  mkdir _build
+  cp -R "$client/_build/dx-deps" _build/
+  plan "$first"
+  cp "$client/dx.lock" dx.lock
+  start_timed_session 90 "$repo/dx" eval ${compiler[@]+"${compiler[@]}"} --workspace . --import n/api --stdio
+  query_message() {
+    printf '%s\n' '(text/code-unit-length (api/message))' >&3
+    expect_line "{\"ok\":true,\"type\":\"i32/T\",\"value\":\"$1\"}" 30
+  }
+  query_message 9
+  query_message 9
+  printf '#define VALUE 43\r\n' > "$cached/share/include/greeting.h"
+  printf '%s\n' '(text/code-unit-length (api/message))' >&3
+  expect_line "{\"ok\":false,\"diagnostic\":\"$cached: Git dependency content differs from dx.lock (locked library \\\"messages\\\")\"}"
+  cp "$client/$cached/share/include/greeting.h" "$cached/share/include/greeting.h"
+  query_message 9
+  plan "$second"
+  cp "$client/../second-$format" dx.lock
+  query_message 3
+  plan "$first"
+  cp "$client/dx.lock" dx.lock
+  query_message 9
+  stop_session
+)
+
 # Recreate the earlier inventory at the same revision by leaving out just the header.
 check_shared_upgrade() (
   local dir="$work/upgrade-$1"
@@ -359,6 +390,7 @@ PY
   ln -s "app-$format" "../client-$format"
   check 0 build --candidate - "$work/client-$format/main.dx" < "../second-$format"
   cmp ../out "../preview-$format.wasm"
+  check_evaluation_refresh
   check 0 deps --json --candidate "../second-$format"
   grep -Fq "$second" ../out
   cp ../out ../proposed-graph

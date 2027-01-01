@@ -63,6 +63,7 @@ quote() {
   expect_line "{\"ok\":true,\"type\":\"offer/Quote\",\"truncated\":false,\"value\":\"$1\"}" 30
 }
 quote '{:cents 125 :stock 9}'
+quote '{:cents 125 :stock 9}'
 printf '%s\n' '(export/struct Quote [(stock i32/T) (cents i32/T)])' \
   '(export/fn today [] Quote (new Quote 8 140))' >| "$project/offer.dx"
 quote '{:stock 8 :cents 140}'
@@ -71,9 +72,20 @@ expect_line '{"ok":true,"type":"i32/T","value":"140"}'
 
 # A new source root takes effect even when the former module remains unchanged.
 mkdir "$project/src"
-printf '%s\n' '(export/struct Quote [(cents i32/T) (stock i32/T)])' \
-  '(export/fn today [] Quote (new Quote 105 4))' > "$project/src/offer.dx"
-printf '%s\n' '(library "store" (source "src"))' > "$project/lib.dx"
+printf '%s\n' '(import price)' '(export/struct Quote [(cents i32/T) (stock i32/T)])' \
+  '(export/fn today [] Quote (new Quote (price/current) 4))' > "$project/src/offer.dx"
+leaf="$project/src/price.dx"
+printf '%s\n' '(export/fn current [] i32/T 105)' > "$leaf"
+printf '%s\n' '(fn ordinary [] i32/T 0)' > "$project/lib.dx"
+quote '{:stock 8 :cents 140}'
+printf '%s\n' '(library "store" (source "src"))' >| "$project/lib.dx"
+quote '{:cents 105 :stock 4}'
+# The transitive edit preserves both size and modification time.
+cp -p "$leaf" saved-price
+printf '%s\n' '(export/fn current [] i32/T 106)' >| "$leaf"
+touch -r saved-price "$leaf"
+quote '{:cents 106 :stock 4}'
+mv saved-price "$leaf"
 quote '{:cents 105 :stock 4}'
 printf '%s\n' '{}' > "$project/dx.lock"
 printf '%s\n' '(offer/today)' >&3

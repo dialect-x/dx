@@ -438,7 +438,8 @@ The `std/` prefix always selects a single installed standard module.
 The compiler checks the spelling before generating a declaration.
 It checks visibility and the expression's empty effect bound before executing anything.
 
-Every project query resolves the current manifest and lock before reading imported sources.
+The first query reads the current manifest, lock and imported sources.
+When any of them changes, the evaluator resolves the project again.
 The same request uses one snapshot to infer the type and generate its display code.
 The next request checks the project again even when the expression and the printed type stay identical.
 A failed import leaves the active list unchanged.
@@ -461,7 +462,15 @@ The terminal renders control characters in paths, signatures and documentation a
 
 ## Reusing checked expressions and imports
 
-A resident evaluator reuses the expanded standard library while the imports and dependency contents stay unchanged.
+A resident evaluator keeps one expanded library graph while the imports and dependency contents stay unchanged.
+For a workspace it saves the exact bytes of the sources, discovery inputs and locked files it read, including files outside the called module.
+It records a missing `lib.dx` or `dx.lock` as an input so creating either file can invalidate the graph.
+A check opens each path under its original directory grant and compares bytes even when the size and modification time match.
+A documentation lookup reads current files independently and cannot validate a previously compiled call.
+
+After a successful check the snapshot can retain the imported functions for new calls.
+Only functions with the same definition in the same unchanged graph can reuse their bodies.
+The evaluator excludes the generated entry and its display helpers.
 Each new expression must pass type checking and its host effect bound.
 After a successful walk under `:effects []`, the evaluator remembers direct calls to monomorphic standard functions that required no argument facts, derived methods or index mappings.
 The next query can reuse that proof only for the same declaration under the same conditions.
@@ -489,9 +498,9 @@ Each edit still passes the type and effect checks before emission.
 
 A piped value stream can resend the last checked module for identical source in the same session.
 The stream fixes the compiler, import names and available helpers.
-In an interactive session a successful `:import` or `:reset` clears the saved execution.
-`:type` and `:take` discard the saved execution before checking the expression.
-Either request can refresh the import snapshot, which would otherwise make an older module appear current.
+In an interactive session `:reset` clears the saved execution.
+`:import`, `:type` and `:take` discard it before checking their input.
+Even a failed check can replace the import snapshot, which would otherwise make an older module appear current.
 Before reusing a module with imports, the compiler verifies the complete library snapshot again.
 A changed or missing dependency, a rejected symlink or a discarded snapshot forces a fresh check.
 Only successful compilations with at most 4,096 UTF-16 source units and 65,536 bytes of Wasm and associated literal data qualify.

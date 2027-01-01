@@ -880,6 +880,10 @@
       (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved follow)
       (new Watched 3 path saved follow))))
 
+(fn input-watch [(entry Input) (file InputFile)] Watched
+  (watch entry (get file path) (option/map (get file content)
+    (lambda [source] (cli/file-content (encoded (get source text)))))))
+
 (enum Overlay (Entry text/T) (Import source/Source))
 
 (struct Snapshot [(overlay (option/T Overlay)) (project-entry bool/T) (inputs (array/T Watched)) (prepared pipeline/Prepared)
@@ -1012,8 +1016,7 @@
     (base (try/result (pipeline/prepare-edit history original (label kind) name)))
     (prepared (with base {locate (get cache locate)}))
     (_ (vector/for-each files (lambda [file]
-      (vector/push (get edit inputs) (watch entry (get file path)
-        (option/map (get file content) (lambda [source] (cli/file-content (encoded (get source text))))))))))
+      (vector/push (get edit inputs) (input-watch entry file)))))
     (next (new Snapshot overlay project-entry (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create) (variant _ None)))]
     (do
       (if switch (set cache undo (variant _ Some (with active {current prior}))) ())
@@ -1214,14 +1217,29 @@
 (fn evaluation-workspace [(input Input)] bool/T
   (and (get input separate) (get input library) (option/is-none (get input entry))))
 
-(fn evaluation-resolver [(root (option/T text/T))] (result/T (option/T source/Resolver) text/T)
+(fn evaluation-resolver [(input Input)] (result/T evaluation/Workspace text/T)
   (let/* [
+    (root (get input library-root))
     (entry (path/resolve (option/value-or root ".") "<eval>"))
-    (context (try/result (libraries entry (variant _ None) :ancestors true :owner root)))]
+    (files ((vector/create InputFile)))
+    (context (try/result (libraries entry (variant _ Some files) :ancestors true :owner root)))
+    ; Discovery reads lib.dx without following its final component.
+    (selection (with input {find-library (option/is-none root)}))
+    (capture (lambda [(graph source/Program)]
+      (let/* [
+        (observed ((vector/create Watched)))
+        (_ (vector/for-each files (lambda [file] (vector/push observed (input-watch selection file)))))
+        ; Keep the actual source read even if library resolution also inspected the same path.
+        (_ (array/for-each (get graph units) (lambda [unit]
+          (let file (get unit source)
+            (if (text/= (get file path) "<eval>") ()
+              (vector/push observed (input-watch input (new InputFile (get file path) (variant _ Some file)))))))))
+        (saved (array/of-vector observed))]
+        (lambda [] (array/all saved unchanged)))))]
     (match root
       ((Some dir) :when (option/is-none context)
         (raise (text/format (path/resolve dir "lib.dx") ": expected a library declaration for --project")))
-      (_ (variant _ Ok (option/map context library/resolver))))))
+      (_ (variant _ Ok (new evaluation/Workspace (option/map context library/resolver) capture))))))
 
 (fn evaluation-imports [(cache SessionCache) (names (array/T text/T))]
   (result/T (option/T evaluation/Imports) text/T)
@@ -1386,7 +1404,7 @@
   (let/* [
     (saved (new Revision (variant _ None) (variant _ None) (source/cache) (pipeline/history) (map/create)))
     (cache (if (evaluation-workspace input)
-      (let root (get input library-root) (evaluation/cache :workspace (lambda [] (evaluation-resolver root))))
+      (evaluation/cache :workspace (lambda [] (evaluation-resolver input)))
       (evaluation/cache)))]
     (new SessionCache input false saved saved (variant _ None) cache "" (map/create) locate test-worker)))
 
@@ -2161,11 +2179,11 @@
         (let/* [
           (updated (prompt/add-module modules name))
           (imports (try/result (prompt-imports stream updated)))
-          ; Resolve the full candidate list before changing the active imports.
+          ; A failed check may still replace the snapshot that certified the last execution.
+          (_ (set stream last (variant _ None)))
           (_ (try/result (evaluation/type "0" :imports imports)))]
           (do
             (set stream modules updated)
-            (set stream last (variant _ None))
             (variant _ Ok (text/format "+(import " name ")")))))
       ((Invalid word) (raise (text/format "invalid prompt command " (json/quote word) ", try :help")))
       ((:or (Type _) (Take _ _)) (trap)))))

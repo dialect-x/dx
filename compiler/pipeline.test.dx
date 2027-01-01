@@ -4038,8 +4038,12 @@
         ("host/checkout.dx" (variant _ Ok (text/format "(export/import/fn poll \"host\" \"poll\" [] i32/T) "
           "(export/fn total [] i32/T (poll))")))
         (_ (raise file)))))
-    (resolve (lambda [] (result/T (option/T source/Resolver) text/T)
-      (variant _ Ok (variant _ Some (library/resolver (try/result (library/resolve "." load)))))))
+    (resolve (lambda [] (result/T evaluation/Workspace text/T)
+      (let/* [
+        (selected (array/get folder 0))
+        (resolver (library/resolver (try/result (library/resolve "." load))))
+        (watch (lambda [(_ source/Program)] (lambda [] (text/= selected (array/get folder 0)))))]
+        (variant _ Ok (new evaluation/Workspace (variant _ Some resolver) watch)))))
     (sources (new evaluation/Imports (array/literal _ "checkout") load (evaluation/cache :workspace resolve)))
     (imports (variant (option/T evaluation/Imports) Some sources))
     (query (lambda [(dir text/T)]
@@ -4051,7 +4055,14 @@
         ((Ok (Compiled "text/T" (Leaf "text/T") {strings true})) true)
         (_ false))
       (= (array/get reads 0) 1)
-      (! (evaluation/current sources))
+      (evaluation/current sources)
+      (match (query "cents") ((Ok "text/T") true) (_ false))
+      (= (array/get reads 0) 1)
+      (do
+        (array/set folder 0 "units")
+        (match (evaluation/imported-program sources)
+          ((Ok _) (! (evaluation/current sources)))
+          (_ false)))
       (match (query "units") ((Ok "i32/T") true) (_ false))
       (match (query "host") ((Err why) (text/contains why "cannot verify :effects []")) (_ false))
       (match (query "cents") ((Ok "text/T") true) (_ false)))))
@@ -4585,6 +4596,32 @@
       ((Err message) (and (text/= expected "error") (text/= reason message)))
       (_ false)))
     (_ false)))
+
+(test "workspace calls match fresh emission through callback, type and effect changes"
+  (let/* [
+    (values (text/format
+      "(export/import/fn poll \"host\" \"poll\" [] i32/T) "
+      "(export/fn use [(f (-> i32/T))] i32/T (f)) "
+      "(export/fn (choose A) [(x A)] A x) "
+      "(export/fn ticket [(n i32/T)] text/T (if (= n 4) \"order\" \"gift\"))"))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file ("cart.dx" (variant _ Ok values)) (_ (raise file)))))
+    (open (lambda [] (evaluation/cache :workspace (lambda []
+      (variant _ Ok (new evaluation/Workspace (variant _ None) (lambda [_] (lambda [] true))))))))
+    (session (open))
+    (run (lambda [cache expr]
+      (evaluation/evaluate expr :imports (variant _ Some
+        (new evaluation/Imports (array/literal _ "cart") load cache)) :helpers "text" :pooled true)))
+    (same (lambda [expr expected] (same-evaluation (run session expr) (run (open) expr) expected)))]
+    (and
+      (same "(cart/use (lambda [] 42))" "")
+      (same "(cart/use (lambda [] (cart/poll)))" "error")
+      (same "(cart/ticket (cart/choose 4))" "text")
+      (same "(cart/choose \"gift\")" "text")
+      (same "(cart/ticket false)" "error")
+      (same "(cart/ticket (cart/choose 7))" "text")
+      (same "(cart/use (lambda [] (cart/poll)))" "error")
+      (same "(cart/use (lambda [] 24))" ""))))
 
 (test "mixed constructor wrappers preserve fresh Wasm, literal pools and errors across edits"
   (let/* [

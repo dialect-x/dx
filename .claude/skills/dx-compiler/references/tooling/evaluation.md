@@ -31,9 +31,14 @@ Keep closed effect proofs with the [evaluator snapshot](../../../../../compiler/
 When changing the [effect walk](../../../../../compiler/effect.dx), compare the inputs to `proved` with the visit identity in `enqueue`.
 Run `./dx test --filter "evaluation " compiler/pipeline.test.dx` for rejected walks, callback arguments, returned closures and transitive source changes.
 
-With imports the launcher preopens only the bundled standard library at descriptor 3.
+With standard imports alone the launcher preopens the bundled standard library at descriptor 3.
+With `--workspace` the project has descriptor 3 and the standard library has descriptor 4.
 Validate transitive names before loading them and reuse the session document cache.
-Keep byte comparisons and reads on the same descriptor with symlink following disabled.
+Keep byte comparisons and reads on the same descriptor with the same final symlink policy.
+For a project, include the manifest search, optional lock and every checked Git snapshot file alongside the imported units.
+Use [the Git library checks](../../../../../tests/commands/git-libraries.sh) to exercise a damaged unimported header and a pin change in the same session.
+Compare emitted modules and errors with a fresh compiler after changing a callback that affects the host bound.
+Run [the project benchmark](../../../../../bench/workloads.md#expression-evaluation) to measure changing arguments separately from identical requests.
 The evaluator reuses one prepared graph only when the import list and every dependency still match.
 Rebuild the expression scope and inference tables for each pass and reuse the same library snapshot for display helpers.
 Use a separate reader cache for the generated wrapper so the inference pass cannot evict its syntax.

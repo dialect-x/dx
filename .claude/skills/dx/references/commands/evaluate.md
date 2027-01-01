@@ -128,6 +128,8 @@ If none match, it searches the standard library.
 
 Try changing the price in `offer.dx` before you reset the session.
 Save it and call `(offer/today)` again to see the new price.
+The prompt also picks up changes to imported files, `lib.dx` and `dx.lock`.
+If an edit breaks the project, repair the file and repeat the call in the same session.
 For one call from the shell, use `dx eval --workspace . --import offer '(get (offer/today) cents)'`.
 Use the same options with `--type` to skip execution or `--stdio` to receive one JSON reply per input line.
 

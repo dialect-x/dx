@@ -9,7 +9,8 @@
 
 (fn imports [(names (array/T text/T)) (load source/Loader)] evaluation/Imports
   (new evaluation/Imports names load
-    (evaluation/cache :workspace (lambda [] (variant _ Ok (variant _ None))))))
+    (evaluation/cache :workspace (lambda []
+      (variant _ Ok (new evaluation/Workspace (variant _ None) (lambda [_] (lambda [] false))))))))
 
 (test "command and standard help do not need a working project"
   (let/* [
@@ -71,8 +72,9 @@
         ("data/lib.dx" (variant _ Ok "(library \"catalog\" (expose order))"))
         ("data/order.dx" (variant _ Ok (text/format "; " (array/get docs 0) "\n(export/fn current [] i32/T 42)")))
         (_ (raise path)))))
-    (resolve (lambda [] (result/T (option/T source/Resolver) text/T)
-      (variant _ Ok (variant _ Some (library/resolver (try/result (library/resolve "." load)))))))
+    (resolve (lambda [] (result/T evaluation/Workspace text/T)
+      (let resolver (library/resolver (try/result (library/resolve "." load)))
+        (variant _ Ok (new evaluation/Workspace (variant _ Some resolver) (lambda [_] (lambda [] false)))))))
     (active (new evaluation/Imports (array/literal _ "batch/order") load (evaluation/cache :workspace resolve)))
     (help (lambda [(name text/T)] (project-help/answer active name false)))]
     (and

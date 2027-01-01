@@ -29,19 +29,23 @@
 (fn fresh-prefix [(expression text/T) (prefix text/T)] text/T
   (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
 
+; Resolves project imports and records a check of the files used by that resolution and its program.
+(export/struct Workspace [(resolver (option/T source/Resolver)) (watch (-> source/Program (-> bool/T)))])
+
 ; Keeps one prepared import graph per evaluator session.
 (export/struct/opaque Cache [(documents source/Cache) (mut previous (option/T Snapshot))
-  (workspace (option/T (-> (result/T (option/T source/Resolver) text/T))))])
+  (workspace (option/T (-> (result/T Workspace text/T))))])
 
 (struct Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)
-  (wrappers source/Cache) (mut aggregate (option/T Aggregate))])
+  (wrappers source/Cache) (mut aggregate (option/T Aggregate)) (inputs (option/T (-> bool/T)))
+  (mut bodies (array/T body/Function))])
 
 ; Each snapshot retains at most one checked constructor wrapper with its selected helper.
 (struct Aggregate [(prefix text/T) (result signature/Type) (plan preview/Plan) (helper text/T)])
 
 ; Creates an empty cache for a new evaluator session.
 ; @param workspace Reads the current library manifest and lock inside a granted workspace.
-(export/fn cache [(workspace (option/T (-> (result/T (option/T source/Resolver) text/T))) :optional)] Cache
+(export/fn cache [(workspace (option/T (-> (result/T Workspace text/T))) :optional)] Cache
   (new Cache (source/cache) (variant _ None) workspace))
 
 ; Supplies the imported sources and cache for one expression.
@@ -937,21 +941,22 @@
     ("bool/T" (if (i64/= value (i64/literal "0")) "false" "true"))
     (_ (text/of-i64 value))))
 
-(fn unchanged-library [(graph source/Program) (load source/Loader)] bool/T
-  (array/all (get graph units) (lambda [unit]
-    (let file (get unit source)
-      (or (text/= (get file path) "<eval>")
-        (match (apply load (get file path))
-          ((Ok content) (text/= content (get file text)))
-          (_ false)))))))
+(fn unchanged-library [(snapshot Snapshot) (load source/Loader)] bool/T
+  (match (get snapshot inputs)
+    ((Some verify) (apply verify))
+    (_ (array/all (get (get (get snapshot prepared) graph) units) (lambda [unit]
+      (let file (get unit source)
+        (or (text/= (get file path) "<eval>")
+          (match (apply load (get file path))
+            ((Ok content) (text/= content (get file text)))
+            (_ false)))))))))
 
 ; Checks the import names and every dependency of the last prepared evaluation snapshot.
 (export/fn current [(sources Imports)] bool/T
   (match (get (get sources cache) previous)
-    ((Some snapshot) :when (option/is-none (get (get sources cache) workspace))
+    ((Some snapshot)
       (match (import-header sources)
-        ((Ok header) (and (text/= header (get snapshot imports))
-          (unchanged-library (get (get snapshot prepared) graph) (get sources load))))
+        ((Ok header) (and (text/= header (get snapshot imports)) (unchanged-library snapshot (get sources load))))
         (_ false)))
     (_ false)))
 
@@ -971,11 +976,13 @@
     (variant _ Ok (with prior {graph updated index index}))))
 
 ; A manifest or lock edit can change resolution even when every previous source file is identical.
-(fn load-graph [(sources Imports) (wrapper text/T)] (result/T source/Program text/T)
+(fn open-workspace [(cache Cache)] (result/T (option/T Workspace) text/T)
+  (option/try-map (get cache workspace) (lambda [resolve] (apply resolve))))
+
+(fn load-graph [(sources Imports) (wrapper text/T) (workspace (option/T Workspace))] (result/T source/Program text/T)
   (let/* [
     (cache (get sources cache))
-    (workspace (get cache workspace))
-    (resolver (match workspace ((Some resolve) (try/result (apply resolve))) (_ (variant _ None))))
+    (resolver (option/and-then workspace (lambda [project] (get project resolver))))
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (if (or (option/is-some workspace) (text/starts-with file "std/")) (apply (get sources load) file)
         (raise "only standard library imports are available"))))]
@@ -984,29 +991,38 @@
 
 ; Resolves the active modules for documentation without checking or executing an expression.
 (export/fn imported-program [(sources Imports)] (result/T source/Program text/T)
-  (load-graph sources (try/result (import-header sources))))
+  (load-graph sources (try/result (import-header sources)) (try/result (open-workspace (get sources cache)))))
 
 ; Accessors belong to the same request and must see exactly the sources used to infer the type.
 (fn evaluation-input [(sources Imports) (declarations text/T) (wrapper text/T)
   (name text/T) (same-request bool/T) (hint (option/T Aggregate))] (result/T pipeline/Prepared text/T)
   (let/* [
     (cache (get sources cache))
-    (workspace (get cache workspace))
     (_ (match (get cache previous)
       ((Some snapshot) :when (and (text/= declarations (get snapshot imports))
-        (or same-request (and (option/is-none workspace)
-          (unchanged-library (get (get snapshot prepared) graph) (get sources load)))))
+        (or same-request (unchanged-library snapshot (get sources load))))
         (let input (match hint
           ((Some saved) (text/format wrapper (get (get saved plan) source)))
           (_ wrapper))
           (return (replace-expression (get snapshot prepared) input name
             (if (or same-request (option/is-some hint)) (variant _ Some (get snapshot wrappers)) (variant _ None))))))
       (_ ())))
-    (input (try/result (load-graph sources wrapper)))
-    (prepared (try/result (pipeline/prepare input "function" name)))]
+    (workspace (try/result (open-workspace cache)))
+    (input (try/result (load-graph sources wrapper workspace)))
+    (prepared (try/result (pipeline/prepare input "function" name)))
+    (inputs (option/map workspace (lambda [project] (apply (get project watch) input))))]
     (do
-      (set cache previous (variant _ Some (new Snapshot declarations prepared (graph/dependency-cache) (effect/closed) (source/cache) (variant _ None))))
+      (set cache previous (variant _ Some (new Snapshot declarations prepared (graph/dependency-cache) (effect/closed)
+        (source/cache) (variant _ None) inputs (array/literal _))))
       (variant _ Ok prepared))))
+
+; Keep one successful set of project bodies while the entire import closure stays unchanged.
+; Exclude the generated entry so each expression must prove its own effect bound.
+(fn remember-bodies [(snapshot Snapshot) (checked graph/Checked)] unit/T
+  (if (and (option/is-some (get snapshot inputs)) (= (array/length (get snapshot bodies)) 0))
+    (let owner (get (get checked input) entry)
+      (set snapshot bodies (array/filter (get checked functions) (lambda [item]
+        (! (text/= owner (get (get (get item signature) definition) owner))))))) ()))
 
 ; A previous wrapper is a syntax hint until the library and the new result type have both been checked.
 (fn predict [(imports (option/T Imports)) (prefix text/T) (available text/T)] (option/T Aggregate)
@@ -1074,14 +1090,19 @@
       ((Some sources) (get (get sources cache) previous))
       (_ (variant _ None))))
     (dependencies (option/map snapshot (lambda [saved] (get saved dependencies))))
-    ; Call target predictions live in this pass's index and must be recorded again for later emissions.
+    (previous (match snapshot ((Some saved) (get saved bodies)) (_ (array/literal body/Function))))
     (check (lambda []
-      (let answer (graph/check (get prepared graph) index :dependencies dependencies
+      (let answer (graph/check (get prepared graph) index :previous previous :dependencies dependencies
         :saved (option/map snapshot (lambda [saved] (get saved closed))))
         (do
-          (match imports
-            ((Some sources) :when (symbol/has-predictions index) (set (get sources cache) previous (variant _ None)))
-            (_ ()))
+          ; Call target predictions live in this pass's index and must be recorded again for later emissions.
+          (if (symbol/has-predictions index)
+            (match imports
+              ((Some sources) (set (get sources cache) previous (variant _ None)))
+              (_ ()))
+            (match snapshot
+              ((Some saved) (match answer ((Ok checked) (remember-bodies saved checked)) (_ ())))
+              (_ ())))
           answer))))
     ; Type queries still check the entire body, including the host bound.
     (_ (if type-only
