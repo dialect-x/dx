@@ -141,6 +141,8 @@ printf '%s\n' '{"price":2}' | save orders/store/prices.json
 expect '2 passed, 0 failed'
 rm orders/stock.csv
 expect 'stock.csv'
+# The next directory listing should agree with the missing file even if the last read raced the removal.
+quiet
 printf '%s\n' name apple | save orders/stock.csv
 expect 'FAIL stock'
 printf '%s\n' name berry | save orders/stock.csv

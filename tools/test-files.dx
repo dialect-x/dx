@@ -209,7 +209,8 @@
     (array/for-each (get item imports) (lambda [name] (do (set/insert (get next imports) name) ())))))
 
 ; Compare the current bytes even if an editor restored both the length and modification time.
-; Retain unreadable entries so a failed read and its recovery each trigger a single run.
+; A path removed after listing is already absent from this scan.
+; Retain other unreadable entries so a failed read and its recovery each trigger a single run.
 (fn observe-file [(previous Scan) (next Observation) (fd i32/T) (root text/T) (path text/T)] unit/T
   (let/* [
     (key (path/join root path))
@@ -223,6 +224,7 @@
             (do
               (set next changed true)
               (remember next key (new Watched (cli/file-content bytes) (watched-imports root path bytes)))))
+          ((Err (Io 44)) ())
           (_
             (do
               (map/put (get next files) key (variant _ None))
@@ -236,7 +238,8 @@
           (let path (get item path)
             (if (watch-input (get item name)) (observe-file previous next fd root path)
               (if (data-file path) (vector/push (get next data) (new Candidate fd root path)) ()))))
-        ; A directory may disappear between the parent listing and the descent.
+        ; A directory can disappear between the parent listing and the descent.
+        ((Err {cause (Io 44)}) ())
         ((Err problem)
           (let key (text/format (path/join root (get problem path)) "/")
             (do
