@@ -66,7 +66,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.47.0 | [Find and fix unread names before saving](https://github.com/dialect-x/dx/milestone/56) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.47.0) |
 | v0.48.0 | [Trace unit mismatches and repeated encodings across calls](https://github.com/dialect-x/dx/milestone/57) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.48.0) |
 | v0.49.0 | [Explore project APIs in a running prompt](https://github.com/dialect-x/dx/milestone/58) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.49.0) |
-| v0.50.0 | [Start a project and try its first packages before accepting them](https://github.com/dialect-x/dx/milestone/59) | [Next release](#v0500-release-milestone) |
+| v0.50.0 | [Start a project and try its first packages before accepting them](https://github.com/dialect-x/dx/milestone/59) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.50.0) |
+| v0.51.0 | [Inspect and refactor function arguments across a project](https://github.com/dialect-x/dx/milestone/60) | [Next release](#v0510-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1028,6 +1029,30 @@ Start with an empty directory, build a command and try a dependency change again
   Reproduce the result from a fresh installation with Git unavailable after transfer.
 - Exercise an independent package collection and the public dX registry with the same commands.
   Run the installed walkthrough with Node blocked on Linux amd64, Linux ARM64 and Apple Silicon.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/53185712830) passed on Linux amd64, Linux ARM64 and Apple Silicon.
+The [final tag](https://github.com/dialect-x/dx/actions/runs/53189931634) reproduced all eight files and both public download routes served the same bytes.
+[Create two projects](../../releases/v0.50.0.md) and try a local dependency or [build an HTML greeting](../guide/first-package.md) with a Git package and take it offline.
+
+## v0.51.0 release milestone
+
+[Inspect and refactor function arguments across a project](https://github.com/dialect-x/dx/milestone/60).
+See which parameter receives a value, add a label to make a call clearer and rename the parameter without changing the values passed by callers.
+
+- Resolve a label to its parameter and show the input type expected at this call.
+  Cover reordered arguments, generic specializations, optional inputs, default values, pipelines and early exits.
+- Show optional parameter hints at positional arguments in the editor.
+  Use the checked argument order to insert an explicit label where the language permits one.
+  Skip implicit receivers, omitted inputs and arguments that are already named.
+- Find references from a declaration, a body read or a caller.
+  Distinguish another function's labels, record fields and a local argument with the same name.
+- Preview, review and apply a parameter rename across the project.
+  Preserve positional inputs, omitted arguments, host export names, unrelated prose and the colon before each label.
+  Include marked examples and parameter documentation and reject collisions, capture and stale plans.
+- Use the same checked locations and edits in VS Code on desktop and the web and in a standalone language server.
+  Exercise unsaved imports, changing declarations and versioned edits in a real editor.
+- Run the revised callers and compare their results with the originals.
+  Exercise an installed toolchain, a real multi-file project and the rejection cases on the native release runners.
 
 ## v0.5.1 release milestone
 

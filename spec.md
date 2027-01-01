@@ -228,29 +228,25 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.49.0](releases/v0.49.0.md), try a public function from your project in the terminal or before saving in VS Code.
-Run `dx upgrade` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
+With [v0.50.0](releases/v0.50.0.md), run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
+Run `dx upgrade` or `dx update` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
 When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
-Save the [offer module](releases/v0.49.0.md#try-an-offer) and start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.md#try-a-project-module).
-Use [`:modules`](docs/spec/evaluator.md#browsing-project-modules) to find `:import offer`.
-Try `:help offer/today` for the [signature and documentation](docs/spec/evaluator.md#looking-up-an-imported-declaration) and call `(offer/today)`.
-Edit the price, save the file and repeat the call in the same prompt.
-Use [`--project shop`](releases/v0.49.0.md#call-a-sibling-library) for libraries beside the caller.
-The [project evaluator](docs/spec/evaluator.md#project-imports) verifies imported sources and locks before reuse.
-Run [`bench/eval.sh --import evaluation`](bench/workloads.md#expression-evaluation) to measure cold calls, changed arguments and repeated requests.
-
-In [dialect-X 0.9.0](plugins/vscode/README.md#try-an-expression), use **dX: Try Expression** in `offer.dx` to repeat the call with unsaved edits.
-Use [`dx lint --rule flow --explain job.dx`](releases/v0.48.0.md#trace-a-job-url) or enable `dx.lint.flow` to trace time units and repeated encoding.
-Check [unread names](docs/spec/bindings.md) with `dx lint` or enable `dx.lint.unusedLocals` for checked fixes in the editor.
-
-The [v0.50.0 milestone](docs/spec/milestones.md#v0500-release-milestone) starts a project and tries local and Git dependencies before acceptance.
-In a development checkout, [build an HTML greeting and transfer it offline](docs/guide/first-package.md) starting with `dx new hello` and `dx run hello Ada`.
-In dialect-X 0.10.0, [create the same project](plugins/vscode/README.md#start-a-project) and [run the command](plugins/vscode/README.md#run-a-command) with unsaved changes on desktop or the web.
+[Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.
 Add dependencies to a [draft](docs/spec/dependencies.md#adding-dependencies-without-fetching) with `dx fetch --prepare-update`.
 Check [which Git revisions the draft allows](docs/spec/dependencies.md#comparing-root-fetch-plans) with `dx fetch --plan --summary --candidate review shop`.
 [Try the draft](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) with `dx eval --workspace . --project shop --candidate review`.
 Use [`--candidate review --stdin-file shop/main.dx`](docs/spec/commands.md#trying-an-unsaved-caller-with-a-proposal) with `dx check`, `dx test` or `dx build` before [accepting the change](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together).
+
+In dialect-X 0.10.0, [create a project](plugins/vscode/README.md#start-a-project) and [run its command](plugins/vscode/README.md#run-a-command) with unsaved changes on desktop or the web.
+Use [**dX: Try Expression**](plugins/vscode/README.md#try-an-expression) to call one function in the active module.
+Check [unread names](docs/spec/bindings.md) with `dx lint` or enable `dx.lint.unusedLocals` for checked fixes in the editor.
+Use [`dx lint --rule flow --explain job.dx`](releases/v0.48.0.md#trace-a-job-url) or enable `dx.lint.flow` to trace time units and repeated encoding.
+
+The [v0.51.0 milestone](docs/spec/milestones.md#v0510-release-milestone) covers [named arguments](.claude/skills/dx/references/language/arguments.md) across a project.
+See parameter hints at positional inputs, insert a label and follow it to the declaration.
+Review all callers before renaming a parameter.
+Keep the caller's argument values and the function's host names unchanged.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.
