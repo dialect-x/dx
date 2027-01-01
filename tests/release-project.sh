@@ -173,7 +173,22 @@ expect 42 dx run main.dx
 if [[ ${2-} == --native ]]; then
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     bash "$bundle/tools/build-host.sh"
-    bash "$bundle/tools/test-host.sh" --install
+    # Native installation must reuse the shipped Wasm even with no writable engine cache.
+    mkdir "$work/no-engine"
+    cat > "$work/no-engine/wasmtime" <<'BLOCK'
+#!/bin/sh
+echo "$*" >> "${0%/*}/calls"
+exit 42
+BLOCK
+    chmod +x "$work/no-engine/wasmtime"
+    for helper in test-files test-output test-record; do
+      ln "$bundle/lib/$helper.wasm" "$work/$helper.wasm"
+    done
+    PATH="$work/no-engine:$PATH" bash "$bundle/tools/test-host.sh" --install
+    [[ ! -e $work/no-engine/calls ]]
+    for helper in test-files test-output test-record; do
+      [[ $bundle/lib/$helper.wasm -ef $work/$helper.wasm ]]
+    done
     bash "$tests/markdown-discovery.sh" "$bundle"
     bash "$tests/markdown-input.sh" "$bundle"
     (

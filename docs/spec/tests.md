@@ -193,6 +193,8 @@ Temporary closed suites from an affected test selection expire on edits.
 ## Native test discovery
 
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.
+A native installation builds the executable and reuses the archive’s walker and both test reporters without starting Wasmtime to rebuild them.
+A checkout still rebuilds the helpers from its own sources.
 Use [`tests/changed.sh`](../../tests/changed.sh) for fast feedback on checkout edits after a full `./dx test` run.
 With only the checkout seed installed, the selector builds the walker on demand and builds the listing reader only when it can narrow the selection.
 Both builds use the seed directly so a broad `--list` preview still works during a compiler edit.

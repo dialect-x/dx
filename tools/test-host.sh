@@ -127,7 +127,17 @@ if [[ -f $root/tools/bootstrap.sh ]]; then
   before=$(cd -- "$root" && LC_ALL=C host_inputs)
   seed=$(cd -- "$root" && sha256sum lib/dx.wasm)
 fi
-if [[ ${1-} == --refresh && -n $before ]] && "$root/tools/test-host.sh" --check-eval; then
+if [[ ${1-} == --install && -z $before ]]; then
+  # The release archive already contains the helpers built with its compiler.
+  for helper in test-files test-output test-record; do
+    file=$root/lib/$helper.wasm
+    if [[ ! -f $file || ! -s $file || -L $file ]]; then
+      echo "Missing packaged test helper: lib/$helper.wasm" >&2
+      exit 1
+    fi
+  done
+  source "$root/tools/compile-host.sh" --bundled
+elif [[ ${1-} == --refresh && -n $before ]] && "$root/tools/test-host.sh" --check-eval; then
   # Only the Wasm helpers changed, so keep the executable and verify it again before recording it.
   identity=$(cd "$root" && LC_ALL=C host_identity)
   source "$root/tools/compile-host.sh" --helpers

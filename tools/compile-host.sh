@@ -43,7 +43,7 @@ if [[ $host != test-host || ${1-} != --helpers ]]; then
   "${CC:-cc}" -I"$work" -O2 -I"$sdk/include" "${sources[@]}" "$sdk/lib/libwasmtime.a" \
     "${flags[@]}" -o "$work/$host"
 fi
-if [[ $host == test-host ]]; then
+if [[ $host == test-host && ${1-} != --bundled ]]; then
   build_helper compiler test-output
   build_helper tools test-files
   build_helper compiler test-record
