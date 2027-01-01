@@ -15,9 +15,13 @@ An entry with a missing snapshot is checked again.
 The [session tests](../../compiler/project-check.test.dx) use a small limit to force this case while an unrelated file stays reusable.
 The [command tests](../../tests/commands/project-check.sh) change files between replies without restarting the process.
 
-Within one scan, the [caller cache](../../compiler/caller.dx) shares successful checks of ordinary imported functions across loose entries.
+Within one scan, the [caller cache](../../compiler/caller.dx) shares successful checks of ordinary imported functions across loose entries and workspace libraries.
 Each entry still loads and resolves its entire graph, including the standard library.
-For each reusable namespace the cache compares the source path, digest and resolved imports against the first snapshot seen by that name.
+For each reusable namespace the cache compares the source path, complete text and ordered pairs of import aliases and resolved targets against the first snapshot seen by that name.
+The scan counts the full text against its limit even when two callers already share the same input.
+Changing a dependency's library name can change a resolved target without changing the importer.
+The checker then checks the whole caller again and keeps the original snapshot for later callers.
+
 [Validation and position queries](../../bench/editor.md#sharing-imports-between-checks-and-lookups) use separate groups of checked bodies under one limit.
 An ordinary check leaves cursor positions unset.
 The first query records the positions per reusable source, including an empty list for any source without a request in that graph.
@@ -27,7 +31,9 @@ A method can depend on an implementation outside its own import graph.
 The entry and all modules that import it, including cycles, always get fresh checks.
 They cannot supply an import to the remaining modules, so their source snapshots use none of the caller cache budget.
 If one of them supplies a global implementation or is a standard module, the checker checks the entire graph again.
-A changed input, a package resolver, a missing reader snapshot or a nonstandard recursive type group also requires a full check.
+A missing reader snapshot or a nonstandard recursive type group also requires a full check.
+With a resolver, sharing requires a workspace graph with valid module names and no inline namespaces.
+A resolver can otherwise assign the same name to different bodies within an unchanged file.
 
 The checker omits a body only if it is monomorphic, has no local specialization edges and needs no effect or staging proof.
 Checked standard generics must have no outgoing specialization edges.
@@ -36,7 +42,7 @@ The current caller can still demand a body for a proof, including a call through
 Only a successful check of the entire caller and its requested answers publishes reusable function names.
 The cache expires after one scan and charges its limit for input lengths, points, keys and saved names.
 Reaching the limit resumes ordinary checking without changing the count of whole entries reused from the previous request.
-The [caller tests](../../compiler/caller.test.dx) compare failures with fresh checks and exercise cycles, changed dependencies, different standard libraries and small limits.
+The [caller tests](../../compiler/caller.test.dx) compare failures with fresh checks and exercise cycles, rebound library imports, changed sources, different standard libraries and small limits.
 
 The [editor worker](../../plugins/vscode/src/project.ts) starts a separate body cache for each workspace check and replaces it when the folder changes.
 Ordinary diagnostics and navigation use the complete document pass.

@@ -88,6 +88,10 @@ Prime an open caller through diagnostics before asking for its calls and referen
 Break an import in a previously valid graph and restore it, checking exact ranges on both sides.
 An unresolved import alone can fail before the server saves any result.
 
+For [workspace timings](../../../../bench/editor.md#comparing-loose-files-and-a-library), compare the same sources with and without a library manifest.
+Measure the first check, an edit with no importers and a change to a shared dependency followed by its repair.
+Compare distinct error locations with the CLI because many callers can fail at one imported use.
+
 For an explicit workspace check, change a closed dependency on disk without sending a file notification.
 Compare the result with a fresh compiler and repeat after creating or removing a manifest.
 When two entries report errors in the same file, invalidate one and verify that each remaining error still has a caller.

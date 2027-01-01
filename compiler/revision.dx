@@ -5,6 +5,7 @@
 (import std/iter)
 (import std/map)
 (import std/option)
+(import std/path)
 (import std/reader)
 (import std/set)
 (import std/text)
@@ -351,14 +352,23 @@
       ((Group 40 (:array {value (Symbol "wasm/rec")} :rest)) true)
       (_ false)))))
 
-; Collects the standard modules and imported implementations for one loose caller.
+; A resolver can bind different inline bodies to the same name within one source.
+; Share only resolved modules with valid names and no inline namespaces.
+(fn resolved-module [(unit source/Unit)] bool/T
+  (let body (get unit body)
+    (and (path/is-module (get body owner))
+      (! (array/any (get body imports) (lambda [binding] (get binding inline)))))))
+
+; Collects the standard modules and imported implementations for one project caller.
 ; A provider that depends on the active entry can change resolution outside its own importers.
 (export/fn caller-scope [(input source/Program)] (option/T CallerScope)
   (let/* [
     (units (get input units))
     (entry (get input entry))
-    (_ (if (and (attached input) (option/is-none (get input resolver)) (! (text/starts-with entry "std/"))
-      (array/all units written-entry)) ()
+    (_ (if (and (attached input) (! (text/starts-with entry "std/"))
+      (array/all units written-entry)
+      (or (option/is-none (get input resolver))
+        (and (get input workspace-entry) (array/all units resolved-module)))) ()
       (return (variant _ None))))
     (roots ((vector/create text/T)))
     (_ (vector/push roots entry))

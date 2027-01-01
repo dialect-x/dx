@@ -124,6 +124,28 @@ The first check took 32% less time.
 Reporting the broken call took longer and restoring the saved project took less time.
 In a separate pair of processes, seven consecutive cycles of the last three requests took a median of 1,270 ms per cycle before sharing and 1,172 ms after sharing.
 
+### Comparing loose files and a library
+
+Repeat the five requests above with the same 163 files, then add a `lib.dx` containing only `(library "workspace")` beside them and restart both servers.
+The manifest changes how imports resolve and does not count as a source entry.
+Every request checks all 163 entries with the same errors and no skipped files in both layouts.
+
+The [earlier server](https://github.com/dialect-x/dx/tree/c0b4c995447661d8152c87cd5b70465176314d0633d536c195bb2027453089dd) shared checks for loose files and compared source digests.
+The updated server compares [text and resolved imports](../docs/spec/sessions.md#project-checks) within the same limit and can also share checks in a library.
+Each row gives medians from three fresh processes on the same two Linux amd64 cores with Node.js 26.
+Times are in milliseconds and the last column gives the peak resident memory reported by GNU time for the whole session.
+
+| Project | Server | First | Repeat | Rename | Repeat rename | Restore | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Loose | Earlier | 9,208 | 50 | 658 | 48 | 467 | 856 |
+| Loose | Updated | 8,501 | 57 | 627 | 47 | 427 | 754 |
+| Library | Earlier | 14,023 | 52 | 654 | 49 | 631 | 980 |
+| Library | Updated | 8,874 | 56 | 653 | 49 | 449 | 859 |
+
+The first library check took 37% less time and the repair took 29% less time.
+The broken call took about 650 ms to report on both builds.
+The repeat request without an edit was 4 to 7 ms slower.
+
 ### Rechecking in a terminal
 
 Run the development checkout's [project session](../docs/spec/commands.md#rechecking-a-project) against the same 146 files.

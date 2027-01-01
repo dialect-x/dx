@@ -71,11 +71,11 @@ When enabled, each source entry uses the compiler's [binding report](../../compi
 A compiler error takes precedence over warnings for that entry.
 Project metadata still follows the ordinary check path.
 
-During one workspace check, loose entries in the same folder can [share validation of independent imported functions](sessions.md#project-checks).
+During one workspace check, loose entries and library modules in the same folder can [share validation of independent imported functions](sessions.md#project-checks).
 The compiler checks the entry itself and its tests even when an earlier file imported it.
 It records reusable names only after producing the complete binding report.
 A changed import or an ineligible graph falls back to the ordinary checks.
-The [workspace comparison](../../bench/editor.md#checking-a-workspace-with-unread-name-warnings) includes a broken import and its repair.
+The [workspace comparison](../../bench/editor.md#comparing-loose-files-and-a-library) includes a broken import and its repair with and without a library manifest.
 
 For a [loose module](bindings.md) with a missing direct import, the compiler requests candidate imports before asking the host for a directory listing.
 A request ending in `/` asks for direct filenames only.

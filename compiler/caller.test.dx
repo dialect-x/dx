@@ -1,6 +1,7 @@
 (import caller)
 (import pipeline)
 (import position)
+(import project)
 (import source)
 (import std/array)
 (import std/equal)
@@ -159,6 +160,56 @@
       (equal/same fresh again)
       (= (caller/reused history) 3))))
 
+(fn check-library [(history caller/Cache) (entry text/T) (load source/Loader)] (result/T unit/T text/T)
+  (let/* [
+    (graph (try/result (project/discover entry load)))
+    (input (try/result (project/program entry graph load (source/cache)) :map-error source/format-error))
+    (prepared (try/result (pipeline/prepare input "check" "")))]
+    (pipeline/verify-caller history prepared)))
+
+(fn catalog [(name text/T) (price text/T)] source/Loader
+  (lambda [(file text/T)] (result/T text/T text/T)
+    (match file
+      ("shop/lib.dx" (variant _ Ok "(library \"shop\" (depend vendor (path \"../catalog\")))"))
+      ("catalog/lib.dx" (variant _ Ok (text/format "(library \"" name "\" (expose price))")))
+      ("catalog/price.dx" (variant _ Ok price))
+      ("shop/bill.dx" (variant _ Ok "(import vendor/price) (export/fn total [] i32/T (price/cost))"))
+      ((:or "shop/a.dx" "shop/b.dx" "shop/c.dx") (variant _ Ok "(import bill) (fn run [] i32/T (bill/total))"))
+      (_ (raise "not found")))))
+
+(test "workspace callers recheck a rebound library import and can reuse the original resolution after failure"
+  (let/* [
+    (history (caller/cache))
+    (original (catalog "regular" "(export/fn cost [] i32/T 1)"))
+    (replacement (catalog "special" "(export/fn cost [] bool/T true)"))
+    (warm (check-library history "shop/a.dx" original))
+    (bad (check-library history "shop/b.dx" replacement))
+    (fresh (check-library (caller/cache 0) "shop/b.dx" replacement))
+    (during (caller/reused history))
+    (again (check-library history "shop/c.dx" original))]
+    (and
+      (result/is-ok warm)
+      (match bad
+        ((Err message)
+          (and
+            (text/starts-with message "shop/bill.dx:")
+            (text/contains message "expects i32/T, got bool/T")
+            (match fresh ((Err expected) (text/= expected message)) (_ false))))
+        (_ false))
+      (= during 0)
+      (result/is-ok again)
+      (= (caller/reused history) 2))))
+
+(test "workspace callers with resolved inline namespaces still check every body"
+  (let/* [
+    (history (caller/cache))
+    (load (catalog "regular" (text/format "(namespace base (export/fn amount [] i32/T 1)) "
+      "(export/fn cost [] i32/T (base/amount))")))]
+    (and
+      (result/is-ok (check-library history "shop/a.dx" load))
+      (result/is-ok (check-library history "shop/b.dx" load))
+      (= (caller/reused history) 0))))
+
 (test "an unchanged importer is checked again when its transitive dependency changes"
   (let/* [
     (history (caller/cache))
@@ -168,9 +219,10 @@
           ("client.dx" (variant _ Ok "(import prices) (export/fn sum [] i32/T (prices/cost))"))
           ("prices.dx" (variant _ Ok leaf))
           (_ (raise path)))))))
-    (warm (run "a.dx" "(export/fn cost [] i32/T 4)"))
+    ; Keep the path and length identical across all three revisions.
+    (warm (run "a.dx" "(export/fn cost [] i32/T 40000)"))
     (bad (run "b.dx" "(export/fn cost [] bool/T true)"))
-    (repaired (run "c.dx" "(export/fn cost [] i32/T 4)"))]
+    (repaired (run "c.dx" "(export/fn cost [] i32/T 40000)"))]
     (and
       (result/is-ok warm)
       (match bad ((Err message) (text/starts-with message "client.dx:")) (_ false))

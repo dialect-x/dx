@@ -17,7 +17,7 @@
 (import std/text)
 (import std/vector)
 
-(struct Identity [(path text/T) (digest text/T) (imports (array/T (pair/T text/T text/T)))]
+(struct Identity [(path text/T) (content text/T) (imports (array/T (pair/T text/T text/T)))]
   :derive [equal/Eq])
 (struct Snapshot [(identity Identity) (mut points (option/T (array/T i32/T)))])
 (type/alias Functions (map/T text/T (array/T text/T)))
@@ -30,7 +30,7 @@
 ; @param limit Bounds the scan by source, key and function name lengths in UTF-16 units.
 (export/fn cache [(limit i32/T :default 8388608)] Cache (new Cache (map/create) (map/create) limit 0))
 
-; Charge the full input length even though only its digest and import and cursor lists survive.
+; Count the full source even when several callers share its text.
 (fn reserve [(history Cache) (size i32/T)] bool/T
   (if (or (< (get history remaining) 64) (> size (- (get history remaining) 64)))
     (do (set history remaining 0) false)
@@ -55,10 +55,7 @@
       (and (reserve history (text/code-unit-length (get file text)))
         (reserve history (text/code-unit-length path)))) ()
       (return false)))
-    (hash (match (source/digest file)
-      ((Ok value) value)
-      (_ (return false))))
-    (identity (new Identity path hash
+    (identity (new Identity path (get file text)
       (array/map (get body imports) (lambda [binding] (pair/make (get binding alias) (get binding target))))))
     (snapshot (match prior
       ((Some old) (if (equal/same (get old identity) identity) old (return false)))
