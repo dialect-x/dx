@@ -129,6 +129,20 @@ example_input() {
     git -C "$repo" cat-file -e "$changed:$dir/lib.dx" 2>/dev/null
 }
 
+# Limit support mappings to direct inputs of a library already present in the base revision.
+support_input() {
+  local path=$1 dir=support
+  [[ ! -L $repo/support && $path != */lib.dx ]] || return 1
+  if [[ $path =~ ^support/vendor/([a-z0-9][a-z0-9-]*)/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
+    dir=support/vendor/${BASH_REMATCH[1]}
+    [[ ! -L $repo/support/vendor && ! -L $repo/$dir ]] || return 1
+  else
+    [[ $path == support/README.md || $path =~ ^support/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]] || return 1
+  fi
+  [[ -f $repo/$dir/lib.dx && ! -L $repo/$dir/lib.dx ]] &&
+    git -C "$repo" cat-file -e "$changed:$dir/lib.dx" 2>/dev/null
+}
+
 # A removed consumer must appear among the additions to another input.
 select_inventory_changes() {
   local group inserted_groups=' '
@@ -165,7 +179,7 @@ select_inventory_changes() {
       read -r input consumers <<< "$row"
       [[ $input == tests/fixtures/* || $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ ||
          $input =~ ^verify/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]] ||
-        example_input "$input" || return 1
+        example_input "$input" || support_input "$input" || return 1
       [[ $input != *..* && -n $consumers ]] || return 1
       key=$input
       if [[ $keys == *" $key "* ]]; then

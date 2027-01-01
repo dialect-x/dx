@@ -373,6 +373,8 @@ check_change_discovery() (
   : >tests/view.test.mjs
   mkdir -p host support/vendor/frame
   : >host/drawing.dx
+  : >support/lib.dx
+  : >support/vendor/frame/lib.dx
   : >support/vendor/frame/canvas.dx
   printf '%s\n' 'host/drawing.dx before' 'support/vendor/frame/canvas.dx second before' >>tests/command-inputs.txt
   mkdir -p examples/scene
@@ -512,6 +514,29 @@ check_change_discovery() (
     expect_broad_inventory
   done
   rm tests/commands/added.sh
+  # Existing support tools and vendored libraries can introduce new fixtures without selecting unrelated groups.
+  : >support/README.md
+  : >support/trace.dx
+  : >support/trace.test.dx
+  : >support/vendor/frame/label.dx
+  printf '%s\n' 'support/README.md first' 'support/trace.dx first second' 'support/trace.test.dx second' \
+    'support/vendor/frame/label.dx second before' >>tests/command-inputs.txt
+  bash "$runner" --list --changed | cmp - <(printf 'script-runner\nfirst\nsecond\nbefore\n')
+  git restore tests/command-inputs.txt
+  rm support/README.md support/trace.dx support/trace.test.dx support/vendor/frame/label.dx
+  # New library roots, linked directories and manifests still require integration.
+  mkdir support/vendor/fresh
+  : >support/vendor/fresh/lib.dx
+  : >support/vendor/fresh/sample.dx
+  ln -s frame support/vendor/alias
+  for input in support/lib.dx support/vendor/frame/lib.dx support/vendor/fresh/sample.dx support/vendor/alias/canvas.dx; do
+    echo "$input first" >>tests/command-inputs.txt
+    bash "$runner" --list --changed 2>|../support-why | cmp - ../portable
+    grep -Fq 'Changed command mapping' ../support-why
+    git restore tests/command-inputs.txt
+  done
+  rm support/vendor/alias support/vendor/fresh/sample.dx support/vendor/fresh/lib.dx
+  rmdir support/vendor/fresh
   # A verifier and its tests can share an existing consumer.
   mkdir -p verify
   : >verify/answer.dx

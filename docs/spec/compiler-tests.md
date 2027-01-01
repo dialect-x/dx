@@ -65,6 +65,9 @@ The optional flag can be `--compiler`, `--native` or `--check`.
 Adding a fixture under `tests/fixtures/` or a shell helper directly under `tests/commands/` to the input inventory selects `script-runner` and every newly listed consumer.
 The same applies to `.dx` and `.test.dx` files directly under `examples/`, `examples/shared/` and `verify/`.
 An example library with a `lib.dx` in the base revision can also register files directly under `examples/NAME/` and contracts under `examples/NAME/wit/`.
+An existing library in `support/` or `support/vendor/NAME/` can register its direct source and test files.
+The support guide can register the groups that check its examples.
+A mapping for a support manifest still selects the full suite.
 List every consumer, including any browser group registered with `node --test`.
 A listed file under `host/` or `support/vendor/` can select the same browser group.
 A new library or a linked directory still needs integration.
