@@ -3,6 +3,7 @@
 (import project-help)
 (import source)
 (import std/array)
+(import std/directory)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -11,6 +12,57 @@
   (new evaluation/Imports names load
     (evaluation/cache :workspace (lambda []
       (variant _ Ok (new evaluation/Workspace (variant _ None) (lambda [_] (lambda [] false))))))))
+
+(test "a dependency hides the local file and tree while an exposure can also be a prefix"
+  (let/* [
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("lib.dx" (variant _ Ok "(library \"customer\" (source \"src\") (depend d (path \"data\")))"))
+        ("data/lib.dx" (variant _ Ok "(library \"data\" (expose x x/y x/z) (depend private (path \"internal\")))"))
+        ("data/internal/lib.dx" (variant _ Ok "(library \"internal\" (expose secret))"))
+        (_ (trap)))))
+    (graph (match (library/resolve "." load) ((Ok context) (variant option/T Some context)) (_ (trap))))
+    (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (match path
+        ("src" (variant _ Ok (array/literal _
+          (new directory/Entry "d.dx" (variant _ File))
+          (new directory/Entry "d" (variant _ Directory)))))
+        ("src/d" (variant _ Ok (array/literal _ (new directory/Entry "leak.dx" (variant _ File)))))
+        (_ (trap)))))
+    (sparse (lambda [code] (project-help/modules graph "" (lambda [_] (variant _ Err (variant _ Io code))))))
+    (browse (lambda [name] (project-help/modules graph name read)))]
+    (and
+      (match (browse "") ((Ok ":modules d/") true) (_ false))
+      (match (sparse 44) ((Ok ":modules d/") true) (_ false))
+      (match (sparse 2) ((Err "cannot read project module directory .") true) (_ false))
+      (match (browse "d") ((Ok ":import d/x\n:modules d/x/") true) (_ false))
+      (match (browse "d/") ((Ok ":import d/x\n:modules d/x/") true) (_ false))
+      (match (browse "d/x/") ((Ok ":import d/x/y\n:import d/x/z") true) (_ false))
+      (match (browse "d/leak") ((Ok "No project modules.") true) (_ false)))))
+
+(test "local discovery lists one directory in order and never opens invalid prefixes"
+  (let/* [
+    (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (match path
+        ("." (variant _ Ok (array/literal _
+          (new directory/Entry "tools" (variant _ Directory))
+          (new directory/Entry "lib.dx" (variant _ File))
+          (new directory/Entry "offer.test.dx" (variant _ File))
+          (new directory/Entry "std" (variant _ Directory))
+          (new directory/Entry "link.dx" (variant _ Symlink))
+          (new directory/Entry "order.dx" (variant _ File))
+          (new directory/Entry "note\n.dx" (variant _ File))
+          (new directory/Entry "tools.dx" (variant _ File)))))
+        ("tools" (variant _ Ok (array/literal _ (new directory/Entry "csv.dx" (variant _ File)))))
+        ("gone" (variant _ Err (variant _ Io 44)))
+        (_ (trap)))))
+    (browse (lambda [name] (project-help/modules (variant _ None) name read)))]
+    (and
+      (match (browse "") ((Ok ":import lib\n:import order\n:import tools\n:modules tools/") true) (_ false))
+      (match (browse "tools/") ((Ok ":import tools/csv") true) (_ false))
+      (match (browse "gone") ((Err "cannot read project module directory gone") true) (_ false))
+      (array/all (array/literal _ "/" "./" "../" "A" "tools//" "/tmp" "std/array" "dir/../x" "x\n")
+        (lambda [name] (match (browse name) ((Err _) true) (_ false)))))))
 
 (test "command and standard help do not need a working project"
   (let/* [

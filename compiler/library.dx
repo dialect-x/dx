@@ -315,13 +315,16 @@
         (path/resolve (path/resolve (get lib directory) (get (get lib manifest) source)) (module/source-path (get parts second)))))
     (_ (trap))))
 
+; Returns the workspace-relative directory of the root library's source modules.
+(export/fn source-directory [(graph Graph)] text/T
+  (path/resolve (get (get graph root) directory) (get (root-manifest graph) source)))
+
 ; Returns the namespace a local import assigns to a module in the root library.
 ; Rejects paths outside the source directory and prefixes that refer to other libraries.
 (export/fn module-name [(graph Graph) (entry text/T)] (result/T text/T text/T)
   (let/* [
-    (root (get graph root))
-    (data (get root manifest))
-    (base (path/resolve (get root directory) (get data source)))
+    (data (root-manifest graph))
+    (base (source-directory graph))
     (relative (option/value-or (path/maybe-relative base entry) ""))
     (name (if (text/ends-with relative ".dx")
       (text/slice-code-units relative 0 (- (text/code-unit-length relative) 3)) ""))

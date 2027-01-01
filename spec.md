@@ -245,7 +245,8 @@ Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-work
 [Directory checks](bench/queries.md#directory-lint-with-all-rules) share parsed standard modules and verify project sources before reuse.
 
 For the [v0.49.0 milestone](docs/spec/milestones.md#v0490-release-milestone), try a project module in the development checkout.
-Start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.md#try-a-project-module), type `:import offer` and call `(offer/today)`.
+Start [`dx eval --workspace .`](.claude/skills/dx/references/commands/evaluate.md#try-a-project-module) and type [`:modules`](docs/spec/evaluator.md#browsing-project-modules) to find import paths.
+Try `:import offer` and call `(offer/today)`.
 Use `:search price` to find the quote type and `:help offer/today` for the [signature, documentation and location](docs/spec/evaluator.md#looking-up-an-imported-declaration).
 Change the price in `offer.dx` and repeat the call.
 The [project evaluator](docs/spec/evaluator.md#project-imports) checks its inputs before reusing an import, including the lock and files outside the called module.

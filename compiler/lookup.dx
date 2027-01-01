@@ -1217,14 +1217,22 @@
 (fn evaluation-workspace [(input Input)] bool/T
   (and (get input separate) (get input library) (option/is-none (get input entry))))
 
-(fn evaluation-resolver [(input Input)] (result/T evaluation/Workspace text/T)
+(fn evaluation-libraries [(input Input) (files (option/T (vector/T InputFile)))] (result/T (option/T library/Graph) text/T)
   (let/* [
     (root (get input library-root))
     (entry (path/resolve (option/value-or root ".") "<eval>"))
+    (context (try/result (libraries entry files :ancestors true :owner root)))]
+    (match root
+      ((Some dir) :when (option/is-none context)
+        (raise (text/format (path/resolve dir "lib.dx") ": expected a library declaration for --project")))
+      (_ (variant _ Ok context)))))
+
+(fn evaluation-resolver [(input Input)] (result/T evaluation/Workspace text/T)
+  (let/* [
     (files ((vector/create InputFile)))
-    (context (try/result (libraries entry (variant _ Some files) :ancestors true :owner root)))
+    (context (try/result (evaluation-libraries input (variant _ Some files))))
     ; Discovery reads lib.dx without following its final component.
-    (selection (with input {find-library (option/is-none root)}))
+    (selection (with input {find-library (option/is-none (get input library-root))}))
     (capture (lambda [(graph source/Program)]
       (let/* [
         (observed ((vector/create Watched)))
@@ -1236,10 +1244,7 @@
               (vector/push observed (input-watch input (new InputFile (get file path) (variant _ Some file)))))))))
         (saved (array/of-vector observed))]
         (lambda [] (array/all saved unchanged)))))]
-    (match root
-      ((Some dir) :when (option/is-none context)
-        (raise (text/format (path/resolve dir "lib.dx") ": expected a library declaration for --project")))
-      (_ (variant _ Ok (new evaluation/Workspace (option/map context library/resolver) capture))))))
+    (variant _ Ok (new evaluation/Workspace (option/map context library/resolver) capture))))
 
 (fn evaluation-imports [(cache SessionCache) (names (array/T text/T))]
   (result/T (option/T evaluation/Imports) text/T)
@@ -2169,6 +2174,14 @@
               (variant _ Ok (text/format "@" name)))
             (_ (raise "expected a command or standard library name after :help")))))
       ((Quit) (variant _ Ok "!"))
+      ((Modules (:or "std" "std/")) (variant _ Ok "@std"))
+      ((Modules "") :when (! workspace) (variant _ Ok "@std"))
+      ((Modules _) :when (! workspace) (raise "start dx eval with --workspace DIR to browse project modules"))
+      ((Modules path)
+        (let/* [
+          (libraries (try/result (evaluation-libraries (get (get stream cache) input) (variant _ None))))
+          (choices (try/result (project-help/modules libraries path cli/read-directory)))]
+          (variant _ Ok (text/format "+" choices))))
       ((Imports) (variant _ Ok (text/format "+" (prompt/displayed-imports modules :workspace workspace))))
       ((Reset)
         (do

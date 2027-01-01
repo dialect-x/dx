@@ -445,6 +445,22 @@ The next request checks the project again even when the expression and the print
 A failed import leaves the active list unchanged.
 A broken project can be repaired on disk while the session remains open.
 
+### Browsing project modules
+
+`:modules` lists one level under the [project source directory](dependencies.md#resolving-dependencies).
+Type one of the displayed `:modules PREFIX/` commands to browse the next level.
+The trailing slash is optional.
+The prompt lists regular `.dx` files and subdirectories whose names match the import grammar.
+It skips symlinks, the active manifest and the reserved standard namespace.
+A direct dependency nickname takes precedence over a local file or directory with that name.
+Under the nickname only exposed paths in its resolved manifest contribute choices.
+The same path can offer both `:import x` and `:modules x/` when a module has descendants.
+Browsing leaves the active imports unchanged.
+The [import check](#prompt-commands) still validates the chosen module before accepting it.
+
+`:modules std` looks up the standard module index even if the project cannot load.
+Without a workspace, `:modules` also shows that index.
+
 ### Looking up an imported declaration
 
 `:help MODULE` lists public names from a directly imported project module in declaration order.

@@ -1,15 +1,89 @@
 (import editor-symbol)
 (import evaluation)
+(import library)
 (import source)
 (import terminal)
 (import std/array)
 (import std/comment)
+(import std/directory)
 (import std/option)
 (import std/path)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/unicode)
 (import std/vector)
+
+; Add one step toward an exposed module, keeping both a module and a directory with the same name.
+(fn exposed [(choices (set/T text/T)) (prefix text/T) (name text/T)] unit/T
+  (if (and (text/starts-with name prefix) (evaluation/project-name name))
+    (let/* [
+      (rest (text/slice-code-units name (text/code-unit-length prefix) (text/code-unit-length name)))
+      (item (match (text/split-once rest "/")
+        ((Some parts) (text/format prefix (get parts first) "/"))
+        (_ name)))]
+      (do (set/insert choices item) ())) ()))
+
+; A nickname owns its whole prefix even when the dependency exposes no modules.
+(fn dependencies [(graph library/Graph) (prefix text/T) (reserved (set/T text/T)) (choices (set/T text/T))]
+  (result/T unit/T text/T)
+  (array/try-for-each (get (library/root-manifest graph) dependencies) (lambda [edge]
+    (let/* [
+      (name (get edge nickname))
+      (root (text/format name "/"))
+      (_ (set/insert reserved name))]
+      (if (or (text/= prefix "") (text/starts-with prefix root))
+        (let item (try/result (library/direct-package graph name))
+          (variant _ Ok (array/for-each (get (get item manifest) exposed) (lambda [path]
+            (exposed choices prefix (text/format root path))))))
+        (variant _ Ok ()))))))
+
+(fn local-choice [(item directory/Entry) (prefix text/T) (manifest bool/T) (reserved (set/T text/T))] (option/T text/T)
+  (let/* [
+    (name (get item name))
+    (part (match (get item kind)
+      ((Directory) name)
+      ((File) :when (and (text/ends-with name ".dx") (! (and manifest (text/= name "lib.dx"))))
+        (text/slice-code-units name 0 (- (text/code-unit-length name) 3)))
+      (_ (return (variant _ None)))))
+    (full (text/format prefix part))]
+    (if (and (evaluation/project-name full) (! (set/contains reserved full)))
+      (variant _ Some (match (get item kind) ((Directory) (text/format full "/")) (_ full)))
+      (variant _ None))))
+
+; Lists the next import or directory commands for one level of a project.
+; Reads a local source directory or the direct dependency's public names without importing any file.
+(export/fn modules [(context (option/T library/Graph)) (request text/T) (read directory/Reader)] (result/T text/T text/T)
+  (let/* [
+    (path (if (text/ends-with request "/") (text/slice-code-units request 0 (- (text/code-unit-length request) 1)) request))
+    (_ (if (or (text/= request "") (evaluation/project-name path)) ()
+      (raise "expected a module path such as tools or tools/clock")))
+    (prefix (if (text/= path "") "" (text/format path "/")))
+    (first (match (text/split-once prefix "/") ((Some parts) (get parts first)) (_ "")))
+    (choices ((set/create text/T)))
+    (reserved ((set/create text/T)))
+    (root (match context
+      ((Some graph)
+        (do
+          (try/result (dependencies graph prefix reserved choices))
+          (library/source-directory graph)))
+      (_ ".")))
+    (manifest (and (text/= prefix "") (match context
+      ((Some graph) (text/= (get (library/root-manifest graph) source) "."))
+      (_ false))))
+    (_ (if (set/contains reserved first) ()
+      (let items (match (apply read (if (text/= prefix "") root (path/resolve root path)))
+        ((Ok entries) entries)
+        ; A project can use dependencies before creating its source directory.
+        ((Err (Io 44)) :when (and (text/= prefix "") (> (set/size choices) 0)) (array/literal directory/Entry))
+        (_ (raise (text/format "cannot read project module directory " (if (text/= prefix "") "." path)))))
+        (array/for-each items (lambda [item]
+          (match (local-choice item prefix manifest reserved)
+            ((Some name) (do (set/insert choices name) ()))
+            (_ ())))))))]
+    (variant _ Ok (if (= (set/size choices) 0) "No project modules."
+      (text/join (array/map (array/sorted (set/values choices)) (lambda [name]
+        (text/format (if (text/ends-with name "/") ":modules " ":import ") name))) "\n")))))
 
 (fn matches [(name text/T) (query text/T)] bool/T
   (or (text/= name query) (text/starts-with query (text/format name "/"))))

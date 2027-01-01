@@ -11,6 +11,7 @@
   (Type text/T)
   (Take i32/T text/T)
   (Import text/T)
+  (Modules text/T)
   (Imports)
   (Reset)
   (Quit)
@@ -44,6 +45,7 @@
           (_ invalid)))
       (_ :when (option/is-some (iter/next it)) invalid)
       (":help" (variant _ Help (match arg ((Some value) (get value value)) (_ ""))))
+      (":modules" (variant _ Modules (match arg ((Some value) (get value value)) (_ ""))))
       (":import" (match arg ((Some value) (variant _ Import (get value value))) (_ invalid)))
       (_ :when (option/is-some arg) invalid)
       (":imports" (variant _ Imports))
@@ -73,6 +75,9 @@
     (if workspace
       ":help NAME        Show an imported API, standard library entry or command.\n"
       ":help NAME        Look up a command or a standard module or function.\n")
+    (if workspace
+      ":modules [PATH]   Browse the next level of project imports.\n"
+      ":modules          List standard library modules.\n")
     (if workspace
       ":import NAME      Add a project or standard module to this session.\n"
       ":import std/NAME  Add a standard module to this session.\n")

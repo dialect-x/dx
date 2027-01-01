@@ -96,9 +96,12 @@ In a development checkout, save this module as `offer.dx` in an empty directory.
 ```
 
 Start `dx eval --workspace .` in that directory.
+Enter `:modules` to see which imports you can try.
 Use the module name without the `.dx` extension.
 
 ```console
+dx> :modules
+:import offer
 dx> :import offer
 (import offer)
 dx> :search Price in cents
@@ -153,7 +156,25 @@ dx eval --workspace . --project shop --import spring/offer '(offer/today)'
 
 The result is `{:cents 125 :stock 9} : offer/Quote` with the original price.
 Resolve both paths from the current directory, as with `dx check --workspace . --all shop`.
-Drop the expression to keep that project's imports in an interactive session.
+Start `dx eval --workspace . --project shop` to browse the same library before importing anything.
+
+```console
+dx> :modules
+:modules spring/
+dx> :modules spring/
+:import spring/offer
+dx> :imports
+No imports.
+dx> :import spring/offer
+(import spring/offer)
+dx> (offer/today)
+{:cents 125 :stock 9} : offer/Quote
+dx> :quit
+```
+
+A line starting with `:modules` opens another level and a line starting with `:import` adds a module.
+Dependency paths list only names that library exposes.
+Use `:modules std` to see standard modules.
 Both `:help spring/offer/today` and `:help offer/today` find the definition in `season/offer.dx`.
 
 ## Native previews on Linux amd64

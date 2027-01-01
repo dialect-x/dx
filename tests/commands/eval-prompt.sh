@@ -25,7 +25,7 @@ export PATH="$work/bin:$PATH"
 cd "$work"
 guide=$repo/.claude/skills/dx/references/commands/evaluate.md
 example() {
-  "$bundle/dx" run "$repo/tools/release-example.dx" "$1" 1 "$2" < "$guide"
+  "$bundle/dx" run "$repo/tools/release-example.dx" "$1" "${3-1}" "$2" < "$guide"
 }
 replay() {
   local name=$1
@@ -99,6 +99,8 @@ mkdir -p group/season 'group/test shop'
 example dx 'Try a project module' > group/season/offer.dx
 printf '%s\n' '(library "catalog" (expose offer))' > group/season/lib.dx
 printf '%s\n' '(library "store" (depend spring (path "../season")))' > 'group/test shop/lib.dx'
+example console 'Try a project module' 2 > browse-session
+replay browse-session eval --workspace group --project 'group/test shop'
 nested=(--workspace group --project 'group/test shop' --import spring/offer)
 [[ $("$bundle/dx" eval "${nested[@]}" '(offer/today)') == '{:cents 125 :stock 9} : offer/Quote' ]]
 start_timed_session 90 "$bundle/dx" eval "${nested[@]}" --type --stdio

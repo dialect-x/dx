@@ -21,6 +21,8 @@
     (parses ":search  with 🪁  spacing  " (variant _ Search "with 🪁  spacing"))
     (parses ":import std/text" (variant _ Import "std/text"))
     (parses ":take 3\t(iter/range 0 9)" (variant _ Take 3 "(iter/range 0 9)"))
+    (parses ":modules" (variant _ Modules ""))
+    (parses " :modules  d/x/  " (variant _ Modules "d/x/"))
     (parses ":imports\t" (variant _ Imports))
     (parses ":reset" (variant _ Reset))
     (parses ":quit" (variant _ Quit))))
@@ -39,12 +41,15 @@
       (text/= (prompt/displayed-imports initial) "(import std/text)")
       (text/= (prompt/displayed-imports again) "(import std/text)\n(import std/iter)")
       (text/= (prompt/displayed-imports (array/literal _) :workspace true) "No imports.")
+      (text/contains (prompt/help 7 :workspace true) ":modules [PATH]")
       (text/contains (prompt/help 7 :workspace true) ":import NAME ")
+      (text/contains (prompt/help 7) "List standard library modules.")
       (text/contains (prompt/help 7) "from 0 to 7."))))
 
 (test "bad command arity reports the original word"
   (and
     (parses ":help one two" (variant _ Invalid ":help"))
+    (parses ":modules one two" (variant _ Invalid ":modules"))
     (parses ":type\t" (variant _ Invalid ":type"))
     (parses ":search\t " (variant _ Invalid ":search"))
     (parses ":import" (variant _ Invalid ":import"))

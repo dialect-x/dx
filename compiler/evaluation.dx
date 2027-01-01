@@ -62,12 +62,15 @@
 (fn standard [(name text/T)] bool/T
   (and (text/starts-with name "std/") (component (text/slice name 4 (text/code-unit-length name)) 0)))
 
+; Checks whether a project path can appear in a generated import without entering the standard namespace.
+(export/fn project-name [(name text/T)] bool/T
+  (and (! (text/= name "std")) (! (text/starts-with name "std/"))
+    (array/all (text/split name "/") (lambda [part] (component part 0)))))
+
 (fn import-header [(imports Imports)] (result/T text/T text/T)
   (let lines (try/result (array/try-map (get imports names) (lambda [name] (result/T text/T text/T)
     (let project (option/is-some (get (get imports cache) workspace))
-      (if (or (standard name)
-        (and project (! (text/= name "std")) (! (text/starts-with name "std/"))
-          (array/all (text/split name "/") (lambda [part] (component part 0)))))
+      (if (or (standard name) (and project (project-name name)))
         (variant _ Ok (text/format "(import " name ")\n"))
         (raise (if project "expected a module name such as clock or tools/clock"
           "expected a standard library namespace such as std/path")))))))

@@ -352,6 +352,10 @@
         "In a terminal, use :help for commands and :search TERM to find standard library functions."
         "Try :import std/NAME, :type EXPR to check an expression or :take N EXPR to see iterator items."
         "Repeat --import std/NAME to use standard library functions in each expression."
+        "With --workspace DIR the compiler can also read project modules and locked imports."
+        "Use :modules to discover available import paths before adding a module."
+        "Add --project DIR to choose a library inside the workspace."
+        "Both paths start at the current directory."
         "Use --type to check the expression and print its type without running it."
         "Use --timeout to limit each expression to MS milliseconds of execution after compilation."))
       (direct "compose" (array/literal text/T
@@ -551,4 +555,7 @@
       (contains "topic-eval" (array/literal _ "--timeout MS before --stdio"))
       (contains "topic-eval" (array/literal _ "--type " "without running"))
       (contains "topic-eval" (array/literal _ "--import std/path"))
+      (contains "topic-eval" (array/literal _ "--workspace DIR" ":modules" "exposed dependencies"))
+      (contains "topic-eval" (array/literal _ "--project DIR" "inside the workspace"))
+      (contains "topic-eval" (array/literal _ "Only the compiler" "cannot call the host"))
       (contains "topic-eval" (array/literal _ "Pair fields" "variant payloads" "16-slot budget")))))

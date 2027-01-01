@@ -132,7 +132,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Try :import std/NAME, :type EXPR to check an expression or :take N EXPR to see iterator items.' \
       'Repeat --import std/NAME to use standard library functions in each expression.' \
       'With --workspace DIR the compiler can also read project modules and locked imports.' \
-      'Add --project DIR to choose a library inside the workspace. Both paths start at the current directory.' \
+      'Use :modules to discover available import paths before adding a module.' \
+      'Add --project DIR to choose a library inside the workspace.' \
+      'Both paths start at the current directory.' \
       'Use --type to check the expression and print its type without running it.' \
       'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
     fetch) printf '%s\n' \
@@ -597,7 +599,9 @@ Use dx eval to read expressions from a pipe or try dx eval '(i31/from-i32 -1)'.
 Each expression starts with fresh bindings and can use builtins without imports.
 Try dx eval --import std/path '(path/resolve \"src/lib\" \"../main.dx\")' to use a standard module.
 Repeat --import for more standard modules.
-Workspace imports and host calls are unavailable.
+Use dx eval --workspace DIR and :modules to browse local modules and exposed dependencies.
+Add --project DIR to select a library inside the workspace.
+Only the compiler can read project files and expressions cannot call the host.
 Use --type to check an expression and print its inferred type without running it.
 Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
 Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
