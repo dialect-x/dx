@@ -37,6 +37,22 @@
     (match local ({origin (Let) initial (Some _)} true) (_ false))))
     (lambda [local] (get local span))))
 
+; Previews replacing unread direct let names with `_` in a verified source revision.
+; Uses a trusted binding snapshot and preserves the text outside the indicated names.
+; The caller must check the result against current dependencies before applying it.
+(export/fn preview-discards [(source text/T) (report text/T)] (result/T text/T text/T)
+  (let/* [
+    (facts (try/result (binding/try-parse source report)))
+    (out (text/builder))
+    (last (array/fold (discards facts) 0 (lambda [at span]
+      (do
+        (text/append out (text/slice-code-units source at (get span start)))
+        (text/append out "_")
+        (get span end)))))]
+    (do
+      (text/append out (text/slice-code-units source last (text/code-unit-length source)))
+      (variant _ Ok (text/of-builder out)))))
+
 ; Formats one unread name with its command-line path and source range.
 (export/fn format [(label text/T) (item Finding)] text/T
   (let span (get item span)

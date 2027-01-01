@@ -492,7 +492,7 @@ if [[ $1 == inspection ]]; then
   printf 'Usage: %s\n' "${forms[@]}"
   if [[ $2 == type ]]; then printf '%s\n' "$type_note"; fi
   if [[ $2 == lint ]]; then
-    printf '%s\n' 'Find unread names and check annotated data flow.' 'Use --stdin-file FILE.dx to lint an unsaved entry with its usual imports.' 'Use --rule flow for both unit and encoding checks and --explain for incomplete inputs.' 'Use --rule all to include unread names with both flow checks.' 'Use --sexp for a versioned report with source revisions.' \
+    printf '%s\n' 'Find unread names and check annotated data flow.' 'Use --stdin-file FILE.dx to lint an unsaved entry with its usual imports.' 'Use --preview-fix to print checked source with unread let names replaced by _.' 'Use --rule flow for both unit and encoding checks and --explain for incomplete inputs.' 'Use --rule all to include unread names with both flow checks.' 'Use --sexp for a versioned report with source revisions.' \
       'Check paths in order and discover .dx files recursively in directories.' \
       'Use --deny-warnings to exit with status 3 for warnings unless a file failed to check.'
     return
@@ -793,6 +793,8 @@ Use --rule unit or --rule encoding to check annotated calls, or --rule flow to r
 Use --rule all to check unread names and both flow rules in one pass.
 Add --explain to show incomplete inputs in the text report.
 Use --stdin-file FILE.dx to lint an unsaved entry with its usual imports.
+Use --preview-fix on a single file to print checked source with unread let names replaced by _.
+The preview preserves initializers and leaves parameters, patterns and files on disk unchanged.
 Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
 Check paths in order and continue after errors.
 Directories include visible .dx files recursively and skip links, _build and node_modules.

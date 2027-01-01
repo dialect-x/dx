@@ -98,6 +98,18 @@ The report names `extra` and leaves `count.dx` untouched.
 Use `--workspace DIR --rule all --sexp --stdin-file PATH.dx` to check a buffer against the project's saved imports.
 The entry digest and warning ranges describe the standard input.
 
+Use `./dx lint --preview-fix FILE.dx` to print a checked copy that replaces unread direct `let` and `let/*` names with `_`.
+For an unsaved entry, use `./dx lint --preview-fix --stdin-file FILE.dx`.
+The preview preserves type annotations, initializer effects, parameter labels and names in patterns.
+It keeps the file on disk unchanged and prints the original source if there are no eligible names.
+Use a single file and omit reporting options.
+For example, this prints `(fn answer [] i32/T (let _ 1 42))`.
+
+```sh
+printf '%s\n' '(fn answer [] i32/T (let spare 1 42))' |
+  ./dx lint --preview-fix --stdin-file answer.dx
+```
+
 Run `./dx bindings FILE` to check the graph and inspect explicit local names in the entry file without executing it.
 The self-hosted compiler returns one S-expression and writes no snapshot if checking fails.
 For example, the expression `(fn f [(x i32/T)] i32/T x)` produces a declaration row `(bind 0 "x" 8 9)` and a use row `(read 0 24 25)`.

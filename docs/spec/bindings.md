@@ -58,6 +58,13 @@ For example, a record field unpacked by `let` has origin `pattern`.
 Both `dx bindings FILE` and `dx calls --bindings FILE` keep the version 1 rows.
 The [analysis library](../../support/vendor/analysis/binding.dx) reads both versions and leaves the origin unknown for version 1.
 
+Use [`dx lint --preview-fix`](../../.claude/skills/dx/references/commands/analysis.md#binding-snapshots) on one file or one unsaved entry.
+The [preview](../../support/vendor/analysis/lint.dx) applies eligible spans in source order against the checked revision.
+The launcher checks the complete proposal with `dx check --stdin-file` at the original path before printing it.
+No source is printed if the original or proposed file fails to check.
+The preview requires the default `unused-local` rule and excludes report flags.
+The [installed command tests](../../tests/release-loop.sh) compare a draft with the same saved source and run the result to check that an effect still happens once.
+
 The [editor quick fix](editor-reuse.md#unread-names-in-editor-checks) requires the `let` origin, a direct initializer and no reads of this binding.
 It replaces only the name so an initializer with effects still runs.
 

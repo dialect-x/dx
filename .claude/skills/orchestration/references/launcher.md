@@ -69,6 +69,7 @@ Compare the editor's original inode, permissions, link count and bytes after rec
 Remove the check on the withdrawn file in a disposable copy to confirm the test catches a lost save.
 
 When adding a command form, check the expected syntax count in [the help verifier](../../../../verify/help.dx).
+Use one `contains` assertion per syntax line because it checks terms in order after joining wrapped lines.
 Run `tests/commands.sh offline-help` to compare `dx help COMMAND` and `dx COMMAND --help`.
 
 ## Portable tools and native runners

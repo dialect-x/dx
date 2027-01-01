@@ -9,6 +9,28 @@
 (fn report [] text/T
   "(bindings 1 (file \"sample.dx\" \"sha256:ae7771188587d5bbdf398c13571cdf6eaae14eb53623901da4b347bda644a24d\") (bind 0 \"x\" 35 36) (bind 1 \"log\" 67 70) (bind 2 \"f\" 102 103) (bind 3 \"x\" 130 131) (read 2 141 142) (read 0 121 122))")
 
+; Captured from dx bindings --origins on the same source.
+(fn checked [] text/T
+  "(bindings 2 (file \"sample.dx\" \"sha256:ae7771188587d5bbdf398c13571cdf6eaae14eb53623901da4b347bda644a24d\") (bind 0 \"x\" 35 36 parameter) (bind 1 \"log\" 67 70 let) (bind 2 \"f\" 102 103 let) (bind 3 \"x\" 130 131 let) (read 2 141 142) (read 0 121 122))")
+
+(test "preview discards only unread bindings"
+  (match (lint/preview-discards (sample) (checked))
+    ((Ok value)
+      (text/= value
+        (text/replace
+          (text/replace (sample) "(log " "(_ ")
+          "(x 9)" "(_ 9)")))
+    (_ false)))
+
+(test "preview leaves older inputs untouched and rejects an edited source"
+  (and
+    (match (lint/preview-discards (sample) (report))
+      ((Ok value) (text/= value (sample)))
+      (_ false))
+    (match (lint/preview-discards (text/replace (sample) "9" "8") (checked))
+      ((Err _) true)
+      (_ false))))
+
 (fn rejects [(before text/T) (after text/T)] bool/T
   (match (binding/try-parse (sample) (text/replace (report) before after))
     ((Err _) true)

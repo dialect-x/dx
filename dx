@@ -139,7 +139,8 @@ inspection_forms() {
   if [[ $1 != lint ]]; then head+=' [--find-library | --as-module]'; fi
   case $1 in
     calls) forms=("$head [--bindings] $entry") ;;
-    lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)") ;;
+    lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)"
+      "$head [--rule unused-local] --preview-fix (FILE.dx | --stdin-file FILE.dx)") ;;
     bindings) forms=("$head [--origins] $entry") ;;
     effects) forms=("$head $entry {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1777,6 +1778,7 @@ if [[ $mode == lint ]]; then
   fi
   lint_rule=
   lint_explain=
+  lint_preview=
   while (( $# > 1 )); do
     case $1 in
       --rule)
@@ -1786,6 +1788,10 @@ if [[ $mode == lint ]]; then
       --explain)
         [[ -z $lint_explain ]] || inspection_usage 0
         lint_explain=--explain
+        shift ;;
+      --preview-fix)
+        [[ -z $lint_preview ]] || inspection_usage 0
+        lint_preview=--preview-fix
         shift ;;
       --sexp|--deny-warnings)
         [[ ${lint_flags[0]-} != "$1" && ${lint_flags[1]-} != "$1" ]] || inspection_usage 0
@@ -1818,6 +1824,9 @@ if [[ $mode == lint ]]; then
     lint_batch=1
     lint_flags+=(--batch)
   fi
+  if [[ -n $lint_preview ]]; then
+    [[ ${lint_rule:-unused-local} == unused-local && -z ${lint_flags[0]-} && $1 == *.dx ]] || inspection_usage 0
+  fi
   stream_work
   if [[ ${lint_rule:-unused-local} == unused-local ]]; then
     helper=lint
@@ -1845,7 +1854,9 @@ if [[ $mode == lint ]]; then
     fi
     if [[ $helper == lint ]]; then query=(bindings); else query=(calls); fi
     query+=(${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"})
-    if [[ $helper != lint ]]; then
+    if [[ -n $lint_preview ]]; then
+      query+=(--origins)
+    elif [[ $helper != lint ]]; then
       query+=(--bindings)
       if [[ -n $lint_stdin ]]; then leaf=--skip-size; fi
       inspection_file "${lint_workspace[1]-}" "$leaf" || { echo "Cannot resolve lint source: $label" >&2; return 1; }
@@ -1872,7 +1883,15 @@ if [[ $mode == lint ]]; then
       if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
       inputs+=(-- "${source[1]}" "$1")
     fi
-    "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
+    if [[ -n $lint_preview ]]; then
+      # Check the whole proposal at the original path before printing any part of it.
+      "${plain_compiler[@]}" "${grants[@]}" "$reader" --preview-fix "${inputs[@]}" < "$work/snapshot" > "$work/preview" || return 1
+      "$repo/dx" check ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} \
+        --stdin-file "$label" < "$work/preview" >&2 || return 1
+      cat "$work/preview"
+    else
+      "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
+    fi
   }
   lint_entry() {
     if lint_file "$1" "$2"; then return 0

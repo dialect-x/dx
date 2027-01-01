@@ -1,7 +1,7 @@
 ; Pins the source and test inputs used by the offline compiler checkout.
 (library "checkout-inputs"
   (depend analysis
-    (git "https://github.com/dialect-x/pkg.git" "5962a342d75c6753fccb657fe3ab82525169698a5266796792254ff2d67fbb83" "incubator/tooling/analysis"))
+    (git "https://github.com/dialect-x/pkg.git" "7c6747cf44698243e631c09b4f536b331e701c7363f08e784b9749dd33fdcd2c" "incubator/tooling/analysis"))
   (depend documentation
     (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/tooling/documentation"))
   (depend frame

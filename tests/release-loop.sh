@@ -1266,6 +1266,29 @@ DX
     grep -Fq 'Expected an entry inside the granted workspace' denied-error
     expect_status 2 dx lint --stdin-file "$draft" client/units.dx < draft > rejected 2> rejected-error
     grep -Fq -- '--stdin-file' rejected-error
+    # Keep the side effect, type annotation, parameter label and original line endings.
+    prefix=$'; 📦\r\n(import std/cli)\r\n(import clock/time)\r\n'
+    printf '%s' "$prefix" '(fn emit [(label i32/T)] unit/T (let (tick i32/T) (time/now) (let written (cli/println "once") ())))' \
+      $'\r\n(fn main [] unit/T (emit :label 7))' > with-effects
+    printf '%s' "$prefix" '(fn emit [(label i32/T)] unit/T (let (_ i32/T) (time/now) (let _ (cli/println "once") ())))' \
+      $'\r\n(fn main [] unit/T (emit :label 7))' > expected-fix
+    dx lint --workspace . --preview-fix --stdin-file "$draft" < with-effects > client/ready.dx
+    cmp expected-fix client/ready.dx
+    expect once dx run --workspace . client/ready.dx
+    dx lint --workspace . --preview-fix client/ready.dx | cmp expected-fix -
+    cat with-effects > client/before.dx
+    dx lint --workspace . --rule unused-local --preview-fix client/before.dx | cmp expected-fix -
+    cmp with-effects client/before.dx
+    expect_status 1 dx lint --workspace . --preview-fix --stdin-file "$draft" \
+      < <(printf '%s\n' '(fn bad [] i32/T missing)') > invalid-preview 2> invalid-preview-error
+    [[ ! -s invalid-preview ]]
+    grep -Fq "unbound name 'missing'" invalid-preview-error
+    for flag in --sexp --deny-warnings --preview-fix; do
+      expect_status 2 dx lint --preview-fix "$flag" "$draft" >/dev/null 2>&1
+    done
+    expect_status 2 dx lint --rule all --preview-fix "$draft" >/dev/null 2>&1
+    expect_status 2 dx lint --preview-fix "$draft" client/ready.dx >/dev/null 2>&1
+    expect_status 2 dx lint --preview-fix client >/dev/null 2>&1
     cmp clean "$draft"
   )
   # Source parents collapse before following links while a workspace follows the link first.
