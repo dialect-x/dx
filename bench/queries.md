@@ -159,6 +159,21 @@ Every command returned zero with empty standard error.
 The [selection](../docs/spec/bindings.md#linting-a-git-working-tree) reads the dependency graph on each run.
 Edits to widely used modules can leave most of the checking work in place.
 
+To measure selection with heavily shared project imports, use a clean [compiler checkout](https://github.com/dialect-x/dx/tree/8144e96e3e9ac81f2a85d25d468526ec49de765992a5e73bfb9c9bca353baa14) with its Git history.
+Run the same launcher with `DX_COMPILER` set to the absolute path of each command build and a separate `DX_CACHE_DIR` for each.
+Compare both the path list on standard output and the reasons on standard error.
+
+```sh
+./dx lint --workspace . --changed --base 0bff6977c --list --explain compiler
+./dx lint --workspace . --changed --base 12b99ef3d --list --explain std compiler tools support
+```
+
+Reusing decoded text from the previous graph after comparing the original bytes reduced the first median from 1.80 s to 1.33 s and the second from 2.57 s to 2.11 s.
+The earlier compiler came from the same checkout.
+Each median covers three alternating warm runs on a Ryzen 9 7950X3D with Linux amd64 and Wasmtime 48.0.11.
+The lists of 132 and 69 entries and all their reasons matched byte for byte.
+Peak resident memory stayed below 177 MiB for both compilers.
+
 ## Flow rules
 
 Build [check-flow](../support/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.

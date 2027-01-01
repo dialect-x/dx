@@ -195,8 +195,10 @@ The compiler loads each entry under its current grant and compares its physical 
 For selection only, up to 64 project entries can share successfully parsed imports from the same standard library.
 The same batch covers [possible loose callers](../../compiler/loose-module.dx).
 Each resolver binds the imports again and each new batch reads the standard library afresh.
-Project files, including a directory named `std`, retain their own reads.
-Those inputs include imported data, searched manifests and the library lock, including absent paths.
+Selection reopens project sources for every entry, including sources in a project directory named `std`.
+It can reuse decoded text from the preceding entry only after comparing [all the bytes](../../std/cli.dx) under the same directory grant.
+A [same-length edit with its timestamp restored](../../tests/commands/lint.sh) can change the next entry's selection.
+The inputs also include imported data, searched manifests and the library lock, including absent paths.
 When a loose module needs a caller, selection also accounts for the missing local import and the complete callers that establish the import root.
 If loading fails, the entry stays in the selection so the normal lint command can report the error.
 A report still checks its own source revision.

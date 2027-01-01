@@ -20,6 +20,40 @@ mkdir "$work/rules"
 check_lint_example "$repo/releases/v0.5.0.md"
 check_lint_rules "$work/rules"
 
+# Keep one compiler instance alive while a host swaps files between selection replies.
+if [[ ${1-} == --native ]]; then
+  (
+    sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+    "${CC:-cc}" -O2 -pthread -Wall -Wextra -Werror "-I$sdk/include" tests/fixtures/lint-revision.c \
+      "-L$sdk/lib" -lwasmtime "-Wl,-rpath,$sdk/lib" -o "$work/replay"
+    mkdir "$work/reload"
+    cd "$work/reload"
+    mkdir revisions
+    printf '%s\n' '(import shared)' > entry.dx
+    printf '%s\n' '(fn item [] i32/T 0)' > old.dx
+    printf '%s\n' '(fn item [] i32/T 1)' > new.dx
+    printf '%s\n' '(import old)' > shared.dx
+    printf '%s\n' '(import new)' > revisions/1
+    touch -r shared.dx revisions/1
+    cp -p shared.dx revisions/2
+    printf '\377\n' > revisions/3
+    cp -p revisions/1 revisions/4
+    ln -s missing.dx revisions/5
+    ln -s old.dx revisions/6
+    # Put the changed import past the first saved page.
+    { printf ';%090000d\n' 0; cat revisions/1; } > revisions/7
+    { printf ';%090000d\n' 0; cat shared.dx; } > revisions/8
+    touch -r revisions/7 revisions/8
+    printf '%s\0%s\0\0' "$PWD/new.dx" new.dx > changed
+    "$work/replay" "$repo/std" "$DX_COMPILER" --std-preopen --entry entry.dx --library --find-library bindings -- \
+      --explain-inputs "$PWD" "$repo" start entry.dx edited entry.dx restored entry.dx invalid entry.dx saved \
+      entry.dx missing entry.dx linked entry.dx large entry.dx late < changed > selected 2> reasons
+    printf '%s' '-+-+++-+-' | cmp - selected
+    printf '%s\n' 'edited: input new.dx' 'invalid: could not resolve inputs' 'saved: input new.dx' \
+      'missing: could not resolve inputs' 'large: input new.dx' | cmp - reasons
+  )
+fi
+
 # Check reordered clock fields and host timeouts without starting a host operation.
 expect_status 3 dx lint --rule unit --explain --deny-warnings tests/fixtures/lint-time.dx > "$work/time"
 grep -Fq 'Result in min reaches parameter 4 expecting s.' "$work/time"

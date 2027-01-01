@@ -89,6 +89,10 @@ Time the scan separately from command startup and data preparation.
 
 ## Compiler and cache behavior
 
+When testing invalidation between entries, [replace the file after a reply](../../../../tests/fixtures/lint-revision.c) so the next request sees a complete revision.
+Check the [selection reasons](../../../../tests/commands/lint.sh) as well as the selected paths.
+An unresolved input can select the same entry as a successful lookup.
+
 For a [caller cache](../../../../compiler/caller.test.dx) change, include an ordinary reusable import alongside a lookup with a separate proof.
 Compare diagnostics against a cold check and count reused bodies before and after changing the provider.
 Drop the new guard in a disposable copy and confirm the test fails because a lookup that always runs can hide a broken cache key.

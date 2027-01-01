@@ -186,6 +186,24 @@
 (fn analysis-query [(query Query)] bool/T
   (match query ((:or (Bindings) (BindingsWithOrigins) (Calls) (CallsWithBindings)) true) (_ false)))
 
+; Verify the original bytes before reusing decoded text under the first directory grant.
+(fn verified-file [(previous (map/T text/T cli/FileSnapshot)) (file text/T) (follow bool/T)] (result/T cli/FileSnapshot text/T)
+  (match (map/get previous file)
+    ((Some item) :when (result/value-or (cli/file-matches-at 3 file (get item saved) :follow follow) false)
+      (variant _ Ok item))
+    (_ (result/map-error (cli/read-file-snapshot-at 3 file :follow follow) library-input/read-error))))
+
+(struct Selection [(previous (map/T text/T cli/FileSnapshot)) (current (map/T text/T cli/FileSnapshot))
+  (observe (-> text/T unit/T))])
+
+; Reopen every project input while the source loader handles the separate standard library.
+(fn selection-read [(selection Selection) (separate bool/T) (file text/T)] (result/T text/T text/T)
+  (if (and separate (text/starts-with file "std/")) (read separate file)
+    (let item (try/result (verified-file (get selection previous) file true))
+      (do
+        (map/put (get selection current) file item)
+        (variant _ Ok (get item text))))))
+
 (fn program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
   (reuse (option/T source/Cache) :default (variant _ None))
@@ -194,14 +212,16 @@
   (import-source (option/T source/Source) :default (variant _ None))
   (trial (option/T source/Replacement) :default (variant _ None))
   (named bool/T :default false) (project-entry bool/T :default false)
-  (observe (option/T (-> text/T unit/T)) :optional)] (result/T source/Program text/T)
+  (selection (option/T Selection) :optional)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
         (load (lambda [(file text/T)] (result/T text/T text/T)
           (match edit
             ((Some revision) (read-source revision input file))
-            (_ (read (get input separate) file)))))
+            (_ (match selection
+              ((Some batch) (selection-read batch (get input separate) file))
+              (_ (read (get input separate) file)))))))
         (standard (get input standard))
         (block (match example
           ((None) :when (get input block)
@@ -249,8 +269,9 @@
             (do
               (if (and project-entry find standard (option/is-none graph) (option/is-none block) (option/is-none import-source))
                 (match (try/result (loose-module/resolve path problem load
-                  (lambda [root] (option/of-result (cli/read-directory root))) :observe observe
-                  :reuse (if (option/is-some observe) reuse (variant _ None))))
+                  (lambda [root] (option/of-result (cli/read-directory root)))
+                  :observe (option/map selection (lambda [batch] (get batch observe)))
+                  :reuse (if (option/is-some selection) reuse (variant _ None))))
                   ((Some program)
                     (do
                       (match edit ((Some revision) (set revision from-caller true)) (_ ()))
@@ -1093,11 +1114,7 @@
           (path (text/slice file 4 (text/code-unit-length file)))
           (item (match (map/get current path)
             ((Some loaded) loaded)
-            (_ (match (map/get previous path)
-              ((Some old) :when (match (cli/file-matches-at 3 path (get old saved) :follow false)
-                ((Ok true) true)
-                (_ false)) old)
-              (_ (try/result (cli/read-file-snapshot-at 3 path :follow false) :map-error library-input/read-error))))))]
+            (_ (try/result (verified-file previous path false)))))]
           (do
             (map/put current path item)
             (variant _ Ok (get item text))))))))
@@ -1569,8 +1586,9 @@
     (explain (test-input/explaining request))
     (stride (if explain 2 1))
     (size (array/length names))
-    (_ (if (!= (i32/rem-unsigned size stride) 0) (return (cli/exit 2)) ()))]
-    (iter/for-each (iter/range 0 (i32/div-unsigned size stride)) (lambda [i]
+    (_ (if (!= (i32/rem-unsigned size stride) 0) (return (cli/exit 2)) ()))
+    ; Keep only the preceding graph while checking its successor.
+    (_ (iter/fold (iter/range 0 (i32/div-unsigned size stride)) ((map/create text/T cli/FileSnapshot)) (lambda [previous i]
       (let/* [
         (at (* i stride))
         (name (array/get names at))
@@ -1578,8 +1596,8 @@
         (current (with entry {entry (variant _ Some name)}))
         ; A deleted local import can switch a loose module to its caller's root.
         ; Include failed probes alongside the paths that reached the final program.
-        (graph (program current (variant _ Some files) :reuse (variant _ Some documents) :project-entry true
-          :observe (lambda [file] (vector/push files (new InputFile file (variant _ None))))))
+        (scan (new Selection previous (map/create) (lambda [file] (vector/push files (new InputFile file (variant _ None))))))
+        (graph (program current (variant _ Some files) :reuse (variant _ Some documents) :project-entry true :selection scan))
         (selected (match graph
           ((Ok loaded) (test-input/intersects request (source-files loaded files)
             (lambda [file] (locate (get file path)))))
@@ -1587,7 +1605,9 @@
         (do
           (if (and selected explain)
             (cli/eprintln (test-input/reason request (array/get names (+ at 1)) :unresolved (result/is-err graph))) ())
-          (cli/print (if selected "+" "-"))))))))
+          (cli/print (if selected "+" "-"))
+          (get scan current))))))]
+    ()))
 
 ; Build each selected sibling through the same input report as a one-shot module.
 (fn module-report [(entry Input) (first text/T) (documents source/Cache) (line text/T)]

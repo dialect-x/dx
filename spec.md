@@ -251,7 +251,8 @@ Try [a JSON timestamp](docs/guide/cli.md#check-a-json-timestamp) with standard a
 Follow a [URL component](docs/guide/cli.md#encode-a-url-component-once) through `try/result` to find the call that escaped a percent sign twice.
 Preview [files affected by Git changes](docs/spec/bindings.md#linting-a-git-working-tree) with `dx lint --workspace . --changed --list` and check them with `dx lint --workspace . --changed --rule all`.
 Add `--explain` to the preview to see which input selected each path.
-[Selection](bench/queries.md#lint-after-a-library-edit) shares parsed standard library imports across a batch of project files and rereads each project input.
+[Selection](bench/queries.md#lint-after-a-library-edit) shares parsed standard library imports within each batch.
+It reopens project sources and compares every byte before reusing text from the previous entry.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.
