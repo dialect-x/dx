@@ -395,6 +395,11 @@ if [[ -n ${DX_QUERY_BUILDS-} ]]; then
   printf '%s\n' component-report.dx component-report.dx | cmp - "$DX_QUERY_BUILDS"
   unset DX_QUERY_BUILDS
 fi
+# An import needs the checkout compiler even when the seed can build the planner alone.
+printf '%s\n' '(fn main [] unit/T (cli/println "hello"))' > missing-import
+printf '%s\n' '(import std/cli)' '' | cat - missing-import > checked-import
+DX_CACHE_DIR="$work/first import" "$dx" fix --import std/cli --stdin-file greeting.dx < missing-import | cmp - checked-import
+[[ ! -e greeting.dx ]] || exit 1
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
 printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
 if [[ $OSTYPE == linux* ]]; then

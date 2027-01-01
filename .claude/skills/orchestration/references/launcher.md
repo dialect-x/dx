@@ -112,7 +112,9 @@ Hold stdin open without sending bytes to check the native reader's deadline.
 ## Cold and warm launches
 
 For a [checkout launcher change](../../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
-Give each [first listing or target lookup](../../../../tests/checkout-portable.sh) its own empty cache because an earlier build can hide a Node fallback.
+Give each [first listing, target lookup or checked source edit](../../../../tests/checkout-portable.sh) its own empty cache.
+An earlier build can hide a Node fallback or supply a compiler the edit failed to prepare.
+Check unsaved output byte for byte and verify that its named path was never created.
 
 For a [nested command](../../../../tests/commands/new-project.sh), give its directory and the declaring library different implementations of the same import.
 Run the loose file, the target and the loose file again with one cache.
