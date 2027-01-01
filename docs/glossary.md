@@ -428,6 +428,11 @@ A [trait view](../.claude/skills/dx/references/types/views.md) packages a receiv
 
 [Tree shaking](../spec.md#tree-shaking-and-initialization) omits unreachable definitions from a compiled program while preserving required initialization.
 
+### Type ascription
+
+A [type ascription](../.claude/skills/dx/references/types/partial.md#partial-type-ascriptions) such as `(as i32/T value)` states the type of an expression without naming a local.
+The type comes first and the value is unchanged at runtime.
+
 ### Unicode normalization
 
 [Normalization](../.claude/skills/dx/references/standard-library/unicode.md#unicode-normalization) brings equivalent Unicode sequences into a common form.
