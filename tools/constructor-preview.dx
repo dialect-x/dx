@@ -34,7 +34,7 @@
   (let limit (- (get preview slots) 1)
     (do
       (if (> length limit) (set preview truncated true) ())
-      (array-preview/elements length (lambda [i] (array-preview/hexadecimal (read i) 2)) limit))))
+      (array-preview/format-elements length (lambda [i] (array-preview/hexadecimal (read i) 2)) limit))))
 
 ; Renders a bounded record or constructor and marks omitted fields without reading them.
 (export/fn aggregate [(preview Preview) (length i32/T) (render (-> i32/T text/T))

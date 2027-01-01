@@ -15,7 +15,7 @@
     (index (p/between spaces (p/take-while1 "frame" ascii/is-digit) (p/literal ":")))
     (digits (p/take-while1 "hex" (lambda [c] (or (ascii/is-digit c) (and (>= c 97) (<= c 102))))))
     (offset (p/capture (p/right (p/literal "0x") digits)))
-    (description (p/right (p/literal " - ") (p/take-while (lambda [c] true))))]
+    (description (p/right (p/literal " - ") (p/take-while (lambda [_] true))))]
     (p/between (p/right index spaces) offset description)))
 
 (fn rows [(trace text/T)] (array/T i32/T)
