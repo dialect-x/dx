@@ -184,6 +184,8 @@ Try `(fn answer [] i32/T (let spare 1 42))` and open **Quick Fix** on `spare`.
 Choose **Replace unread 'spare' with '_'** to keep the initializer and discard its result.
 The editor checks the proposed change against the current imports before offering it.
 Parameters and names bound by patterns get warnings only.
+With the matching development CLI, use `dx lint --preview-fix FILE.dx` to print a checked copy with all eligible names replaced.
+Use `dx lint --preview-fix --stdin-file FILE.dx` to try the same edit on an unsaved buffer.
 
 **dX: Check Workspace** also checks closed files and counts warnings separately from errors.
 Use `dx lint FILE.dx` for the same check on disk.

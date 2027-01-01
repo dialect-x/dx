@@ -34,6 +34,21 @@ if [[ ${1-} == web ]]; then
 fi
 if [[ ${1-} == desktop ]]; then shift; fi
 if [[ ${1-} != --testing ]]; then
+  # Compare the editor's successive quick fixes with a single CLI preview of the same draft.
+  cli=$(cd ../.. && pwd)/dx
+  if [[ -n ${DX_VSCODE_ARCHIVE-} ]]; then
+    tar -xzf "$DX_VSCODE_ARCHIVE" -C "$job" dx-tools
+    cli="$job/dx-tools/dx"
+  fi
+  (
+    cd "$job/workspace"
+    export DX_CACHE_DIR="$job/cli-cache"
+    unset DX_COMPILER
+    printf '%s\n' '(let/* [(hold (lambda [] i32/T x)) (x (p/cost)) (τ 1)] (hold)))' > unread.txt
+    { sed '$d' main.dx; cat unread.txt; } | "$cli" lint --preview-fix --stdin-file main.dx > preview.txt
+    grep -Fxq '(let/* [(hold (lambda [] i32/T x)) (_ (p/cost)) (_ 1)] (hold)))' preview.txt
+    grep -Fxq '(+ x x))' main.dx
+  )
   cp ../../tests/fixtures/tcp-interim.dx "$job/workspace/reply.dx"
   printf '%s\r\n' '; @example' '; ```dx' '; (import price :as shop)' '; (test "📦" (= (shop/cost) 12))' \
     '; ```' '(fn idle [] unit/T ())' >"$job/workspace/receipt.dx"

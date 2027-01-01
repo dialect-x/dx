@@ -239,9 +239,12 @@ Type `:` to complete a label or use [signature help](docs/spec/editor-reuse.md#s
 Keep a [stable Wasm export](docs/guide/cli.md#keep-a-stable-wasm-export) explicit when the host name needs to survive a dX rename.
 
 The [next milestone](docs/spec/milestones.md#v0470-release-milestone) brings [unread name checks](docs/spec/bindings.md) to unsaved files in the terminal and editor.
-Use `dx lint FILE.dx` to check a saved file with the release.
-An unread local can still have an initializer with effects.
-Preserve that expression when replacing a name with `_`.
+Run `./dx lint --stdin-file FILE.dx` to [check a draft](.claude/skills/dx/references/commands/analysis.md#binding-snapshots) with its usual imports.
+Use `./dx lint --preview-fix FILE.dx` or supply the same buffer with `--stdin-file` to print a checked copy without writing.
+Only unread direct `let` and `let/*` names become `_`.
+Initializers still run when you execute the program.
+The [0.7.0 editor preview](plugins/vscode/README.md#find-unread-names-before-saving) offers the same fix on one warning when `dx.lint.unusedLocals` is enabled.
+The compiler supplies [checked origins](docs/spec/bindings.md) on request so clients can distinguish bindings from parameters and patterns.
 
 With [v0.44.0](releases/v0.44.0.md), preview the suites for Git changes with [`dx test --changed --list --explain`](docs/spec/tests.md#testing-a-git-working-tree).
 [Follow a project](docs/spec/tests.md#watching-a-project) with `dx test --watch` or follow just the Git selection with `dx test --watch --changed`.
