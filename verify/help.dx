@@ -559,6 +559,7 @@
         "--files0-from FILE" "--files0-from -" "--stdin-file FILE.dx" "--stdin-file FILE.md") 0) "test")
       (contains "topic-test" (array/literal _ "--stdin-import MODULE.dx DIR" "draft from stdin"))
       (contains "topic-test" (array/literal _ "--candidate LOCK FILE ..." "dX and Markdown files" "one proposed lock"))
+      (contains "topic-test" (array/literal _ "--candidate LOCK PROJECT" "skip nested libraries"))
       (contains "topic-test" (array/literal _ "proposed lock on stdin"))
       (contains "topic-test" (array/literal _ "Send results" "position and outcome"))
       (contains "topic-test" (array/literal _ "test-import" "list-import" "two JSON strings"))

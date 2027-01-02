@@ -172,7 +172,7 @@ When `dx fetch --help` lists [`--add-path`](../../../../../docs/spec/dependencie
 Write relative paths from the live project's directory.
 Put `--directory DIR` after the commit for a package inside the repository.
 When the help lists [`--remove`](../../../../../docs/spec/dependencies.md#removing-direct-dependencies), use `--remove NICKNAME` for each direct dependency to drop.
-Use only one edit per nickname and check remaining imports with `dx test --candidate DIR SUITE.dx` before acceptance.
+Use only one edit per nickname and check remaining imports with [`dx test --candidate DIR PROJECT`](../../../../../docs/spec/tests.md#testing-a-proposed-lock) before acceptance.
 For other edits, change `DIR/lib.dx` and keep `DIR/base` intact.
 Review the Git requests with `dx fetch --plan --candidate DIR`.
 Run `dx fetch --resolve-update DIR` after approval to replace only the draft lock.

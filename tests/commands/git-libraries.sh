@@ -555,6 +555,14 @@ PY
   grep -Fq 'FAIL pin (returned false)' ../err
   cp ../out ../proposed-out
   cp ../err ../proposed-failure
+  check 1 test --jobs 2 --candidate - . < "../second-$format"
+  cmp ../proposed-out ../out
+  cmp ../proposed-failure ../err
+  check 0 test --list --candidate "../second-$format" .
+  grep -Fq 'app.test.dx:1:' ../out
+  # Only the proposal matches the revised manifest until the original pin is restored.
+  reject 'stale Git dependency' test .
+  cmp dx.lock ../original
   # The same two fenced suites must report the same positions before and after acceptance.
   check 0 test --list --candidate "../second-$format" "$page"
   cmp ../installed-list ../out
@@ -579,6 +587,8 @@ PY
   local proposal="../next graph-$format"
   cp lib.dx ../next-declaration
   plan "$first"
+  check 0 test .
+  grep -Fq '1 passed, 0 failed, 0 file errors' ../out
   reject 'Expected a direct Git dependency' fetch --prepare-update "$proposal" --pin missing "$second"
   [[ ! -e $proposal ]]
   check 0 fetch --prepare-update "$proposal" --pin n "$second"

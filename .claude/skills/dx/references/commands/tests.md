@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--inline | --markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --stdio FILE.dx]`.
+Use `./dx test [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--inline | --markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- (FILE ... | PROJECT) | --candidate DIR --stdin-file FILE.dx | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
 The same checkout can list suites with `./dx test --list DIR` and run loose suites with `./dx test --filter TEXT FILE.test.dx DIR`.
 Directory listings and batch runs build the walker on demand and reuse it while its inputs match.
@@ -68,7 +68,9 @@ To [try a proposed lock](../../../../../docs/spec/tests.md#testing-a-proposed-lo
 Pass a directory in place of `LOCK` for a new manifest and its matching lock.
 Parallel workers reuse the same proposed inputs for every file.
 Each Markdown fence keeps its own scope and line numbers.
-Use `-` for a proposal on stdin or add `--list` to check imports and list matching tests.
+Use `-` for a lock on stdin or add `--list` to check imports and list matching tests.
+When `./dx test --help` lists `--candidate LOCK PROJECT`, run `./dx test --workspace . --candidate review shop` for all suites in one library.
+Discovery skips nested libraries and accepts `--inline` or `--markdown`.
 The test skips saved results and leaves the installed lock untouched.
 
 To require a specific suite to use a draft, pass the import path and one saved dX suite to [`--stdin-import`](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module).

@@ -79,7 +79,7 @@ read_test_path_list() {
 }
 # Parse once so focused tests, listings and discovery accept the same options.
 test_request() {
-  local list=0 has_page=0 number path root changes0=
+  local list=0 has_page=0 number path root changes0= given_workspace=
   local -a after=()
   test_compiler=$repo/lib/dx.wasm
   if [[ ${1-} == --compiler && -n ${2-} ]]; then
@@ -88,11 +88,15 @@ test_request() {
     shift 2
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
-  if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
+  candidate_project=
   test_watch=-1
   test_roots=() test_grants=() test_selection= test_affected=() test_explain=0 test_changed=0 test_base= input_page=0 test_inputs0= test_draft=
   while (( $# )); do
     case $1 in
+      --workspace)
+        [[ -z $given_workspace && -n ${2-} ]] || test_usage
+        given_workspace=1 workspace=$2
+        shift ;;
       --list) list=1 ;;
       --explain) test_explain=1 ;;
       --watch)
@@ -135,15 +139,9 @@ test_request() {
         shift ;;
       -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
       --candidate)
-        [[ -z $unsaved && ${#test_roots[@]} == 0 && -n ${2-} && ( $2 != -* || $2 == - ) ]] || test_usage
+        [[ -z $test_candidate && -n ${2-} && ( $2 != -* || $2 == - ) ]] || test_usage
         test_candidate=$2
-        if [[ ${3-} == --stdin-file ]]; then
-          [[ $2 != - && -d $2 && ${4-} == *.dx && $4 != -* ]] || test_usage
-          unsaved=block; label=$4; shift 3
-        else
-          [[ ( ${3-} == *.dx || ${3-} == *.[mM][dD] ) && $3 != -* ]] || test_usage
-          unsaved=candidate; label=$3; shift 2
-        fi ;;
+        shift ;;
       --stdin-import)
         [[ -z $unsaved && -z $test_draft && ${2-} == *.dx && $2 != -* && -n ${3-} && $3 != -* ]] || test_usage
         if [[ -d $3 ]]; then test_draft=$2; test_roots+=("$3")
@@ -166,7 +164,22 @@ test_request() {
     esac
     shift
   done
-  if [[ $test_selection == --inline && ( -n $unsaved || $resident != 0 ) ]]; then test_usage; fi
+  if [[ -n $test_candidate && -n $unsaved ]]; then
+    [[ $unsaved == block && $test_candidate != - && -d $test_candidate && $label != -* ]] || test_usage
+  elif [[ -n $test_candidate ]]; then
+    unsaved=candidate
+    (( ${#test_roots[@]} )) || test_usage
+    label=${test_roots[0]}
+    [[ -n $label && $label != -* ]] || test_usage
+    if [[ -d $label ]]; then
+      [[ ${#test_roots[@]} == 1 && $library_option != --as-module && $label != *::* ]] || test_usage
+      candidate_project=$label
+      workspace=${workspace:-$label}
+      (( find_library )) || enable_library_search
+    elif [[ $label != *.dx && $label != *.[mM][dD] ]]; then test_usage
+    fi
+  fi
+  if [[ $test_selection == --inline && ( ( -n $unsaved && -z $candidate_project ) || $resident != 0 ) ]]; then test_usage; fi
   if (( test_changed )); then
     [[ -z $changes0 && ${#test_affected[@]} == 0 ]] || test_usage
     # Route even a single suite through the same affected discovery and grant checks.
@@ -216,13 +229,14 @@ test_request() {
     elif [[ $unsaved != block && $unsaved != import && $unsaved != candidate ]]; then test_usage
     fi
   fi
-  if [[ ( $unsaved == import || -n $test_candidate ) && -n $test_selection ]]; then test_usage; fi
+  if [[ ( $unsaved == import || ( -n $test_candidate && -z $candidate_project ) ) && -n $test_selection ]]; then test_usage; fi
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
     (( ! resident )) || test_usage
     if [[ $unsaved == candidate ]]; then
-      if [[ $label == *.[mM][dD] || ${#test_roots[@]} != 0 ]]; then
-        test_roots=("$label" ${test_roots[@]+"${test_roots[@]}"})
+      if [[ -n $candidate_project ]]; then
+        unsaved=page input_page=1 action=--discover
+      elif [[ $label == *.[mM][dD] || ${#test_roots[@]} != 1 ]]; then
         for path in "${test_roots[@]}"; do
           [[ $path != -* && ( $path == *.dx || ( $library_option != --as-module && $path == *.[mM][dD] ) ) && ! -d $path ]] || test_usage
         done
@@ -1182,7 +1196,7 @@ discover_test_files() {
     local input=/dev/null
     if [[ -n $test_draft ]]; then input=$work/draft; fi
     "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "$reader" ${test_draft:+--import-buffer} \
-      ${test_selection:+"$test_selection"} "$PWD" "$filter" "${test_roots[@]}" \
+      ${candidate_project:+--project} ${test_selection:+"$test_selection"} "$PWD" "$filter" "${test_roots[@]}" \
       >"$work/files" <"$input" 2>/dev/null || {
         if [[ $? == 3 && -n $test_draft ]]; then printf '<stdin>: invalid UTF-8\n' >&2; exit 1; fi
         return 2
@@ -1192,6 +1206,10 @@ discover_test_files() {
   (( ${#files[@]} )) || return 2
 }
 discover_pages() {
+  if [[ -n $candidate_project && ${#test_grants[@]} == 0 ]]; then
+    files=("" "${test_roots[@]}")
+    return 0
+  fi
   discover_test_files || return 2
   if (( ${#files[@]} == 1 )); then
     printf '%s\n' "${files[0]}" >&2
@@ -1314,12 +1332,25 @@ page_request() (
   if [[ -n $test_candidate ]]; then
     local compiler=$test_compiler workspace=$test_workspace dir entry heap
     local -a source=() change=()
-    local label
+    local label root
+    if [[ -n $candidate_project ]]; then
+      local -a files=()
+      project_entry "$workspace" "$candidate_project"
+      [[ -f $candidate_project/lib.dx && ! -L $candidate_project/lib.dx ]] || {
+        echo "Expected a project with lib.dx: $candidate_project" >&2
+        exit 1
+      }
+      test_grants=(--dir "$candidate_project::root0")
+      test_roots=("$candidate_project/")
+      discover_pages || exit $?
+      test_roots=("${files[@]:1}")
+      test_grants=()
+    fi
     # Validate all remaining entries before the first entry opens a streamed lock.
     for label in "${test_roots[@]:1}"; do candidate_entry; done
     label=${test_roots[0]}
     test_change_layout
-    if (( ${#test_roots[@]} == 1 )); then
+    if [[ ${#test_roots[@]} == 1 && -z $candidate_project ]]; then
       page_dir=$dir
       page_source=("${source[@]}")
       page_input=$work/document
@@ -1346,7 +1377,7 @@ process_page() {
   local count
   if [[ $listing == page ]]; then list_test_files; return $?; fi
   [[ $work == /* && $work != *::* ]] || return 2
-  if (( ${#test_roots[@]} > 1 || ${#test_grants[@]} )); then run_pages; return $?; fi
+  if [[ -n $candidate_project ]] || (( ${#test_roots[@]} > 1 || ${#test_grants[@]} )); then run_pages; return $?; fi
   if extract_page "$work"; then :
   elif [[ $? == 3 ]]; then return 1
   else return 2

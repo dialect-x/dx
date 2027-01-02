@@ -466,7 +466,7 @@ The suite can include marked `@example` tests and use the usual filter, seed and
 Use `--workspace DIR` and `--find-library` or `--as-module` as for a [saved caller](commands.md#checking-a-caller-before-accepting-a-lock).
 
 With dX v0.50.0 or later, [try one revised suite](commands.md#trying-an-unsaved-caller-with-a-proposal) with `dx test --candidate ../proposal --stdin-file shop/quote.test.dx < revised.dx`.
-Add `--list` before `--candidate` to check the proposed imports and see the tests without running them.
+Add `--list` to check the proposed imports and see the tests without running them.
 Both commands use the bytes from stdin for source locations, including the excerpt for a failing test.
 This form takes a proposal directory and a single dX file.
 
@@ -477,10 +477,29 @@ Each [Markdown fence](../guide/package-updates.md#see-the-effect-of-one-edit) ge
 Use `--workspace DIR --find-library` when the README is in a subdirectory of the library.
 Use `--as-module` only for dX files.
 
-Name one or more saved dX or Markdown files after the proposal.
+When `dx test --help` lists `--candidate LOCK PROJECT`, pass one project directory to discover its `*.test.dx` suites.
+Use a directory containing `lib.dx`.
+The search stops at nested libraries and ignores the usual [excluded directories](#native-test-discovery).
+Use `--workspace` for sibling libraries.
+
+```sh
+dx test --workspace . --list --candidate review shop
+dx test --jobs 2 --workspace . --candidate review shop
+dx test --inline --candidate review --workspace . shop
+dx test --markdown --workspace . --candidate review shop
+```
+
+These examples use the same proposal for every selected file in `shop`.
+The first two commands select the same suites.
+The third also includes tests in regular modules and their marked examples.
+The last tests Markdown pages.
+Use `--candidate -` to read a lock once from stdin even when several workers run the tests.
+For one unsaved suite, use a proposal directory and `--stdin-file` instead of a project directory.
+
+To select files explicitly, name one or more saved dX or Markdown files after the proposal.
 A filter can skip a whole file and still match a later test.
 Only an empty selection across all the inputs reports no matches.
-The runner cannot combine a proposed lock with discovery, an unsaved input or a resident session.
+The runner cannot combine a proposed lock with affected tests, watch mode, an unsaved input or a resident session.
 Use `--list` to check the imports and inspect test names before running the suite.
 [Accept the reviewed lock](dependencies.md#accepting-a-reviewed-lock) separately.
 

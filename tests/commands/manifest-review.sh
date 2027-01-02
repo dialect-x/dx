@@ -65,6 +65,55 @@ expect_price original
 )
 check 0 test --workspace . --list --filter second --candidate "$proposal" "$suite"
 grep -Fxq "$suite:4:16 second" ../out
+# One discovered suite must run as source even when the proposal includes a page.
+check 0 test --jobs 2 --workspace . --candidate "$proposal" --filter second a/app
+grep -Fxq "ok $suite · second" ../out
+grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
+check 0 test --candidate "$proposal" --list --workspace . --filter second a/app/
+grep -Fxq "$suite:4:16 second" ../out
+check 2 test --candidate "$proposal" a/app "$suite"
+check 2 test --workspace . --candidate "$proposal" --workspace . a/app
+check 2 test --candidate "$proposal" --as-module a/app
+check 2 test --candidate "$proposal" --watch a/app
+check 1 test --workspace b --candidate "$proposal" a/app
+grep -Fq 'Expected the project inside the workspace' ../err
+check 1 test --workspace . --candidate "$proposal" a/app/notes
+grep -Fq 'Expected a project with lib.dx' ../err
+
+mv "$suite" ../saved
+check 1 test --workspace . --candidate "$proposal" a/app
+grep -Fxq 'No tests found' ../err
+mv ../saved "$suite"
+
+# Skip unrelated libraries, including a broken suite behind a linked manifest.
+mkdir -p a/app/{child,other,"more tests"}
+echo '(library "child")' > a/app/child/lib.dx
+ln -s ../child/lib.dx a/app/other/lib.dx
+for nested in child other; do
+  echo '(test "invalid" false)' >"a/app/$nested/broken.test.dx"
+  echo '(test "invalid"' >"a/app/$nested/invalid.dx"
+  cp "$page" "a/app/$nested/page.md"
+done
+extra='a/app/more tests/saved.test.dx'
+printf '%s\n' '(import fees/quote)' '(test "second inside" (= (quote/amount) 11))' > "$extra"
+printf '%s\n' '(import fees/quote)' '(test "second inline" (= (quote/delivery) 2))' > a/app/inline.dx
+check 0 test --workspace . --find-library --list --filter second --candidate "$proposal" "$extra" "$suite"
+cp ../out ../two-suites
+check 0 test --jobs 2 --candidate "$proposal" --workspace . --list --filter second a/app
+cmp ../two-suites ../out
+check 0 test a/app --list --filter second --candidate "$proposal" --workspace .
+cmp ../two-suites ../out
+check 0 test --workspace . --candidate "$proposal" --jobs 2 --filter second a/app
+grep -Fxq "ok $extra · second inside" ../out
+grep -Fxq '2 passed, 0 failed, 0 file errors' ../out
+check 0 test --inline --candidate "$proposal" --workspace . --filter second a/app
+grep -Fxq '3 passed, 0 failed, 0 file errors' ../out
+check 0 test --markdown --candidate "$proposal" --workspace . a/app
+grep -Fxq '2 passed, 0 failed, 0 file errors' ../out
+check 1 test --workspace . --candidate "$proposal" --filter original a/app
+grep -Fq 'FAIL original' ../err
+cmp a/app/lib.dx ../accepted
+expect_price original
 check 1 check --workspace . a/app/total.dx
 grep -Fq delivery ../err
 check 0 check --workspace . --candidate "$proposal" a/app/total.dx
@@ -116,7 +165,10 @@ printf '%s\n' '(import fees/quote)' '(test "saved" (quote/value))' > "$probe"
 printf '%s\n' '(import fees/quote)' '(test "revised" (= (quote/value) 8))' > ../draft-test
 review=(--workspace . --find-library)
 trial=(--candidate "$proposal" --stdin-file "$probe")
+check 0 test --candidate "$proposal" --list --find-library --workspace . --stdin-file "$probe" < ../draft-test
+cp ../out ../listing
 check 0 test "${review[@]}" --list "${trial[@]}" < ../draft-test
+cmp ../listing ../out
 printf '%s:2:17 revised\n' "$probe" | cmp - ../out
 check 1 test "${review[@]}" "${trial[@]}" < ../draft-test
 grep -Fq "$probe:2:17: FAIL revised" ../err

@@ -598,7 +598,7 @@ For example, try removing `words` after the local library example above.
 dx fetch --workspace . --prepare-update without --remove words hello
 dx fetch --workspace . --plan --summary --candidate without hello
 dx deps --workspace . --candidate without hello
-dx test --workspace . --candidate without hello/greeting.test.dx
+dx test --workspace . --candidate without hello
 ```
 
 Only the proposal loses the declaration.
@@ -620,10 +620,10 @@ dx fetch --prepare-update ../review --remove factory
 dx fetch --plan --summary --candidate ../review
 dx fetch --resolve-update ../review --offline
 dx deps --compare-lock --candidate ../review
-dx test --candidate ../review order.test.dx
+dx test --candidate ../review .
 ```
 
-Review the proposed changes before running the tests.
+Review the proposed changes before [running the project tests](tests.md#testing-a-proposed-lock).
 The resolver reads the accepted lock, even if someone has replaced the proposed lock with a different one.
 Each remaining Git pin must match a repository, normalized package directory and full commit in the accepted lock.
 You can give a package another nickname or make a transitive dependency direct at its existing revision.

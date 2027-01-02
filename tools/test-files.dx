@@ -53,13 +53,22 @@
     ((Inline) (array/literal text/T ".dx"))
     ((Suites) (array/literal text/T ".test.dx"))))
 
+; Lists the selected project without descending into a nested library, even through a linked manifest.
+(export/fn project-reader [(read directory/Reader)] directory/Reader
+  (lambda [name]
+    (let entries (try/result (apply read name))
+      (if (and (! (text/= name ".")) (array/any entries (lambda [item] (text/= (get item name) "lib.dx"))))
+        (variant _ Ok (array/literal directory/Entry))
+        (variant _ Ok entries)))))
+
 ; A trailing slash marks a directory and consumes exactly one preopen.
-(fn collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (mode Discovery)] unit/T
+(fn collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (mode Discovery) (project bool/T)] unit/T
   (if (= i (array/length arguments)) ()
     (let label (array/get arguments i)
       (if (text/ends-with label "/")
-        (let steps (repository-path/files "." (lambda [name] (cli/read-directory-at directory name))
-          :suffixes (suffixes mode))
+        (let/* [
+          (read (lambda [(name text/T)] (cli/read-directory-at directory name)))
+          (steps (repository-path/files "." (if project (project-reader read) read) :suffixes (suffixes mode)))]
           (do
             (iter/for-each steps (lambda [step]
               (match step
@@ -67,8 +76,8 @@
                   (if (selected mode directory (get item path))
                     (add files (path/resolve label (get item path))) ()))
                 (_ (cli/exit 2)))))
-            (collect files arguments (+ i 1) (+ directory 1) mode)))
-        (do (add files label) (collect files arguments (+ i 1) directory mode))))))
+            (collect files arguments (+ i 1) (+ directory 1) mode project)))
+        (do (add files label) (collect files arguments (+ i 1) directory mode project))))))
 
 (fn field [(value text/T)] unit/T
   (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
@@ -265,20 +274,20 @@
     (field (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
     (iter/for-each names field)))
 
-(fn paths [(args (array/T text/T)) (mode Discovery)] unit/T
+(fn paths [(args (array/T text/T)) (mode Discovery) (project bool/T)] unit/T
   (let/* [
     (batch (text/= (array/get args 0) "--batch"))
     (files (new Files (array/get args (if batch 1 0)) (vector/create) (map/create)))]
     (do
-      (collect files args 2 3 mode)
+      (collect files args 2 3 mode project)
       (if batch (iter/for-each (labels files) field)
         (report (array/get args 1) (labels files))))))
 
-(fn discover [(args (array/T text/T))] unit/T
+(fn discover [(args (array/T text/T)) (project bool/T :default false)] unit/T
   (match args
-    ((:array "--inline" :rest names) (paths names (variant _ Inline)))
-    ((:array "--markdown" :rest names) (paths names (variant _ Pages)))
-    (_ (paths args (variant _ Suites)))))
+    ((:array "--inline" :rest names) (paths names (variant _ Inline) project))
+    ((:array "--markdown" :rest names) (paths names (variant _ Pages) project))
+    (_ (paths args (variant _ Suites) project))))
 
 (fn digits [(s text/T) (i i32/T)] i32/T
   (if (and (< i (text/code-unit-length s)) (ascii/is-digit (text/code-unit-at s i)))
@@ -343,4 +352,5 @@
           ((Ok _) (discover names))
           ((Err (InvalidUtf8 _)) (cli/exit 3))
           (_ (cli/exit 2))))
+      ((:array "--project" :rest names) (discover names true))
       (_ (discover args)))))

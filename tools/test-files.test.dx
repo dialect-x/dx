@@ -17,6 +17,20 @@
       (text/= (test-files/page-diagnostic label entry (text/format label ": " local)) expected)
       (text/= (test-files/page-diagnostic label entry expected) expected))))
 
+(test "project discovery keeps root suites, stops at nested manifests and preserves traversal errors"
+  (let/* [
+    (suite (new directory/Entry "quote.test.dx" (variant _ File)))
+    (read (test-files/project-reader (lambda [dir]
+      (match dir
+        ("broken" (variant _ Err (variant _ Io 44)))
+        ("tests" (variant _ Ok (array/literal _ suite)))
+        (_ (variant _ Ok (array/literal _ suite (new directory/Entry "lib.dx" (variant _ Symlink)))))))))]
+    (and
+      (match (apply read ".") ((Ok (:array _ _)) true) (_ false))
+      (match (apply read "tests") ((Ok (:array {name "quote.test.dx"})) true) (_ false))
+      (match (apply read "sample") ((Ok (:array)) true) (_ false))
+      (match (apply read "broken") ((Err (Io 44)) true) (_ false)))))
+
 (test "page diagnostics leave imports and malformed positions alone"
   (let keep (lambda [(s text/T)] (text/= s (test-files/page-diagnostic "doc/page.md" "page.md" s)))
     (and

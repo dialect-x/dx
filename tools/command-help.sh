@@ -36,7 +36,7 @@ command_forms() {
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--inline | --markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- FILE ... | --candidate DIR --stdin-file FILE.dx | --stdio FILE.dx]'
+    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] [--list] [--affected FILE]... [--affected0-from FILE] [--changed [--base REV]] [--explain] [--watch] [--inline | --markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | --files0-from FILE | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx|DIR | --candidate DIR|LOCK|- (FILE ... | PROJECT) | --candidate DIR --stdin-file FILE.dx | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
@@ -742,6 +742,8 @@ A dX buffer includes marked @example tests alongside ordinary tests.
 Use --stdin-import MODULE.dx SUITE.dx to run or list a saved suite with one revised dependency.
 Use --stdin-import MODULE.dx DIR to find callers in a directory and test them with the draft from stdin.
 Use --candidate LOCK FILE ... to run or list saved dX and Markdown files against one proposed lock.
+Use --candidate LOCK PROJECT to discover tests in one project and skip nested libraries.
+Use --inline or --markdown with the project to change which files are selected.
 Pass a proposal directory instead of LOCK to use its lib.dx and any dx.lock together.
 Use - for a proposed lock on stdin.
 Use --candidate DIR --stdin-file FILE.dx to run or list one revised suite with a proposed manifest.
