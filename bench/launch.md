@@ -52,6 +52,31 @@ The first run includes recording inputs and the first checkout run builds the co
 Installed checks already reused verified input reports.
 A [library command](../docs/spec/launcher.md#library-commands) can now reuse the module while verifying its inputs on every launch.
 
+### Selecting a project compiler
+
+The [library command cache](../docs/spec/launcher.md#library-commands) also works with `DX_COMPILER` or `--compiler`.
+On Linux amd64 with a Ryzen 9 7950X3D and Wasmtime 48.0.11, compare a checkout at `08ac038cf` with this change.
+Use the same standalone compiler in both checkouts and keep each dX cache separate.
+Leave the native hosts uninstalled.
+
+Create a project with `(library "view" (target view (command "read.dx")))` in `lib.dx`.
+Export `(export/fn view [] i32/T 42)` from `value.dx` and print `(value/view)` with `std/cli` in `read.dx`.
+Put `(fn go [] i32/T (let unused 3 4))` in a separate file for linting.
+Run each command twice and then alternate the launchers for 11 more pairs.
+Compare stdout, stderr and exit status on every pair.
+Times include process startup and are in milliseconds.
+
+| Command | First before | First after | Second after | Warm median before | Warm median after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `dx run read.dx` | 109 | 131 | 211 | 108.9 | 42.6 |
+| `dx lint FILE` | 207 | 240 | 117 | 221.2 | 127.5 |
+| `dx lint --rule flow FILE` | 261 | 302 | 125 | 253.5 | 137.3 |
+
+The first run records its inputs.
+The first repeat builds the checkout reader on demand and later commands share it.
+In a separate pair of runs, `tests/commands.sh --compiler FILE.wasm --timings lint` fell from 53.15 s to 38.44 s with identical output apart from timings.
+Each group started with an empty dX cache.
+
 ### Building and running Outline
 
 [Outline](https://github.com/dialect-x/app/tree/631061b7b80f10296dfdbdedf28783a904090569e27fa92bac81fd00a36a5dff/app/outline) reads dX source from stdin and lists the public declarations with their line numbers.

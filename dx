@@ -4090,8 +4090,9 @@ reuse_file() {
 }
 # Use the selected checkout compiler to verify a reader without installing the native tools.
 checkout_record_reader() {
-  local run_module
-  [[ -n $local_seed && -d /proc/self/fd ]] && can_cache_tool &&
+  # The reader is a checkout tool even when the caller supplies the compiler on descriptor 3.
+  local run_module compiler_choice=default
+  [[ -f $repo/tools/bootstrap.sh && -d /proc/self/fd ]] && can_cache_tool &&
     prepare_compiler_tool /proc/self/fd/3 test-record 3<"$1" || return 1
   reader=$run_module
 }
@@ -4885,7 +4886,7 @@ reuse_wasm() {
 }
 # Only a plain command can share the validated library run record.
 plain_library_command() {
-  [[ $compiler_choice == default && -z ${DX_TARGET_LIBRARY-} && -z $build_candidate &&
+  [[ -z ${DX_TARGET_LIBRARY-} && -z $build_candidate &&
      ( $mode == run || ( $format == wasm && ${#module_flags[@]} == 0 ) ) ]]
 }
 # Compile only command targets whose retained imports the plain runner can provide.
@@ -4933,7 +4934,10 @@ library_run_key() {
   local -a sum=(portable_digest)
   [[ $cache == /* && $cache != */../* && ! -L $cache && ! -L $repo/std &&
      -f $entry && ! -L $entry && ! -L ${entry%/*}/lib.dx ]] || return 1
-  if [[ -z $local_seed && ( ! -f $script_reader || -L $script_reader ) ]]; then return 1; fi
+  if [[ -f $repo/tools/bootstrap.sh ]]; then
+    [[ -d /proc/self/fd ]] && can_cache_tool || return 1
+  elif [[ ! -f $script_reader || -L $script_reader ]]; then return 1
+  fi
   # Direct checkout entries already hold a private compiler and its verified digest.
   if [[ -z $local_seed || -n $target_name ]]; then
     cp -- "$compiler" "$work/selected.wasm" || return 1
@@ -4941,7 +4945,6 @@ library_run_key() {
   fi
   if can_cache_tool; then sum=(sha256sum); fi
   if [[ -n $local_seed ]]; then
-    [[ -d /proc/self/fd ]] && can_cache_tool || return 1
     # Target and service planning select the compiler before the entry path is available.
     if [[ -n $target_name || -n $service_mode ]]; then snapshot=$(sha256sum <"$compiler") || return 1; fi
     [[ ${snapshot%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
@@ -4961,7 +4964,7 @@ restore_library_run() {
   local -a extra=()
   if [[ ${1-} == --load-generated ]]; then extra=(--dir "$work::generated"); fi
   [[ -f $record && ! -L $record ]] || return 1
-  if [[ -n $local_seed ]]; then checkout_record_reader "$compiler" || return 1; fi
+  if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_record_reader "$compiler" || return 1; fi
   "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" ${extra[@]+"${extra[@]}"} "$reader" \
     "${1:---load-run}" "${source[1]}" "$run_key" <"$record" >"$run_module" &&
     core_binary <"$run_module"

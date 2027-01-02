@@ -41,6 +41,12 @@ change() {
   printf '(export/fn answer [] i32/T %s)\n' "$1" >| value.dx
   touch -t 200001010101 value.dx
 }
+# Give each comparison a new directory even when the selected compiler supports reuse.
+fresh_compile() (
+  export DX_CACHE_DIR DX_CACHE_CALLS="$work/independent"
+  DX_CACHE_DIR=$(mktemp -d "$work/fresh-XXXXXXXX") || exit 1
+  "$root/dx" "$@"
+)
 invoke() {
   local mode=$1 expected=$2 trace=$3 status=0
   : >| "$DX_CACHE_CALLS"
@@ -54,8 +60,7 @@ invoke() {
   [[ $(cat "$DX_CACHE_CALLS") == "$trace" ]] || { cat "$DX_CACHE_CALLS" >&2; exit 1; }
   if [[ ${4-} == compare ]]; then
     local fresh=0
-    DX_CACHE_DIR="$work/fresh" DX_CACHE_CALLS="$work/independent" \
-      "$root/dx" "$mode" --compiler "$root/lib/dx.wasm" main.dx >| actual 2>| diagnostics || fresh=$?
+    fresh_compile "$mode" --compiler "$root/lib/dx.wasm" main.dx >| actual 2>| diagnostics || fresh=$?
     [[ $status == "$fresh" ]] || exit 1
     cmp out actual
     cmp err diagnostics
@@ -87,6 +92,7 @@ check_services() (
   }
   check_api compiler Hello
   check_api reader Hello Grace
+  DX_COMPILER="$root/lib/dx.wasm" check_api compiler Hello Ada
   printf corrupt >| "$DX_CACHE_DIR"/dx-service-run-v1/*
   check_api "$changed" Hello
   check_api reader Hello
@@ -203,11 +209,12 @@ build_command() {
     return
   fi
   [[ $status == 0 && ! -s err && $(wasmtime run command.wasm) == "$expected" ]] || { cat err >&2; exit 1; }
-  DX_CACHE_DIR="$work/fresh" DX_CACHE_CALLS="$work/independent" \
-    "$root/dx" build --compiler "$root/lib/dx.wasm" main.dx -o independent.wasm
+  fresh_compile build --compiler "$root/lib/dx.wasm" main.dx -o independent.wasm
   cmp command.wasm independent.wasm
 }
 build_command 44 reader main.dx
+DX_COMPILER="$root/lib/dx.wasm" invoke run 44 reader compare
+build_command 44 reader --compiler "$root/lib/dx.wasm" main.dx
 change 46
 build_command 47 "$changed" .
 invoke run 47 reader
@@ -227,6 +234,10 @@ done
 "$root/dx" build --module main.dx -o module.wasm
 [[ $(cat "$DX_CACHE_CALLS") == compiler ]] || exit 1
 if cmp -s command.wasm module.wasm; then exit 1; fi
+: >| "$DX_CACHE_CALLS"
+"$root/dx" build --compiler "$root/lib/dx.wasm" --module main.dx -o selected.wasm
+[[ $(cat "$DX_CACHE_CALLS") == compiler ]] || exit 1
+cmp module.wasm selected.wasm
 : >| "$DX_CACHE_CALLS"
 "$root/dx" build --stdin-file main.dx -o draft.wasm <<'DX'
 (import std/cli)

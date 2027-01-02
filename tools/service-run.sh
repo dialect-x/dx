@@ -129,7 +129,7 @@ service_compile() {
   if [[ -n ${DX_SERVICE_ORIGINAL-} && $service_module == snippet ]]; then
     identity=$PWD/$DX_SERVICE_ORIGINAL
   fi
-  if [[ -z $service_port ]] && plain_library_command &&
+  if [[ $compiler_choice == default && -z $service_port ]] && plain_library_command &&
      library_run_key "dx-service-run-v1/$service_mode/$service_module" "$identity" "${source[1]}" </dev/null 2>/dev/null; then
     if restore_library_run --load-generated 2>/dev/null; then return 0; fi
     standalone=$compiler

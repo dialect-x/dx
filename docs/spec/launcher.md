@@ -390,7 +390,9 @@ The launcher keeps guest stdin separate from compiler input and applies the curr
 
 With the portable launcher, installed `dx run` and plain Wasm `dx build` commands [share a verified library command](../../bench/launch.md#building-and-running-outline) that imports only WASI Preview 1 functions.
 A direct file, a named target and `.` can share a command in the manifest directory under the same workspace grant.
-The default compiler path saves the validated module and input report together under `dx-library-run-v1`.
+The launcher saves the validated module and input report together under `dx-library-run-v1`.
+With [`--compiler` or `DX_COMPILER`](../../bench/launch.md#selecting-a-project-compiler), it hashes the same private copy it uses for compilation.
+Replacing the compiler changes the key even if the file size and modification time stay the same.
 Module builds, source maps, unsaved buffers and commands with additional host imports stay separate.
 The [reader](../../compiler/test-record.dx) checks the compiler identity, directory grants, entry, module bytes and every recorded input before returning a private copy.
 This includes the lockfile or its absence and files verified as part of a Git snapshot.

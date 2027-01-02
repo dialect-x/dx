@@ -239,6 +239,45 @@ fi
 exec "$DX_ENGINE" "$@"
 SH
   chmod +x "$work/bin/wasmtime"
+  # A compiler selected by path can share the run record with a plain Wasm build.
+  check_selected_package() (
+    export DX_CACHE_DIR="$work/selected project"
+    local chosen="$work/compiler copy.wasm"
+    cp "$plain" "$chosen"
+    printf '\000\002\001a' >>"$chosen"
+    : >| "$DX_PROOF_READERS"
+    "$dx" build --compiler "$chosen" client.dx -o selected.wasm
+    expect 43 wasmtime run selected.wasm
+    DX_COMPILER="$chosen" expect 43 "$dx" run client.dx
+    [[ $(<"$DX_PROOF_READERS") == $'compiler\nrun' ]] || { cat "$DX_PROOF_READERS" >&2; exit 1; }
+
+    # Replace one custom section without changing the path, size or timestamp.
+    cp "$plain" "$chosen.next"
+    printf '\000\002\001b' >>"$chosen.next"
+    touch -r "$chosen" "$chosen.next"
+    mv -f "$chosen.next" "$chosen"
+    : >| "$DX_PROOF_READERS"
+    DX_COMPILER="$chosen" expect 43 "$dx" run client.dx
+    "$dx" build --compiler "$chosen" client.dx -o repeated.wasm
+    cmp selected.wasm repeated.wasm
+    [[ $(<"$DX_PROOF_READERS") == $'compiler\nrun' ]] || { cat "$DX_PROOF_READERS" >&2; exit 1; }
+
+    # A change at the same path and timestamp still invalidates the dependency proof.
+    cp -p value.dx prior.dx
+    printf '%s\n' '(export/fn answer [] i32/T 44)' >|value.dx
+    touch -r prior.dx value.dx
+    : >| "$DX_PROOF_READERS"
+    expect 44 "$dx" run --compiler "$chosen" client.dx
+    DX_COMPILER="$chosen" expect 44 "$dx" run client.dx
+    [[ $(<"$DX_PROOF_READERS") == $'run\ncompiler\nrun' ]] || { cat "$DX_PROOF_READERS" >&2; exit 1; }
+    mv -f prior.dx value.dx
+    DX_CACHE_DIR="$work/initial.wasm/unavailable" expect 43 "$dx" run --compiler "$chosen" client.dx
+    expect 43 "$dx" run --compiler "$chosen" client.dx
+    printf '%s\n' 'broken' >dx.lock
+    expect_status 1 "$dx" run --compiler "$chosen" client.dx 2>selected.err
+    grep -Fq dx.lock selected.err
+    rm dx.lock
+  )
   # A Linux checkout can reuse package results with only the seed installed.
   check_package_proofs() (
     type -P sha256sum >/dev/null || exit 0
@@ -273,6 +312,7 @@ SH
     expect 43 wasmtime run client.wasm
     expect 43 "$dx" run client.dx
     [[ $(<"$DX_PROOF_READERS") == $'run\ncompiler\nrun' ]] || exit 1
+    check_selected_package
     # The checkout can keep a private copy even if it cannot publish anything.
     DX_CACHE_DIR="$work/initial.wasm/unavailable" "$dx" check client.dx
     DX_CACHE_DIR="$work/initial.wasm/unavailable" expect 43 "$dx" run client.dx
