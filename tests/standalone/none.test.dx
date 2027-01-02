@@ -30,3 +30,20 @@
       (match xs ((:array null null) true) (_ false))
       (! (ref/is-null (array/get ys 0)))
       (ref/is-null (array/get ys 1)))))
+
+(passive-data bytes [1 2])
+
+; No value has this type, so only the emitted module shows whether the accesses are valid.
+(fn access [(value empty/T) (other byte-array/T)] i32/T
+  (do
+    (byte-array/set value 0 1)
+    (byte-array/fill value 0 1 1)
+    (byte-array/copy value 0 other 0 1)
+    (byte-array/copy other 0 value 0 1)
+    (byte-array/init-data bytes value 0 0 1)
+    (+ (byte-array/get value 0) (+ (immutable-u16-array/get value 0) (u16-array/get-signed value 0)))))
+
+(test "packed array operations accept a null-only receiver behind a null check"
+  (let value (global/get missing)
+    (if (ref/is-null value) true
+      (= 0 (access (ref/require-non-null value) (byte-array/literal 1))))))
