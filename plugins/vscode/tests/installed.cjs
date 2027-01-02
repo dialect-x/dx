@@ -212,9 +212,6 @@
     const version = new TextDecoder().decode(await read('test.version')).trim()
     const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(data))
     const digest = [...new Uint8Array(hash)].map(x => x.toString(16).padStart(2, '0')).join('')
-    await api.workspace.fs.createDirectory(context.globalStorageUri)
-    await api.workspace.fs.writeFile(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'), data)
-    await context.globalState.update('dx.compiler', {version, digest, size: data.length, asset: 1})
     await activate(context)
     const controller = context.subscriptions.find(value => value.id === 'dialect-x.dialect-x' && value.createTestRun)
     if (!controller) throw new Error('Missing dX test controller')
@@ -239,19 +236,37 @@
         pin = undefined
       }
     }
-    // Exercise the default copy first, then start from an empty profile for all builds, runs and tests.
+    // Start with an empty profile so offline selection never depends on a previous global settings write.
     async function pinCompiler() {
-      const saved = await selectCompiler(version, version)
-      if (saved?.digest !== digest || saved.asset !== 1) throw new Error('Missing workspace compiler')
-      await context.globalState.update('dx.compiler', undefined)
-      await api.workspace.fs.delete(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'))
-      if (await selectCompiler('', version)) throw new Error('Workspace selection was not cleared')
+      if (context.globalState.get('dx.compiler') || context.workspaceState.get('dx.compiler')) {
+        throw new Error('Expected a fresh compiler profile')
+      }
       const archive = api.Uri.joinPath(context.extensionUri, 'test.tar.gz')
       const selected = await selectCompiler('--release ' + version + ' --sha256 ' + digest, undefined, {digest, archive})
       if (selected?.digest !== digest || selected.asset !== 'offline') throw new Error('Missing offline compiler')
     }
+    async function clearPin() {
+      if (await selectCompiler('', version)) throw new Error('Workspace selection was not cleared')
+      try {
+        await api.workspace.fs.stat(api.Uri.joinPath(context.storageUri, digest + '.tar.gz'))
+        throw new Error('Clearing a pin kept the workspace archive')
+      } catch (error) {
+        if (error.code !== 'FileNotFound') throw error
+      }
+    }
+    // Check the installed default separately after every build and test has used the offline pin.
+    async function pinDefault() {
+      await clearPin()
+      await api.workspace.fs.createDirectory(context.globalStorageUri)
+      await api.workspace.fs.writeFile(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'), data)
+      await context.globalState.update('dx.compiler', {version, digest, size: data.length, asset: 1})
+      const saved = await selectCompiler(version, version)
+      if (saved?.digest !== digest || saved.asset !== 1) throw new Error('Missing workspace compiler')
+      await context.globalState.update('dx.compiler', undefined)
+      await api.workspace.fs.delete(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'))
+    }
     context.subscriptions.push(completed)
     return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests,
-      startProject, runFile, pinCompiler}
+      startProject, runFile, pinCompiler, pinDefault, clearPin}
   }}
 }

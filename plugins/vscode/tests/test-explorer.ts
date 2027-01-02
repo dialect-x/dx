@@ -5,6 +5,8 @@ import type {WorkspaceSummary} from '../src/protocol'
 
 interface TestProfile {
   pinCompiler(): Promise<void>
+  pinDefault(): Promise<void>
+  clearPin(): Promise<void>
   controller: vscode.TestController
   profile: vscode.TestRunProfile
   completed: vscode.Event<Counts>
@@ -224,10 +226,11 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests, startProject, runFile, pinCompiler} =
+  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests, startProject, runFile,
+    pinCompiler, pinDefault, clearPin} =
     await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
   await pinCompiler()
-  console.log('dX pinned the default compiler, cleared both copies and selected an offline archive')
+  console.log('dX selected an offline archive in a fresh profile')
   const expect = async (passed: number, failed: number, command = 'dx.test') => {
     const counts = await vscode.commands.executeCommand<Counts>(command)
     if (counts?.passed !== passed || counts.failed !== failed || counts.errored || counts.skipped) {
@@ -480,5 +483,9 @@ export async function run() {
   console.log('dX ran literal and JSON arguments, kept a failure status and followed two unsaved edits')
   if ((await entries()).includes('.dx-new-')) throw new Error('A staged project was left behind')
   console.log('dX created and tested a command and a library and preserved an intervening folder')
+  await pinDefault()
+  await greeting('', 'Welcome, earth!')
+  await clearPin()
+  console.log('dX ran with the workspace copy after deleting the default and cleared both pins')
   console.log('dX Test Explorer reported a failure, an unsaved fix and a changed dependency')
 }

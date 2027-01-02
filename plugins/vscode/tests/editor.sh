@@ -194,7 +194,8 @@ node_modules/.bin/esbuild "$entry" --bundle --format=cjs --platform=browser --ex
 grep -Fq "dX editor test host $host" "$job/output"
 grep -Fq "$marker" "$job/output"
 if [[ $entry == tests/test-explorer.ts ]]; then
-  grep -Fq 'dX pinned the default compiler, cleared both copies and selected an offline archive' "$job/output"
+  grep -Fq 'dX selected an offline archive in a fresh profile' "$job/output"
+  grep -Fq 'dX ran with the workspace copy after deleting the default and cleared both pins' "$job/output"
   grep -Fq 'dX selected closed tests, cancelled discovery and stopped a stale preview' "$job/output"
   grep -Fq 'dX continuous testing followed a saved dependency and kept exclusions after a repair' "$job/output"
   grep -Fxq '(export/fn enabled [] bool/T false)' "$job/workspace/impact/flag.dx"
