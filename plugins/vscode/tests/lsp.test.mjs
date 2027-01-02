@@ -1639,6 +1639,40 @@ test('incremental changes, checked rename, declaration filtering and delimiter r
   }), [])
 })
 
+test('half of a surrogate pair leaves a buffer usable', {timeout: 15000}, async t => {
+  const file = 'half.dx'
+  const source = '; \ud83d\n(fn sum [(x i32/T)] i32/T x)\n(test "sum" (= (sum 1) 1))\n'
+  const {open, at, change, request, diagnostics, id} = await server(t, {[file]: ''})
+  await open(file, source)
+  await diagnostics(file, e => e.version === 1 && !e.diagnostics.length)
+  assert.match(JSON.stringify(await request('textDocument/hover', at(file, 2, 16))), /i32\/T/)
+  const symbols = await request('textDocument/documentSymbol', {textDocument: id(file)})
+  assert.deepEqual(symbols.map(item => item.name), ['sum', '"sum"'])
+  assert.equal((await request('textDocument/references', {...at(file, 1, 4), context: {includeDeclaration: true}})).length, 2)
+  // The stand-in character alone must not produce an edit.
+  assert.deepEqual(await request('textDocument/formatting',
+    {textDocument: id(file), options: {tabSize: 2, insertSpaces: true}}), [])
+  // A half outside a comment is an error at its own position.
+  await change(file, 2, {text: '(fn a\ude00 [] i32/T 1)'})
+  const {diagnostics: [problem]} = await diagnostics(file, e => e.version === 2)
+  assert.deepEqual(problem.range.start, {line: 0, character: 4})
+  assert.match(problem.message, /invalid declaration name/)
+})
+
+test('separate edits can insert the halves of a surrogate pair', {timeout: 15000}, async t => {
+  const file = 'typed.dx'
+  const body = '\n(fn one [] i32/T 1)\n'
+  const {open, change, request, diagnostics, id} = await server(t, {[file]: ''})
+  const insert = (line, character, text) => ({text, range: {start: {line, character}, end: {line, character}}})
+  await open(file, '; ' + body)
+  await change(file, 2, insert(0, 2, '\ud83d'))
+  await change(file, 3, insert(0, 3, '\ude00'), insert(1, 0, ' '))
+  await diagnostics(file, e => e.version === 3 && !e.diagnostics.length)
+  const [formatted] = await request('textDocument/formatting',
+    {textDocument: id(file), options: {tabSize: 2, insertSpaces: true}})
+  assert.equal(formatted.newText, '; 😀' + body)
+})
+
 test('signature help follows imports, live declarations and label order in unfinished calls', async t => {
   const file = 'main.dx'
   const source = '(import price :as p)\r\n(fn run [] i32/T (p/charge "📦",'

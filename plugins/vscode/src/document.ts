@@ -77,11 +77,21 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
   }
 
   function change(before: Buffer, event: DidChangeTextDocumentParams) {
-    const reply = api.change(before.snapshot, pack(JSON.stringify(event)))
+    const {uri, languageId} = before
+    const {contentChanges, textDocument: {version}} = event
+    const paired = contentChanges.every(edit => edit.text.isWellFormed())
+    // The adapter's JSON reader requires paired surrogates, so check the edit with U+FFFD in place of each half.
+    const message = paired ? event : {...event, contentChanges: contentChanges.map(edit => ({...edit, text: edit.text.toWellFormed()}))}
+    const reply = api.change(before.snapshot, pack(JSON.stringify(message)))
     const error = text(api.failure(reply))
     if (error) throw new Error(error)
+    if (!paired) {
+      // Keep the original halves so that another edit can join them.
+      const draft = TextDocument.create(uri, languageId, before.version, before.getText())
+      return open({uri, languageId, version, text: TextDocument.update(draft, contentChanges, version).getText()})
+    }
     const next = api.updated(reply)
-    return buffer(before.uri, before.languageId, event.textDocument.version, text(api.content(next)), next)
+    return buffer(uri, languageId, version, text(api.content(next)), next)
   }
 
   function offset(file: Buffer, position: Position) {
