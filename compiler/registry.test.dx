@@ -29,6 +29,29 @@
       " (target tool (command \"tool.dx\")) (target app (command \"app.dx\")))"))
     (_ (trap)))))
 
+(test "a catalog batches only reachable declarations and agrees with the checked out registry"
+  (let/* [
+    (dirs (array/literal _ "." ".git" ".other/lib" "_build" "one two/v2" "node_modules/lib" "β" "β/fixture"))
+    (seen ((set/create text/T)))
+    (prepare (lambda [(batch (array/T text/T))] (result/T unit/T text/T)
+      (match batch
+        ((:array ".") (variant _ Ok (do (set/insert seen "lib.dx") ())))
+        ((:array "one two/v2" "β") :when (set/contains seen "lib.dx")
+          (variant _ Ok (do (set/insert seen "one two/v2/lib.dx") (set/insert seen "β/lib.dx") ())))
+        (_ (raise "unexpected manifest batch")))))
+    (read (lambda [file] (if (set/contains seen file) (load file) (trap))))]
+    (match (registry/catalog dirs prepare read (variant _ Json) (variant _ All))
+      ((Ok actual)
+        (match (registry/report "." scan load (variant _ Json))
+          ((Ok expected) (text/= actual expected))
+          (_ false)))
+      (_ false))))
+
+(test "a catalog never requests a batch for an empty tree"
+  (match (registry/catalog (array/literal text/T) (lambda [_] (trap)) load (variant _ Text) (variant _ All))
+    ((Ok "(registry)") true)
+    (_ false)))
+
 (test "an ordinary lib.dx permits nested packages with the same name in path order"
   (match (registry/report "/registry" scan load (variant _ Json))
     ((Ok output)

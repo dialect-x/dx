@@ -103,11 +103,46 @@ check_shared_upgrade() (
   cmp dx.lock ../wrong-digest
 )
 
+# Search a pinned revision before the project has a manifest or a cache.
+check_registry() (
+  local name="registry $1" lib="$work/registry $1" revision
+  fixture_git init -q --object-format="$1" "$lib"
+  mkdir -p "$lib"/{stable/data/reader/fixture,other,.hidden,_build,node_modules,link}
+  printf '%s\n' '(fn total [] i32/T 1)' > "$lib/lib.dx"
+  printf '%s\n' '; @module' '; @subject stream' '' '(library "reader" (expose csv/file))' > "$lib/stable/data/reader/lib.dx"
+  printf '%s\n' '(library "reader" (expose json))' > "$lib/other/lib.dx"
+  ln -s ../other/lib.dx "$lib/link/lib.dx"
+  for invalid in .hidden _build node_modules stable/data/reader/fixture; do
+    printf '\xff' > "$lib/$invalid/lib.dx"
+  done
+  printf '\xff' > "$lib/stable/data/reader/source.dx"
+  revision=$(snapshot)
+  check 0 deps --registry --json "$lib"
+  cp ../out ../expected
+  printf '(library "incomplete"' > "$lib/other/lib.dx"
+  check 0 fetch --workspace .. --registry "../$name" "$revision" --json .
+  cmp ../expected ../out
+  check 0 fetch --registry "../$name" "$revision" --subject stream --json --exposes csv/file --name reader
+  printf '%s\n' '{"format":"dx-registry-v1","packages":[{"name":"reader","directory":"stable/data/reader","source":".","expose":["csv/file"],"targets":[],"subjects":["stream"]}]}' | cmp - ../out
+  check 0 fetch --registry "../$name" "$revision" --name missing
+  printf '(registry)\n' | cmp - ../out
+  reject 'other/lib.dx:' fetch --registry "../$name" "$(snapshot)" --name missing
+  [[ ! -s ../out ]]
+  reject 'full lowercase Git commit' fetch --registry ../absent main
+  check 2 fetch --registry "../$name"
+  check 2 fetch --registry "../$name" "$revision" --name one --name two
+  check 2 fetch --registry "../$name" "$revision" --print0
+  check 2 fetch --registry "../$name" "$revision" --affected other
+  check 2 fetch --locked --registry "../$name" "$revision"
+  [[ ! -e lib.dx && ! -e dx.lock && ! -e _build ]]
+)
+
 exercise() (
   local format=$1 name="provider $1" lib="$work/provider $1"
   fixture_git init -q --object-format="$format" "$work/app-$format"
   fixture_git init -q --object-format="$format" "$lib"
   cd "$work/app-$format"
+  check_registry "$format"
   entry=$PWD/main.dx
   mkdir -p "$lib/src" "$lib/wit/examples" "$lib/host/default/examples" "$lib/host/compact"
   printf '%s\n' 'package dx:messages@1.0.0;' 'interface greeting { message: func() -> string; }' > "$lib/wit/api.wit"

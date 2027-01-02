@@ -68,8 +68,9 @@
     ((Some parts) :when (and (! (text/= (get parts first) "")) (! (text/contains (get parts first) "@"))) (variant _ Ok parts))
     (_ (raise "invalid public HTTPS repository"))))
 
-; A relative Git path starts at its declaring repository, never at its cache directory.
-(fn repository [(origin text/T) (raw text/T)] (result/T text/T text/T)
+; Resolves a Git path relative to its declaring repository or a public HTTPS URL.
+; Use `.` as the origin for a request made from the project root.
+(export/fn repository [(origin text/T) (raw text/T)] (result/T text/T text/T)
   (let/* [
     (invalid "expected a relative repository path or public HTTPS URL")
     (_ (if (or (text/= raw "") (text/starts-with raw "/") (text/contains raw "\\")

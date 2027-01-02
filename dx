@@ -3030,7 +3030,7 @@ dependencies() {
     use_component_bundle "${local_seed:-$compiler}" "$2" "$bundle_action"
     exit
   fi
-  local -a report_options=() restore_from=()
+  local -a report_options=() restore_from=() registry_request=()
   local update_action= update_dir=
   local baseline= candidate= observations= export_to= unpack= unpack_mode= fetch_input= input_flag=
   query=deps
@@ -3217,13 +3217,20 @@ dependencies() {
       echo 'Expected a readable --compare-lock file or - for stdin.' >&2
       exit 1
     fi
-  elif [[ $query == deps* && ${1-} == --registry ]]; then
-    query=registry${query#deps}
+  elif [[ ( $query == deps* || $query == fetch ) && ${1-} == --registry ]]; then
     shift
+    if [[ $mode == fetch ]]; then
+      [[ -n ${1-} && $1 != -* && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+      registry_request=("$1" "$2")
+      shift 2
+      query=registry
+    else
+      query=registry${query#deps}
+    fi
     while [[ ${1-} == --* ]]; do
       case $1 in
         --json|--print0)
-          [[ $query == registry ]] || { usage; exit 2; }
+          [[ $query == registry && ( $mode == deps || $1 == --json ) ]] || { usage; exit 2; }
           if [[ $1 == --json ]]; then query=registry-json; else query=registry-paths; fi
           shift ;;
         --subject|--name|--exposes)
@@ -3236,7 +3243,7 @@ dependencies() {
           report_options+=("$1" "$2")
           shift 2 ;;
         --affected|--pin-group)
-          [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          [[ $mode == deps && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
           if (( ! ${#report_options[@]} )); then report_options=("$1"); fi
           [[ ${report_options[0]} == "$1" ]] || { usage; exit 2; }
           report_options+=("$2")
@@ -3245,6 +3252,10 @@ dependencies() {
       esac
     done
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+    if [[ $mode == fetch ]]; then
+      if [[ $query == registry-json ]]; then registry_request+=(--json); fi
+      query=fetch
+    fi
   elif [[ $query == deps-json && ${1-} == --package-index ]]; then
     query=package-index
     shift

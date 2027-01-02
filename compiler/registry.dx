@@ -220,11 +220,13 @@
             (_ ()))))]
         (expand links workspace read load (+ at 1))))))
 
+(fn visible [(name text/T)] bool/T
+  (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules"))))
+
 (fn children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
   (let dirs (array/filter entries (lambda [entry]
     (match entry
-      ({:name kind (Directory)}
-        (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules"))))
+      ({:name kind (Directory)} (visible name))
       (_ false))))
     (array/fold (array/sorted-by dirs (lambda [entry] (get entry name))) rest
       (lambda [pending entry] (list/prepend (child dir (get entry name)) pending)))))
@@ -255,6 +257,16 @@
     (names "expose" (get item expose)) (names "targets" (get item targets))
     (match (get item subjects) ((Some labels) (names "subjects" labels)) (_ "")) ")"))
 
+(fn render [(packages (array/T Package)) (style Format)] (result/T text/T text/T)
+  (match style
+    ((Paths)
+      (variant _ Ok (text/join (array/map packages
+        (lambda [item] (text/format (get item directory) "\u0000"))) "")))
+    ((Json)
+      (result/map-error (json/write (new Report "dx-registry-v1" packages))
+        (lambda [_] "cannot encode the package registry")))
+    ((Text) (variant _ Ok (text/format "(registry" (text/join (array/map packages describe) "") ")")))))
+
 ; Reports the matching outermost packages in path order using the supplied directory and file readers.
 ; The readers receive relative names starting at the selected directory.
 ; Directory filters start at that root and follow declared path dependencies only.
@@ -274,11 +286,49 @@
       ((Search keep) (array/filter (try/result (scan (variant _ None))) keep))
       ((Affected dirs) (try/result (linked dirs false)))
       ((PinGroup dirs) (try/result (linked dirs true)))))]
-    (match style
-      ((Paths)
-        (variant _ Ok (text/join (array/map packages
-          (lambda [item] (text/format (get item directory) "\u0000"))) "")))
-      ((Json)
-        (result/map-error (json/write (new Report "dx-registry-v1" packages))
-          (lambda [_] "cannot encode the package registry")))
-      ((Text) (variant _ Ok (text/format "(registry" (text/join (array/map packages describe) "") ")"))))))
+    (render packages style)))
+
+(type/alias Groups (map/T text/T (vector/T text/T)))
+
+; Group each candidate under its nearest enclosing lib.dx, using the empty key for the outermost ones.
+(fn parent [(groups Groups) (dir text/T)] text/T
+  (if (text/= dir ".") ""
+    (let outer (path/parent dir)
+      (if (map/contains groups outer) outer (parent groups outer)))))
+
+; Batch independent directories together and only descend through ordinary source modules.
+(fn scan-group [(dirs (array/T text/T)) (groups Groups) (prepare (-> (array/T text/T) (result/T unit/T text/T)))
+  (load source/Loader) (items (vector/T Package))] (result/T unit/T text/T)
+  (if (= (array/length dirs) 0) (variant _ Ok ())
+    (let next ((vector/create text/T))
+      (do
+        (try/result (apply prepare dirs))
+        (try/result (array/try-for-each dirs (lambda [(dir text/T)] (result/T unit/T text/T)
+          (match (try/result (inspect dir "." load (variant _ None)))
+            ((Some package) (variant _ Ok (vector/push items package)))
+            (_ (variant _ Ok (vector/append next (map/get-or groups dir (vector/create)))))))))
+        (scan-group (array/of-vector next) groups prepare load items)))))
+
+; Scans the directories of regular lib.dx files in a checked tree without reading below a package.
+; Calls `prepare` once per batch of reachable manifests before loading their relative file names.
+(export/fn catalog [(dirs (array/T text/T)) (prepare (-> (array/T text/T) (result/T unit/T text/T)))
+  (load source/Loader) (style Format) (filter Filter)] (result/T text/T text/T)
+  (let/* [
+    (groups ((map/create text/T (vector/T text/T))))
+    (roots ((vector/create text/T)))
+    (items ((vector/create Package)))
+    (visible-dirs (array/filter dirs (lambda [dir]
+      (or (text/= dir ".") (array/all (text/split dir "/") visible)))))]
+    (do
+      (map/put groups "" roots)
+      (array/for-each visible-dirs (lambda [dir] (map/put groups dir (vector/create))))
+      (array/for-each visible-dirs (lambda [dir]
+        (match (map/get groups (parent groups dir))
+          ((Some group) (vector/push group dir))
+          (_ (trap)))))
+      (try/result (scan-group (array/of-vector roots) groups prepare load items))
+      (let sorted (array/sorted-by (array/of-vector items) (lambda [package] (get package directory)))
+        (match filter
+          ((All) (render sorted style))
+          ((Search keep) (render (array/filter sorted keep) style))
+          (_ (raise "Expected a registry search")))))))

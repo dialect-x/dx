@@ -15,6 +15,12 @@ The command stops at each library declaration and skips symlinks, hidden subdire
 Run it from the registry root to get the directory for a [Git pin](#fetching-pinned-git-libraries).
 Discovery needs no network access.
 
+When `dx fetch --help` lists `--registry`, [search a Git commit](../../../../../docs/spec/dependencies.md#searching-a-registry-at-a-git-commit) with `dx fetch --registry REPOSITORY COMMIT --json`.
+Use a public HTTPS URL or a relative Git path and a full lowercase commit ID.
+Narrow the list with `--name`, `--exposes` and `--subject`.
+The search reads committed manifests in temporary storage and leaves the project alone.
+Use the same repository and commit with `--prepare-update DIR --add-git NAME REPOSITORY COMMIT --directory PATH`, where `PATH` is one reported `directory`.
+
 Use [`--registry --affected PACKAGE DIR`](../../../../../docs/spec/dependencies.md#selecting-affected-packages) to include the changed package and every library that depends on it through local paths.
 Repeat `--affected` with another directory to select both sets of consumers.
 Scan from a common root that includes all their local dependencies.

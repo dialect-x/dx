@@ -68,6 +68,7 @@
     ((:or "--add-git" "--build-provider" "--compose-providers" "--plan-provider-build" "--provider-variants") 3)
     ((:or "--add-path" "--artifacts" "--compare-plan" "--pin" "--plan-providers" "--provider-target" "--resolve" "--stdin-import"
       "--unpack" "--unpack-tree") 2)
+    ("--registry" :when (text/= (get topic name) "fetch") 2)
     ("--source" :when (text/= (get topic name) "locate") 2)
     ("--select" :when (text/= (get topic name) "deps") 2)
     ((:or "--commands" "--targets") 1)
@@ -114,6 +115,7 @@
 ; A locked transfer, a root plan and a manifest update each have their own option order.
 (fn fetch-flag [(key text/T) (seen (set/T text/T))] bool/T
   (match key
+    (_ :when (set/contains seen "--registry") (registry-flag key seen))
     (_ :when (set/contains seen "--prepare-update")
       (match key
         ("--directory" (set/contains seen "--add-git"))
@@ -136,7 +138,7 @@
     (_ :when (set/contains seen "--plan")
       (and (! (set/contains seen "--candidate")) (! (set/contains seen "--compare"))
         (match key ((:or "--candidate" "--compare" "--summary") true) (_ false))))
-    ((:or "--locked" "--plan" "--print-lock" "--accept-lock" "--prepare-update" "--accept-update" "--resolve-update") true)
+    ((:or "--locked" "--plan" "--print-lock" "--accept-lock" "--registry" "--prepare-update" "--accept-update" "--resolve-update") true)
     (_ false)))
 
 ; A release selection finishes the command with an optional digest and archive.

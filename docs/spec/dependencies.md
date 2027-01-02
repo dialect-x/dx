@@ -66,7 +66,33 @@ Treat a listing as a view of the local checkout.
 Use `dx fetch` and `dx deps --json` on the consuming application to verify the selected graph.
 The [package management study](package-policy.md) discusses publication times, reuse and native files.
 
-Run `./dx test compiler/registry.test.dx` and `tests/commands.sh deps` to check declaration boundaries, repeated names, workspace limits and diagnostics.
+Run `./dx test compiler/registry.test.dx compiler/git-tree.test.dx compiler/fetch.test.dx` and `tests/commands.sh deps git-libraries` to check declaration boundaries, repeated names, workspace limits and diagnostics.
+
+### Searching a registry at a Git commit
+
+Use `dx fetch --registry REPOSITORY COMMIT [--json] [--name NAME] [--exposes NAMESPACE] [--subject NAME] [DIR]` before adding a dependency.
+Supply a public HTTPS URL or a Git path relative to `DIR`, which defaults to the current directory.
+Use the full lowercase commit ID from a trusted source.
+Branches, tags and shortened IDs are rejected before contacting Git.
+
+For example, this search reads a sibling repository at its committed revision, including when its working tree has changed.
+
+```sh
+commit=$(git -C ../collection rev-parse HEAD)
+dx fetch --registry ../collection "$commit" --exposes shape --name vector --json
+```
+
+The report uses the same [paths and fields](#discovering-packages) as a scan of the repository root.
+Use the exact repository, commit and selected `directory` to [prepare a Git dependency](#adding-dependencies-without-fetching).
+Review every match because several packages can expose the same namespace.
+An empty result succeeds.
+A malformed reachable declaration fails the whole search even if the filters would exclude it.
+
+Git fetches one revision in a temporary bare repository and may transfer its entire tree.
+The reader requests regular `lib.dx` files in batches and skips descendants of an identified package.
+The search never checks out files, runs package code or follows dependency declarations.
+It needs no project manifest and writes no project lock or snapshot.
+Use `dx deps --registry` on a checkout for offline discovery, NUL-separated directories and dependency queries.
 
 ### Finding a package by name or namespace
 

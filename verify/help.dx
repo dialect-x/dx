@@ -370,6 +370,8 @@
         "Use dx example --list to see all examples, including projects that need a host."))
       (direct "fetch" (array/literal text/T
         "Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock."
+        "Use --registry REPOSITORY COMMIT to list packages at an exact revision without changing the project."
+        "Add --name, --exposes or --subject to narrow the search and --json for a machine-readable result."
         "Use --plan to print direct dependencies as JSON without fetching or writing a lock."
         "Use --plan --summary for a readable list of paths, Git revisions and repository permissions."
         "Use --plan --compare FILE to review changes to dependencies and repository grants since an earlier lib.dx, or - for stdin."

@@ -1,6 +1,20 @@
 (import fetch)
 (import std/array)
 
+(test "registry search validates the repository, commit and filters before contacting Git"
+  (let/* [
+    (commit "0123456789abcdef0123456789abcdef01234567")
+    (browse (lambda [(args (array/T text/T))] (fetch/review "." "--registry" args)))]
+    (and
+      (match (browse (array/literal _ "ssh://example.invalid/repo" commit))
+        ((Err "expected a relative repository path or public HTTPS URL") true) (_ false))
+      (match (browse (array/literal _ "../registry" "main"))
+        ((Err "Expected a full lowercase Git commit for the registry") true) (_ false))
+      (match (browse (array/literal _ "../registry" commit "--subject" "bad/name"))
+        ((Err "Expected one registry subject name") true) (_ false))
+      (match (browse (array/literal _ "../registry" commit "--affected" "x"))
+        ((Err "Expected a registry search") true) (_ false)))))
+
 (test "a proposed declaration cannot authorize publication or a locked fetch"
   (and
     (match (fetch/validate ".." "" true :manifest (variant _ Some ""))

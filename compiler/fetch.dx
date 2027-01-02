@@ -6,6 +6,7 @@
 (import lock)
 (import lock-change)
 (import manifest-plan)
+(import registry)
 (import restore)
 (import std/array)
 (import std/cli)
@@ -328,9 +329,37 @@
     (variant _ Ok (array/prepend "done"
       (array/map entries (lambda [[name entry]] (text/format name " " (get entry commit))))))))
 
-; Handles an update and closes the Git host protocol only for the networked operation.
+(fn browse [(options (array/T text/T))] (result/T (array/T text/T) text/T)
+  (match options
+    ((:array raw commit :rest flags)
+      (let/* [
+        (repo (try/result (manifest/repository "." raw)))
+        (_ (if (manifest/valid-commit commit) () (raise "Expected a full lowercase Git commit for the registry")))
+        ([style query] (match flags
+          ((:array "--json" :rest rest) (pair/make (variant registry/Format Json) rest))
+          (_ (pair/make (variant _ Text) flags))))
+        (filter (try/result (registry/selection query)))
+        (_ (match filter ((:or (All) (Search _)) ()) (_ (raise "Expected a registry search"))))
+        (host (new Host "_build/dx-deps" (cli/stdin-lines) (variant _ None)))
+        (work (try/result (staging host (text/format "fetch\n" commit "\n" repo))))
+        (tree (try/result (listing host work (text/code-unit-length commit))))
+        (files (try/result (git-tree/manifests tree)))
+        (dir (path/join work "snapshot"))
+        (snapshot (git-blob/snapshot dir read))
+        (prepare (lambda [(dirs (array/T text/T))]
+          (batch host work snapshot (array/map dirs (lambda [name]
+            (match (map/get files name) ((Some blob) blob) (_ (trap))))))))
+        (report (try/result (registry/catalog (map/keys files) prepare
+          (lambda [file] (git-blob/read snapshot (path/join dir file))) style filter)))]
+        (do
+          (try/result (confirm host "cleanup"))
+          (variant _ Ok (array/literal text/T "done" report)))))
+    (_ (raise "Expected a registry and a full Git commit"))))
+
+; Handles a registry search or an update and closes the Git host protocol for connected operations.
 (export/fn review [(dir text/T) (action text/T) (options (array/T text/T))] (result/T (array/T text/T) text/T)
   (do
+    (if (text/= action "--registry") (return (browse options)) ())
     (try/result (match action
       ("--prepare-update" (update/prepare dir options))
       ("--resolve-update" :when (= (array/length options) 0)

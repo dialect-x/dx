@@ -92,6 +92,22 @@
           ((Some package) package)
           (_ (trap)))))))
 
+; Lists regular manifest candidates by directory without requiring a package at the repository root.
+(export/fn manifests [(tree T)] (result/T (map/T text/T Blob) text/T)
+  (let items ((map/create text/T Blob))
+    (do
+      (try/result (array/try-for-each (get tree rows) (lambda [[header file]] (result/T unit/T text/T)
+        (if (or (text/= file "lib.dx") (text/ends-with file "/lib.dx"))
+          (match (text/split header " ")
+            ((:array (:or "100644" "100755") "blob" id) :when (valid-blob file id (get tree width))
+              (let dir (path/parent file)
+                (if (map/contains items dir) (raise (text/format "Duplicate Git entry " (json/quote file)))
+                  (variant _ Ok (map/put items dir (new Blob file id))))))
+            ((:or (:array "120000" "blob" _) (:array "160000" "commit" _)) (variant _ Ok ()))
+            (_ (raise (text/format "Unsupported Git manifest entry " (json/quote file)))))
+          (variant _ Ok ())))))
+      (variant _ Ok items))))
+
 ; Selects package sources or the requested data and extra WIT directories.
 (export/fn blobs-for [(tree T) (files (array/T text/T))
   (wit (option/T (set/T text/T)) :default (variant _ None))

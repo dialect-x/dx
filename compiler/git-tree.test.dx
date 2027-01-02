@@ -1,5 +1,6 @@
 (import git-tree)
 (import std/array)
+(import std/map)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -16,6 +17,20 @@
 
 (fn sources [(tree text/T)] (result/T (array/T git-tree/Blob) text/T)
   (select-blobs tree 40 (array/literal text/T)))
+
+(test "a registry selects regular manifests by directory without following links or requiring a root"
+  (let input (text/format (row "link/lib.dx" "120000") (row "a/lib.dx" "100755") (row "b/other-lib.dx")
+    (row "nested path/β/lib.dx") "160000 commit 0123456789abcdef0123456789abcdef01234567\tother/lib.dx\u0000")
+    (match (result/and-then (git-tree/read input 40) git-tree/manifests)
+      ((Ok items)
+        (and (match (map/keys items) ((:array "a" "nested path/β") true) (_ false))
+          (match (map/get items "a") ((Some {path "a/lib.dx"}) true) (_ false))))
+      (_ false))))
+
+(test "a registry rejects duplicate and unsafe manifest paths and mismatched object IDs"
+  (array/all (array/literal _ (text/format (row "lib.dx") (row "lib.dx"))
+    (row "../lib.dx") (row "lib.dx" "100644" "123"))
+    (lambda [input] (result/is-err (result/and-then (git-tree/read input 40) git-tree/manifests)))))
 
 (test "tree selection preserves tabs and Unicode in paths and ignores unused data links"
   (let tree (text/format (row "a\t🌱.dx" "100755") (row "lib.dx") (row "unused.csv" "120000") (row "notes"))

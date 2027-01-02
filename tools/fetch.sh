@@ -8,6 +8,7 @@ fetch_git() {
 fetch_host() (
   set -eu
   cache=$dir/_build/dx-deps
+  if (( ${#registry_request[@]} )); then cache=$work/_build/dx-deps; fi
   job=
   local -a keys=()
   # Keep cleanup paths in the subshell after Bash 3.2 drops function locals.
@@ -164,7 +165,13 @@ fetch_update() (
 if [[ -z $work ]]; then stream_work; fi
 set -o pipefail
 local -a invocation
-if [[ -n $update_action ]]; then
+if (( ${#registry_request[@]} )); then
+  # Resolve local repositories from the caller's directory without granting the project to the reader.
+  entry=.
+  fetch_prepare --dir "$work::."
+  invocation+=(-- --registry "${registry_request[@]}" ${report_options[@]+"${report_options[@]}"})
+  fetch_connected
+elif [[ -n $update_action ]]; then
   fetch_update
 elif [[ $query == fetch-export ]]; then
   fetch_export "$@"
