@@ -5,7 +5,7 @@ import {
 import type {Buffer, Report} from './document'
 import {InputLimitError, type Language, type PackageQuery, type Prepared} from './engine'
 import type {AffectedTests, Edge, Files, Hit, Source, WorkspacePackage} from './protocol'
-import {projectPath, type Ref} from './bridge'
+import {isProjectPath, projectPath, type Ref} from './bridge'
 import {searchLimit, skipped} from './worker'
 
 const maxSource = 2 * 1024 * 1024
@@ -99,8 +99,12 @@ function within(uri: URI, root: URI) {
     uri.path.startsWith(root.path.replace(/\/$/, '') + '/')
 }
 
+function relative(uri: URI, root?: URI) {
+  return root ? uri.path.slice(root.path.replace(/\/$/, '').length + 1) : Utils.basename(uri)
+}
+
 function entry(uri: URI, root?: URI) {
-  const name = root ? uri.path.slice(root.path.replace(/\/$/, '').length + 1) : Utils.basename(uri)
+  const name = relative(uri, root)
   return name.endsWith('.dx') ? projectPath(name) : 'untitled.dx'
 }
 
@@ -231,11 +235,12 @@ export class Project {
     if (inputs?.entries) return inputs.children(parent)
     const names = new Set<string>()
     for (const name of await this.files.list(root.toString(), directory)) {
-      if (!name.includes('/') && name.endsWith('.dx')) names.add(projectPath(name))
+      if (!name.includes('/') && name.endsWith('.dx') && isProjectPath(name)) names.add(projectPath(name))
     }
     for (const uri of this.open.keys()) {
       if (uri.endsWith('.dx') && parentOf(uri) === parent && this.root(uri) === root) {
-        names.add(projectPath(Utils.basename(URI.parse(uri))))
+        const name = Utils.basename(URI.parse(uri))
+        if (isProjectPath(name)) names.add(name)
       }
     }
     return [...names].sort()
@@ -461,20 +466,25 @@ export class Project {
     return checked
   }
 
-  private async collect(uris: Set<string>, roots: URI[], check: () => void) {
+  // A file can exist under a name that no dX import or command accepts.
+  private named(uri: string) {
+    return isProjectPath(relative(URI.parse(uri), this.root(uri)))
+  }
+
+  private async collect(uris: Set<string>, roots: URI[], check: () => void, unnamed?: Set<string>) {
     for (const folder of roots) {
       check()
       for (const path of await this.files.list(folder.toString())) {
         if (!path.endsWith('.dx')) continue
-        const uri = Utils.joinPath(folder, projectPath(path)).toString()
-        if (this.root(uri) === folder) uris.add(uri)
+        const uri = Utils.joinPath(folder, path).toString()
+        if (this.root(uri) === folder) (isProjectPath(path) ? uris : unnamed)?.add(uri)
       }
     }
     check()
   }
 
-  private async *batches(uris: Set<string>, roots: URI[], check: () => void) {
-    await this.collect(uris, roots, check)
+  private async *batches(uris: Set<string>, roots: URI[], check: () => void, unnamed?: Set<string>) {
+    await this.collect(uris, roots, check, unnamed)
     const inputs = [...uris]
     for (let i = 0; i < inputs.length; i += batchSize) {
       check()
@@ -498,7 +508,7 @@ export class Project {
   }
 
   private async testFiles(root: URI, inline: boolean, check: () => void) {
-    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri) === root))
+    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri) === root && this.named(uri)))
     await this.collect(uris, [root], check)
     const suites = []
     for (const uri of uris) {
@@ -596,16 +606,26 @@ export class Project {
 
   private async renameFiles(root: URI, check: () => void) {
     const files = new Set<string>()
-    await this.collect(files, [root], check)
+    const unnamed = new Set<string>()
+    await this.collect(files, [root], check, unnamed)
     for (const uri of this.open.keys()) {
       if (files.has(uri) || this.root(uri) !== root || !uri.endsWith('.dx')) continue
-      const path = entry(URI.parse(uri), root)
+      const path = relative(URI.parse(uri), root)
       if (path.split('/').some(part => skipped.includes(part))) continue
+      if (!isProjectPath(path)) {
+        unnamed.add(uri)
+        continue
+      }
       // Include a new unsaved file only if the host confirms that it has no disk entry.
       const disk = await this.files.read(root.toString(), path)
       check()
       if (!('error' in disk) || disk.error !== 'not found') throw new Error('Cannot verify workspace file ' + path)
       files.add(uri)
+    }
+    // The file could still call the declaration, so a complete rename cannot leave it out.
+    const [refused] = unnamed
+    if (refused) {
+      throw new Error('Cannot check ' + relative(URI.parse(refused), root) + ' because its name is not a valid dX project path')
     }
     return [...files].sort()
   }
@@ -691,14 +711,16 @@ export class Project {
   async *checks(check: () => void) {
     if (!this.trusted) throw new Error('Trust this workspace before checking project files')
     if (!this.roots.size) throw new Error('Open a workspace folder to check dX files')
-    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
+    const uris = new Set<string>()
+    const unnamed = new Set<string>()
+    for (const uri of this.open.keys()) if (this.root(uri)) (this.named(uri) ? uris : unnamed).add(uri)
     const inputs = new Inputs()
     inputs.entries = uris
     // Keep at most one folder's checks alive and discard them on cancellation or completion.
     let folder: URI | undefined
     let scan: Ref | undefined
     let last = Date.now()
-    for await (const paths of this.batches(uris, [...this.roots.values()], check)) {
+    for await (const paths of this.batches(uris, [...this.roots.values()], check, unnamed)) {
       const sources = paths.filter(uri => uri.endsWith('.dx'))
       const batch = await Promise.all(sources.map(uri => this.file(uri, undefined, inputs)))
       for (const [i, file] of batch.entries()) {
@@ -730,6 +752,9 @@ export class Project {
         }
       }
     }
+    for (const uri of unnamed) {
+      if (uri.endsWith('.dx')) yield {uri, skipped: 'Rename this file to check it. Its name is not a valid dX project path'}
+    }
     // Process edits and cancellation queued during the last file before publishing results.
     await new Promise(resolve => setTimeout(resolve, 0))
     check()
@@ -759,7 +784,7 @@ export class Project {
     check()
     const dirs = new Set<string>()
     const add = (path: string) => {
-      if (path !== 'lib.dx' && !path.endsWith('/lib.dx')) return
+      if ((path !== 'lib.dx' && !path.endsWith('/lib.dx')) || !isProjectPath(path)) return
       const file = projectPath(path)
       if (this.root(Utils.joinPath(root, file).toString()) !== root) return
       dirs.add(file === 'lib.dx' ? '.' : file.slice(0, -'/lib.dx'.length))
@@ -769,7 +794,7 @@ export class Project {
     check()
     for (const path of files) add(path)
     for (const uri of this.open.keys()) {
-      if (this.root(uri) === root && URI.parse(uri).path.endsWith('/lib.dx')) add(entry(URI.parse(uri), root))
+      if (this.root(uri) === root && URI.parse(uri).path.endsWith('/lib.dx')) add(relative(URI.parse(uri), root))
     }
     check()
     const packages = await this.engine.packages([...dirs].sort(), batchSize, async path => {
@@ -844,7 +869,7 @@ export class Project {
     if (!this.trusted) return
     const check = this.checkpoint(token)
     const needle = query.toLowerCase()
-    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
+    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri) && this.named(uri)))
     for await (const paths of this.batches(uris, [...this.roots.values()], check)) {
       const outlines = await Promise.all(paths.map(uri => this.outline(uri, check)))
       check()
@@ -866,7 +891,7 @@ export class Project {
     const uris = new Set([document.uri, owner])
     if (root || (standard && this.trusted)) {
       for (const uri of this.open.keys()) {
-        if (standard ? !this.standardPath(uri) : this.root(uri) === root) uris.add(uri)
+        if (this.named(uri) && (standard ? !this.standardPath(uri) : this.root(uri) === root)) uris.add(uri)
       }
     }
     for await (const paths of this.batches(uris, roots, check)) {
