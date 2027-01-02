@@ -37,18 +37,12 @@ The layout shares completed totals across lookups while the resolved arguments s
 It keeps counts that include named native slots separate from those that treat named native types as leaves.
 Method dispatch and generic calls still substitute arguments before testing for growth.
 This preserves the difference between a receiver forwarded by the caller and a fixed receiver created in the method body.
-The [layout resolver](../../compiler/layout.dx) follows dependencies that directly use a type argument while keeping its descendants shared.
-Built-in arrays, closures and single-result function references use their arguments in order.
-The resolver keeps those arguments by identity so that looking up a child when assigning the parent can reuse the layout key from the preceding step.
-For declared types and expanded multi-value results it checks each edge against distinct copies of the immediate slots so equal arguments cannot be mistaken for the same occurrence.
-A shallow copy can reuse the cached layout key when it has the same resolved constructor and shares the original argument array.
-The growth check still distinguishes the two occurrences.
-Each direct edge enters a proper subtree, where none of the earlier slot occurrences can reappear.
-At the first edge that cannot be established this way, the resolver separates the remaining occurrences and tracks them through recursive specializations.
-If every resolved argument has no children, the immediate copies already separate every occurrence.
-The resolver reuses the checked shape and those copies for the ordinary growth check.
-Nested arguments still require fresh copies of their descendants.
-A nested pair can then contain an array of the first slot’s type without looking like a recursive expansion.
+The [declaration check](../../compiler/growth.dx) follows type parameters between record fields and enum payloads and rejects every cycle that wraps a parameter.
+It runs before any code is emitted, so the [layout resolver](../../compiler/layout.dx) visits each specialization once without looking for growth again.
+Comparing concrete arguments there would mistake a parameter used twice for an expansion, as in a field of type `(Duo (Duo A (array/T A)) A)`.
+The [evaluation preview](../../compiler/preview.dx) plans accessors before the whole program is checked.
+When an argument appears to grow, it applies the same check to the declarations reachable from the result type.
+The resolver keeps type arguments by identity so that looking up a child when assigning the parent can reuse the layout key from the preceding step.
 
 For a bare type name in a field, payload or result, the [function checker](../../compiler/function.dx) resolves the type and checks the outer alias directly.
 A callback bound on an alias still applies at the boundary.

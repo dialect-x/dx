@@ -1,4 +1,7 @@
+(import record)
 (import signature)
+(import symbol)
+(import variant)
 (import std/array)
 (import std/digraph)
 (import std/equal)
@@ -90,3 +93,38 @@
           (raise (signature/problem (get site source) (get site token)
             (text/format "expanding generic layout for '" (get site name) "'")))
           (variant _ Ok ())))))))
+
+; Gather every declaration named in a type, including its arguments.
+(fn gather [(items (vector/T symbol/Definition)) (type signature/Type)] unit/T
+  (let _ (signature/any-part type (lambda [part]
+    (match (get part head)
+      ((Named item)
+        (do (if (vector/any items (lambda [other] (ref/same other item))) () (vector/push items item)) false))
+      (_ false))))
+    ()))
+
+(fn observe-reachable [(state T) (index symbol/T) (items (vector/T symbol/Definition)) (i i32/T)]
+  (result/T unit/T signature/Error)
+  (if (= i (vector/length items)) (check state)
+    (let/* [
+      (item (vector/get items i))
+      (owner (get item owner))
+      (source (get item source))
+      (token (get item token))
+      (ctx (signature/context index item owner))
+      (type (get (try/result (signature/constructor ctx token (ref/null signature/Contract))) type))
+      (note (lambda [(member signature/Type)] unit/T
+        (do (observe state owner member) (gather items member))))
+      (_ (if (variant/is-enum type)
+        (array/for-each (try/result (variant/cases ctx type source token)) (lambda [case]
+          (array/for-each (get case payload) note)))
+        (array/for-each (try/result (record/layout-fields ctx owner type source token)) (lambda [field]
+          (note (get field type))))))]
+      (observe-reachable state index items (+ i 1)))))
+
+; Checks the declarations behind a single type before the whole program has been checked.
+; @returns `true` when following its fields and payloads reaches a finite set of specializations.
+(export/fn finite [(index symbol/T) (type signature/Type)] bool/T
+  (let items ((vector/create symbol/Definition))
+    (do (gather items type)
+      (result/is-ok (observe-reachable (create) index items 0)))))

@@ -383,8 +383,7 @@
               (lambda [index entry] (reserve-member state members index (get entry node))))
             (binary/group heap (array/map-vector members (lambda [node] (member state node))))))))))))
 
-(struct Frame [(node Node) (path (list/T signature/Specialization))
-  (projected bool/T) (mut pending (list/T signature/Type))])
+(struct Frame [(node Node) (mut pending (list/T signature/Type))])
 
 ; Preserve declaration order when suspending a parent to visit a new dependency.
 (fn dependencies [(shape Shape)] (list/T signature/Type)
@@ -401,87 +400,13 @@
         (match parent ((Some base) (list/prepend base parts)) (_ parts))))
     ((Cases cases _) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
 
-; Wide function signatures project their slots in order.
-; Bound the scan for out-of-order fields so discovering projections stays linear in the dependency count.
-(fn projected-dependencies [(args (array/T signature/Type)) (slots (array/T signature/Type))
-  (pending (list/T signature/Type)) (next i32/T) (out (list/T signature/Type))] (option/T (list/T signature/Type))
-  (match pending
-    ((Empty) (variant _ Some (list/reverse out)))
-    ((Link input rest)
-      (let/* [
-        (base (signature/underlying input))
-        (count (array/length slots))
-        (slot (if (and (< next count) (ref/same (array/get slots next) base))
-          (variant option/T Some next)
-          (if (<= count 32) (array/find-index slots (lambda [slot] (ref/same slot base))) (variant _ None))))]
-        (match slot
-          ((Some i) (projected-dependencies args slots rest (+ i 1) (list/prepend (array/get args i) out)))
-          (_ (variant _ None)))))))
-
-; Establish a fresh identity for each immediate slot without copying its descendants.
-(fn separate-slots [(input signature/Type)] signature/Type
-  (let base (signature/underlying input)
-    (with base {args (array/map (get base args) (lambda [arg]
-      (let part (signature/underlying arg) (with part {args (get part args)}))))})))
-
-(struct Entry [(type signature/Type) (shape Shape) (pending (list/T signature/Type)) (projected bool/T)])
-
-; Built-in arrays and functions project their original slots in order.
-; Keep the same child identities during descent and final member assignment.
-(fn projected-entry [(state T) (input signature/Type)] (option/T Entry)
-  (let direct (match input
-    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->")} true)
-    ; A multi-value result expands into separate callback slots.
-    ({head (Builtin) name "FnRef" args parts}
-      (match (signature/underlying (array/get parts (- (array/length parts) 1)))
-        ({name "[values]"} false)
-        (_ true)))
-    (_ false))
-    (if direct
-      (match (describe state input)
-        ((Ok shape) (variant _ Some (new Entry input shape (dependencies shape) true)))
-        (_ (variant _ None)))
-      (project-fields state input))))
-
-; Compare against distinct slots before following a projection through a declaration.
-(fn project-fields [(state T) (input signature/Type)] (option/T Entry)
-  (let slots (separate-slots input)
-    (match (describe state slots)
-      ((Ok shape)
-        (let parts (dependencies shape)
-          (match (projected-dependencies (get input args) (get slots args) parts 0 (list/empty))
-            ((Some pending) (variant _ Some (new Entry input shape pending true)))
-            ; With no descendants to copy, the separated slots are already fresh for growth checks.
-            (_ :when (array/all (get slots args) (lambda [arg] (= (array/length (get arg args)) 0)))
-              (variant _ Some (new Entry slots shape parts false)))
-            (_ (variant _ None)))))
-      (_ (variant _ None)))))
-
-; Follow direct projections before starting the occurrence-sensitive growth walk.
-(fn enter [(state T) (input signature/Type) (path (list/T signature/Specialization)) (shared bool/T)]
-  (result/T Frame signature/Error)
+; Starts a node for a type that has no layout yet.
+; The program check has already rejected declarations whose generic fields expand without end.
+(fn enter [(state T) (input signature/Type)] (result/T Frame signature/Error)
   (let/* [
-    (base (if shared (signature/underlying input) input))
-    (eligible (and shared (> (array/length (get base args)) 0) (ref/is-null (get base native-id))
-      (match (group-member state base) ((None) true) (_ false))))
-    (entry (try/result (match (if eligible (projected-entry state base) (variant _ None))
-      ((Some entry) (variant _ Ok entry))
-      (_
-        (let/* [
-          (type (try/result (signature/native-shape (get state symbols) (if shared (fresh base) base))))
-          (shape (try/result (describe state type)))]
-          (variant _ Ok (new Entry type shape (dependencies shape) false)))))))
-    ({:type :shape :pending :projected} entry)
-    ; Only a generic declaration can introduce a new specialization while following its fields.
-    ; A direct projection enters a proper subtree whose earlier argument occurrences cannot reappear.
-    ; After leaving that prefix, copy the remaining occurrences and track substitutions through every edge.
-    (next (match (get type head)
-      ((Named _) :when (and (! projected) (> (array/length (get type args)) 0))
-        (let current (signature/specialization (get state types) type)
-          (if (list/any path (lambda [parent] (signature/expanding parent current)))
-            (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported"))
-            (list/prepend current path))))
-      (_ path)))
+    (type (try/result (signature/native-shape (get state symbols) (signature/underlying input))))
+    (shape (try/result (describe state type)))
+    (pending (dependencies shape))
     (order (get state count))
     (marker (match shape
       ((:or (Array _) (Continuation _ _)) (array/literal i32/T))
@@ -500,7 +425,7 @@
       (map/put (get state nodes) head (ref/nullable node))
       (set state stack (list/prepend node (get state stack)))
       ; A ring of layout dependencies retains every declared peer even for a single selected export.
-      (variant _ Ok (new Frame node next projected (match (group-member state type)
+      (variant _ Ok (new Frame node (match (group-member state type)
         ((Some member) (list/prepend (get member next) pending))
         (_ pending)))))))
 
@@ -534,46 +459,14 @@
                       (set parent low (get node order)) ())
                     (walk state frames)))
                 (null
-                  (let child (try/result (enter state type (get frame path) (get frame projected)))
+                  (let child (try/result (enter state type))
                     (walk state (list/prepend child frames))))))))))))
-
-; Layout needs distinct occurrences for growth checks.
-; Copy only resolved arguments because an alias retains both its inputs and their expansion.
-(struct CopyFrame [(source (array/T signature/Type)) (out (array/T signature/Type))
-  (next i32/T) (rest (Nullable CopyFrame))])
-
-(fn copy-arguments [(source (array/T signature/Type)) (out (array/T signature/Type))
-  (i i32/T) (rest (Nullable CopyFrame))] unit/T
-  (if (= i (array/length source))
-    (match rest
-      (null ())
-      ((non-null frame)
-        (copy-arguments (get frame source) (get frame out) (get frame next) (get frame rest))))
-    (let/* [
-      (item (signature/underlying (array/get source i)))
-      (args (get item args))
-      (next (+ i 1))]
-      (if (= (array/length args) 0)
-        (do (array/set out i (with item {args args}))
-          (copy-arguments source out next rest))
-        (let children (array/repeat item (array/length args))
-          (do
-            (array/set out i (with item {args children}))
-            (copy-arguments args children 0 (if (= next (array/length source)) rest
-              (ref/nullable (new CopyFrame source out next rest))))))))))
-
-(fn fresh [(input signature/Type)] signature/Type
-  (let/* [
-    (base (signature/underlying input))
-    (args (get base args))
-    (out (array/repeat base (array/length args)))]
-    (do (copy-arguments args out 0 (ref/null CopyFrame)) (with base {args out}))))
 
 (fn resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
   (match (known state type)
     ((non-null node) (variant _ Ok node))
     (null
-      (let root (try/result (enter state type (list/empty) (> (array/length (get type args)) 0)))
+      (let root (try/result (enter state type))
         (do (try/result (walk state (list/prepend root (list/empty))))
           (variant _ Ok (get root node)))))))
 

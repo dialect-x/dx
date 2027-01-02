@@ -4808,6 +4808,22 @@
         ((Ok (Compiled _ (Record 0 (:array {shape (Sequence "array" 1 (Ancestor 0))})) _)) true)
         (_ false)))))
 
+(test "previews distinguish a repeated parameter from an expanding declaration"
+  (let/* [
+    (run (lambda [(code text/T)]
+      (evaluation/evaluate "(demo/make)" :imports (variant (option/T evaluation/Imports) Some
+        (new evaluation/Imports (array/literal _ "std/demo") (lambda [_] (variant _ Ok code)) (evaluation/cache))))))]
+    (and
+      (match (run (text/format "(export/struct (Duo A B) [(left A) (right B)]) "
+        "(export/struct (Nested A) [(inner (Duo (Duo A (array/T A)) A))]) "
+        "(export/fn make [] (Nested i32/T) (trap))"))
+        ((Ok (Compiled _ (Record 0 (:array {name "inner" shape (Record 1 _)})) _)) true)
+        (_ false))
+      (match (run (text/format "(export/enum (Grow A) (End) (More (Grow (array/T A)))) "
+        "(export/fn make [] (Grow i32/T) (trap))"))
+        ((Err message) (text/starts-with message "cannot display evaluation result of type"))
+        (_ false)))))
+
 (test "record previews validate fields outside the slot budget"
   (let/* [
     (load (lambda [(_ text/T)] (result/T text/T text/T)
