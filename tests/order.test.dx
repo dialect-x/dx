@@ -59,6 +59,27 @@
       (equal/same sorted (array/literal _ 4 2 1 3))
       (equal/same items (array/literal _ 4 1 3 2)))))
 
+; Checks that each item precedes every later one and equals only itself.
+(fn (ascending (Item order/Ord)) [(items (array/T Item))] bool/T
+  (iter/all (iter/range 0 (array/length items)) (lambda [i]
+    (iter/all (iter/range 0 (array/length items)) (lambda [j]
+      (= (rank (order/compare (array/get items i) (array/get items j))) (rank (order/compare i j))))))))
+
+(fn rank [(ordering order/T)] i32/T
+  (match ordering ((Less) -1) ((Equal) 0) ((Greater) 1)))
+
+(test "arrays and text compare the first difference before their lengths"
+  (and
+    (ascending (array/literal (array/T i32/T)
+      (array/literal _) (array/literal _ -1 9) (array/literal _ 0) (array/literal _ 0 0) (array/literal _ 0 1)
+      (array/literal _ 0 1 -5) (array/literal _ 0 2) (array/literal _ 1)))
+    (ascending (array/literal text/T "" "B" "a" "a\u0000" "aB" "ab" "abc" "b" "é" "🙂" "\uffff"))))
+
+(test "wide integers compare signed values across both words"
+  (ascending (array/literal i64/T
+    (i64/literal "-9223372036854775808") (i64/literal "-4294967296") (i64/from-i32 -1) (i64/from-i32 0)
+    (i64/from-i32 1) (i64/literal "4294967295") (i64/literal "4294967296") (i64/literal "9223372036854775807"))))
+
 (test "two-key ordering agrees with an independent integer ranking" [seed]
   (let/* [
     (g (gen/integer 0 99))

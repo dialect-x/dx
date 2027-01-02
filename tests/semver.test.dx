@@ -39,6 +39,7 @@
     (match (version/try-parse "") ((Err (ExpectedNumber 0)) true) (_ false))
     (match (version/try-parse "v1.0.0") ((Err (ExpectedNumber 0)) true) (_ false))
     (match (version/try-parse "1.2") ((Err (ExpectedDot 3)) true) (_ false))
+    (match (version/try-parse "1x2.3") ((Err (ExpectedDot 1)) true) (_ false))
     (match (version/try-parse "1..3") ((Err (ExpectedNumber 2)) true) (_ false))
     (match (version/try-parse "1.00.3") ((Err (LeadingZero 2)) true) (_ false))
     (match (version/try-parse "1.2.03") ((Err (LeadingZero 4)) true) (_ false))
@@ -55,6 +56,12 @@
     (match (version/try-parse "1.2.3+x.") ((Err (ExpectedIdentifier 8)) true) (_ false))
     (match (version/try-parse "1.2.3+x+y") ((Err (UnexpectedCharacter 7)) true) (_ false))
     (match (version/try-parse "1.2.3-a_b") ((Err (UnexpectedCharacter 7)) true) (_ false))))
+
+(test "identifiers include both ends of each letter and digit range"
+  (and
+    (text/= (text/of (parse "1.2.3-azAZ.a09+zZ9.0")) "1.2.3-azAZ.a09+zZ9.0")
+    (array/all (array/literal _ "1.2.3-a`" "1.2.3-a{" "1.2.3-a@" "1.2.3-a[" "1.2.3-a/" "1.2.3-a:")
+      (lambda [s] (match (version/try-parse s) ((Err (UnexpectedCharacter 7)) true) (_ false))))))
 
 (test "prerelease identifiers compare numerically then by ASCII spelling"
   (and

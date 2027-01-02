@@ -92,14 +92,25 @@
     (rejects "GET /#x HTTP/1.1\r\nHost: x\r\n\r\n")
     (rejects "GET /%2 HTTP/1.1\r\nHost: x\r\n\r\n")
     (rejects "GET /%xy HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "GET /%2g HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "GET /%g2 HTTP/1.1\r\nHost: x\r\n\r\n")
     (rejects "GET /a\\b HTTP/1.1\r\nHost: x\r\n\r\n")
     (rejects "CONNECT / HTTP/1.1\r\nHost: x\r\n\r\n")
     (rejects "GET / HTTP/1.1\r\nHost: x:65536\r\n\r\n")
+    (rejects "GET / HTTP/1.1\r\nHost: :80\r\n\r\n")
+    (rejects "GET / HTTP/1.1\r\nHost: x:\r\n\r\n")
+    (rejects "GET / HTTP/1.1\r\nHost: a/b\r\n\r\n")
     (rejects "GET / HTTP/1.1\r\nHost: user@x\r\n\r\n")
     (bad-fields "Host: y")
     (bad-fields "Content-Length : 1")
     (bad-fields " X: y")
     (bad-fields "X: z\r\n\tmore")))
+
+(test "HTTP hosts accept one letter with the first and last port"
+  (array/all (array/literal text/T "x" "x:0" "x:65535" "A-z.9:80") (lambda [host]
+    (match (wire/feed (wire/reader) (bytes (text/format "GET / HTTP/1.1\r\nHost: " host "\r\n\r\n")))
+      ((Ok (Complete _ _)) true)
+      (_ false)))))
 
 (test "HTTP preserves escapes and accepts a zero length without consuming a suffix"
   (let data (bytes "GET /a%2Fb?q=%20 HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\nrest")

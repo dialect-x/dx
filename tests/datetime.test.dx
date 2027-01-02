@@ -71,6 +71,16 @@
       (absent (dt/maybe-of-local-seconds (i64/literal "-9223372036854775808")))
       (absent (dt/maybe-of-local-seconds (i64/literal "9223372036854775807"))))))
 
+(fn created [(hour i32/T) (minute i32/T) (second i32/T) (nanosecond i32/T) (expected text/T)] bool/T
+  (match (dt/maybe-create (dt/date (parse "2024-02-29T12:00:00")) hour minute second :nanosecond nanosecond)
+    ((Some t) (text/= (dt/format t) expected))
+    (_ false)))
+
+(test "local datetime constructors accept the first and last clock fields"
+  (and
+    (created 0 0 0 0 "2024-02-29T00:00:00")
+    (created 23 59 59 999999999 "2024-02-29T23:59:59.999999999")))
+
 (fn shift [(s text/T) (days i32/T) (expected text/T)] bool/T
   (match (dt/maybe-add-days (parse s) days)
     ((Some t) (text/= (dt/format t) expected))
