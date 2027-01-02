@@ -9,13 +9,13 @@ work=$(scratch_directory guide-queries)
 trap 'rm -rf -- "$work"' EXIT
 export PATH="$repo:$PATH"
 
-# Each page must contribute a command, so a change of quoting cannot empty the list.
+# Require a real query on every page even if the page also shows command help.
 # Placeholders are upper case and dx.wasm stands for a compiler that the reader supplies.
 for page in .claude/skills/dx/references/commands/{positions,types}.md docs/guide/inspection.md; do
   grep -oE '`\./dx (type|definition|references) [^`]+`' "$page" | tr -d '`' |
-    grep -vE '(^|[ (])[A-Z]+($|[ )])| dx\.wasm ' > "$work/commands"
+    grep -vE '(^|[ (])[A-Z]+($|[ )])| dx\.wasm | --help$' > "$work/commands"
   while IFS= read -r command; do
-    if ! bash -c "$command" < /dev/null > "$work/out" 2> "$work/err" || [[ ! -s $work/out || $(< "$work/out") == '[]' ]] ||
+    if ! bash -c "$command" < /dev/null > "$work/out" 2> "$work/err" || [[ $(< "$work/out") != '[{'*'}]' ]] ||
        grep -qE '"(definition|type)":null' "$work/out"; then
       printf '%s: no answer for %s\n' "$page" "$command" >&2
       cat "$work/err" >&2

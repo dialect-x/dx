@@ -254,6 +254,7 @@ tests/fixtures/cli/read-integers.dx lines
 tests/fixtures/cli/repeat.dx integer-options decimal-options
 tests/fixtures/cli/time.dx clock
 tests/fixtures/cli/zone.dx calendar
+tests/fixtures/columns.csv guide-queries
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values
