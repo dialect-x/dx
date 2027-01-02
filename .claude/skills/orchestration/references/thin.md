@@ -6,6 +6,8 @@ Keep the goal, acceptance decision and integration in the primary session.
 After updating a source checkout, compare `./thin dx` with the [toolchain pin](https://github.com/mirek/thin/blob/main/scripts/toolchain.lock).
 If the pin changed, unset compiler overrides and run `scripts/bootstrap-dx` and `./thin build` in that checkout.
 Run `./thin doctor --json` and `./thin query '(usage)'` with the worker's environment and read grant before dispatch.
+When a source engine [times out in doctor](https://github.com/mirek/thin/issues/59) on a cold cache, run `./thin warm --source` once with the same compiler and cache.
+Repeat the original doctor check with the worker profile and grants before dispatching.
 On Apple Silicon the source engine can [pass without a grant](https://github.com/mirek/thin/issues/50) even when a directory grant requires the [Wasmtime C SDK](../../../../docs/guide/scripts.md#native-build-tools).
 
 Before relying on symbol search after a syntax change, give the worker a small module with the new declaration heads.
