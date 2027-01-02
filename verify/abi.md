@@ -145,8 +145,8 @@ Small arguments retain this flat representation.
 Callable arguments start with a distinct byte for a closure (36), native function (37) or continuation (38).
 The ordered constituent types include the final result and end with 0xfe.
 Native result vectors start with 39 and end with 0xfe even when empty.
-The fixture distinguishes nested signatures with different arities, calls a boxed callback across modules and runs the continuation comparison in Wasmtime with stack switching enabled.
-On ARM64 it skips that comparison because Wasmtime 48 cannot run continuations there.
+The fixture distinguishes nested signatures with different arities, calls a boxed callback across modules and compares phantom continuation arguments.
+The phantom comparisons run on all architectures because the type markers need no stack switching.
 
 
 ## Multi-value pairs
@@ -178,3 +178,4 @@ The [pattern cases](callback-pattern.dx) cover nullable and non-null subjects, g
 A 129-parameter case crosses a marker chunk boundary.
 A Wasmtime script resumes a matching callback as a continuation and rejects the mismatched factory at instantiation.
 The continuation consumer stays unoptimized because it uses stack switching.
+On ARM64 the verifier validates that consumer with `wasm-tools` and skips the resume script because Wasmtime 48 cannot run continuations there.

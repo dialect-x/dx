@@ -166,7 +166,11 @@ verify_suite() {
   # Only the continuation script needs stack switching, which Wasmtime 48 rejects on ARM64.
   if [[ $suite == continuation ]]; then
     case $MACHTYPE in
-      arm64-*|aarch64-*) echo 'Skipped callback continuations because Wasmtime cannot run them on ARM64'; return ;;
+      arm64-*|aarch64-*)
+        wasm-tools validate --features stack-switching "$work/pattern-resume.wasm"
+        echo 'Skipped callback continuations because Wasmtime cannot run them on ARM64'
+        return
+        ;;
       *) features+=,stack-switching=y ;;
     esac
   fi
