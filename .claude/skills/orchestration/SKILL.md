@@ -118,6 +118,8 @@ When reviewing a change to [two files](../../../compiler/update.test.dx), includ
 Fail the second operation after the first succeeds, compare both original files and retry the same update without the fault.
 Check the [real command](../../../tests/commands/git-update.sh) alongside the simulated failures.
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
+For a tools-off property test, keep the nested generators in a checked local test and request only the predicate for one generated case.
+Run the named test on the implementation and on a copy with one guard removed.
 When assigning a test for an absent option, show the constructor pattern `(None)` because bare `None` binds a name.
 Change only that field to a present value in a disposable fixture and require the test to fail.
 

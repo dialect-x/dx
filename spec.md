@@ -249,6 +249,7 @@ With dialect-X 0.16.0, [follow editable dependencies](docs/spec/dependencies.md#
 
 In the checkout, [configure each pipeline stage](.claude/skills/dx/references/commands/processes.md#configuring-individual-stages) with environment edits and ordered redirections.
 Run the [project tasks](docs/guide/scripts.md#run-project-tasks) example to save a sorted report without a shell.
+For [one edit at absolute offsets](docs/spec/embedding.md), use `text-change/replace-at` to keep UTF-16 pairs and CRLF intact.
 The [v0.57.0 milestone](docs/spec/milestones.md#v0570-release-milestone) adds editable input for commands that can also run in a pipeline.
 The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) adds project selection and control of foreground and background jobs.
 

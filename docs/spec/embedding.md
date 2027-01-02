@@ -18,6 +18,8 @@ Rebuild an older adapter with `tools/bootstrap.sh --module OUTPUT.wasm COMMAND.w
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](../guide/embedding.md).
 The pure [text change API](../../std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.
+For one edit with absolute UTF-16 offsets, use [`text-change/replace-at`](../../.claude/skills/dx/references/standard-library/source.md) without building a line index.
+Both forms refuse a cut inside CRLF or a surrogate pair and check the signed length limit before allocating.
 Each ranged edit copies the retained prefix, replacement and suffix directly into one packed buffer.
 An isolated surrogate from foreign text occupies one column and an edit may join two isolated units into a pair.
 

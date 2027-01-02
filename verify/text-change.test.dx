@@ -47,6 +47,30 @@
       (array/all (alphabet) (lambda [unit]
         (words (text/join (array/literal _ prefix unit) "") (- left 1) visit))))))
 
+; The alphabet uses the first high surrogate and the last low surrogate.
+(fn cut [(s text/T) (i i32/T)] bool/T
+  (or (= i 0) (= i (text/code-unit-length s))
+    (let left (text/code-unit-at s (- i 1))
+      (let right (text/code-unit-at s i)
+        (! (or (and (= left 55296) (= right 57343)) (and (= left 13) (= right 10))))))))
+
+(fn replacement [(s text/T) (a i32/T) (b i32/T) (value text/T)] bool/T
+  (let/* [
+    (n (text/code-unit-length s))
+    (valid (and (>= a 0) (<= a b) (<= b n) (cut s a) (cut s b)))]
+    (match (change/replace-at s a b value)
+      ((Some actual)
+        (and valid (text/= actual (text/join (array/literal _
+          (text/slice-code-units s 0 a) value (text/slice-code-units s b n)) ""))))
+      ((None) (! valid)))))
+
+(test "absolute replacement checks every cut and preserves all other UTF-16 units"
+  (words "" 3 (lambda [s]
+    (let stop (+ (text/code-unit-length s) 2)
+      (iter/all (iter/range -1 stop) (lambda [a]
+        (iter/all (iter/range -1 stop) (lambda [b]
+          (words "" 1 (lambda [value] (replacement s a b value)))))))))))
+
 ; Every position in a text of n units has row + column at most n.
 (fn positions [(n i32/T) (visit (-> line-index/Position bool/T))] bool/T
   (iter/all (iter/range 0 (+ n 1)) (lambda [row]

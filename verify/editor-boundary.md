@@ -59,6 +59,12 @@ The inverse and line calculations have bounded coverage only.
 ## Sequential editor changes
 
 Run `./dx test verify/text-change.test.dx` for the [edit model](text-change.test.dx) alone.
+For `text-change/replace-at` the model tries every word of up to three units over the five-unit alphabet below.
+It checks both offsets from −1 through one past the end and all six replacements of zero or one unit.
+The 31,284 cases compare the result with raw slices and check both cuts independently.
+The driver drops each endpoint check separately while retaining the numeric bounds and requires this test to fail.
+
+The sequential model checks whole batches.
 It compares [`text-change/try-apply`](../std/text-change.dx) with a fresh scan from the beginning of the current text for each endpoint.
 It recognizes surrogate pairs by the top six bits of each unit, combines CRLF and rebuilds each edit from raw UTF-16 slices.
 It compares the final units on success and the first invalid change index on failure.

@@ -208,6 +208,23 @@ It rejects positions inside CRLF or a surrogate pair and columns past the end of
 At either [split offset](../../../../../verify/editor-boundary.md#bounded-coordinate-model), converting the diagnostic position back with `line-index/maybe-offset` gives the offset just past both units.
 In foreign text each unpaired surrogate occupies one column.
 
+Use `text-change/replace-at` when you already know the absolute UTF-16 offsets.
+The start is inclusive and the end is exclusive.
+Use the same offset twice to insert text or an empty replacement to delete a range.
+
+```dx
+(import std/text-change)
+
+(test "replace both UTF-16 units of the seedling"
+  (match (text-change/replace-at "a🌱\r\nb" 1 3 "ok")
+    ((Some "aok\r\nb") true)
+    (_ false)))
+```
+
+The result is `None` for reversed or out-of-bounds offsets, a cut inside a surrogate pair or CRLF or a result longer than 2,147,483,647 units.
+An edit can join previously isolated units.
+Check subsequent offsets against the new text.
+
 Pass an array of [text changes](../../../../../std/text-change.dx) to `text-change/try-apply` to update a document.
 Each `Edit` replaces a half-open range between two zero-based `line-index/Position` values in the current text.
 A `Replace` changes the entire document.

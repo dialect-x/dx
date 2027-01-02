@@ -1,10 +1,38 @@
 (import std/array)
 (import std/line-index)
+(import std/option)
 (import std/text)
 (import std/text-change)
 
 (fn edit [(a i32/T) (b i32/T) (c i32/T) (d i32/T) (value text/T)] text-change/T
   (variant _ Edit (new line-index/Position a b) (new line-index/Position c d) value))
+
+(test "a single absolute edit accepts insertion, removal and replacement"
+  (let s "a🌱\r\nb"
+    (and
+      (match (text-change/replace-at s 1 3 "ok") ((Some "aok\r\nb") true) (_ false))
+      (match (text-change/replace-at s 3 5 "") ((Some "a🌱b") true) (_ false))
+      (match (text-change/replace-at s 6 6 "!") ((Some "a🌱\r\nb!") true) (_ false))
+      (match (text-change/replace-at "" 0 0 "first") ((Some "first") true) (_ false))
+      (match (text-change/replace-at s 0 6 "last") ((Some "last") true) (_ false)))))
+
+(test "absolute ranges stop at both sides of a complete character or line ending"
+  (let/* [
+    (s "a🌱\r\nb")
+    (refused (lambda [(a i32/T) (b i32/T)] (option/is-none (text-change/replace-at s a b ""))))]
+    (and (refused 2 2) (refused 1 2) (refused 2 3)
+      (refused 3 4) (refused 4 5) (refused 5 3)
+      (refused -2147483648 0) (refused 6 2147483647))))
+
+(test "absolute removal can form a pair that the next edit must preserve"
+  (let/* [
+    (high (text/slice-code-units "🌱" 0 1))
+    (low (text/slice-code-units "🌱" 1 2))
+    (broken (text/join (array/literal _ high "." low) ""))]
+    (match (text-change/replace-at broken 1 2 "")
+      ((Some pair)
+        (and (text/= pair "🌱") (option/is-none (text-change/replace-at pair 1 1 "."))))
+      (_ false))))
 
 (test "later edits can overlap inserted text and join lines"
   (match (text-change/try-apply "x🙂y" (array/literal text-change/T

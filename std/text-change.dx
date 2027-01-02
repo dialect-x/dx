@@ -6,23 +6,34 @@
 ; Replaces the whole document or a half-open range of zero-based UTF-16 positions.
 (export/enum T (Replace text/T) (Edit line-index/Position line-index/Position text/T))
 
-; Copy retained units into the new document without validating unrelated host text.
-; Both offsets are editor boundaries in the original input.
+(fn fits [(kept i32/T) (value text/T)] bool/T
+  (<= (text/code-unit-length value) (- 2147483647 kept)))
+
+; Copies retained units after the caller has checked both boundaries and the result length.
 (fn splice [(input text/T) (start i32/T) (end i32/T) (value text/T)] text/T
   (let/* [
     (tail (- (text/code-unit-length input) end))
     (size (text/code-unit-length value))
     (_ (if (and (= start 0) (= tail 0)) (return value) ()))
     (_ (if (and (= start end) (= size 0)) (return input) ()))
-    (kept (+ start tail))
-    (_ (if (> size (- 2147483647 kept)) (trap) ()))
-    (out (u16-array/repeat 0 (+ kept size)))
+    (out (u16-array/repeat 0 (+ (+ start tail) size)))
     (source (ref/cast u16-array/T input))]
     (do
       (u16-array/copy out 0 source 0 start)
       (u16-array/copy out start (ref/cast u16-array/T value) 0 size)
       (u16-array/copy out (+ start size) source end tail)
       (ref/cast text/T out))))
+
+; Replaces one half-open range of absolute UTF-16 offsets without scanning earlier lines.
+; Returns None for invalid offsets, a cut inside a surrogate pair or CRLF or an oversized result.
+; Preserves unpaired units and allows an edit to join them into a pair.
+(export/fn replace-at [(input text/T) (start i32/T) (end i32/T) (value text/T)] (option/T text/T) :effects []
+  (if (and (<= start end)
+    (line-index/is-editor-boundary input start)
+    (line-index/is-editor-boundary input end)
+    (fits (- (text/code-unit-length input) (- end start)) value))
+    (variant _ Some (splice input start end value))
+    (variant _ None)))
 
 (fn before [(a line-index/Position) (b line-index/Position)] bool/T
   (or (< (get a line) (get b line))
@@ -69,7 +80,6 @@
   (kept i32/T)] Pending
   (let/* [
     (size (text/code-unit-length value))
-    (_ (if (> size (- 2147483647 kept)) (trap) ()))
     (_ (if (or (= i (array/length changes)) (>= size kept)
       (can-join value size) (! (line-index/is-editor-boundary value at)))
       (return (new Pending value i)) ()))]
@@ -78,7 +88,8 @@
       ((Edit from to inserted)
         (let/* [
           (a (match (advance value at prior from) ((Some pos) pos) ((None) (return (new Pending value i)))))
-          (b (match (advance value a from to) ((Some pos) pos) ((None) (return (new Pending value i)))))]
+          (b (match (advance value a from to) ((Some pos) pos) ((None) (return (new Pending value i)))))
+          (_ (if (fits (- (+ kept size) (- b a)) inserted) () (return (new Pending value i))))]
           (edit-inserted changes (+ i 1) from a (splice value a b inserted) kept))))))
 
 ; The prefix before the previous edit is unchanged.
@@ -94,9 +105,11 @@
           (offset (if resume (advance input at prior start) (advance input 0 (new line-index/Position 0 0) start)))
           (a (try/result (result/of-option offset i)))
           (b (try/result (result/of-option (advance input a start end) i)))
+          (kept (- (text/code-unit-length input) (- b a)))
+          (_ (if (fits kept value) () (raise i)))
           (next (+ i 1))
           (pending (if (and (< next (array/length changes)) (! (can-join input a)))
-            (edit-inserted changes next start 0 value (- (text/code-unit-length input) (- b a)))
+            (edit-inserted changes next start 0 value kept)
             (new Pending value next)))]
           (apply-from (splice input a b (get pending value)) changes (get pending next) start a))))))
 

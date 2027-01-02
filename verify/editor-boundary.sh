@@ -101,3 +101,15 @@ for unit in D800 DFFF; do
   grep -Fq "inserting U+$unit (returned false)" "$work/edits.log"
 done
 echo 'Detected a missed surrogate join in the edit model'
+
+# Replace one endpoint check at a time with just its numeric bound.
+for edge in start end; do
+  if [[ $edge == start ]]; then bound='(>= start 0)'
+  else bound='(<= end (text/code-unit-length input))'; fi
+  mkdir "$work/$edge"
+  ./dx select --check --source "(replace (exact (line-index/is-editor-boundary input $edge)) $bound :expect 1)" \
+    std/text-change.dx > "$work/$edge/text-change.dx"
+  cp "$work/edits.test.dx" "$work/$edge/edits.test.dx"
+  reject_editor_test "$edge" 0 1 --filter 'absolute replacement' "$work/$edge/edits.test.dx"
+done
+echo 'Detected a missed boundary check at each end of an absolute edit'
