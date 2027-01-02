@@ -26,6 +26,14 @@ def until(fd, suffix, timeout=5):
     return bytes(data)
 
 
+def modes(fd):
+    """Reads terminal settings without the flag that macOS sets until the next line is read."""
+    settings = termios.tcgetattr(fd)
+    if sys.platform == "darwin":
+        settings[3] &= ~getattr(termios, "PENDIN", 0)
+    return settings
+
+
 def send(fd, data):
     """Writes a complete paste even when the terminal accepts only a prefix."""
     offset = 0
@@ -61,10 +69,27 @@ def interact(master, child, case):
     output = child.stdout.fileno()
 
     def submit(keys, expected):
-        send(master, keys)
-        reply = until(output, b"\n")
+        # Drain the display while pasting and keep any part of the next prompt read before stdout.
+        pending = memoryview(keys)
+        display = bytearray()
+        reply = bytearray()
+        deadline = time.monotonic() + 10
+        while pending or not reply.endswith(b"\n") or not display.endswith(prompt):
+            wait = deadline - time.monotonic()
+            if wait <= 0 or max(len(reply), len(display)) > 262144:
+                raise AssertionError((len(pending), reply[-80:], display[-80:]))
+            reads, writes, _ = select.select([master, output], [master] if pending else [], [], wait)
+            for fd in reads:
+                block = os.read(fd, 16384)
+                if not block:
+                    raise AssertionError(("unexpected EOF", reply[-80:], display[-80:]))
+                if fd == master:
+                    display.extend(block)
+                else:
+                    reply.extend(block)
+            if writes:
+                pending = pending[os.write(master, pending[:512]):]
         assert reply == expected + b"\n", (reply[:100], len(reply), len(expected))
-        until(master, prompt)
 
     if case == "cancel":
         submit(b"keep\r", b"line keep")
@@ -109,6 +134,12 @@ def interact(master, child, case):
         submit(b"a\x1b[Db\x1b[Cc\x01\x1b[3~\x05!\r", b"line ac!")
         submit(b"\x1b[A\x1b[A\x1b[A\r", b"line prefix")
         submit("ab👩🏽‍💻é\x7f\x7f\r".encode(), b"line ab")
+        # Text after a lone Escape or an unfinished sequence keeps all of its bytes.
+        submit("a\x1bé\x1b[🌱b\r".encode(), "line aé🌱b".encode())
+        # The first read ends with a joiner, so the next one must still complete the same emoji.
+        send(master, "🌱\x01👩\u200d".encode())
+        until(master, "👩\u200d🌱".encode())
+        submit("💻!\r".encode(), "line 👩\u200d💻!🌱".encode())
         long_line = b"q" * 16383 + "🌱".encode() + b"tail" * 3000
         submit(long_line + b"\r", b"line " + long_line)
         send(master, b"a\r\nb\r")
@@ -128,7 +159,7 @@ def session(case, argv):
         settings = termios.tcgetattr(slave)
         settings[3] |= termios.TOSTOP
         termios.tcsetattr(slave, termios.TCSANOW, settings)
-        original = termios.tcgetattr(slave)
+        original = modes(slave)
         group = os.tcgetpgrp(slave)
         assert group == os.getpgrp()
         start = os.setpgrp if case == "background" else None
@@ -141,7 +172,7 @@ def session(case, argv):
             assert status == {"signal": -signal.SIGTERM, "exit": 42}.get(case, 0), (case, status)
             actual = child.stdout.read()
             assert actual == expected, (case, actual, expected)
-            assert termios.tcgetattr(slave) == original, case
+            assert modes(slave) == original, case
             assert os.tcgetpgrp(slave) == group, case
         finally:
             if child.poll() is None:
