@@ -234,17 +234,16 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.52.0](releases/v0.52.0.md), [find a missing import](docs/guide/inspection.md#find-a-missing-import) with `dx fix --suggest-import main.dx`.
-[Preview the checked source](.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `dx fix --import std/cli main.dx`.
+With [v0.53.0](releases/v0.53.0.md), install dX in a project and use `dx example tasks demo` to copy a [task runner](docs/guide/scripts.md#run-project-tasks).
+Run the project with its own launcher to [reuse verified commands](docs/spec/launcher.md#library-commands) while you change the input or the grants.
 Run `dx upgrade` or `dx update` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
 When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
-In [dialect-X 0.12.0](plugins/vscode/README.md#add-a-missing-import), complete `cli/pri` or open **Quick Fix** on `cli/println`.
-Choose the module by its path and follow the call to its definition before saving.
-The CLI and the editor also find exposed modules in the project and its direct dependencies using the nicknames in `lib.dx`.
+In [dialect-X 0.13.0](plugins/vscode/README.md#select-a-workspace-compiler), run **dX: Select Workspace Compiler...** and enter `v0.53.0`.
+The workspace can build, run and test offline with its own copy of the compiler.
 
-On this checkout, `./dx example tasks demo` copies a [project task runner](docs/guide/scripts.md#run-project-tasks) for the [v0.53.0 milestone](docs/spec/milestones.md#v0530-release-milestone).
-Repeat a task after changing the input or its grants and [reuse verified commands](docs/spec/launcher.md#library-commands) with a selected compiler.
+The [v0.54.0 milestone](docs/spec/milestones.md#v0540-release-milestone) brings dX and its host tools to a machine without network access.
+Check a fresh installation, a project task and an offline editor build with the same compiler.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

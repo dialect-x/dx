@@ -69,7 +69,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.50.0 | [Start a project and try its first packages before accepting them](https://github.com/dialect-x/dx/milestone/59) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.50.0) |
 | v0.51.0 | [Inspect and refactor function arguments across a project](https://github.com/dialect-x/dx/milestone/60) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.51.0) |
 | v0.52.0 | [Find an exported function and add its import](https://github.com/dialect-x/dx/milestone/61) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.52.0) |
-| v0.53.0 | [Build and run project tasks with a pinned toolchain](https://github.com/dialect-x/dx/milestone/62) | [Next release](#v0530-release-milestone) |
+| v0.53.0 | [Build and run project tasks with a pinned toolchain](https://github.com/dialect-x/dx/milestone/62) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.53.0) |
+| v0.54.0 | [Bring a complete dX toolchain to an offline project](https://github.com/dialect-x/dx/milestone/63) | [Next release](#v0540-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1098,6 +1099,24 @@ Run a task in a project with its own copy of dX and pass data between the progra
   Check offline reuse and reject a damaged copy before it can run.
 - Exercise the workflow with a small task runner on the installed toolchain.
   Stream more than a pipe buffer, check a failed task and repeat a successful task offline.
+
+## v0.54.0 release milestone
+
+[Bring a complete dX toolchain to an offline project](https://github.com/dialect-x/dx/milestone/63).
+Start a project on a machine without Wasmtime and take the same tools to a machine without a network connection.
+
+- Use an existing Wasmtime or install a private, verified copy with dX.
+  Keep the shell and the search path granted to programs unchanged.
+- Offer a native setup with the matching validator, Wasmtime C API and script runner.
+  Build a standalone command with the installed tools and a local C compiler.
+- Save a release with the host archives for Linux amd64, Linux ARM64 or Apple Silicon macOS.
+  Let the source machine prepare the files for a different host without executing its tools.
+- Install the saved release offline, run a project task and test it in a directory with spaces.
+  Reject incomplete downloads, wrong platforms and changed files before switching the launcher.
+- Reuse verified downloads and unchanged tools during upgrades.
+  Use `dx doctor` to identify damaged tools and check repairs, switching back to system tools and recovery after a failed upgrade.
+- Select the saved compiler in a fresh VS Code workspace without contacting GitHub.
+  Compare desktop and web builds with the command line and repair a damaged selection offline.
 
 ## v0.5.1 release milestone
 
