@@ -124,6 +124,10 @@ Run the named test on the implementation and on a copy with one guard removed.
 When assigning a test for an absent option, show the constructor pattern `(None)` because bare `None` binds a name.
 Change only that field to a present value in a disposable fixture and require the test to fail.
 
+When assigning a [process cleanup test](../../../tests/pipeline-deadline.sh), tell the worker which descriptors and signal dispositions survive the launch.
+Ask for an observable sign of a surviving child and a bounded way to stop it even if cleanup fails.
+Disable cleanup for one stage in a disposable build and verify that the test detects that specific survivor.
+
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
 For a read-only review, ask for a specific counterexample and verify it against the real code and a deliberately incorrect alternative.
