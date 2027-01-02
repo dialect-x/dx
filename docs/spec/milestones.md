@@ -70,7 +70,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.51.0 | [Inspect and refactor function arguments across a project](https://github.com/dialect-x/dx/milestone/60) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.51.0) |
 | v0.52.0 | [Find an exported function and add its import](https://github.com/dialect-x/dx/milestone/61) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.52.0) |
 | v0.53.0 | [Build and run project tasks with a pinned toolchain](https://github.com/dialect-x/dx/milestone/62) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.53.0) |
-| v0.54.0 | [Bring a complete dX toolchain to an offline project](https://github.com/dialect-x/dx/milestone/63) | [Next release](#v0540-release-milestone) |
+| v0.54.0 | [Bring a complete dX toolchain to an offline project](https://github.com/dialect-x/dx/milestone/63) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.54.0) |
+| v0.55.0 | [Find and try a package from a pinned Git registry](https://github.com/dialect-x/dx/milestone/64) | [Next release](#v0550-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1118,6 +1119,22 @@ Start a project on a machine without Wasmtime and take the same tools to a machi
   Use `dx doctor` to identify damaged tools and check repairs, switching back to system tools and recovery after a failed upgrade.
 - Select the saved compiler in a fresh VS Code workspace without contacting GitHub.
   Compare desktop and web builds with the command line and repair a damaged selection offline.
+
+## v0.55.0 release milestone
+
+[Find and try a package from a pinned Git registry](https://github.com/dialect-x/dx/milestone/64).
+Choose a dependency by its declared API, try it in a project and review the exact changes before accepting it.
+
+- Find a package by name, exposed namespace and subject in an ordinary checkout or at a full Git commit.
+  Use the same report format and directory rules for any repository layout.
+- Turn one unambiguous result into a proposed dependency and inspect the proposed manifest before resolving it.
+  Show matching directories when names repeat and leave the project untouched on an empty or ambiguous search.
+- Check imports, run a test and compare the lock against the accepted project.
+  Keep changes in the proposal until explicit acceptance and show the offline path to repeat the build.
+- Exercise a registry with thousands of packages and compare local results with the committed tree.
+  Verify both Git object formats, a repository with spaces, nested fixtures and unrelated broken source files.
+- Link a client through an exported WIT interface that uses nested package types.
+  Keep unrelated provider functions private and check both the callable component and its printed WIT.
 
 ## v0.5.1 release milestone
 

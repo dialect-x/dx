@@ -116,8 +116,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The latest release is [v0.53.0](https://github.com/dialect-x/dx/releases/latest).
-[Run a project task](releases/v0.53.0.md) with its own installation and [select the same release](plugins/vscode/README.md#select-a-workspace-compiler) in VS Code.
+The latest release is [v0.54.0](https://github.com/dialect-x/dx/releases/latest).
+[Set up an offline project](releases/v0.54.0.md) and [use the same compiler in VS Code](plugins/vscode/README.md#install-a-compiler-offline).
 [Find unread names in a draft](releases/v0.47.0.md) and preview a fix in the terminal or your editor.
 [Explore a function at the prompt](releases/v0.46.0.md) and complete its arguments in the editor.
 [Find a command or project target](releases/v0.45.0.md), complete arguments with Tab and check your installation.
