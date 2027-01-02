@@ -44,6 +44,11 @@ It also verifies any [pinned snapshots](#fetching-pinned-git-libraries) against 
 It includes unused dependencies and does not require an entry program or check that exposed source files exist.
 Use `./dx check FILE` to check a program.
 
+If `dx deps --help` lists `--why NAME`, run `dx deps --why NAME [DIR]` to [trace the package](../../../../../docs/spec/dependencies.md#explaining-a-dependency) through all its parents.
+Use the declared library name here and the local nickname from the root's `depend` pair for `dx fetch --prepare-update review --remove NICKNAME [DIR]`.
+Add `--candidate review` to inspect the proposed graph and `--json` for the snapshot digests.
+A shared dependency can remain reachable through other nicknames after a removal.
+
 With a standalone compiler, `./dx deps --compiler dx.wasm [--workspace DIR] [--json] [DIR]` inspects the dependency graph.
 It grants access to `DIR` by default.
 If the calculator and its dependencies are siblings under the current directory, use the following command.

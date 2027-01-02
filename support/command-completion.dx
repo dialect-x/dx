@@ -175,6 +175,10 @@
 (fn dependency-flag [(key text/T) (seen (set/T text/T))] bool/T
   (if (set/contains seen "--registry") (registry-flag key seen)
     (match key
+      (_ :when (set/contains seen "--why")
+        (match key ((:or "--workspace" "--json" "--candidate") true) (_ false)))
+      ("--why" (array/all (set/values seen) (lambda [item]
+        (match item ((:or "--compiler" "--workspace" "--json" "--candidate") true) (_ false)))))
       ("--registry" (array/all (set/values seen) (lambda [item]
         (match item ((:or "--compiler" "--workspace" "--json" "--print0") true) (_ false)))))
       (_ :when (set/contains seen "--print0") false)

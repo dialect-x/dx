@@ -410,6 +410,8 @@
         "Use --custom-descriptors for cast branches between types in the same reference hierarchy."))
       (direct "deps" (array/literal text/T
         "List the libraries and dependency names resolved from DIR/lib.dx (default current directory)."
+        "Use --why NAME to show the chains that lead to a declared library name through local nicknames."
+        "Combine --why with --candidate to explain the proposal or add --json for full paths and snapshot digests."
         "Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label."
         "Combine --name NAME and --exposes NAMESPACE with --subject to match exact declarations."
         "Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths."

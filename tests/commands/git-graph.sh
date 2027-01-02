@@ -135,6 +135,43 @@ printf '(lock-changes)\n' | cmp - ../out
   check 0 deps --compare-lock --candidate "$draft"
   grep -Fq '"left"' ../out
   if grep -Fq '(package "common"' ../out; then exit 1; fi
+  check 0 deps --json --why common
+  cp ../out ../routes
+  check 0 deps --candidate "$draft" --why common --json
+  python3 -I - "$shared" "$digest" <<'PY'
+import json
+import pathlib
+import sys
+
+def reasons(name):
+    report = json.loads(pathlib.Path(name).read_bytes())
+    assert report["why"] == "common" and report["root"] == "app"
+    rows = report["libraries"]
+    pin = rows[1]["git"]
+    assert pin["commit"] == sys.argv[1] and pin["digest"] == sys.argv[2]
+    return [(row["name"], row["dependencies"]) for row in rows]
+
+assert reasons("../routes") == [
+    ("app", {"factory": "left", "view": "right"}),
+    ("common", {}), ("left", {"model": "common"}), ("right", {"data": "common"})]
+assert reasons("../out") == [
+    ("app", {"view": "right"}), ("common", {}), ("right", {"data": "common"})]
+PY
+  check 0 deps --why common --candidate "$draft"
+  grep -Fq '(depend "view" "right")' ../out
+  grep -Fq '(depend "data" "common")' ../out
+  grep -Fq "(pin \"../repos/common\" \"$shared\")" ../out
+  check 1 deps --why left --candidate "$draft"
+  grep -Fq 'No dependency named "left"' ../err
+  check 0 deps --why common --candidate - --json < dx.lock
+  cmp ../out ../routes
+  for detail in --api --files ''; do
+    check 0 deps --json --compare-lock --candidate "$draft" ${detail:+"$detail"} .
+    cp ../out ../changes
+    check 0 deps --candidate "$draft" --compare-lock ${detail:+"$detail"} . --json
+    cmp ../changes ../out
+  done
+  cmp dx.lock ../original
   check 0 fetch --prepare-update ../promote --remove factory --remove view --add-git tables ../repos/common "$shared"
   check 0 fetch --resolve-update ../promote --offline
   cmp ../promote/dx.lock '../previous lock'
@@ -766,6 +803,20 @@ assert lock['libraries']['events']['dependencies'] == {}
 lock['libraries']['events']['directory'] = 'pkg/client'
 pathlib.Path('../wrong-directory.lock').write_text(json.dumps(lock))
 PY
+# Two Git aliases and a transitive reference share one package.
+check 0 deps --why events
+grep -Fq '(depend "again" "events")' ../out
+grep -Fq '(depend "direct" "events")' ../out
+grep -Fq '(depend "caller" "client")' ../out
+grep -Fq '(depend "data" "events")' ../out
+[[ $(grep -c '(library "events"' ../out) == 1 ]]
+grep -Fq "(pin \"../repos/monorepo\" \"$revision\" \"pkg/events\")" ../out
+check 0 fetch --prepare-update ../one-alias --remove direct
+check 0 fetch --resolve-update ../one-alias --offline
+check 0 deps --why events --candidate ../one-alias
+grep -Fq '(depend "again" "events")' ../out
+grep -Fq '(depend "data" "events")' ../out
+if grep -Fq '"direct"' ../out; then exit 1; fi
 # A warm fetch still checks both packages but only removes the shared Git job.
 ln -s "$(type -P rm)" "$work/trace-bin/real/rm"
 (set -C; cat >"$work/trace-bin/rm" <<'SH'

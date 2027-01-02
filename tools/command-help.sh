@@ -12,7 +12,7 @@ command_forms() {
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) --candidate FILE [--since-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--unpack | --unpack-tree) NICKNAME DEST [--candidate FILE] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] [--candidate DIR|FILE|-] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] [--candidate DIR|FILE|-] [--why NAME] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [[--name NAME] [--exposes NAMESPACE] [--subject NAME] | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock (FILE [--candidate FILE] | --candidate FILE) [--observe-at TIME | [--files | --api] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
@@ -196,6 +196,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
     deps)
       printf '%s\n' \
       'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
+      'Use --why NAME to show the chains that lead to a declared library name through local nicknames.' \
+      'Combine --why with --candidate to explain the proposal or add --json for full paths and snapshot digests.' \
       'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.' \
       'Combine --name NAME and --exposes NAMESPACE with --subject to match exact declarations.' \
       'Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.' \

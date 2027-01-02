@@ -81,6 +81,13 @@ check_launcher 'std/byte-array' eval --workspace . --project shop --import std/b
 check_launcher '' select --source --js
 check_launcher '--source-map' build --module --sour
 check_launcher '--select-provider --select' deps --select triple profile --sel
+check_launcher '--why' deps --wh
+check_launcher '--why' deps --json --candidate draft --wh
+check_launcher '--workspace --json --candidate' deps --why data --
+check_launcher '--compare-lock' deps --candidate draft --compare-l
+check_launcher '' deps --compare-lock --candidate draft --wh
+check_launcher '' deps --why data --wi
+check_launcher '' deps --json --registry --wh
 check_launcher '--exposes' deps --registry --name page --ex
 check_launcher '--exposes --subject' deps --json --registry --name page --
 check_launcher '--affected' deps --registry --affected module --print0 --

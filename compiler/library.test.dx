@@ -106,6 +106,35 @@
           (text/contains (library/report graph true) "\"source\":\"../common/src\"")))
       (_ false))))
 
+(test "reasons keep direct and transitive parents but exclude siblings and children of the requested package"
+  (let load (lambda [(file text/T)] (result/T text/T text/T)
+    (match file
+      ("app/lib.dx" (variant _ Ok "(library \"shop\" (depend v (path \"../viewer\")) (depend raw (path \"../data\")) (depend other (path \"../side\")))"))
+      ("viewer/lib.dx" (variant _ Ok "(library \"viewer\" (depend model (path \"../data\")) (depend other (path \"../side\")))"))
+      ("data/lib.dx" (variant _ Ok "(library \"data\" (depend base (path \"../side\")))"))
+      ("side/lib.dx" (variant _ Ok "(library \"side\")"))
+      (_ (raise file))))
+    (match (library/resolve "app" load)
+      ((Ok graph)
+        (and
+          (match (library/why graph "data" false)
+            ((Ok text) (text/= text (text/format
+              "(why \"data\" (root \"shop\")\n  (library \"shop\" (manifest \"lib.dx\")"
+              "\n    (depend \"raw\" \"data\")\n    (depend \"v\" \"viewer\"))"
+              "\n  (library \"data\" (manifest \"../data/lib.dx\"))"
+              "\n  (library \"viewer\" (manifest \"../viewer/lib.dx\")\n    (depend \"model\" \"data\")))")))
+            (_ false))
+          (match (library/why graph "viewer" true)
+            ((Ok text) (text/= text (text/format
+              "{\"root\":\"shop\",\"why\":\"viewer\",\"libraries\":["
+              "{\"name\":\"shop\",\"manifest\":\"lib.dx\",\"dependencies\":{\"v\":\"viewer\"}},"
+              "{\"name\":\"viewer\",\"manifest\":\"../viewer/lib.dx\",\"dependencies\":{}}]}")))
+            (_ false))
+          (result/is-err (library/why graph "raw" true))
+          (result/is-err (library/why graph "shop" false))
+          (text/contains (library/report graph true) "\"base\":\"side\"")))
+      (_ false))))
+
 (fn fails [(input text/T) (message text/T)] bool/T
   (let load (lambda [(path text/T)] (result/T text/T text/T)
     (match path

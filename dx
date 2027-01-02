@@ -3175,7 +3175,7 @@ dependencies() {
     query=deps-json
     shift
   fi
-  local wit_dependency= name=
+  local wit_dependency= name= why=
   if [[ $mode == deps && ${1-} == --wit ]]; then
     query=wit${query#deps}
     shift
@@ -3189,21 +3189,53 @@ dependencies() {
       esac
       shift 2
     done
-  elif [[ $mode == deps && ${1-} == --compare-lock ]]; then
-    query=compare-lock${query#deps}
-    shift
-    if [[ ${1-} != --candidate ]]; then
-      [[ -n ${1-} && ( $1 == - || $1 != -* ) ]] || { usage; exit 2; }
-      baseline=$1
+  elif [[ $mode == deps && $query != deps-paths ]]; then
+    local graph_dir=
+    # Stop at another operation so its values can never become graph options.
+    while (( $# )); do
+      case $1 in
+        --json)
+          [[ $query != *-json ]] || { usage; exit 2; }
+          query+=-json ;;
+        --workspace)
+          [[ -z $workspace && -n ${2-} ]] || { usage; exit 2; }
+          workspace=$2
+          shift ;;
+        --why)
+          [[ -z $why && $query == deps* && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          why=$2
+          shift ;;
+        --candidate)
+          [[ -z $candidate && -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
+          candidate=$2
+          shift ;;
+        --compare-lock)
+          [[ -z $why && $query == deps* ]] || { usage; exit 2; }
+          query=compare-lock${query#deps}
+          # With a candidate already selected the next path is the project.
+          if [[ -z $candidate && -n ${2-} && ( $2 == - || $2 != -* ) ]]; then
+            baseline=$2
+            shift
+          fi ;;
+        --files|--api)
+          [[ $query == compare-lock* && ${#report_options[@]} == 0 ]] || { usage; exit 2; }
+          report_options=("$1") ;;
+        -*) break ;;
+        *)
+          [[ -z $graph_dir && -n $1 ]] || { usage; exit 2; }
+          graph_dir=$1 ;;
+      esac
       shift
-      if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
+    done
+    if [[ -n $graph_dir ]]; then
+      (( ! $# )) || { usage; exit 2; }
+      set -- "$graph_dir"
     fi
-  fi
-  if [[ ${1-} == --candidate && ( $query == compare-lock* || $query == deps || $query == deps-json ) ]]; then
-    [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
-    candidate=$2
-    shift 2
-    if [[ $query != compare-lock* && ( $# -gt 1 || ${1-} == -* ) ]]; then usage; exit 2; fi
+    if [[ $query == compare-lock* ]]; then
+      [[ -n $baseline || -n $candidate ]] || { usage; exit 2; }
+    elif [[ -n $candidate || -n $why ]]; then
+      [[ ${1-} != -* ]] || { usage; exit 2; }
+    fi
   fi
   if [[ -n $candidate && ( $query == fetch-plan || $query == fetch-print-lock ) ]]; then
     readable_manifest "$candidate" || exit 1
@@ -3212,10 +3244,6 @@ dependencies() {
     exit 1
   fi
   if [[ $query == compare-lock* || $update_action == --accept-update ]]; then
-    if [[ $query == compare-lock* && ( ${1-} == --files || ${1-} == --api ) ]]; then
-      report_options=("$1")
-      shift
-    fi
     if [[ $query == compare-lock* && ${1-} == --observe-at ]]; then
       [[ -z ${report_options[0]-} && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
       report_options=(--observe-at "$2")
@@ -3589,6 +3617,7 @@ dependencies() {
   fi
   # Pass only the selected bytes and check every read before starting the comparison.
   if [[ -n $candidate ]]; then report_options=("${inspection[@]}" ${report_options[@]+"${report_options[@]}"}); fi
+  if [[ -n $why ]]; then report_options=(--why "$why" ${report_options[@]+"${report_options[@]}"}); fi
   if [[ $query == compare-lock* ]]; then
     local -a sources=()
     if [[ -n $baseline ]]; then sources+=("$baseline")

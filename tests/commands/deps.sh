@@ -469,10 +469,15 @@ expect_stdout '{"format":"dx-lock-api-changes-v1","packages":[],"bindings":[]}'
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --api --files
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --api
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --api --observe-at "$at"
-deps 2 "${compiler[@]}" --compare-lock "$baseline" --api --candidate "$candidate"
+for detail in --api --files; do
+  deps 1 "${compiler[@]}" --compare-lock "$baseline" --candidate "$candidate" "$detail"
+  expect_text "$stderr" 'remove stale dx.lock'
+  cp "$stderr" "$checks/stale"
+  deps 1 "${compiler[@]}" --compare-lock "$baseline" "$detail" --candidate "$candidate"
+  cmp "$stderr" "$checks/stale"
+done
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --observe-at "$at"
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --files
-deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --candidate "$candidate"
 deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age '2🕐' --as-of "$at" --observations "$history"
 expect_text "$stderr" 'expected a positive integer and s, m, h or d for --min-age'
 deps 1 "${compiler[@]}" --compare-lock "$baseline" --observe-at 2001-01-01
@@ -558,6 +563,38 @@ cmp - "$checks/diamond" <<'DX'
     (source "../right")
     (depend "model" "common")))
 DX
+
+# Explain ownership by declared name and keep both paths through the shared leaf.
+deps 0 "${granted[@]}" --why common "$app"
+cmp - "$stdout" <<'DX'
+(why "common" (root "app")
+  (library "app" (manifest "lib.dx")
+    (depend "a" "left")
+    (depend "z" "right"))
+  (library "common" (manifest "../shared/lib.dx"))
+  (library "left" (manifest "../left/lib.dx")
+    (depend "data" "common"))
+  (library "right" (manifest "../right/lib.dx")
+    (depend "model" "common")))
+DX
+deps 0 "${compiler[@]}" --why left "$app" --json --workspace "$workspace"
+cmp - "$stdout" <<'JSON'
+{"root":"app","why":"left","libraries":[{"name":"app","manifest":"lib.dx","dependencies":{"a":"left"}},{"name":"left","manifest":"../left/lib.dx","dependencies":{}}]}
+JSON
+deps 1 "${granted[@]}" --why data
+expect_text "$stderr" 'No dependency named "data" in "app".'
+deps 1 "${granted[@]}" --why app
+expect_text "$stderr" 'Choose a dependency below the root library.'
+deps 2 "${granted[@]}" --why
+deps 2 "${granted[@]}" --why --json
+deps 2 "${granted[@]}" --why left --why right
+deps 2 "${granted[@]}" --why left --compare-lock -
+deps 2 "${granted[@]}" --compare-lock - --why left
+deps 2 "${granted[@]}" --why left --registry
+deps 2 "${granted[@]}" --json --why left --json
+deps 2 "${granted[@]}" --why left --workspace "$workspace"
+deps 2 "${granted[@]}" --why left --candidate - --candidate -
+deps 2 "${granted[@]}" --why left "$app" "$app"
 
 # Each arm imports the same opaque type through a different local nickname.
 put left '(library "left" (expose api) (depend data (path "../shared")))'

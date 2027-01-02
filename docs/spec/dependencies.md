@@ -395,6 +395,44 @@ The compiler checks the complete proposed graph before publishing `dx.lock` by s
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.
 A locked fetch skips publication and needs write access only to the dependency cache inside the project.
 
+### Explaining a dependency
+
+When `dx deps --help` lists `--why NAME`, choose a library name from the graph to see how the project reaches it.
+For example, the [local library example](#adding-dependencies-without-fetching) names its provider `labels` and imports it as `words`.
+Run these commands from the parent directory before accepting the addition.
+
+```sh
+dx deps --workspace . --candidate review --why labels hello
+dx deps --why labels --json --workspace . --candidate review hello
+```
+
+```lisp
+(why "labels" (root "hello")
+  (library "hello" (manifest "lib.dx")
+    (depend "words" "labels"))
+  (library "labels" (manifest "../labels/lib.dx")))
+```
+
+Omit `--candidate review` to inspect the installed project.
+A candidate can also be a lockfile or `-` for standard input.
+The command verifies the entire selected graph before filtering it, including snapshots outside the requested chains.
+The root and an unknown name both fail with a diagnostic.
+Only a declared name identifies a library across parents.
+To [remove a dependency](#removing-direct-dependencies), use a nickname from the root's `depend` entries.
+
+The report lists the root first and the remaining libraries in name order.
+Each parent lists the nicknames that lead to the requested library, directly or through another parent.
+Read each `depend` pair as the local nickname followed by the declared name of the next library.
+The report keeps aliases distinct, lists a shared suffix once and stops at the requested library.
+An editable library shows its relative manifest path.
+A `pin` lists the repository, full commit and optional package directory.
+
+JSON has `root`, `why` and a `libraries` array.
+Each library has its `name`, relative `manifest` and a `dependencies` object mapping nicknames to library names.
+A pin adds the same `git` object as the full graph, including its digest.
+These reports describe manifest declarations even if no source file imports them.
+Use [project tests](tests.md#testing-a-proposed-lock) to check the effect of a removal on callers.
+
 ### Sharing source files with other tools
 
 With dX v0.31.0 or later, put portable UTF-8 files such as C headers, runtime sources or templates in `share/` next to the package's `lib.dx`.
@@ -1037,6 +1075,10 @@ Use the same project root for both revisions so that relative repository names h
 
 With dX v0.35.0 or later, use `dx deps --compare-lock --candidate DIR` to compare the project lock with a proposal directly.
 Omitting the baseline requires `--candidate`.
+When `dx deps --help` lists `--why`, `dx deps --candidate DIR --compare-lock PROJECT` also compares against the project lock.
+To choose another baseline, write `--compare-lock FILE` before `--candidate`.
+The `--json`, `--workspace`, `--api` and `--files` options can appear on either side of `--candidate` in a lock comparison.
+Choose at most one of `--api` and `--files` and put any age checks after the graph options.
 An absent project lock means the baseline has no pins.
 An empty or invalid lock still fails.
 The candidate may also be a lock file or `-` on stdin.

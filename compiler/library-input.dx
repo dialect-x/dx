@@ -641,5 +641,13 @@
           (lock-change/report (get inputs baseline) input json :review (get inputs review) :history (get inputs history)
             :files (option/map (get inputs detail) (lambda [detail]
               (new lock-change/FileReview (path/resolve dir "_build/dx-deps") workspace graph load detail))))))
-      (_ (inspect-lock dir read options (lambda [load lock]
-        (variant _ Ok (library/report (try/result (library/resolve dir load lock workspace)) json))))))))
+      (_
+        (let/* [
+          ([why rest] (match options
+            ((:array "--why" name :rest tail) (pair/make (variant option/T Some name) tail))
+            (_ (pair/make (variant _ None) options))))]
+          (inspect-lock dir read rest (lambda [load lock]
+            (let graph (try/result (library/resolve dir load lock workspace))
+              (match why
+                ((Some name) (library/why graph name json))
+                ((None) (variant _ Ok (library/report graph json))))))))))))

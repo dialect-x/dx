@@ -2,6 +2,7 @@
 (import module)
 (import source)
 (import std/array)
+(import std/digraph)
 (import std/json)
 (import std/list)
 (import std/manifest)
@@ -381,7 +382,7 @@
         (variant _ Ok sibling)
         (apply (get base target) owner path inline)))}))))
 
-(fn pin-info [(graph Graph) (dir text/T) (json bool/T)] text/T
+(fn pin-info [(graph Graph) (dir text/T) (json bool/T) (brief bool/T :default false)] text/T
   (match (snapshot graph dir)
     ((None) "")
     ((Some snapshot)
@@ -393,7 +394,7 @@
         (directory (get entry directory))]
         (if json (text/format ",\"git\":{\"repository\":" repo ",\"commit\":" commit ",\"digest\":" digest
           (match directory ((Some path) (text/format ",\"directory\":" (json/quote path))) (_ "")) "}")
-          (text/format "\n    (git " repo " " commit " " digest
+          (text/format (if brief " (pin " "\n    (git ") repo " " commit (if brief "" (text/format " " digest))
             (match directory ((Some path) (text/format " " (json/quote path))) (_ "")) ")"))))))
 
 (fn target-info [(lib T) (quote-path (-> text/T text/T)) (json bool/T)] text/T
@@ -425,6 +426,24 @@
     (if (= (array/length rows) 0) ""
       (if json (text/format ",\"targets\":[" (text/join rows ",") "]") (text/join rows "")))))
 
+(fn destination [(graph Graph) (lib T) (edge manifest/Dependency)] text/T
+  (let dir (path/resolve (get lib directory) (get edge directory))
+    (get (get (lookup (get graph directories) dir) manifest) name)))
+
+; Read nicknames from the original manifest so aliases of the same package stay distinct.
+(fn bindings [(graph Graph) (lib T) (json bool/T) (keep (-> text/T bool/T))] text/T
+  (let/* [
+    (edges (array/sorted-by (get (get lib manifest) dependencies) (lambda [edge] (get edge nickname))))
+    (rows (array/filter-map edges (lambda [edge]
+      (let target (destination graph lib edge)
+        (if (apply keep target)
+          (let/* [
+            (key (json/quote (get edge nickname)))
+            (name (json/quote target))]
+            (variant _ Some (if json (text/format key ":" name) (text/format "\n    (depend " key " " name ")"))))
+          (variant _ None))))))]
+    (text/join rows (if json "," ""))))
+
 (fn entry [(graph Graph) (quote-path (-> text/T text/T)) (name text/T) (json bool/T)] text/T
   (let/* [
     (lib (lookup (get graph names) name))
@@ -438,31 +457,64 @@
         (text/format "\n    (wit " (text/join wit " ") ")"))))
     (targets (target-info lib quote-path json))
     (exports (array/map (get data exposed) json/quote))
-    (edges (array/sorted-by (get data dependencies) (lambda [edge] (get edge nickname))))
-    (dependencies (array/map edges (lambda [edge]
-      (let/* [
-        (key (json/quote (get edge nickname)))
-        (dir (path/resolve (get lib directory) (get edge directory)))
-        (target (json/quote (get (get (lookup (get graph directories) dir) manifest) name)))]
-        (if json (text/format key ":" target) (text/format "\n    (depend " key " " target ")"))))))]
+    (dependencies (bindings graph lib json (lambda [_] true)))]
     (if json
       (text/format "{\"name\":" (json/quote name) ",\"manifest\":" file ",\"source\":" source
-        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}" pin wit-info targets "}")
+        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" dependencies "}" pin wit-info targets "}")
       (text/format "\n  (library " (json/quote name) "\n    (manifest " file ")\n    (source " source ")" pin
         (if (= (array/length exports) 0) "" (text/format "\n    (expose " (text/join exports " ") ")"))
-        wit-info targets (text/join dependencies "") ")"))))
+        wit-info targets dependencies ")"))))
+
+(fn reason [(graph Graph) (quote-path (-> text/T text/T)) (name text/T) (json bool/T) (keep (-> text/T bool/T))] text/T
+  (let/* [
+    (lib (lookup (get graph names) name))
+    (file (quote-path (get lib file)))
+    (pin (pin-info graph (get lib directory) json :brief true))
+    (edges (bindings graph lib json keep))]
+    (if json
+      (text/format "{\"name\":" (json/quote name) ",\"manifest\":" file ",\"dependencies\":{" edges "}" pin "}")
+      (text/format "\n  (library " (json/quote name)
+        (if (text/= pin "") (text/format " (manifest " file ")") pin) edges ")"))))
+
+(fn quote-relative [(root T)] (-> text/T text/T)
+  (let relative (path/relative-from (get root directory))
+    ; The root lies inside the workspace and every manifest path is relative.
+    (lambda [(file text/T)]
+      (match (relative file)
+        ((Some name) (json/quote name))
+        (_ (trap))))))
 
 ; Prints the complete graph with paths relative to the root library.
 (export/fn report [(graph Graph) (json bool/T)] text/T
   (let/* [
     (root (get graph root))
     (name (json/quote (get (get root manifest) name)))
-    (relative (path/relative-from (get root directory)))
-    ; The root lies inside the workspace and every manifest path is relative.
-    (quote-path (lambda [(file text/T)]
-      (match (relative file)
-        ((Some name) (json/quote name))
-        (_ (trap)))))
+    (quote-path (quote-relative root))
     (entries (array/map (map/keys (get graph names)) (lambda [key] (entry graph quote-path key json))))]
     (if json (text/format "{\"root\":" name ",\"libraries\":[" (text/join entries ",") "]}")
       (text/format "(dependencies " name (text/join entries "") ")"))))
+
+; Prints every chain of dependencies from the root to one declared library name.
+; Shared suffixes appear once regardless of how many paths reach them.
+(export/fn why [(graph Graph) (name text/T) (json bool/T)] (result/T text/T text/T)
+  (let/* [
+    (root (get graph root))
+    (project (get (get root manifest) name))
+    (_ (if (text/= name project) (raise "Choose a dependency below the root library.") ()))
+    (_ (if (map/contains (get graph names) name) ()
+      (raise (text/format "No dependency named " (json/quote name) " in " (json/quote project) "."))))
+    (names (map/keys (get graph names)))
+    (edges ((digraph/create text/T)))
+    (_ (array/for-each names (lambda [owner]
+      (let lib (lookup (get graph names) owner)
+        (array/for-each (get (get lib manifest) dependencies) (lambda [edge]
+          (let _ (digraph/connect edges owner (destination graph lib edge)) ())))))))
+    ; Resolution starts at the root so every incoming path belongs to the project.
+    (ancestors (set/of-iter (digraph/reverse-breadth-first edges name)))
+    (keep (lambda [(key text/T)] (set/contains ancestors key)))
+    (quote-path (quote-relative root))
+    (relevant (array/filter names (lambda [key] (and (! (text/= key project)) (apply keep key)))))
+    (entries (array/map (array/prepend project relevant) (lambda [key] (reason graph quote-path key json keep))))]
+    (variant _ Ok (if json
+      (text/format "{\"root\":" (json/quote project) ",\"why\":" (json/quote name) ",\"libraries\":[" (text/join entries ",") "]}")
+      (text/format "(why " (json/quote name) " (root " (json/quote project) ")" (text/join entries "") ")")))))

@@ -250,8 +250,9 @@ In a checkout, [find the same declarations](plugins/vscode/README.md#find-a-work
 A [finite record](docs/spec/specialization.md) can repeat a parameter inside a wrapper and beside it when compiled or displayed by the evaluator.
 
 The [v0.56.0 milestone](docs/spec/milestones.md#v0560-release-milestone) follows a dependency from its import path to its entry in the lock.
-In a checkout, use `dx fetch --prepare-update review --remove NAME` to [remove a direct dependency](docs/spec/dependencies.md#removing-direct-dependencies) from a proposed manifest.
-[Resolve the proposal offline](docs/spec/dependencies.md#resolving-a-proposal-without-git) with `dx fetch --resolve-update review --offline` and [run the project’s tests](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate review .` before accepting it.
+In a checkout, [trace every chain to a library](docs/spec/dependencies.md#explaining-a-dependency) with `dx deps --why NAME`.
+Use `dx fetch --prepare-update ../review --remove NICKNAME` to [remove a direct dependency](docs/spec/dependencies.md#removing-direct-dependencies) from a proposed manifest.
+[Resolve the proposal offline](docs/spec/dependencies.md#resolving-a-proposal-without-git) with `dx fetch --resolve-update ../review --offline` and [run the project’s tests](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate ../review .` before accepting it.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

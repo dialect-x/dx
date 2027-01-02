@@ -24,7 +24,7 @@
       "test\tDevelop\tTest.\tdx test [--watch] [--inline | --markdown] [--changed [--base REV]] [--filter TEXT] [--affected FILE]...\n"
       "build\tDevelop\tBuild.\tdx build --target NAME [--format wasm|wat|native]\tdx build --module --target NAME\n"
       "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run --target NAME\n"
-      "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\tdx deps [--json | --print0] --registry [[--name NAME] [--exposes NAMESPACE] [--subject NAME] | --affected PACKAGE | --pin-group PACKAGE] [DIR]\n"
+      "deps\tLibraries\tList.\tdx deps [--json] [--candidate DIR|FILE|-] [--why NAME] [DIR]\tdx deps --compare-lock FILE\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\tdx deps [--json | --print0] --registry [[--name NAME] [--exposes NAMESPACE] [--subject NAME] | --affected PACKAGE | --pin-group PACKAGE] [DIR]\n"
       "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "fix\tDevelop\tRepair.\tdx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)\tdx fix [--compiler FILE.wasm] --import MODULE [--as NAME] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | - | --write FILE)\tdx fix [--compiler FILE.wasm] --suggest-import [--json] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | -)\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--candidate DIR] [--origins] (FILE | --stdin-file FILE.dx)\n"
@@ -67,6 +67,15 @@
     (text/= (choices (array/literal _ "run" "--example" "j")) "json-csv json-patch")
     (text/= (choices (array/literal _ "run" "--example" "json-csv" "--ex")) "")
     (text/= (choices (array/literal _ "run" "--target" "demo" "--ex")) "")))
+
+(test "explanations complete only a resolved project or a proposed graph"
+  (and
+    (text/= (choices (array/literal _ "deps" "--json" "--candidate" "draft" "--wh")) "--why")
+    (text/= (choices (array/literal _ "deps" "--why" "data" "--")) "--json --candidate")
+    (text/= (choices (array/literal _ "deps" "--why" "data" "--json" "--candidate" "draft" "--")) "")
+    (text/= (choices (array/literal _ "deps" "--why" "--ca")) "")
+    (text/= (choices (array/literal _ "deps" "--compare-lock" "earlier" "--wh")) "")
+    (text/= (choices (array/literal _ "deps" "--registry" "--wh")) "")))
 
 (test "registry options complete a search or a graph without reading a manifest"
   (and
