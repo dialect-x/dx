@@ -42,7 +42,7 @@ static int test_group(pid_t child, pid_t group) {
 
 static int test_terminal(int fd, pid_t group) {
   if (group == getpgrp()) {
-    if (++reclaims == 1 && fault("restore")) { errno = EIO; return -1; }
+    if (++reclaims == 1 && (fault("restore") || fault("restore-capture"))) { errno = EIO; return -1; }
   } else {
     handoffs++;
     if (launches % 2 == 0 && fault("handoff")) { errno = EPERM; return -1; }

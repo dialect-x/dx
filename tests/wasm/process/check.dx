@@ -24,6 +24,9 @@
   (result/T (option/T process/InputRecord) process/Error))
 ; Exercises the scoped job callbacks and retains one snapshot.
 (export/import/fn supervise "provider" "supervise" [(array/T process/Stage)] (result/T process/JobState process/Error))
+; Captures a foreground job with a limit larger than the request.
+(export/import/fn collect-job "provider" "collect-job" [(array/T process/Stage)]
+  (result/T process/JobCapture process/PipelineError))
 ; Runs a typed pipeline with explicit environment edits and stream actions.
 (export/import/fn launch "provider" "launch" [(array/T process/Stage) text/T]
   (result/T (array/T process/Status) process/PipelineError))
@@ -238,14 +241,20 @@
 (fn job-callback [(op i32/T) (scope i32/T) (id i32/T) (size i32/T) (count i32/T)] i32/T
   (let at (global/get step)
     (do
-      (expect "job operation" (= op (array/get (array/literal i32/T 0 2 5 7 6 8 1) at)))
-      (expect "job scope" (= scope (if (= at 0) 0 73)))
-      (expect "job handle" (= id (if (and (> at 1) (< at 6)) 81 0)))
-      (expect "job payload" (or (= at 1) (and (= size 0) (= count 0))))
-      (global/set step (+ 1 at))
+      (if (>= at 7)
+        (do
+          (expect "capture operation" (= op (array/get (array/literal i32/T 0 10 1) (- at 7))))
+          (expect "capture limit" (= id (if (= op 10) 65536 0))))
+        (do
+          (expect "job operation" (= op (array/get (array/literal i32/T 0 2 5 7 6 8 1) at)))
+          (expect "job handle" (= id (if (and (> at 1) (< at 6)) 81 0)))))
+      (expect "job scope" (= scope (if (= op 0) 0 73)))
+      (expect "job payload" (or (= op 2) (= op 10) (and (= size 0) (= count 0))))
+      (global/set step (if (= at 9) 7 (+ 1 at)))
       (match op
         (0 73)
         (2 (do (stage-callback size count) 81))
+        (10 (capture-stages size count id))
         (5 (do (memory/store-i32 buffer 0 -1) (memory/store-i32 buffer 4 532) 1))
         (6 (do (memory/store-i32 buffer 0 255) (memory/store-i32 buffer 4 265) 0))
         (_ 0)))))
@@ -346,6 +355,25 @@
       (expect "retained job state" (match (supervise plan)
         ((Ok {interrupted true statuses (:array (Running) (Stopped 20))}) (= (global/get step) 7))
         (_ false)))
+      (prepare bytes :limit 2 :response 1)
+      (expect "interrupted capture" (match (collect-job plan)
+        ((Ok (Interrupted)) true) (_ false)))
+      (prepare bytes :limit 2 :response 532)
+      (expect "cancelled capture" (match (collect-job plan)
+        ((Ok (Stopped 20)) true) (_ false)))
+      (prepare bytes :limit 2 :response -258)
+      (expect "job capture redirect" (match (collect-job plan)
+        ((Err (Redirect 1 2 (Host 2))) true) (_ false)))
+      (prepare bytes :limit 2 :response 2)
+      (expect "unknown capture state" (match (collect-job plan)
+        ((Err (Setup (InvalidArgument))) true) (_ false)))
+      (prepare bytes :limit 2)
+      (expect "completed capture" (match (collect-job plan)
+        ((Ok (Captured {statuses (:array (Signaled 13) (Exited 255)) :stdout}))
+          (and (= (byte-array/length stdout) 3) (= (byte-array/get stdout 0) 255)
+            (= (byte-array/get stdout 1) 0) (= (byte-array/get stdout 2) 10)))
+        (_ false)))
+      (expect "capture scope closed" (= (global/get step) 7))
       (expect "negative stage limit" (match (collect plan -1 "dir")
         ((Err (Setup (InvalidArgument))) true) (_ false)))
       (expect "capture frame too large" (match (collect plan 2147483636 "dir")

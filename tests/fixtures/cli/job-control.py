@@ -29,6 +29,26 @@ def stage(name):
         assert Path.cwd().name == "grant"
         print(input(), os.environ["WORD"])
         return
+    if name == "binary":
+        sys.stdout.buffer.write(bytes(range(256)) * 1024)
+        sys.exit(130)
+    if name in ("stop-source", "int-source"):
+        assert os.tcgetpgrp(0) == os.getpgrp()
+        settings = termios.tcgetattr(0)
+        assert settings[3] & termios.ECHO
+        settings[3] &= ~termios.ECHO
+        termios.tcsetattr(0, termios.TCSANOW, settings)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        assert os.write(1, b"partial") == 7
+    if name in ("stop-sink", "int-sink"):
+        # Only the first stage reacts to the key.
+        # Keep the pipe open for the stop and close it before the interruption.
+        signal.signal(signal.SIGTSTP, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        assert os.read(0, 7) == b"partial"
+        assert os.write(1, b"partial") == 7
+        if name == "int-sink":
+            os.close(1)
     if name == "hold":
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
     if name in ("modes", "terminate", "echo"):
@@ -53,7 +73,7 @@ def stage(name):
         sys.exit(23)
     if name == "code":
         sys.exit(130)
-    if name in ("hold", "terminate"):
+    if name in ("hold", "terminate", "stop-source", "stop-sink", "int-source", "int-sink"):
         while True:
             signal.pause()
 
@@ -185,9 +205,19 @@ def terminal(case, command):
                     output = child.stderr.readline()
                     assert output == report.encode() + b"\n", (report, output)
 
+            def start_report(command):
+                send(command + b"\r")
+                group = foreground()
+                # The terminal handoff precedes release of the launch barrier.
+                # Wait for sort to consume a line before issuing a control key.
+                send(b"Lin\n")
+                echo(b"Lin")
+                wait_for(lambda: fcntl.ioctl(slave, termios.FIONREAD, bytes(4)) == bytes(4),
+                         "sort did not read its first line")
+                return group
+
             echo(b"jobs> ")
-            send(b"list\r")
-            group = foreground()
+            group = start_report(b"list")
             send(b"\x1a")
             stopped = f"stopped {int(signal.SIGTSTP)}"
             echo(b"jobs> ")
@@ -198,13 +228,22 @@ def terminal(case, command):
             assert Path("data/report.txt").read_bytes() == b"Ada\nZoe\n"
             send(b"fg list\r")
             assert foreground() == group
-            send(b"Lin\nAda\nLin\n\x04")
+            send(b"Ada\nLin\n\x04")
             expect("Ada")
             expect("Lin")
             echo(b"jobs> ")
             assert child.stderr.readline() == b"list  exit 0 | exit 0\n"
             command_line("jobs", "No jobs.")
             command_line("fg list", "No job named list.")
+            start_report(b"count")
+            send(b"\x1a")
+            echo(b"jobs> ")
+            assert child.stderr.readline() == b"Count cancelled.\n"
+            command_line("jobs", "No jobs.")
+            start_report(b"count")
+            send(b"Ada\nLin\n\x04")
+            expect("2")
+            echo(b"jobs> ")
             send(b"quit\r")
         elif case == "group":
             group = foreground()
@@ -226,6 +265,31 @@ def terminal(case, command):
             send(b"\x03")
             for p in pair:
                 gone(p)
+        elif case == "capture":
+            expect("before")
+            prompt()
+            held = pid("hold")
+            with gate("first") as first:
+                before = descriptors()
+                send(b"\n")
+                for name, key, report in (("stop", b"\x1a", f"cancelled {int(signal.SIGTSTP)}"),
+                                          ("int", b"\x03", "interrupted")):
+                    source_pid = pid(name + "-source")
+                    sink_pid = pid(name + "-sink")
+                    assert foreground() == source_pid == os.getpgid(sink_pid)
+                    assert not modes(slave)[3] & termios.ECHO
+                    if name == "stop":
+                        first.write(b"go")
+                        first.close()
+                        gone(pid("first"))
+                    send(key)
+                    expect(report)
+                    prompt()
+                    gone(source_pid)
+                    gone(sink_pid)
+                    assert os.getpgid(held) == held
+                    assert descriptors() == before
+                    send(b"\n")
         elif case == "modes":
             expect("echo")
             prompt()
@@ -284,7 +348,7 @@ def terminal(case, command):
             prompt()
             assert os.getpgid(held) == held
             send(b"\n")
-        elif case in ("denied", "missing", "fork", "join", "handoff", "restore", "continue"):
+        elif case in ("denied", "missing", "fork", "join", "handoff", "restore", "restore-capture", "continue"):
             expect("before")
             before = descriptors()
             send(b"\n")
@@ -296,7 +360,7 @@ def terminal(case, command):
                 assert not [p for p, parent, _, _ in processes() if parent == child.pid]
             assert descriptors() == before, case
             send(b"\n")
-        elif case == "terminate":
+        elif case in ("terminate", "terminate-capture"):
             assert foreground() == pid("terminate")
             assert not modes(slave)[3] & termios.ECHO
             child.terminate()
@@ -305,10 +369,11 @@ def terminal(case, command):
             prompt()
             pid("hold")
             send(b"\x04")
-        if case not in ("exit", "terminate", "tasks"):
+        if case not in ("exit", "terminate", "terminate-capture", "tasks"):
             expect("done")
         status = child.wait(timeout=3)
-        assert status == {"exit": 42, "terminate": -signal.SIGTERM}.get(case, 0), (case, status)
+        expected = -signal.SIGTERM if case in ("terminate", "terminate-capture") else 42 if case == "exit" else 0
+        assert status == expected, (case, status)
         prompt()
         assert not Path("marker.pid").exists()
         for path in Path(".").glob("*.pid"):

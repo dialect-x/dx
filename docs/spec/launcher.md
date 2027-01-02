@@ -691,8 +691,9 @@ Require zero for unused operands.
 | 7 | Scope and job | Zero after continuing stopped stages in the background. |
 | 8 | Scope and job | Zero after forgetting a finished job. |
 | 9 | Scope | One if an interrupt was pending or zero otherwise, clearing the flag. |
+| 10 | Scope, limit, size and count | A bounded foreground capture, an interrupt or a stop signal. |
 
-For either launch, use the [configured pipeline request](#configured-pipeline-stages) and the same indexed failure fields.
+For all three launches, use the [configured pipeline request](#configured-pipeline-stages) and the same indexed failure fields.
 Check executable and directory grants before launch.
 Prepare the stages in one new process group and hold them until all stages are ready and any foreground handoff has succeeded.
 On a setup failure, stop and reap all prepared children without releasing the group.
@@ -705,6 +706,17 @@ Use −1 for running, 512 plus the stop signal for stopped, 0 through 255 for ex
 Retain final statuses in input order until forgotten, including during an unrelated terminal read.
 Resuming a group immediately invalidates its stopped statuses.
 Foreground waits preserve the stopped group’s terminal modes separately from the caller’s modes and restore the caller on return or error.
+
+For operation 10, pass the inclusive stdout limit in the job operand.
+Check the [capture capacity](#pipeline-output-capture) and use one job slot until the call returns.
+Drain the final pipe while observing every direct stage, even if the pipe has already closed.
+On completion return zero and the same frame as `capture-stages`.
+An actual SIGINT death returns one and a stop returns 512 plus its signal.
+Cancel the group on either event, discard partial output and reap its direct children before returning the terminal.
+A nonzero exit, including 130, remains a status in a completed capture.
+Return −4 at the final stage for excess output.
+Once all direct stages exit, drain any buffered bytes and report a host error with `EBUSY` if another process keeps the pipe open without data.
+Release the slot on every outcome and never expose a handle.
 
 Closing sends hangup and continue to live groups, shares a grace period of about 100 milliseconds among them and kills and reaps any remaining direct children.
 Limit a scope to 32 retained jobs and a job to 32 stages.

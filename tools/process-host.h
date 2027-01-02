@@ -27,6 +27,22 @@ static int process_remaining(int64_t deadline) {
   return left <= 0 ? -5 : (int)((left + 999999) / 1000000);
 }
 
+// Returns one to keep reading, zero on EOF or a negative error.
+// Probe one byte past a full frame to distinguish exact fits from overflow.
+static int32_t process_read_chunk(int fd, char *frame, uint32_t limit, uint32_t *used) {
+  char extra;
+  uint32_t left = limit - *used;
+  ssize_t n = left ? read(fd, frame + 4 + *used, left) : read(fd, &extra, 1);
+  if (n < 0) return errno == EINTR ? 1 : -256 - errno;
+  if (!n) {
+    memcpy(frame, used, sizeof *used);
+    return 0;
+  }
+  if (!left) return -4;
+  *used += n;
+  return 1;
+}
+
 // Each captured stream has a length word followed by its reserved payload.
 // Read one chunk per ready stream so a busy writer cannot starve the other pipe.
 static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int32_t err_limit,
@@ -47,22 +63,11 @@ static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int3
     }
     for (int i = 0; i < 2; ++i) {
       if (pipes[i].fd < 0 || (polling && !pipes[i].revents)) continue;
-      // Probe one byte past a full frame to distinguish exact fits from overflow.
-      char extra;
-      uint32_t left = limits[i] - used[i];
-      ssize_t n = left ? read(pipes[i].fd, frames[i] + 4 + used[i], left)
-                       : read(pipes[i].fd, &extra, 1);
-      if (n < 0) {
-        if (errno == EINTR) continue;
-        return -256 - errno;
-      }
-      if (!n) {
-        memcpy(frames[i], &used[i], sizeof used[i]);
+      int32_t code = process_read_chunk(pipes[i].fd, frames[i], limits[i], &used[i]);
+      if (code < 0) return code;
+      if (!code) {
         pipes[i].fd = -1;
         --count;
-      } else {
-        if (!left) return -4;
-        used[i] += n;
       }
     }
   }

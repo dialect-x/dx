@@ -61,6 +61,14 @@
         (try/result (process/forget-job job))
         (variant _ Ok snapshot))))))
 
+; Captures a configured pipeline in a fresh terminal scope.
+(export/fn collect-job [(plan (array/T process/Stage))] (result/T process/JobCapture process/PipelineError)
+  (match (process/with-jobs (lambda [(scope process/Jobs)]
+    (result/T (result/T process/JobCapture process/PipelineError) process/Error)
+    (variant _ Ok (process/capture-job scope plan 65536 :cwd "dir"))))
+    ((Ok outcome) outcome)
+    (_ (trap))))
+
 ; Submits the typed stage plan through the public API.
 (export/fn launch [(stages (array/T process/Stage)) (cwd text/T)]
   (result/T (array/T process/Status) process/PipelineError)

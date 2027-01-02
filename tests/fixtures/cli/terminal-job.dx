@@ -1,4 +1,5 @@
 (import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/process)
 (import std/result)
@@ -126,6 +127,45 @@
       (expect (! (value (process/take-interrupt scope))))
       (next "interrupted"))))
 
+(fn captured [(scope process/Jobs) (source text/T) (sink text/T)] process/JobCapture
+  (value (process/capture-job scope (array/literal _ (stage source) (stage sink)) 7)))
+
+(fn completed [(scope process/Jobs)] unit/T
+  (let/* [
+    (cat (new process/Stage {argv (array/literal _ "/bin/cat")}))
+    (plan (array/literal _ (stage "binary") cat))
+    (output (value (process/capture-job scope plan 262144)))]
+    (do
+      (match (process/capture-job scope plan 262143)
+        ((Err (Command 1 (OutputLimit))) ())
+        (_ (trap)))
+      (match output
+        ((Captured {statuses (:array (Exited 130) (Exited 0)) :stdout})
+          (expect (and (= (byte-array/length stdout) 262144)
+            (= (byte-array/get stdout 0) 0) (= (byte-array/get stdout 262143) 255))))
+        (_ (trap)))
+      (match (value (process/capture-job scope (array/literal _ (stage "echo")) 0))
+        ((Captured {statuses (:array (Exited 0)) :stdout}) (expect (= (byte-array/length stdout) 0)))
+        (_ (trap)))
+      (expect (! (value (process/take-interrupt scope)))))))
+
+(fn capture [(scope process/Jobs)] unit/T
+  (let/* [
+    (held (one scope "hold" false))
+    (short (one scope "first" false))]
+    (do
+      (next "before")
+      (match (captured scope "stop-source" "stop-sink")
+        ((Stopped n) (next (text/format "cancelled " n)))
+        (_ (trap)))
+      (ended short 0)
+      (completed scope)
+      (match (captured scope "int-source" "int-sink")
+        ((Interrupted) (next "interrupted"))
+        (_ (trap)))
+      (completed scope)
+      (match (states held) ((:array (Running)) ()) (_ (trap))))))
+
 (fn cleanup [(scope process/Jobs) (mode text/T)] unit/T
   (let job (one scope "stop")
     (do
@@ -154,12 +194,19 @@
     (match (process/take-interrupt (get old scope)) ((Err (InvalidArgument)) ()) (_ (trap)))
     (match (process/start-job (get old scope) (array/literal _ (stage "marker")))
       ((Err (Setup (InvalidArgument))) ()) (_ (trap)))
+    (match (process/capture-job (get old scope) (array/literal _ (stage "marker")) 0)
+      ((Err (Setup (InvalidArgument))) ()) (_ (trap)))
+    (match (process/capture-job scope (array/literal _ (stage "marker")) -1)
+      ((Err (Setup (InvalidArgument))) ()) (_ (trap)))
     (let first (one scope "echo")
       (do
         (fill scope 31)
         (match (process/start-job scope (array/literal _ (stage "marker")))
           ((Err (Setup (TooLarge))) ()) (_ (trap)))
+        (match (process/capture-job scope (array/literal _ (stage "marker")) 0)
+          ((Err (Setup (TooLarge))) ()) (_ (trap)))
         (value (process/forget-job first))
+        (completed scope)
         (ended (one scope "echo") 0)
         (match (process/foreground first) ((Err (InvalidArgument)) ()) (_ (trap)))))
     (variant _ Ok ())))
@@ -182,9 +229,27 @@
     (do
       (match (process/start-job scope stages :cwd "..")
         ((Err (Setup (Denied))) ()) (_ (trap)))
+      (match (process/capture-job scope stages 0 :cwd "..")
+        ((Err (Setup (Denied))) ()) (_ (trap)))
+      (let final (with last {streams (array/literal _
+        (variant _ Duplicate (variant _ Stderr) (variant _ Stdout))
+        (variant _ Write (variant _ Stdout) "output")
+        (variant _ Duplicate (variant _ Stdout) (variant _ Stderr)))})
+        (match (value (process/capture-job scope (array/literal _ first final) 8 :cwd "grant"))
+          ((Captured {statuses (:array (Exited 0) (Exited 0)) :stdout})
+            (expect (= (byte-array/length stdout) 8)))
+          (_ (trap))))
       (match (states (value (process/start-job scope stages :cwd "grant")))
         ((:array (Finished (Exited 0)) (Finished (Exited 0))) ())
         (_ (trap))))))
+
+(fn (launch-error A) [(result (result/T A process/PipelineError)) (mode text/T)] unit/T
+  (match result
+    ((Err (Command 1 (Denied))) (expect (text/= mode "denied")))
+    ((Err (Redirect 1 0 (Host _))) (expect (text/= mode "missing")))
+    ((Err (Command 1 (Host _))) (expect (or (text/= mode "fork") (text/= mode "join"))))
+    ((Err (Setup (Host _))) (expect (text/= mode "handoff")))
+    (_ (trap))))
 
 ; The first stage must never get past its launch barrier on a later failure.
 (fn failed [(scope process/Jobs) (mode text/T) (n i32/T)] unit/T
@@ -197,12 +262,8 @@
         (_ (stage "last"))))
       (stages (array/literal _ (stage "marker") last))]
       (do
-        (match (process/start-job scope stages)
-          ((Err (Command 1 (Denied))) (expect (text/= mode "denied")))
-          ((Err (Redirect 1 0 (Host _))) (expect (text/= mode "missing")))
-          ((Err (Command 1 (Host _))) (expect (or (text/= mode "fork") (text/= mode "join"))))
-          ((Err (Setup (Host _))) (expect (text/= mode "handoff")))
-          (_ (trap)))
+        (launch-error (process/start-job scope stages) mode)
+        (launch-error (process/capture-job scope stages 64) mode)
         (failed scope mode (- n 1))))))
 
 (fn fault [(scope process/Jobs) (mode text/T)] unit/T
@@ -211,6 +272,10 @@
     (match mode
       ("restore"
         (match (process/start-job scope (array/literal _ (stage "modes")))
+          ((Err (Setup (Host _))) ())
+          (_ (trap))))
+      ("restore-capture"
+        (match (process/capture-job scope (array/literal _ (stage "modes")) 0)
           ((Err (Setup (Host _))) ())
           (_ (trap))))
       ("continue"
@@ -224,8 +289,10 @@
   (do
     (match (array/get (cli/args) 0)
       ("group" (group scope))
+      ("capture" (capture scope))
       ("plan" (plan scope))
-      ((:as (:or "missing" "denied" "fork" "join" "handoff" "restore" "continue") mode) (fault scope mode))
+      ((:as (:or "missing" "denied" "fork" "join" "handoff" "restore" "restore-capture" "continue") mode)
+        (fault scope mode))
       ("modes" (modes scope))
       ("twins" (twins scope))
       ("reader" (reader scope))
@@ -234,6 +301,7 @@
       ((:or "record" "pipe") (record scope))
       ("wait" (waiting scope))
       ("terminate" (do (one scope "terminate") (trap)))
+      ("terminate-capture" (do (process/capture-job scope (array/literal _ (stage "terminate")) 0) (trap)))
       ((:as (:or "eof" "exit" "throw") mode) (cleanup scope mode))
       (_ (trap)))
     (variant _ Ok ())))

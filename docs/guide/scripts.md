@@ -181,13 +181,19 @@ printf 'Zoe\nAda\nZoe\n' > data/names.txt
    The background job reads `incoming/data/names.txt` and replaces `incoming/data/report.txt`.
 3. Enter `fg list`, type `Lin`, `Ada` and `Lin` on separate lines and press Ctrl-D on an empty line.
    The terminal should show `Ada` and `Lin` followed by both exit statuses.
-4. Enter `jobs` to confirm the list is empty, then `quit`.
+4. Enter `count`, type the same names and press Ctrl-D on an empty line.
+   The report prints `2`.
+   Run `count` again and press Ctrl-Z while it waits for names.
+   The command cancels the count and returns to the prompt.
+5. Enter `jobs` to confirm the list is empty, then `quit`.
    In your shell, run `cat data/report.txt` to see `Ada` and `Zoe`.
 
 The [session](../../examples/tasks/session.dx) maps each report name to a job handle.
 Use `bg NAME` to resume without handing over the terminal.
 A background job that needs terminal input can stop again until you use `fg NAME`.
 Ctrl-C during `wait NAME` leaves the job running.
+The `count` command uses [foreground capture](../../.claude/skills/dx/references/commands/processes.md#capturing-a-foreground-job) to count lines after both stages succeed.
+Ctrl-C or Ctrl-Z during that capture discards the partial count and leaves no job to resume.
 Quitting closes the [job scope](../../.claude/skills/dx/references/commands/processes.md#terminal-jobs) and cleans up unfinished work.
 
 ## Reuse builds and inspect failures

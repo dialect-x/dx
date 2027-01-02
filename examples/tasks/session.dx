@@ -1,5 +1,6 @@
 (import task)
 (import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/map)
 (import std/process)
@@ -58,6 +59,18 @@
         ((Err _) :when save (cli/eprintln "Check data/names.txt and grant --write-dir . to save."))
         (_ (cli/eprintln "Cannot start the report."))))))
 
+; Counts distinct names only after both stages succeed.
+; A stopped count leaves no resumable job.
+(fn count-names [(scope process/Jobs)] unit/T
+  (let stages (task/stages (variant task/T List) :stdin true)
+    (match (process/capture-job scope stages 1048576)
+      ((Ok (Captured {:statuses :stdout})) :when (= (task/exit-code statuses) 0)
+        (cli/println (text/format (byte-array/count stdout 10))))
+      ((Ok (:or (Interrupted) (Stopped _))) (cli/eprintln "Count cancelled."))
+      ((Err (Command _ (OutputLimit))) (cli/eprintln "Report exceeds 1 MiB."))
+      ((Err (Command _ (Denied))) (cli/eprintln "Grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq."))
+      (_ (cli/eprintln "Cannot count the names.")))))
+
 (fn prompt [(input terminal/Input) (session Session)] (result/T unit/T terminal/Error)
   (match (try/result (terminal/read-line input "jobs> "))
     ((Eof) (variant _ Ok ()))
@@ -68,6 +81,7 @@
           (do
             (match (text/split command " ")
               ((:array "") ())
+              ((:array "count") (count-names (get session scope)))
               ((:array "jobs")
                 (if (= (map/size (get session jobs)) 0) (cli/eprintln "No jobs.")
                   (array/for-each (array/literal text/T "list" "duplicates" "save")
@@ -75,7 +89,7 @@
               ((:array (:as (:or "fg" "bg" "wait") verb) name) (manage session verb (text/trim name)))
               (_ (match (task/report command)
                 ((Some report) (launch session command report))
-                (_ (cli/eprintln "Use list, duplicates, save, jobs, fg NAME, bg NAME, wait NAME or quit.")))))
+                (_ (cli/eprintln "Use list, duplicates, count, save, jobs, fg NAME, bg NAME, wait NAME or quit.")))))
             (prompt input session)))))))
 
 ; Keeps the terminal editor and live jobs inside a single interactive session.

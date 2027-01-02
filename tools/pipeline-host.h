@@ -222,7 +222,7 @@ static int32_t pipeline_stage(struct pipeline_launch *launch, const struct pipel
 }
 
 static int32_t pipeline_start(struct pipeline_launch *launch, char *buffer, uint32_t size, uint32_t count,
-    const struct process_grants *grants, bool extended, int32_t limit,
+    const struct process_grants *grants, bool extended, int *capture,
     struct pipeline_location *where) {
   if (count > PIPELINE_LIMIT || size > 1048576) return -3;
   uint32_t width = extended ? 12 : 4;
@@ -268,7 +268,7 @@ static int32_t pipeline_start(struct pipeline_launch *launch, char *buffer, uint
   while (!failure && launch->started < count) {
     where->command = (int32_t)launch->started;
     int output[2] = {-1, -1};
-    if (launch->started + 1 < count || limit >= 0) {
+    if (launch->started + 1 < count || capture) {
       int error = process_pipe(output);
       if (!error) error = pipeline_descriptor(&output[0]);
       if (!error) error = pipeline_descriptor(&output[1]);
@@ -281,10 +281,9 @@ static int32_t pipeline_start(struct pipeline_launch *launch, char *buffer, uint
     input = output[0];
     if (!failure) launch->started++;
   }
-  // Drain the last pipe before waiting so its writer cannot block on a full buffer.
-  if (!failure && limit >= 0)
-    failure = drain_output(input, -1, buffer + 4 * count, (uint32_t)limit, -1, 0);
-  if (input >= 0) close(input);
+  // A suspended launch cannot drain its pipe until the caller hands over the terminal.
+  if (!failure && capture) *capture = input;
+  else if (input >= 0) close(input);
   if (directory >= 0 && directory != grants->directory) close(directory);
   return failure;
 }
@@ -293,7 +292,13 @@ static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
     const struct process_grants *grants, bool extended, int32_t limit,
     struct pipeline_location *where) {
   struct pipeline_launch launch = {.spawn = pipeline_spawn};
-  int32_t failure = pipeline_start(&launch, buffer, size, count, grants, extended, limit, where);
+  int output = -1;
+  int32_t failure = pipeline_start(&launch, buffer, size, count, grants, extended,
+                                   limit < 0 ? NULL : &output, where);
+  if (output >= 0) {
+    failure = drain_output(output, -1, buffer + 4 * count, (uint32_t)limit, -1, 0);
+    close(output);
+  }
   if (failure) {
     for (uint32_t i = 0; i < launch.started; i++) kill(launch.children[i], SIGKILL);
   }
@@ -318,6 +323,14 @@ static void pipeline_failure(char *buffer, uint32_t size, struct pipeline_locati
   }
 }
 
+// The output frame follows one status per stage and can exceed the input request.
+static int32_t pipeline_capacity(wasmtime_caller_t *caller, uint32_t count, int32_t limit) {
+  if (count > PIPELINE_LIMIT) return -3;
+  if (limit < 0 || limit > INT32_MAX - 4 * ((int32_t)count + 1) ||
+      !process_buffer(caller, 4 * (count + 1) + (uint32_t)limit)) return -2;
+  return 0;
+}
+
 enum pipeline_kind { PIPELINE_ARGV, PIPELINE_TYPED, PIPELINE_CAPTURE };
 
 static wasm_trap_t *pipeline_request(void *data, wasmtime_caller_t *caller,
@@ -330,10 +343,7 @@ static wasm_trap_t *pipeline_request(void *data, wasmtime_caller_t *caller,
   int32_t code = 0, limit = -1;
   if (kind == PIPELINE_CAPTURE) {
     limit = args[2].of.i32;
-    // The output frame follows one status per stage and can exceed the input request.
-    if (count > PIPELINE_LIMIT) code = -3;
-    else if (limit < 0 || limit > INT32_MAX - 4 * ((int32_t)count + 1) ||
-             !process_buffer(caller, 4 * (count + 1) + (uint32_t)limit)) code = -2;
+    code = pipeline_capacity(caller, count, limit);
   }
   if (!code) code = pipeline_run(buffer, size, count, data, extended, limit, &where);
   if (extended && code < 0) pipeline_failure(buffer, size, where);

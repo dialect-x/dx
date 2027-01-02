@@ -344,6 +344,42 @@ Call `forget-job` after reporting the result of a finished job.
 Leaving the callback cleans up all remaining jobs, including stopped groups.
 See the [job protocol](../../../../../docs/spec/launcher.md#terminal-job-protocol) for launch failures and cleanup.
 
+### Capturing a foreground job
+
+Use `process/capture-job` for an interactive command that needs the result before it can continue.
+It gives the terminal to the pipeline, captures its final stdout with the [same inclusive limit](#capturing-a-pipeline) and returns the terminal before reporting the outcome.
+`process/capture-stages` is a batch operation and keeps the caller and its children in the same process group even inside `with-jobs`.
+
+Here the caller has already opened a job scope and granted the programs in `stages`.
+
+```dx
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/process)
+(import std/text)
+
+(fn count-lines [(scope process/Jobs) (stages (array/T process/Stage))] unit/T
+  (match (process/capture-job scope stages 1048576)
+    ((Ok (Captured {:statuses :stdout}))
+      (if (array/all statuses (lambda [s] (match s ((Exited 0) true) (_ false))))
+        (cli/println (text/format (byte-array/count stdout 10)))
+        (cli/eprintln "Report failed.")))
+    ((Ok (Interrupted)) (cli/eprintln "Interrupted."))
+    ((Ok (Stopped signal)) (cli/eprintln (text/format "Cancelled on signal " signal)))
+    ((Err (Command _ (OutputLimit))) (cli/eprintln "Report exceeds 1 MiB."))
+    (_ (cli/eprintln "Cannot run the report."))))
+```
+
+A stage killed by SIGINT yields `Interrupted`.
+An explicit exit of 130 stays an exit in the ordered statuses.
+If a stage stops, the result is `Stopped` with the signal number.
+In both cancellation cases, the host discards partial stdout, terminates the group and reaps its direct children.
+No job handle remains to resume or forget.
+Use `process/start-job` when you want to keep a stopped job.
+Other jobs in the scope continue independently.
+Try `count` at the [tasks prompt](../../../../../docs/guide/scripts.md#suspend-one-report-while-another-runs).
+
 ## Capturing stdout
 
 Use `(process/capture program arguments limit)` or `(process/capture-shell script arguments limit)` with the same grants as above.

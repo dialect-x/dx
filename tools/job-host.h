@@ -313,8 +313,59 @@ static int32_t job_terminal(pid_t group, const struct termios *modes) {
   return error ? -256 - error : restored ? -256 - restored : 0;
 }
 
+static void job_kill(struct terminal_job *job) {
+  if (job_owns_group(job)) kill(-job->group, SIGKILL);
+  for (uint32_t i = 0; i < job->count; i++)
+    if (job->children[i]) kill(job->children[i], SIGKILL);
+  for (uint32_t i = 0; i < job->count; i++)
+    if (job->children[i]) job_reap(job->children[i]);
+  *job = (struct terminal_job){0};
+}
+
+struct job_capture {
+  int fd;
+  char *frame;
+  uint32_t limit, used;
+};
+
+// A stopped writer can hold the pipe open and a running child can close it early.
+// Wait for both the last byte and the last status, checking each stage between reads.
+static int32_t job_capture_wait(struct terminal_job *job, struct job_capture *capture) {
+  struct pollfd input = {.fd = capture->fd, .events = POLLIN};
+  bool eof = false;
+  for (;;) {
+    job_collect(job);
+    if (job_ending) return -256 - EINTR;
+    if (job->error) return job->error;
+    for (uint32_t i = 0; i < job->count; i++) {
+      if (job->status[i] == 256 + SIGINT) return 1;
+      if (job->status[i] >= JOB_STOPPED) return job->status[i];
+    }
+    bool live = job_live(job);
+    if (eof) {
+      if (!live) return 0;
+      pthread_cond_wait(&job_change, &job_lock);
+      continue;
+    }
+
+    // Let the watcher reap unrelated jobs while this group is silent.
+    pthread_mutex_unlock(&job_lock);
+    int ready = poll(&input, 1, live ? 20 : 0);
+    int32_t code = 1;
+    if (ready > 0)
+      code = process_read_chunk(input.fd, capture->frame, capture->limit, &capture->used);
+    else if (ready < 0 && errno != EINTR) code = -256 - errno;
+    // An inherited writer outside the direct stages must not keep the terminal indefinitely.
+    else if (!ready && !live) code = -256 - EBUSY;
+    pthread_mutex_lock(&job_lock);
+    if (code < 0) return code;
+    eof = !code;
+  }
+}
+
 // Remember each stopped group's modes independently from the caller and every other job.
-static int32_t job_foreground(struct terminal_job *job, struct job_gate *gate) {
+static int32_t job_foreground(struct terminal_job *job, struct job_gate *gate,
+    struct job_capture *capture) {
   if (terminal_raw) return -256 - EBUSY;
   if (tcgetpgrp(jobs.tty) != getpgrp()) return -256 - EPERM;
   if (tcgetattr(jobs.tty, &jobs.original)) return -256 - errno;
@@ -340,7 +391,8 @@ static int32_t job_foreground(struct terminal_job *job, struct job_gate *gate) {
       if (error) code = -256 - error;
     } else code = job_continue(job);
   }
-  if (!code) code = job_wait(job, false);
+  if (!code) code = capture ? job_capture_wait(job, capture) : job_wait(job, false);
+  if (capture && code) job_kill(job);
   if (!code && job_live(job)) {
     if (tcgetattr(jobs.tty, &job->modes)) code = -256 - errno;
     else job->saved = true;
@@ -351,16 +403,9 @@ static int32_t job_foreground(struct terminal_job *job, struct job_gate *gate) {
     size_t i = --installed;
     if (prior[i].sa_handler == SIG_DFL) sigaction(signals[i], &prior[i], NULL);
   }
-  return code ? code : restored;
-}
-
-static void job_kill(struct terminal_job *job) {
-  if (job_owns_group(job)) kill(-job->group, SIGKILL);
-  for (uint32_t i = 0; i < job->count; i++)
-    if (job->children[i]) kill(job->children[i], SIGKILL);
-  for (uint32_t i = 0; i < job->count; i++)
-    if (job->children[i]) job_reap(job->children[i]);
-  *job = (struct terminal_job){0};
+  // A failed restoration takes precedence over a normal cancellation result.
+  if (restored && code >= 0) return restored;
+  return code;
 }
 
 // All jobs share one grace period on scope exit, including stopped groups that ignore hangup.
@@ -433,10 +478,10 @@ static int32_t job_open(void) {
 }
 
 enum job_op { JOB_OPEN, JOB_CLOSE, JOB_START, JOB_START_FOREGROUND, JOB_POLL, JOB_WAIT,
-              JOB_FOREGROUND, JOB_BACKGROUND, JOB_FORGET, JOB_INTERRUPT };
+              JOB_FOREGROUND, JOB_BACKGROUND, JOB_FORGET, JOB_INTERRUPT, JOB_CAPTURE };
 
 static int32_t job_start(const struct process_grants *grants, char *buffer, uint32_t size,
-    uint32_t count, bool foreground, struct pipeline_location *where) {
+    uint32_t count, bool foreground, struct job_capture *capture, struct pipeline_location *where) {
   struct terminal_job *job = job_find(0);
   if (!job || job_generation == INT32_MAX) return -3;
   if (terminal_raw) return -256 - EBUSY;
@@ -444,7 +489,8 @@ static int32_t job_start(const struct process_grants *grants, char *buffer, uint
   int error = job_gate_open(&gate);
   if (error) return -256 - error;
   struct pipeline_launch launch = {.spawn = job_spawn, .context = &gate};
-  int32_t code = pipeline_start(&launch, buffer, size, count, grants, true, -1, where);
+  int32_t code = pipeline_start(&launch, buffer, size, count, grants, true,
+                                capture ? &capture->fd : NULL, where);
   *job = (struct terminal_job){.group = gate.group, .count = launch.started};
   for (unsigned i = 0; i < launch.started; i++) {
     job->children[i] = launch.children[i];
@@ -454,15 +500,26 @@ static int32_t job_start(const struct process_grants *grants, char *buffer, uint
     job->id = ++job_generation;
     where->command = -1;
     pthread_cond_broadcast(&job_change);
-    if (foreground) code = job_foreground(job, &gate);
+    if (capture) capture->frame = buffer + 4 * count;
+    if (foreground) code = job_foreground(job, &gate, capture);
     else {
       error = job_gate_go(&gate, count);
       if (error) code = -256 - error;
     }
   }
-  if (code) job_kill(job);
+  if (capture && capture->fd >= 0) {
+    close(capture->fd);
+    if (!code) memcpy(buffer, job->status, count * 4);
+    else {
+      memset(capture->frame, 0, 4 + capture->used);
+      if (code == -4) where->command = (int32_t)count - 1;
+    }
+  }
+  if (code && job->count) job_kill(job);
+  else if (capture) *job = (struct terminal_job){0};
   job_gate_close(&gate);
-  return code ? code : job->id;
+  if (code || capture) return code;
+  return job->id;
 }
 
 static int32_t job_control(wasmtime_caller_t *caller, int32_t op, struct terminal_job *job) {
@@ -478,21 +535,27 @@ static int32_t job_control(wasmtime_caller_t *caller, int32_t op, struct termina
   if (!buffer) return -2;
   int32_t code = 0;
   if (op == JOB_WAIT) code = job_wait(job, true);
-  else if (op == JOB_FOREGROUND && job_live(job)) code = job_foreground(job, NULL);
+  else if (op == JOB_FOREGROUND && job_live(job)) code = job_foreground(job, NULL, NULL);
   if (code >= 0) memcpy(buffer, job->status, job->count * 4);
   return code;
 }
 
 static int32_t job_request(const struct process_grants *grants, wasmtime_caller_t *caller,
     int32_t op, int32_t scope, int32_t id, uint32_t size, uint32_t count) {
-  if (op == JOB_START || op == JOB_START_FOREGROUND) {
+  if (op == JOB_START || op == JOB_START_FOREGROUND || op == JOB_CAPTURE) {
     char *buffer = process_buffer(caller, size);
     struct pipeline_location where = {-1, -1, -1};
     int32_t code = grants->terminal ? -2 : -1;
-    if (grants->terminal && scope && scope == jobs.id && !id) {
-      pthread_mutex_lock(&job_lock);
-      code = job_start(grants, buffer, size, count, op == JOB_START_FOREGROUND, &where);
-      pthread_mutex_unlock(&job_lock);
+    if (grants->terminal && scope && scope == jobs.id && (op == JOB_CAPTURE || !id)) {
+      // A capture has no retained handle and uses its operand for the byte limit.
+      struct job_capture capture = {.fd = -1, .limit = (uint32_t)id};
+      code = op == JOB_CAPTURE ? pipeline_capacity(caller, count, id) : 0;
+      if (!code) {
+        pthread_mutex_lock(&job_lock);
+        code = job_start(grants, buffer, size, count, op != JOB_START,
+                         op == JOB_CAPTURE ? &capture : NULL, &where);
+        pthread_mutex_unlock(&job_lock);
+      }
     }
     if (code < 0) pipeline_failure(buffer, size, where);
     return code;

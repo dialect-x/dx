@@ -257,6 +257,7 @@ The [dialect-X 0.17.0 extension and language server](releases/v0.57.0.md#edit-so
 In the checkout, [read one stdin record](.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) with `process/read-record` before handing the remaining bytes to a child.
 Use [`process/capture-stages`](.claude/skills/dx/references/commands/processes.md#capturing-a-pipeline) to collect bounded stdout and every stage’s status.
 Use [`process/with-jobs`](.claude/skills/dx/references/commands/processes.md#terminal-jobs) to suspend a foreground pipeline, retain its stage statuses and resume it with its own terminal settings.
+Use [`process/capture-job`](.claude/skills/dx/references/commands/processes.md#capturing-a-foreground-job) to collect a foreground result and cancel the group on Ctrl-C or Ctrl-Z.
 Try `stream` and `jobs` in [the tasks project](docs/guide/scripts.md#read-a-report-and-its-names-from-one-pipe) to run a report from another directory, suspend it and save a second report.
 The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) groups these changes for release.
 

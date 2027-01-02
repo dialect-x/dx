@@ -1194,6 +1194,8 @@ Run a selected command from another project while keeping control of the current
   Check stream action order, exact limits and cleanup after overflow.
 - Start a pipeline as a job in an invocation-local scope.
   Hand the terminal to a foreground group, observe stops and per-stage outcomes and resume a job in the foreground or background.
+- Capture a foreground pipeline under the same limit and return the terminal on an interrupt or stop.
+  Discard partial output without changing other jobs in the scope.
 - Preserve terminal settings across stops, collect children during input waits and clean up failed launches and unfinished jobs on scope exit.
   Check these transitions with a controlling pseudo-terminal.
 - Demonstrate the workflow with an ordinary dX command.

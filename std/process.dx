@@ -33,7 +33,7 @@
 ; Passes a delimiter byte and the maximum payload length to the process host.
 (export/import/fn read-stdin "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
 
-; Dispatches a scoped job operation with the scope, job, request size and stage count.
+; Dispatches an operation with the scope, job or capture limit, request size and stage count.
 (export/import/fn job-operation "dx_process_v1" "job" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 
 ; Dispatches an operation on a scoped child through the process buffer.
@@ -77,6 +77,9 @@
 
 ; Keeps statuses in stage order alongside the bytes sent to the final capture pipe.
 (export/struct PipelineOutput [(statuses (array/T Status)) (stdout byte-array/T)])
+
+; Distinguishes a completed capture from interruption or cancellation on a stop signal.
+(export/enum JobCapture (Captured PipelineOutput) (Interrupted) (Stopped i32/T))
 
 ; Identifies one live job scope with access to the controlling terminal.
 (export/struct/opaque Jobs [(id i32/T)])
@@ -407,6 +410,26 @@
     (do (byte-array/set out at (memory/load-byte arguments (+ start at)))
       (read-output start out (+ at 1)))))
 
+(fn capture-request [(stages (array/T Stage)) (limit i32/T) (cwd text/T)]
+  (result/T i32/T PipelineError)
+  (let/* [
+    (size (try/result (stage-request stages cwd)))
+    (start (* (+ (array/length stages) 1) 4))]
+    (if (or (< limit 0) (> limit (- 2147483647 start)))
+      (raise (variant PipelineError Setup (variant Error InvalidArgument)))
+      (do
+        (try/result (reserve (+ start limit)) :map-error setup-error)
+        (variant _ Ok size)))))
+
+(fn pipeline-output [(count i32/T) (limit i32/T)] (result/T PipelineOutput PipelineError)
+  (let/* [
+    (at (* count 4))
+    (n (memory/load-i32 arguments at))]
+    (if (i32/greater-unsigned n limit)
+      (raise (variant PipelineError Command (- count 1) (variant Error OutputLimit)))
+      (let bytes (read-output (+ at 4) (byte-array/repeat 0 n) 0)
+        (variant _ Ok (new PipelineOutput (statuses count) bytes))))))
+
 ; Captures the last stage's stdout as raw bytes and returns every status in launch order.
 ; Installs the capture pipe before applying the final stage's stream actions.
 ; Stops and reaps the direct children on overflow and reports OutputLimit at the final stage.
@@ -415,20 +438,29 @@
 (export/fn capture-stages [(stages (array/T Stage)) (limit i32/T) (cwd text/T :default "")]
   (result/T PipelineOutput PipelineError)
   (let/* [
-    (size (try/result (stage-request stages cwd)))
+    (size (try/result (capture-request stages limit cwd)))
+    (count (array/length stages))]
+    (do
+      (try/result (checked (capture-plan size count limit)) :map-error pipeline-error)
+      (pipeline-output count limit))))
+
+; Captures a foreground group and restores the caller's terminal before returning.
+; A stage killed by SIGINT or stopped by a signal cancels the group and discards partial output.
+; Releases the job slot even on cancellation and never returns a resumable handle.
+; @param limit Inclusive maximum number of captured bytes.
+; @param cwd Selects a directory just as in pipeline-stages.
+(export/fn capture-job [(scope Jobs) (stages (array/T Stage)) (limit i32/T) (cwd text/T :default "")]
+  (result/T JobCapture PipelineError)
+  (let/* [
+    (size (try/result (capture-request stages limit cwd)))
     (count (array/length stages))
-    (at (* count 4))
-    (start (+ at 4))]
-    (if (or (< limit 0) (> limit (- 2147483647 start)))
-      (raise (variant PipelineError Setup (variant Error InvalidArgument)))
-      (let/* [
-        (_ (try/result (reserve (+ start limit)) :map-error setup-error))
-        (_ (try/result (checked (capture-plan size count limit)) :map-error pipeline-error))
-        (n (memory/load-i32 arguments at))]
-        (if (i32/greater-unsigned n limit)
-          (raise (variant PipelineError Command (- count 1) (variant Error OutputLimit)))
-          (let bytes (read-output start (byte-array/repeat 0 n) 0)
-            (variant _ Ok (new PipelineOutput (statuses count) bytes))))))))
+    (code (try/result (checked (job-operation 10 (get scope id) limit size count))
+      :map-error pipeline-error))]
+    (match code
+      (0 (variant _ Ok (variant JobCapture Captured (try/result (pipeline-output count limit)))))
+      (1 (variant _ Ok (variant JobCapture Interrupted)))
+      (_ :when (> code 512) (variant _ Ok (variant JobCapture Stopped (- code 512))))
+      (_ (raise (variant PipelineError Setup (variant Error InvalidArgument)))))))
 
 ; Reads raw stdin up to and including a delimiter and leaves the suffix for the next child.
 ; Use this before any buffered stdin reads and reserve it for short headers or commands.
