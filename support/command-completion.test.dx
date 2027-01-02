@@ -128,6 +128,8 @@
     (text/= (choices (array/literal _ "lint" "--sexp" "--p")) "")
     (text/= (choices (array/literal _ "lint" "--deny-warnings" "--p")) "")
     (text/= (choices (array/literal _ "lint" "--explain" "--p")) "")
+    (text/= (choices (array/literal _ "lint" "--explain" "--st")) "")
+    (text/= (choices (array/literal _ "lint" "--explain" "--rule" "unit" "--st")) "--stdin-file")
     (text/= (choices (array/literal _ "lint" "--rule" "all" "--p")) "")
     (text/= (choices (array/literal _ "lint" "--rule" "unused-local" "--p")) "--preview-fix")
     (text/= (choices (array/literal _ "lint" "--rule" "unused-local" "--e")) "")
