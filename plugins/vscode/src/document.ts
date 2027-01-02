@@ -8,7 +8,9 @@ import type {Edge, Problem, SymbolInfo} from './protocol'
 
 interface Protocol {
   open(uri: Ref, language: Ref, version: number, content: Ref): Ref
-  change(file: Ref, message: Ref): Ref
+  'edit-texts'(count: number): Ref
+  'set-edit-text'(texts: Ref, index: number, value: Ref): void
+  change(file: Ref, message: Ref, texts: Ref): Ref
   failure(reply: Ref): Ref
   updated(reply: Ref): Ref
   content(file: Ref): Ref
@@ -77,11 +79,19 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
   }
 
   function change(before: Buffer, event: DidChangeTextDocumentParams) {
-    const reply = api.change(before.snapshot, pack(JSON.stringify(event)))
+    const {uri, languageId} = before
+    const {contentChanges, textDocument: {version}} = event
+    // Send raw UTF-16 separately so the JSON reader only sees the ranges and version.
+    const texts = api['edit-texts'](contentChanges.length)
+    const ranges = contentChanges.map((edit, i) => {
+      api['set-edit-text'](texts, i, pack(edit.text))
+      return {...edit, text: ''}
+    })
+    const reply = api.change(before.snapshot, pack(JSON.stringify({...event, contentChanges: ranges})), texts)
     const error = text(api.failure(reply))
     if (error) throw new Error(error)
     const next = api.updated(reply)
-    return buffer(before.uri, before.languageId, event.textDocument.version, text(api.content(next)), next)
+    return buffer(uri, languageId, version, text(api.content(next)), next)
   }
 
   function offset(file: Buffer, position: Position) {

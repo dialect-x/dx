@@ -22,12 +22,24 @@
 (export/fn open [(uri text/T) (language text/T) (version i32/T) (content text/T)] document/Snapshot
   (document/open (new document/Item uri language version content)))
 
-; Applies one complete notification or retains the caller's old snapshot on error.
-(export/fn change [(before document/Snapshot) (message text/T)] (result/T document/Snapshot text/T)
+; Allocates one slot for the original UTF-16 text of each edit in a notification.
+(export/fn edit-texts [(count i32/T)] (array/T text/T)
+  (array/repeat "" count))
+
+; Supplies the replacement text without converting unpaired units to JSON.
+(export/fn set-edit-text [(texts (array/T text/T)) (index i32/T) (value text/T)] unit/T
+  (array/set texts index value))
+
+; Applies the ranges and their raw replacement texts together or leaves the snapshot unchanged.
+(export/fn change [(before document/Snapshot) (message text/T) (texts (array/T text/T))]
+  (result/T document/Snapshot text/T)
   (let/* [
     (raw (try/result (json/read message) :map-error (lambda [_] "expected JSON")))
-    (changes (try/result ((json/decode document/Changes) raw) :map-error (lambda [_] "invalid document change")))]
-    (result/map-error (document/update before changes) (lambda [why]
+    (changes (try/result ((json/decode document/Changes) raw) :map-error (lambda [_] "invalid document change")))
+    (ranges (get changes contentChanges))
+    (_ (if (!= (array/length ranges) (array/length texts)) (raise "missing edit text") ()))
+    (edits (array/map-indexed ranges (lambda [i edit] (with edit {text (array/get texts i)}))))]
+    (result/map-error (document/update before (with changes {contentChanges edits})) (lambda [why]
       (match why
         ((InvalidRange index) (text/format "invalid LSP edit at index " index))
         ((StaleVersion) "stale LSP version")
