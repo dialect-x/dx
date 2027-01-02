@@ -53,7 +53,8 @@ For [batched recovery](../../../../tests/wasm/cli-recovery-input/run.sh), queue 
 Time each affected group alone on both compiler interfaces because a second helper build can outweigh the saved process launches.
 Also run the groups together to exercise [shared helper builds](../../../../tests/wasm/group.sh).
 Send shell tracing to a separate descriptor with `BASH_XTRACEFD` so tracing leaves captured diagnostics unchanged.
-When sampling a long command log under `pipefail`, let the reader consume all the output with a filter such as `sed -n '1,10p'`.
+When sampling command output under `pipefail`, let the reader consume the whole stream with a filter such as `sed -n '1,10p'`.
+Even a short [installer message](../../../../tests/install.sh) can arrive in separate writes, so capture the output before checking individual lines with `grep -q`.
 An early exit can interrupt the command with SIGPIPE and produce status 141.
 Save the complete log of a full command run and check the runner’s own status before reporting a pass.
 The last line can report a passing test after an earlier `GROUP failed (1)`, and a later command in the same shell can replace the failing status.

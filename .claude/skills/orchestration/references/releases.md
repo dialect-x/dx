@@ -16,7 +16,8 @@ Verify the installed version and [follow a definition](sessions.md#installed-edi
 Compare the install directory with the VSIX's `extension/` tree, ignoring only generated package metadata.
 If the installation includes `.vsixmanifest`, compare it separately with `extension.vsixmanifest` at the archive root.
 If an unversioned install selects the previous version, try the exact ID with `@VERSION` in a second fresh profile.
-Allow for the gallery's advertised cache lifetime and verify the unversioned command again before announcing it.
+The public package URL can serve the new VSIX while an unversioned installation still selects the previous release.
+Allow for the gallery's advertised cache lifetime after validation and verify the unversioned command again before announcing it.
 
 ## Milestone and version
 
