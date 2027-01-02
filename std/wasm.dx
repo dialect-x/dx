@@ -6410,6 +6410,32 @@
     ((Wide) (integer-operand (variant AddressType Address64) value position))
     ((Word) (integer-operand (variant AddressType Address32) value position))))
 
+; `slot-operand` leaves these references with their own type because a lone value can widen where it is used.
+(fn keeps-type [(source HeapType) (slot SlotType)] bool/T
+  (match slot
+    ((Gc {:heap} _)
+      (match source
+        ((None) (match heap ((:or (I31) (TypeIndex _) (Exact _)) true) (_ false)))
+        ((NoExtern) (match heap ((Extern) true) (_ false)))
+        ((NoExn) (match heap ((Exn) true) (_ false)))
+        ((:or (NoCont) (TypeIndex _) (Exact _)) (match heap ((Cont) true) (_ false)))
+        (_ false)))
+    ((Callback _) (match source ((NoFunc) true) (_ false)))
+    ((Continuation _) (match source ((NoCont) true) (_ false)))
+    (_ false)))
+
+; Name the destination before another instruction treats the value as that type or a pair fixes its components.
+(fn name-slot [(slot SlotType) (value Expression) (operand Expression)] Expression
+  (match value
+    ((Reference (Dynamic {:heap} _)) :when (keeps-type heap slot)
+      (let out (text/builder)
+        (do
+          (text/append out "(as ")
+          (write-slot-type out slot)
+          (text/append out " ")
+          (variant Expression Unary (variant Operator Numeric (text/of-builder out)) operand))))
+    (_ operand)))
+
 ; Scope the destructuring inside the return so a nested exit stays in tail position.
 (fn widen-results [(ctx Reconstructor) (actual ResultLayout) (value Expression) (position i32/T)]
   (result/T Expression ExpressionError)
@@ -7936,7 +7962,7 @@
             (slot (array/get (get layout slots) index))
             (operand (try/result (slot-operand ctx slot value position)))
             ; A narrower operand cannot justify a narrower result in the implicit else arm.
-            (input (slot-value slot operand))]
+            (input (slot-value slot (name-slot slot value operand)))]
             (enter-control ctx loop-target sig position rest tail (+ index 1) (list/prepend input inputs))))))))
 
 ; A branching cast restores the label prefix on the other path, even with polymorphic inputs.
@@ -8019,7 +8045,11 @@
   (if (= count 0) (variant result/T Ok (list/reverse acc))
     (match stack
       ((Link value rest)
-        (let arg (try/result (slot-operand ctx (branch-slot target count) value position))
+        (let/* [
+          (slot (branch-slot target count))
+          (paired (match target ((Loop _ _) false) (_ (> (branch-arity target) 1))))
+          (operand (try/result (slot-operand ctx slot value position)))
+          (arg (if paired (name-slot slot value operand) operand))]
           (stack-arguments ctx target (- count 1) rest position (list/prepend arg acc))))
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
 
@@ -8156,7 +8186,7 @@
         (let/* [
           (slot (branch-slot label count))
           (value (try/result (allocation-operand ctx slot item position)))]
-          (cast-prefix ctx label (- count 1) rest position (list/prepend (slot-value slot value) acc))))
+          (cast-prefix ctx label (- count 1) rest position (list/prepend (slot-value slot (name-slot slot item value)) acc))))
       (_ (raise (variant _ MissingOperand position))))))
 
 ; A cast branch may consume a narrower operand than its written source type.
@@ -8670,7 +8700,7 @@
             (match stack
               ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
               ((Link value remaining)
-                (let stored (try/result (slot-operand ctx ty value position))
+                (let stored (name-slot ty value (try/result (slot-operand ctx ty value position)))
                   (do (if (nondefault-local ctx i ty) (do (set/insert (get ctx initialized) i) ()) ())
                     (assign-local ctx position i ty stored (match value ((Reference (Null _)) true) (_ false)))
                     (reconstruct rest ctx (+ position 1) (match op
@@ -8992,8 +9022,8 @@
                     (try/result (block-slot ctx (variant ValueType Reference ref) (signature-budget) (variant ExpressionError UnsupportedOperandType position))))
                   (_ (match yes ((Vector _) (variant SlotType Vector)) ((Float wide _) (variant SlotType Float wide)) ((Wide _) (variant SlotType Wide)) (_ (variant SlotType Word))))))
                 (_ (try/result (i32-operands stack 1 position)))
-                (first (try/result (slot-operand ctx ty yes position)))
-                (second (try/result (slot-operand ctx ty no position)))
+                (first (name-slot ty yes (try/result (slot-operand ctx ty yes position))))
+                (second (name-slot ty no (try/result (slot-operand ctx ty no position))))
                 (value (capture ctx position (variant Expression Choice first second condition)))]
                 (reconstruct rest ctx (+ position 1) (list/prepend (slot-value ty value) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position)))))

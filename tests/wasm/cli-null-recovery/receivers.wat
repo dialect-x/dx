@@ -20,4 +20,7 @@
   (func (export "checked-length") (param nullref) (result i32) local.get 0 ref.as_non_null array.len)
   (func (export "checked-get") (param nullref) (result i32) local.get 0 ref.as_non_null i32.const 0 array.get $a)
   (func (export "checked-packed") (param nullref) (result i32) local.get 0 ref.as_non_null i32.const 0 array.get_u $p)
-  (func (export "checked-field") (param nullref) (result i32) local.get 0 ref.as_non_null struct.get $s 0))
+  (func (export "checked-field") (param nullref) (result i32) local.get 0 ref.as_non_null struct.get $s 0)
+  ;; A local declares the record type but still receives a bottom reference.
+  (func (export "local-field") (param nullref) (result i32) (local $x (ref null $s))
+    local.get 0 local.set $x local.get $x struct.get $s 0))

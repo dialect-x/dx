@@ -78,10 +78,21 @@ rebuild receivers
 for module in receivers receivers-rebuilt; do
   binary_module "$module"
   for name in length get packed set fill copy data elements field update \
-      checked-length checked-get checked-packed checked-field; do
+      checked-length checked-get checked-packed checked-field local-field; do
     echo "(assert_trap (invoke \"$name\" (ref.null none)) \"null\")"
   done
 done >>"$work/check.wast"
+
+# A pair keeps the type of each component, so recovery must name the wider reference.
+rebuild pairs
+for module in pairs pairs-rebuilt; do
+  binary_module "$module"
+  for name in record array number parent local input select; do echo "(assert_return (invoke \"$name\") (i32.const 7) (ref.null any))"; done
+  echo '(assert_return (invoke "function") (i32.const 7) (ref.null func))'
+  echo '(assert_return (invoke "external") (i32.const 7) (ref.null extern))'
+  echo '(assert_return (invoke "exception") (i32.const 7) (ref.null exn))'
+done >>"$work/check.wast"
+
 source "$fixtures/branches.sh"
 source "$fixtures/tables.sh"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"
