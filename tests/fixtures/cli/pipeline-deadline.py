@@ -4,6 +4,7 @@ import select
 import signal
 import subprocess
 import sys
+import time
 
 
 def stage(name):
@@ -16,6 +17,22 @@ def stage(name):
     if name == "drain":
         os.write(2, b"abcd")
         signal.pause()
+    if name in ("stopped", "paused"):
+        leader = os.getpid()
+        if not os.fork():
+            # Hold stdout until the host can observe the stopped leader.
+            time.sleep(0.3)
+            os.close(1)
+            while name == "paused":
+                os.kill(leader, signal.SIGCONT)
+                time.sleep(0.05)
+            os._exit(0)
+        os.write(2, b"ready\n")
+        if name == "stopped":
+            os.close(1)
+        os.kill(leader, signal.SIGSTOP)
+        os.write(1, b"ok")
+        os._exit(0)
     if name in ("writer", "leader", "late"):
         ready, notify = os.pipe()
         if not os.fork():
@@ -57,7 +74,7 @@ def check(command, mode):
         assert child.stderr.read(1) == b"", mode
         assert select.select([child.stdout], [], [], 2)[0], mode
         expected = b"overflow\n" if mode in ("overflow", "scope", "drain", "flood") else b"timeout\n"
-        assert child.stdout.read(64) == (b"ok" if mode in ("late", "pipe", "inner") else expected), mode
+        assert child.stdout.read(64) == (b"ok" if mode in ("late", "pipe", "inner", "paused") else expected), mode
         print("Verified pipeline cleanup for", mode)
     finally:
         child.stdin.close()

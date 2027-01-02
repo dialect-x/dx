@@ -80,7 +80,8 @@ static int32_t process_exited(pid_t child) {
   siginfo_t state = {0};
   if (waitid(P_PID, (id_t)child, &state, WEXITED | WNOHANG | WNOWAIT) < 0)
     return errno == EINTR ? 0 : -256 - errno;
-  return state.si_pid == child;
+  // macOS also reports a stopped child here, although WSTOPPED is absent.
+  return state.si_pid == child && state.si_code != CLD_STOPPED && state.si_code != CLD_CONTINUED;
 }
 
 static int32_t capture_progress(struct capture_watch *watch, pid_t waiting) {

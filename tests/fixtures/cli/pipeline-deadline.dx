@@ -98,6 +98,14 @@
     ("late" (match (process/with-capture 3 (lambda [] (process/pipeline-stages (array/literal _ (stage "late")))))
       ((Ok {value (:array (Exited 0)) :stdout}) (cli/write-bytes stdout))
       (_ (trap))))
+    ; A stopped program can still continue, so only its exit ends the wait or the group.
+    ("paused" (let args (cli/args)
+      (match (process/with-capture 2 (lambda []
+        (process/run (array/get args 1) (array/literal _ "-IS" (array/get args 2) "--stage" "paused"))))
+        ((Ok {value (Exited 0) :stdout}) (cli/write-bytes stdout))
+        (_ (trap)))))
+    ("stopped" (match (process/capture-stages-with-timeout (array/literal _ (stage "stopped")) 0 1000)
+      ((Err (Setup (TimeLimit))) (cli/println "timeout")) (_ (trap))))
     ("stream" (match (process/pipeline-stages-with-timeout (array/literal _ (stage "leader") (stage "wait")) 1000)
       ((Err (Setup (TimeLimit))) (cli/println "timeout")) (_ (trap))))
     ("overflow" (match (process/capture-stages-with-timeout (array/literal _ (stage "leader") (stage "overflow")) 3 5000)
