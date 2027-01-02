@@ -135,6 +135,31 @@
         (_ (return false))))]
       (copies items pool next fill user (+ i 1) (+ offset (* 2 n))))))
 
+; A block takes the running byte offset and returns the next one.
+(fn carries [(types wasm/TypeSection) (f wasm/DefinedFunction)] bool/T
+  (match (wasm/function-type-at types (get f type-index))
+    ((Ok {parameters (Link (Numeric (I32)) (Empty)) results (Link (Numeric (I32)) (Empty))}) true)
+    (_ false)))
+
+; Replaces each leading call by the body of its block so one sequence holds every copy.
+; The copies check then rejects anything in a block except a global and a call to the helper.
+(fn expanded [(source byte-array/T) (types wasm/TypeSection) (functions (array/T wasm/DefinedFunction))
+  (base i32/T) (code Code) (user i32/T)] (option/T Code)
+  (match code
+    ((Link (Call _ block) rest)
+      (let/* [
+        (index (- block base))
+        (_ (if (and (!= user block) (carries types (try/option (array/maybe-get functions index))))
+          () (return (variant _ None))))
+        (steps (match (try/option (body source functions index))
+          ((Link (LocalGet 0) steps) steps)
+          (_ (return (variant _ None)))))
+        (items (match (list/reverse steps)
+          ((Link (End) items) (list/reverse items))
+          (_ (return (variant _ None)))))]
+        (variant _ Some (list/append items (try/option (expanded source types functions base rest user))))))
+    (_ (variant _ Some code))))
+
 (fn prove [(source byte-array/T) (user i32/T)] (option/T bool/T)
   (let/* [
     (parts (try/option (option/of-result (wasm/sections source))))
@@ -155,8 +180,10 @@
     (init (try/option (body source functions (- start base))))]
     (variant _ Some (and (!= user start)
       (match init
-        ((Link (I32Const 0) (:as (Link (GlobalGet _) (Link (Call _ fill) _)) rest))
+        ((Link (I32Const 0) (:as (Link (:or (GlobalGet _) (Call _ _)) _) code))
           (let/* [
+            (rest (try/option (expanded source types functions base code user)))
+            (fill (match rest ((Link (GlobalGet _) (Link (Call _ target) _)) target) (_ (return (variant _ Some false)))))
             (index (- fill base))
             (type (get (array/get items 0) type))]
             (and (!= user fill)
