@@ -56,6 +56,8 @@ check_saved() {
   digest=$("${hasher[@]}" < "$1")
   grep -Fxq "SHA-256  ${digest%% *}" "$2"
   grep -Fxq -- "--release ${pinned[1]} --sha256 ${pinned[3]}" "$2"
+  # The first ustar header must leave both 32-byte account name fields empty.
+  dd if="$1" bs=1 skip=265 count=64 2>/dev/null | cmp - <(dd if=/dev/zero bs=64 count=1 2>/dev/null)
 }
 check_saved 'trip kit/runtime.tar' saved
 if bash "$repo/install.sh" --save "trip kit/runtime.tar" 2> err; then exit 1; fi
@@ -142,8 +144,9 @@ reject 'Wrong SHA-256' --tools native --tools-from bad
 "$cmd" run --env PATH path.dx | cmp - expected
 
 # Saving with a local dX archive can use the prefix cache offline.
-"$cmd" upgrade --save cached.tar "${pinned[@]}" > cached
+(umask 077; TZ=Pacific/Honolulu "$cmd" upgrade --save cached.tar "${pinned[@]}") > cached
 check_saved cached.tar cached
+cmp cached.tar "Pat's files/runtime.tar"
 mkdir cached-kit
 tar -xf cached.tar -C cached-kit
 set -- cached-kit/dx-offline/host/*.tar.*

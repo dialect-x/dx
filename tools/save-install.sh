@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Packages an already verified dX release with unopened host archives.
 set -euCo pipefail
-unset CDPATH
+unset CDPATH TAR_OPTIONS
 export LC_ALL=C COPYFILE_DISABLE=1
 tools=$(cd -P -- "$(dirname -- "$0")" && pwd)
 mode=$1 target=$2 output=$3 archive=$4 digest=$5 cache=$6
@@ -35,7 +35,19 @@ ENTRY
   cat "$tools/../install.sh"
 } > "$bundle/install.sh"
 bash -n "$bundle/install.sh"
-tar -cf "$work/kit.tar" -C "$work" dx-offline
+# Omit the sender's account, group and timestamps from the kit.
+# List the staged copies explicitly so directory traversal order cannot change the digest.
+case $(tar --version) in
+  bsdtar*) owners=(--uid 0 --gid 0 --uname '' --gname '') ;;
+  *) owners=(--owner=0 --group=0 --numeric-owner) ;;
+esac
+(
+  cd -- "$work" || exit 1
+  files=(dx-offline/install.sh dx-offline/dx-tools.tar.gz dx-offline/host/dx-target dx-offline/host/*.tar.*)
+  chmod 644 "${files[@]}" || exit 1
+  TZ=UTC0 touch -t 197001010000.00 "${files[@]}" || exit 1
+  tar --format=ustar "${owners[@]}" -cf kit.tar "${files[@]}"
+) || exit 1
 # Publish a completed file beside the destination without overwriting another writer.
 if [[ $(uname -s) == Darwin ]]; then
   hash=$(shasum -a 256 < "$work/kit.tar")

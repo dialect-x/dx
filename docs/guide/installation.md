@@ -412,6 +412,10 @@ Both commands use the latest release by default.
 Append `--release vX.Y.Z` to pick a version or [supply a verified local dX archive](#install-from-a-saved-archive) to stay offline.
 Local archives require matching host downloads in the installation cache or `--tools-from DIR` after the tool choice.
 
+The outer archive omits the sender's account names and uses fixed timestamps and file permissions.
+Saving the same release, target and tools with the same tar implementation produces the same bytes.
+GNU tar and BSD tar encode headers differently, so use the digest of the file you actually send.
+
 Transfer the tar file and keep the printed digest separately.
 On the destination, run `shasum -a 256 dx-mac.tar` on macOS or `sha256sum` with the chosen file on Linux.
 Compare the result with the saved digest before extracting anything.
