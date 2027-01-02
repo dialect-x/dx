@@ -43,6 +43,7 @@
       (contains all "(new Node (ref/null Node))")
       (contains all "(struct R0000000001 ")
       (contains all "(struct R0000000003 ")
+      (contains all "(struct R0000000006 ")
       (contains (source "record-selected.dx") "(export/struct Node ")
       (contains (source "record-fallback.dx") "(next (Nullable R0000000000))"))))
 
