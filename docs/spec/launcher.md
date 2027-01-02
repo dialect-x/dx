@@ -339,6 +339,8 @@ Only the removal process ignores these signals, so it can finish deleting the st
 
 Before starting a guest, `dx run` restores the launcher's normal hangup handling.
 A hangup sent only to the launcher lets it exit while the guest is still running.
+On macOS, a checkout command without an explicit compiler starts a second launcher with a private copy of the compiler.
+The first launcher keeps its cleanup handler, so it waits for the second launcher to finish before handling a hangup sent only to the first process.
 Closing a terminal can signal the entire foreground process group.
 Killing a process before it registers a new directory or sending `SIGKILL` can still leave files behind.
 
