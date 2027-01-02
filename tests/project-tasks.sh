@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks a copy of the tasks example with the selected project launcher.
-set -euCo pipefail
+set -EeuCo pipefail
+trap 'echo "Project task check failed at ${BASH_SOURCE[0]}:$LINENO (status $?)." >&2' ERR
 unset CDPATH
 dx=$1
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-project-tasks.XXXXXXXX")
@@ -19,17 +20,20 @@ task . list | cmp - <(printf 'Ada\nLin\nSam\n')
 task . duplicates | cmp - <(printf 'Ada\nLin\n')
 status=0
 "$dx" run --allow-run /usr/bin/sort --read-dir . . list > "$work/output" 2> "$work/error" || status=$?
-[[ $status == 2 && ! -s $work/output ]]
+[[ $status == 2 && ! -s $work/output ]] ||
+  { echo "Expected a denied task with empty output and status 2, got $status." >&2; exit 1; }
 grep -Fq -- '--allow-run /usr/bin/uniq' "$work/error"
 
 # A missing input fails the first stage even though uniq successfully reads zero lines.
 mkdir "$work/data"
 failure=0
-/usr/bin/sort "$work/data/names.txt" 2>/dev/null || failure=$?
+# BSD sort can omit the input name, so compare the same invocation with no granted variables.
+(cd "$work/data" && env -i /usr/bin/sort names.txt) 2> "$work/expected" || failure=$?
 status=0
 task "$work" list > "$work/empty" 2> "$work/missing" || status=$?
-[[ $failure != 0 && $status == "$failure" && ! -s $work/empty ]]
-grep -Fq names.txt "$work/missing"
+[[ $failure != 0 && $status == "$failure" && ! -s $work/empty && -s $work/expected ]] ||
+  { echo "Expected empty output and sort's failure status $failure, got $status." >&2; exit 1; }
+cmp "$work/expected" "$work/missing"
 
 # Stream more than a pipe buffer from sort to uniq, then repeat the original task offline.
 awk 'BEGIN { for (i = 0; i < 131072; i++) print "Lin\nAda\nLin\nAda" }' > "$work/data/names.txt"
