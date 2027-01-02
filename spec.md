@@ -249,6 +249,9 @@ Review its proposed lock and [try a checked import](releases/v0.55.0.md#try-an-i
 In a checkout, [find the same declarations](plugins/vscode/README.md#find-a-workspace-package) from VS Code or another language client.
 A [finite record](docs/spec/specialization.md) can repeat a parameter inside a wrapper and beside it when compiled or displayed by the evaluator.
 
+The [v0.56.0 milestone](docs/spec/milestones.md#v0560-release-milestone) follows a dependency from its import path to its entry in the lock.
+Trace the remaining callers, try removing a direct dependency offline and run the project’s tests before accepting the proposal.
+
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.
 [Try a proposed dependency](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) before [accepting the change](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together).

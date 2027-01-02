@@ -71,7 +71,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.52.0 | [Find an exported function and add its import](https://github.com/dialect-x/dx/milestone/61) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.52.0) |
 | v0.53.0 | [Build and run project tasks with a pinned toolchain](https://github.com/dialect-x/dx/milestone/62) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.53.0) |
 | v0.54.0 | [Bring a complete dX toolchain to an offline project](https://github.com/dialect-x/dx/milestone/63) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.54.0) |
-| v0.55.0 | [Find and try a package from a pinned Git registry](https://github.com/dialect-x/dx/milestone/64) | [Next release](#v0550-release-milestone) |
+| v0.55.0 | [Find and try a package from a pinned Git registry](https://github.com/dialect-x/dx/milestone/64) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.55.0) |
+| v0.56.0 | [Trace a dependency and review its removal offline](https://github.com/dialect-x/dx/milestone/65) | [Next release](#v0560-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1141,6 +1142,22 @@ Choose a dependency by its declared API, try it in a project and review the exac
   Keep rejection tests for cycles that wrap a parameter on every trip.
 
 [Try the package workflow](../../releases/v0.55.0.md) from an empty directory.
+
+## v0.56.0 release milestone
+
+[Trace a dependency and review its removal offline](https://github.com/dialect-x/dx/milestone/65).
+Explain how a package reaches a project and check what would break before removing a direct dependency.
+
+- Show the chains of nicknames that keep a library reachable in the current or proposed project.
+  Keep aliases distinct and support text and JSON for editable paths and Git pins.
+- Remove one or more direct dependencies from a proposed manifest without rewriting unrelated declarations.
+  Combine removals with other edits and reject conflicting requests before publishing the proposal.
+- Resolve the remaining graph from the accepted lock and installed snapshots with Git blocked.
+  Keep shared libraries, check repository permissions and remove the last lock only when no Git pins remain.
+- Compare the locks, catch a remaining import and run the repaired project’s tests as a directory before acceptance.
+  Skip nested libraries during test discovery and prove that stale inputs or damaged snapshots leave the installation untouched.
+- Let the test and dependency review commands accept common option orders.
+  Keep command help and completion in step and preserve the boundary between options and user data.
 
 ## v0.5.1 release milestone
 
