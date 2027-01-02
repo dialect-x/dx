@@ -379,6 +379,12 @@ def terminal(case, command):
         for path in Path(".").glob("*.pid"):
             gone(int(path.read_text()))
         assert not child.stdout.read()
+    except Exception:
+        if child.stderr is not None and select.select([child.stderr], [], [], 0)[0]:
+            pending = os.read(child.stderr.fileno(), 4096)
+            if pending:
+                print(f"{case} stderr before failure: {pending!r}", file=sys.stderr)
+        raise
     finally:
         if child.poll() is None:
             child.kill()
