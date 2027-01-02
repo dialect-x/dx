@@ -134,6 +134,9 @@ check_launcher 'unused-local unit' lint --rule un
 check_launcher 'unit' lint --rule uni
 check_launcher '--suggest-import' fix --su
 check_launcher '--json' fix --suggest-import --j
+check_launcher '--candidate' fix --suggest-import --json --ca
+check_launcher '--candidate' fix --import page/view --ca
+check_launcher '' fix --import page/view --candidate review --wr
 check_launcher '--import' fix --im
 check_launcher 'std/byte-array' fix --import std/byt
 check_launcher '--as --as-module' fix --import lib/cart --as

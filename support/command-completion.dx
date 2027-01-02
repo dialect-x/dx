@@ -181,9 +181,31 @@
       ((:or "--name" "--exposes" "--subject" "--affected" "--pin-group") false)
       (_ true))))
 
+; Only a named import preview can use a proposed dependency graph.
+(fn fix-flag [(key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
+  (let/* [
+    (suggest (set/contains seen "--suggest-import"))
+    (insert (set/contains seen "--import"))
+    (write (set/contains seen "--write"))
+    (preview (and (! write) (or suggest insert)))]
+    (match key
+      (_ :when (set/contains seen "--edits") false)
+      ("--compiler" first)
+      ("--edits" (or first (and (= (set/size seen) 1) (set/contains seen "--compiler"))))
+      ("--write" (and (! suggest) (! (set/contains seen "--candidate"))))
+      ("--workspace" (or (! write) insert))
+      ("--import" (and (! suggest) (! insert)))
+      ("--suggest-import" (and (! write) (! insert)))
+      ("--json" suggest)
+      ("--as" insert)
+      ((:or "--candidate" "--stdin-file") preview)
+      ((:or "--find-library" "--as-module") (or suggest insert))
+      (_ false))))
+
 ; Keep the compiler and workspace ahead of the command-specific options.
 (fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
   (match name
+    ("fix" (fix-flag key seen first))
     ("upgrade" (upgrade-flag key seen))
     ("deps" (dependency-flag key seen))
     ((:or "lint" "bindings" "eval" "fetch")
@@ -265,7 +287,7 @@
                       (do (set/insert seen value) (arguments topic names keys words menu seen next))
                       (array/literal _))))
                 ("--stdio" :when (text/= name "eval") (array/literal _))
-                ("--stdin-file" :when (match name ((:or "lint" "bindings") true) (_ false)) (array/literal _))
+                ("--stdin-file" :when (match name ((:or "lint" "bindings" "fix") true) (_ false)) (array/literal _))
                 ((:or "--commands" "--targets" "--search" "--list-examples") (array/literal _))
                 ("--list" :when (text/= name "example") (array/literal _))
                 ((:or "--example" "--target") :when (text/= name "run") (array/literal _))
@@ -273,7 +295,7 @@
         (match name
           ("help" :when (and (text/= word "std") (= (+ i 1) last))
             (matching (get menu names) prefix))
-          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings" "fetch" "upgrade") (array/literal _))
+          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings" "fetch" "fix" "upgrade") (array/literal _))
           ("deps" :when (set/contains seen "--registry") (array/literal _))
           ("skill" :when (! (and (= i 1) (text/= word "install"))) (array/literal _))
           (_ (arguments topic names keys words menu seen (+ i 1))))))))

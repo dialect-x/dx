@@ -89,6 +89,12 @@ This mode requires a complete source and checks the entire revision with the com
 It checks an existing binding too, so an unrelated type error prevents even an unchanged preview.
 A saved path or `--stdin-file FILE` preserves the entry name for module lookup.
 
+Both import modes accept `--candidate DIR` for a named source in a library.
+The [proposal directory](dependencies.md#checking-the-proposal-offline) provides only `lib.dx` and its optional `dx.lock`.
+The initial check and every revision use the proposed dependencies, their declared nicknames and the project's verified snapshots.
+A missing or stale snapshot fails before any import is offered.
+The preview rejects `--write` and leaves the accepted project untouched.
+
 `dx fix --write` and `dx select --write` stage edits beside a regular file with one link.
 They preserve its read, write and execute permissions even under a restrictive umask.
 They recheck the original contents before replacing the file by rename.

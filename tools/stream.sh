@@ -734,13 +734,28 @@ check_edit() {
     # A source repair can run from the seed before any checkout compiler has been cached.
     checkout_for_query
   fi
-  args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "$query")
+  local -a locations=(--locations "$dir" "$repo")
+  args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std")
+  if [[ $mode == fix && -n ${import_proposal-} ]]; then
+    [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 2; }
+    args+=(--dir "$work/proposal::proposal")
+    locations+=(--proposal)
+  fi
+  args+=("$compiler" --std-preopen ${source[@]+"${source[@]}"})
   if [[ -n ${3-} ]]; then
-    if "${args[@]}" -- --suggest-import "$3" --locations "$dir" "$repo" 3<&- < "$work/$2" 2>"$work/error"; then
+    if "${args[@]}" "$query" -- --suggest-import "$3" "${locations[@]}" 3<&- < "$work/$2" 2>"$work/error"; then
       exit 0
     else status=$?
     fi
-  elif "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
+  elif [[ $mode == fix && -n ${import_proposal-} ]]; then
+    # Require the same positive check as a named source buffer with a proposed manifest.
+    local reply
+    if reply=$("${args[@]}" check -- --buffer "$dir" "$repo" --proposal 3<&- < "$work/$2" 2>"$work/error"); then
+      [[ $reply == ok ]] || exit 2
+      return 0
+    else status=$?
+    fi
+  elif "${args[@]}" "$query" -- "${locations[@]}" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
     # Reopen the same revision for each caller and keep test reports out of previews.
     for (( i=0; i<${#consumers[@]}; i++ )); do
       validation=${validations[i]%-module}
@@ -851,7 +866,7 @@ import_usage() {
 # Check suggestions and explicit imports under the same source and workspace grants.
 import_edit() {
   local selector_compiler=$1 work= run_module workspace= checked=source action=check
-  local name= path= suggest= adjacent=1 find_library=0 library_option=
+  local name= path= suggest= import_proposal= adjacent=1 find_library=0 library_option=
   local -a consumers=()
   shift
   trap 'exit 130' INT
@@ -859,6 +874,7 @@ import_edit() {
     case $1 in
       --suggest-import) [[ -z $suggest ]] || import_usage; suggest=plain; shift ;;
       --json) [[ $suggest == plain ]] || import_usage; suggest=json; shift ;;
+      --candidate) [[ -z $import_proposal && -n $2 && $2 != -* ]] || import_usage; import_proposal=$2; shift 2 ;;
       --import) [[ -z $path && -n $2 && $2 != --* ]] || import_usage; path=$2; shift 2 ;;
       --as) [[ -z $name && -n $2 && $2 != --* ]] || import_usage; name=$2; shift 2 ;;
       --workspace) [[ -z $workspace && -n $2 && $2 != --* ]] || import_usage; workspace=$2; shift 2 ;;
@@ -870,6 +886,17 @@ import_edit() {
     esac
   done
   [[ $# == 1 && -n $1 && $1 != --* && ( $checked != write || $1 != - ) ]] || import_usage
+  if [[ -n $import_proposal ]]; then
+    if [[ $checked == write ]]; then
+      echo 'Use --candidate to preview the import and accept the dependency update before --write.' >&2
+      exit 1
+    fi
+    if [[ $1 == - ]]; then
+      echo 'Use --stdin-file FILE.dx to name the library source for --candidate.' >&2
+      exit 1
+    fi
+    readable_manifest "$import_proposal" || exit 2
+  fi
   if [[ -n $suggest ]]; then
     [[ -z $path && -z $name && $checked == source ]] || import_usage
   else [[ -n $path ]] || import_usage
@@ -907,6 +934,9 @@ stage_file_edit() {
   fi
   if [[ -n $prepared ]]; then cleanup_on_exit "$work" "$prepared"; fi
   if [[ $action == check-buffer ]]; then edit_layout "$1" --skip-size; fi
+  if [[ $mode == fix && -n ${import_proposal-} ]]; then
+    mkdir "$work/proposal" && stage_proposal "$import_proposal" "$work/proposal" || exit 2
+  fi
   if [[ $action == check-buffer || $1 == - ]]; then
     stage_edit "$@" 3<&0
   else

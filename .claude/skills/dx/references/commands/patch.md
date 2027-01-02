@@ -79,6 +79,19 @@ In a library, a call such as `price/cost` can also find an exposed path like `sh
 The lookup uses the project's own exposures and those of direct dependencies under their declared nicknames.
 For other nested paths or a different alias, specify the import explicitly.
 
+To [try a dependency](../../../../../docs/spec/dependencies.md#checking-the-proposal-offline) in a proposal directory, add `--candidate DIR` before the source path or `--stdin-file FILE`.
+For example, if `page` exposes `view` in the proposed project, run the following from the project directory.
+
+```sh
+dx fix --suggest-import --candidate ../review main.dx
+dx fix --import page/view --candidate ../review main.dx |
+  dx check --candidate ../review --stdin-file main.dx
+```
+
+Both import commands use the proposed manifest and its lock.
+An anonymous pipe has no project identity, so name the input with `--stdin-file FILE`.
+Accept the dependency update before using `--write` without `--candidate`.
+
 When a call uses `cli/println` and its module is missing, preview `./dx fix --import std/cli main.dx`.
 The command prints the complete source only if the revised file passes type checking.
 Inspect the preview before running `./dx fix --import std/cli --write main.dx`.

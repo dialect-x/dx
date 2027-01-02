@@ -123,6 +123,35 @@ grep -Fq 'outside' err
 printf '%s\n' '(fn total [] i32/T (rate/price))' | cmp - customer/src/order.dx
 [[ ! -e customer/src/draft.dx && ! -e customer/dx.lock ]]
 
+# Proposed imports use the draft nickname and resolution for each revision.
+mkdir 'price review'
+sed 's/wholesale/offer/' customer/lib.dx > 'price review/lib.dx'
+cp customer/lib.dx accepted.dx
+proposal=(--workspace . --as-module --candidate 'price review')
+offer=$'(import offer/tiers/rate)\n(fn price [] i32/T)\nCalculates the price.\n'
+preview=$'(import offer/tiers/rate)\n\n(fn total [] i32/T (rate/price))\n'
+invoke 0 "$offer" /dev/null "${choices[@]}" "${proposal[@]}" customer/src/order.dx
+invoke 0 "$preview" /dev/null "${fix[@]}" --import offer/tiers/rate "${proposal[@]}" customer/src/order.dx
+printf '%s\n' '(fn bill [] i32/T (r/price))' > alias
+invoke 0 $'(import offer/tiers/rate :as r)\n\n(fn bill [] i32/T (r/price))\n' alias "${fix[@]}" --import offer/tiers/rate --as r \
+  --workspace . --find-library --candidate 'price review' --stdin-file customer/src/draft.dx
+invoke 2 '' alias "${fix[@]}" --import offer/tiers/rate --as wrong "${proposal[@]}" --stdin-file customer/src/order.dx
+grep -Fq "unbound name 'r/price'" err
+invoke 2 '' /dev/null "${fix[@]}" --import wholesale/tiers/rate "${proposal[@]}" customer/src/order.dx
+invoke 1 '' /dev/null "${fix[@]}" --import offer/tiers/rate "${proposal[@]}" --write customer/src/order.dx
+grep -Fq 'accept the dependency update before --write' err
+invoke 1 '' customer/src/order.dx "${choices[@]}" --candidate 'price review' -
+grep -Fq 'Use --stdin-file FILE.dx' err
+invoke 1 '' /dev/null "${choices[@]}" "${proposal[@]}" --candidate customer customer/src/order.dx
+invoke 2 '' /dev/null "${choices[@]}" --candidate accepted.dx customer/src/order.dx
+grep -Fq 'Expected a readable lib.dx' err
+invoke 2 '' /dev/null "${choices[@]}" --candidate 'price review' code.dx
+grep -Fq 'Expected a library source file' err
+invoke 0 "$provider" /dev/null "${choices[@]}" --workspace . --as-module customer/src/order.dx
+cmp accepted.dx customer/lib.dx
+printf '%s\n' '(fn total [] i32/T (rate/price))' | cmp - customer/src/order.dx
+[[ ! -e customer/src/draft.dx && ! -e customer/dx.lock ]]
+
 # A direct standard import needs no workspace, even for a standalone pipe.
 say='(fn main [] unit/T (cli/println "hello"))'
 printf %s "$say" > greeting

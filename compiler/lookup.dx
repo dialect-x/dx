@@ -1966,11 +1966,15 @@
         (match query
           ((Check) :when (option/is-some (get request candidate)) (variant _ Ok (variant _ Lines (array/literal text/T "ok"))))
           (_ (variant _ Ok output)))))
-    ((:array "--suggest-import" (:as (:or "plain" "json") format) "--locations" root standard)
+    ((:array "--suggest-import" (:as (:or "plain" "json") format) "--locations" root standard :rest flags)
       :when (and (option/is-none owner) (get entry separate)
         (match query ((CheckSource) (option/is-some (get entry entry))) ((Check) (option/is-none (get entry entry))) (_ false)))
-      (show-diagnostic entry (locations root standard (option/is-none (get entry entry)))
-        (batch entry owner query (array/literal text/T) :reuse (source/cache) :suggest-format format)))
+      (let request (match flags
+        ((:array) entry)
+        ((:array "--proposal") (try/result (proposed-input entry owner "--proposal")))
+        (_ (raise "Invalid import suggestion options")))
+        (show-diagnostic request (locations root standard (option/is-none (get request entry)))
+          (batch request owner query (array/literal text/T) :reuse (source/cache) :suggest-format format))))
     ((:array "--locations" root standard) :when (match query
       ((CheckSource) true)
       ((Check) (or (get entry library) (option/is-none (get entry entry))))

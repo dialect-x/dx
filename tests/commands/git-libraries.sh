@@ -196,6 +196,18 @@ SH
     [[ ! -e ../incomplete && ! -e dx.lock ]]
   )
   printf '%s\n' '(import data/json)' '(test "use the selected package" (= (json/value) 42))' > use.test.dx
+  # Check an unsaved call against the proposed Git snapshot before installing its manifest.
+  tail -n 1 use.test.dx > ../trial
+  check 0 fix --suggest-import --json --candidate "$combined" --stdin-file use.test.dx < ../trial
+  printf '%s\n' '[{"target":"data/json","name":"json/value","signature":"(fn value [] i32/T)","documentation":"Returns the sample value."}]' | cmp - ../out
+  check 0 fix --import data/json --candidate "$combined" --stdin-file use.test.dx < ../trial
+  { printf '(import data/json)\n\n'; cat ../trial; } | cmp - ../out
+  cp -R "$combined" "../stale-$1"
+  sed 's/"digest": "[0-9a-f]*"/"digest": "0000000000000000000000000000000000000000000000000000000000000000"/' \
+    "$combined/dx.lock" > "../stale-$1/dx.lock"
+  check 2 fix --suggest-import --candidate "../stale-$1" --stdin-file use.test.dx < ../trial
+  grep -Fq 'candidate lock:' ../err
+  [[ ! -s ../out && ! -e dx.lock ]]
   check 0 test --candidate "$review" use.test.dx
   grep -Fq '1 passed' ../out
   cmp lib.dx ../accepted
