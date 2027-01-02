@@ -2,6 +2,10 @@
 
 ## Prepare an isolated checkout
 
+For a recovery regression in `std/wasm.dx`, apply just the new fixture and assertions to a checkout of the previous revision and run the focused group there.
+The [group driver](../../../../tests/wasm/recovery.sh) builds its recovery program against the checkout's standard library even with `--compiler OLD.wasm`.
+Confirm the expected assertion fails there and passes in the repaired checkout.
+
 Before dispatching [native ARM64 checks](../../../../.github/workflows/command-checks.yml), read the scope column of the [group inventory](../../../../tests/command-groups.txt).
 Select `all` groups on either platform and add `native` groups only with the native host enabled.
 Run `linux-amd64` groups locally on that architecture because one unavailable group rejects the entire request.
