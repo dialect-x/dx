@@ -93,9 +93,10 @@
       (variant _ Ok ()))))
 
 ; A recalled entry is edited separately from the history and the previous unfinished draft.
+; The tail is where the last insertion ended, which the cursor can pass, or minus one after any other edit.
 (struct Draft [(mut value text/T) (mut cursor i32/T)
   (mut distance i32/T) (mut saved text/T) (mut position i32/T)
-  (mut escape i32/T) (decoder utf8/Decoder)])
+  (mut escape i32/T) (mut tail i32/T) (decoder utf8/Decoder)])
 
 (fn recall [(input Input) (draft Draft) (step i32/T)] unit/T
   (let distance (+ (get draft distance) step)
@@ -137,6 +138,7 @@
 ; Maps cursor keys and their control-key equivalents to the same actions.
 (fn key [(input Input) (draft Draft) (code i32/T)] unit/T
   (let/* [
+    (_ (set draft tail -1))
     (cursor (get draft cursor))
     (size (text/code-unit-length (get draft value)))]
     (match code
@@ -194,9 +196,13 @@
     (_ (if (printable s 0 false) () (raise (variant Error InvalidText))))
     (_ (if (> (text/code-unit-length s) (- (get input limit) (text/code-unit-length (get draft value))))
       (raise (variant Error LineLimit)) ()))
-    (at (get draft cursor))]
+    ; A cluster split between two reads must not join the text after the cursor.
+    (at (if (< (get draft tail) 0) (get draft cursor) (get draft tail)))]
     (do
-      (if (!= (text/code-unit-length s) 0) (replace draft at at s) ())
+      (if (!= (text/code-unit-length s) 0)
+        (do
+          (replace draft at at s)
+          (set draft tail (+ at (text/code-unit-length s)))) ())
       (set input offset end)
       (variant _ Ok ()))))
 
@@ -315,7 +321,7 @@
               (read input draft prompt columns display))))))))
 
 (fn prompt-line [(input Input) (prompt text/T) (columns i32/T)] (result/T Line Error)
-  (let draft (new Draft "" 0 0 "" 0 0 (utf8/decoder))
+  (let draft (new Draft "" 0 0 "" 0 0 -1 (utf8/decoder))
     (match (read input draft prompt columns "")
       ((Ok line)
         (do
