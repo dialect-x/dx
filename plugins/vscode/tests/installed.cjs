@@ -86,7 +86,15 @@
       command = undefined
     }
   }
+  let pin
   async function showInputBox(options) {
+    if (pin) {
+      if (options.value !== pin.version || !await options.validateInput('../latest') ||
+          await options.validateInput(pin.version) || await options.validateInput('')) {
+        throw new Error('Unexpected workspace compiler prompt')
+      }
+      return pin.version
+    }
     if (command) {
       command.prompted = true
       for (const invalid of ['[12]', '["open"', 'x\0y', '["\\u0000"]', 'a'.repeat(8193)]) {
@@ -108,7 +116,8 @@
     return project.name
   }
   async function showErrorMessage(message, ...args) {
-    if (command) command.error = message
+    if (pin) pin.error = message
+    else if (command) command.error = message
     else if (project) project.error = message
     else return api.window.showErrorMessage(message, ...args)
   }
@@ -200,7 +209,21 @@
       if ((type.method ?? type) === 'workspace/didChangeWatchedFiles' &&
           args[0].changes.some(change => change.uri === expectedChange)) expectedChange = undefined
     }
+    // Remove the default copy so every subsequent build, run and test needs the selected compiler.
+    async function pinCompiler() {
+      pin = {version}
+      try {
+        await api.commands.executeCommand('dx.selectWorkspaceCompiler')
+        if (pin.error) throw new Error(pin.error)
+        if (context.workspaceState.get('dx.compiler')?.digest !== digest) throw new Error('Missing workspace compiler')
+        await context.globalState.update('dx.compiler', undefined)
+        await api.workspace.fs.delete(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'))
+      } finally {
+        pin = undefined
+      }
+    }
     context.subscriptions.push(completed)
-    return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests, startProject, runFile}
+    return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests,
+      startProject, runFile, pinCompiler}
   }}
 }

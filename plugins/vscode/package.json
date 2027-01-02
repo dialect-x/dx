@@ -2,7 +2,7 @@
   "name": "dialect-x",
   "displayName": "dialect-X",
   "publisher": "dialect-x",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "icon": "media/icon-dark-256.png",
   "homepage": "https://dialect-x.com/",
   "galleryBanner": {
@@ -130,6 +130,12 @@
         "category": "dX",
         "title": "Install or Update Compiler",
         "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dx.selectWorkspaceCompiler",
+        "category": "dX",
+        "title": "Select Workspace Compiler...",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
       },
       {
         "command": "dx.run",

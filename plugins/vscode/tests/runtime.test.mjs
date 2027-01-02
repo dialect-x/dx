@@ -18,6 +18,10 @@ async function archive(t, standard = false) {
       release: JSON.parse(await readFile(process.env.DX_VSCODE_METADATA, 'utf8'))
     }
   }
+  return testArchive(t, 'v1.2.3', standard)
+}
+
+async function testArchive(t, version, standard = false) {
   const dir = await mkdtemp(join(tmpdir(), 'dx-release-'))
   t.after(() => rm(dir, {recursive: true, force: true}))
   const kit = join(dir, 'dx-tools')
@@ -25,11 +29,11 @@ async function archive(t, standard = false) {
   await copyFile('../../lib/dx.wasm', join(kit, 'lib/dx.wasm'))
   if (standard) execFileSync('tar', ['-xf', 'dist/std.tar', '-C', kit])
   else await copyFile('../../std/text.dx', join(kit, 'std/text.dx'))
-  await writeFile(join(kit, 'tools/version.txt'), 'v1.2.3\n', {flag: 'wx'})
+  await writeFile(join(kit, 'tools/version.txt'), version + '\n', {flag: 'wx'})
   const bytes = execFileSync('tar', ['--format=ustar', '-czf', '-', '-C', dir, 'dx-tools'],
     {maxBuffer: 16 * 1024 * 1024, env: {...process.env, COPYFILE_DISABLE: '1'}})
   const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex')
-  return {bytes, release: {draft: false, prerelease: false, tag_name: 'v1.2.3',
+  return {bytes, release: {draft: false, prerelease: false, tag_name: version,
     assets: [{name: 'dx-tools.tar.gz', digest, id: 91, size: bytes.length}]}}
 }
 
@@ -439,12 +443,14 @@ for (const event of ['late save', 'buffer edit', 'closed import change']) {
 }
 
 // Bundle the browser-facing command module against a test host with in-memory workspace storage.
-async function host(t, rpc, fixture) {
+async function host(t, rpc, fixture, folder = true) {
   const commands = new Map()
   const disk = new Map()
   const errors = []
   const state = new Map()
+  const pinned = new Map()
   const requests = []
+  const builds = []
   const source = URI.parse('file:///project/main.dx')
   const output = URI.parse('file:///project/result.wasm')
   const api = {choice: undefined, release: fixture.release, bytes: fixture.bytes, failWrite: false,
@@ -458,6 +464,10 @@ async function host(t, rpc, fixture) {
     ProgressLocation: {Notification: 1}, commands: {registerCommand: (name, fn) => commands.set(name, fn)},
     window: {
       activeTextEditor: {document}, withProgress: (_, task) => task({}, progress.token),
+      showInputBox: async options => {
+        api.input = options
+        return api.tag
+      },
       showInformationMessage: async (_, options) => options?.modal ? api.choice : undefined,
       showWarningMessage: async () => api.select ? 'Choose Archive' : undefined,
       showOpenDialog: async () => [URI.parse('file:///manual.tar.gz')],
@@ -475,26 +485,35 @@ async function host(t, rpc, fixture) {
         delete: uri => disk.delete(uri.path)
       }}
   }
-  const context = {globalStorageUri: storage,
-    globalState: {get: k => state.get(k), update: (k, value) => state.set(k, value)}}
+  const memento = data => ({get: k => data.get(k), update: (k, value) => {
+    if (value === undefined) data.delete(k)
+    else data.set(k, value)
+  }})
+  const context = {globalStorageUri: storage, globalState: memento(state),
+    storageUri: folder ? URI.parse('file:///workspace-storage') : undefined, workspaceState: memento(pinned)}
   const result = await build({entryPoints: ['src/install.ts'], platform: 'browser', target: 'es2022',
     format: 'cjs', bundle: true, write: false, external: ['vscode']})
   const bundle = {}
   const fetch = async url => {
     requests.push(url)
-    assert.match(url, /^https:\/\/api\.github\.com\/repos\/dialect-x\/dx\/releases\/(latest|assets\/\d+)$/)
-    if (url.endsWith('latest')) return Response.json(api.release)
+    assert.match(url, /^https:\/\/api\.github\.com\/repos\/dialect-x\/dx\/releases\/(latest|tags\/v\d+\.\d+\.\d+|assets\/\d+)$/)
+    if (url.endsWith('latest') || url.includes('/tags/')) return Response.json(api.release)
     if (api.offline) throw new Error('Download blocked')
     return new Response(api.bytes)
   }
   const load = new Function('module', 'require', 'fetch', result.outputFiles[0].text)
   load(bundle, id => { assert.equal(id, 'vscode'); return vscode }, fetch)
-  bundle.exports.buildCommands(context, rpc)
+  const runtime = bundle.exports.buildCommands(context, {
+    sendRequest(method, input, ...args) {
+      if (method === 'dx/build') builds.push(input.version)
+      return rpc.sendRequest(method, input, ...args)
+    }
+  })
   const run = name => commands.get('dx.' + name)()
   const open = text => rpc.sendNotification('textDocument/didOpen',
     {textDocument: {uri: source.toString(), text, languageId: 'dx', version: 1}})
   t.after(() => disk.clear())
-  return {api, disk, errors, state, requests, output, vscode, run, open}
+  return {api, disk, errors, state, pinned, requests, builds, output, vscode, run, open, runtime}
 }
 
 test('the private runtime is opt-in, verified, reusable offline and retains the prior release on failure',
@@ -564,6 +583,117 @@ test('the private runtime is opt-in, verified, reusable offline and retains the 
     assert.equal(disk.has('/storage/' + accepted.digest + '.tar.gz'), false)
     assert.deepEqual(errors, [])
   })
+
+test('a workspace keeps its own compiler through a default update, offline repairs and a return to the default',
+  {timeout: 20000}, async t => {
+    const first = await testArchive(t, 'v1.2.2')
+    const next = await archive(t)
+    const {api, disk, errors, state, pinned, requests, builds, run, open, runtime} = await host(t, await client(t), first)
+    await open('(export/fn answer [] i32/T 42)')
+    api.choice = 'Download'
+    await run('installCompiler')
+    const installed = state.get('dx.compiler')
+    assert.equal(installed.version, first.release.tag_name)
+    const count = requests.length
+    api.tag = installed.version
+    await run('selectWorkspaceCompiler')
+    assert.equal(requests.length, count)
+    assert.deepEqual(pinned.get('dx.compiler'), installed)
+    const file = '/workspace-storage/' + installed.digest + '.tar.gz'
+    assert.deepEqual(disk.get(file), disk.get('/storage/' + installed.digest + '.tar.gz'))
+
+    api.release = next.release
+    api.bytes = next.bytes
+    await run('installCompiler')
+    assert.equal(state.get('dx.compiler').version, next.release.tag_name)
+    assert.ok(!disk.has('/storage/' + installed.digest + '.tar.gz'))
+    const updated = requests.length
+    await run('buildModule')
+    assert.deepEqual(builds, [installed.version])
+    disk.get(file)[4] ^= 1
+    await run('buildModule')
+    assert.match(errors.pop(), /damaged.*Select Workspace Compiler/)
+    assert.deepEqual(builds, [installed.version])
+    api.choice = 'Choose Archive'
+    disk.set('/manual.tar.gz', disk.get(file))
+    await run('selectWorkspaceCompiler')
+    assert.match(errors.pop(), /digest/)
+    assert.deepEqual(pinned.get('dx.compiler'), installed)
+    disk.set('/manual.tar.gz', first.bytes)
+    await run('selectWorkspaceCompiler')
+    assert.equal((await runtime.acquire()).version, installed.version)
+    assert.equal(requests.length, updated)
+
+    api.tag = ''
+    await run('selectWorkspaceCompiler')
+    assert.equal(pinned.size, 0)
+    assert.ok(!disk.has(file))
+    await run('buildModule')
+    assert.deepEqual(builds, [installed.version, next.release.tag_name])
+    assert.equal(requests.length, updated)
+    assert.deepEqual(errors, [])
+  })
+
+test('workspace selection validates an exact tag, waits for verification and retains the prior pin on failure',
+  {timeout: 20000}, async t => {
+    const fixture = await archive(t)
+    const {api, errors, requests, pinned, state, run, runtime, vscode} = await host(t, await client(t), fixture)
+    api.choice = 'Download'
+    api.tag = fixture.release.tag_name
+    vscode.workspace.isTrusted = false
+    await run('selectWorkspaceCompiler')
+    assert.match(errors.pop(), /Trust this workspace/)
+    vscode.workspace.isTrusted = true
+    api.tag = undefined
+    await run('selectWorkspaceCompiler')
+    assert.equal(api.input.validateInput(''), undefined)
+    assert.equal(api.input.validateInput(fixture.release.tag_name), undefined)
+    for (const tag of ['latest', 'v1.2', 'v1.2.3-rc.1', 'v1.2.3/../latest']) {
+      assert.ok(api.input.validateInput(tag))
+    }
+    api.tag = '../latest'
+    await run('selectWorkspaceCompiler')
+    assert.match(errors.pop(), /stable release tag/)
+    assert.deepEqual(requests, [])
+
+    api.tag = 'v9.8.7'
+    await run('selectWorkspaceCompiler')
+    assert.match(errors.pop(), /different dX release/)
+    assert.equal(requests.length, 1)
+    assert.ok(requests[0].endsWith('/tags/v9.8.7'))
+    assert.equal(pinned.size, 0)
+
+    const wait = Promise.withResolvers()
+    api.tag = wait.promise
+    const pin = run('selectWorkspaceCompiler')
+    const input = runtime.acquire()
+    wait.resolve(fixture.release.tag_name)
+    await pin
+    assert.equal((await input).version, fixture.release.tag_name)
+    assert.ok(requests[1].endsWith('/tags/' + fixture.release.tag_name))
+    assert.match(requests[2], /\/assets\/\d+$/)
+    assert.equal(state.size, 0)
+    const saved = pinned.get('dx.compiler')
+    const replacement = await testArchive(t, 'v1.2.1')
+    api.tag = replacement.release.tag_name
+    api.release = replacement.release
+    api.bytes = replacement.bytes
+    api.failWrite = true
+    await run('selectWorkspaceCompiler')
+    assert.match(errors.pop(), /interrupted storage/)
+    assert.equal(pinned.get('dx.compiler'), saved)
+    assert.equal((await runtime.acquire()).version, saved.version)
+    pinned.set('dx.compiler', {version: 'invalid'})
+    await assert.rejects(runtime.acquire(), /damaged/)
+    assert.deepEqual(errors, [])
+  })
+
+test('selecting a compiler without an open workspace never starts a download', async t => {
+  const {errors, requests, run} = await host(t, undefined, {}, false)
+  await run('selectWorkspaceCompiler')
+  assert.match(errors.pop(), /Open a folder/)
+  assert.deepEqual(requests, [])
+})
 
 async function pendingDiscard(t, all) {
   const blocked = Promise.withResolvers()

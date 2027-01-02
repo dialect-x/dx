@@ -511,17 +511,40 @@ Run **dX: Build Active File as a WebAssembly Module** on `order.dx`.
 For a command with `(fn main [] unit/T ...)`, use **dX: Build Active File to WebAssembly**.
 Choose a `.wasm` destination after the build succeeds.
 
-The first build, command or test run asks to download the latest stable dX release from GitHub.
+Without a [workspace selection](#select-a-workspace-compiler) or installed default, the first build, command or test run asks to download the latest stable dX release from GitHub.
 You can decline and continue editing.
 If a browser blocks the download, save `dx-tools.tar.gz` from the [latest release](https://github.com/dialect-x/dx/releases/latest) and use **Choose Archive**.
 Both options read GitHub release metadata, verify the size and SHA-256 digest and run a trial build before switching versions.
 Builds run the release compiler in memory against the supplied sources and its matching standard library.
 A build never starts the resulting program.
 
-Use **dX: Install or Update Compiler** to update this private copy.
+Use **dX: Install or Update Compiler** to update the default compiler.
 The editor compiler updates with the extension and can differ from the selected release.
 The [terminal installer](https://github.com/dialect-x/dx/blob/main/docs/guide/installation.md) and `dx upgrade` manage the CLI separately.
 The Copilot skill explains how to use that CLI.
+
+## Select a workspace compiler
+
+For a project that needs a particular dX release, open its folder or workspace and run **dX: Select Workspace Compiler...**.
+Enter a stable tag such as `v0.52.0`.
+To match a project installation, copy the tag from `.local/bin/dx --version`.
+The selection applies to all folders in this workspace on this machine.
+
+- Accept the installed version to pin a private copy without network access.
+- For another version, choose **Download** or **Choose Archive**.
+  Both check the exact stable release and its published digest on GitHub.
+  The extension verifies the bytes and tries the compiler before changing the selection.
+- Clear the field and press Enter to follow the default compiler again.
+  Escape keeps your current selection.
+
+Builds, [command runs](#run-a-command) and [tests](#run-tests) use the pinned compiler and standard library offline.
+**dX: Install or Update Compiler** updates the default independently.
+Language features such as navigation, completion and diagnostics still use the compiler bundled with the extension.
+
+If the pinned copy is missing or damaged, the extension stops the build.
+Select its version again and use **Choose Archive** to restore `dx-tools.tar.gz` against the saved digest offline.
+A different release needs its own selection.
+The extension keeps the pin in private workspace storage and leaves the project's files and terminal installation untouched.
 
 ## Use another LSP client
 

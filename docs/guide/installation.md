@@ -646,7 +646,8 @@ For Remote SSH, [install in the connected window](https://code.visualstudio.com/
 Open a `.dx` file and press F12 on an imported function to jump to its declaration.
 With extension 0.2.0 or later, [check the workspace](../../plugins/vscode/README.md#check-a-project-before-saving) before saving or [rename a function and its callers](../../plugins/vscode/README.md#rename-an-exported-function) with F2.
 In a trusted folder, [run named tests](../../plugins/vscode/README.md#run-tests) from Test Explorer or build WebAssembly from the Command Palette.
-Use **dX: Install or Update Compiler** to change the optional compiler for both commands.
+Use **dX: Install or Update Compiler** to change the default compiler for both commands.
+With extension 0.13.0 or later, [select a workspace compiler](../../plugins/vscode/README.md#select-a-workspace-compiler) to keep one project on a specific release.
 Use `dx upgrade` for the separate terminal command.
 Other editors can [run the server over stdio](../../plugins/vscode/README.md#use-another-lsp-client), including [Neovim with its built-in LSP client](../../plugins/vscode/README.md#connect-neovim).
 

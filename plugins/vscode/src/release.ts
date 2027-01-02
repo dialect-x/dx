@@ -12,10 +12,15 @@ export interface Release {
   size: number
 }
 
+/** Accepts exact stable release tags for the compiler picker and release requests. */
+export function stableTag(value: unknown): value is string {
+  return typeof value === 'string' && /^v\d+\.\d+\.\d+$/.test(value)
+}
+
 /** Checks the metadata used to name stored assets and construct GitHub requests. */
 export function valid(input: unknown): input is Release {
   const release = input as Release | null
-  return !!release && typeof release.version === 'string' && /^v\d+\.\d+\.\d+$/.test(release.version) &&
+  return !!release && stableTag(release.version) &&
     typeof release.digest === 'string' && /^[a-f0-9]{64}$/.test(release.digest) &&
     Number.isSafeInteger(release.asset) && release.asset > 0 &&
     Number.isSafeInteger(release.size) && release.size > 0 && release.size <= limit
@@ -42,10 +47,13 @@ async function request(path: string, accept: string, size: number, signal: Abort
   return bounded(response.body, size)
 }
 
-/** Finds the latest stable release after an explicit user request. */
-export async function latest(signal: AbortSignal) {
-  const bytes = await request('latest', 'application/vnd.github+json', 1024 * 1024, signal)
-  return metadata(JSON.parse(new TextDecoder().decode(bytes)))
+/** Resolves an exact tag or the latest stable release after an explicit user request. */
+export async function published(signal: AbortSignal, tag?: string) {
+  if (tag !== undefined && !stableTag(tag)) throw new Error('Expected a stable dX release tag')
+  const bytes = await request(tag ? 'tags/' + tag : 'latest', 'application/vnd.github+json', 1024 * 1024, signal)
+  const release = metadata(JSON.parse(new TextDecoder().decode(bytes)))
+  if (tag && release.version !== tag) throw new Error('GitHub returned a different dX release than ' + tag)
+  return release
 }
 
 /** Downloads the exact release asset selected by the user. */

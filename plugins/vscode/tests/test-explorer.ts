@@ -4,6 +4,7 @@ import {followTests, runCommand, runExpression, runTests, selected} from '../src
 import type {WorkspaceSummary} from '../src/protocol'
 
 interface TestProfile {
+  pinCompiler(): Promise<void>
   controller: vscode.TestController
   profile: vscode.TestRunProfile
   completed: vscode.Event<Counts>
@@ -223,8 +224,10 @@ export async function run() {
   const open = (path: string) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, path))
   const suite = await open('price.test.dx')
   await vscode.window.showTextDocument(suite)
-  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests, startProject, runFile} =
+  const {controller, profile, completed, expectChange, interruptScan, runWithChange, selectTests, startProject, runFile, pinCompiler} =
     await vscode.extensions.getExtension<TestProfile>('dialect-x.dialect-x')!.activate()
+  await pinCompiler()
+  console.log('dX pinned the workspace compiler and removed the default copy')
   const expect = async (passed: number, failed: number, command = 'dx.test') => {
     const counts = await vscode.commands.executeCommand<Counts>(command)
     if (counts?.passed !== passed || counts.failed !== failed || counts.errored || counts.skipped) {

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import type {BaseLanguageClient} from 'vscode-languageclient'
-import {download, latest, valid, verify, type Release} from './release'
+import {download, published, stableTag, valid, verify, type Release} from './release'
 import type {ReleaseInput} from './protocol'
 
 const setting = 'dx.compiler'
@@ -55,15 +55,14 @@ async function obtain(release: Release, manual: boolean) {
   }
 }
 
-/** Manages an optional release compiler for explicit builds and test runs in the extension. */
-export function buildCommands(context: vscode.ExtensionContext, client: BaseLanguageClient) {
-  let pending: Promise<ReleaseInput> | undefined
-
-  const stored = () => {
-    const item = context.globalState.get<Release>(setting)
+// Each workspace owns its archive even when it pins the current default.
+function compilerStore(directory: vscode.Uri, state: vscode.Memento) {
+  const path = (release: Release) => Uri.joinPath(directory, release.digest + '.tar.gz')
+  const selected = () => state.get<unknown>(setting)
+  const current = () => {
+    const item = selected()
     return valid(item) ? item : undefined
   }
-  const path = (release: Release) => Uri.joinPath(context.globalStorageUri, release.digest + '.tar.gz')
 
   async function read(release: Release): Promise<ReleaseInput> {
     const file = path(release)
@@ -73,17 +72,50 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     return {archive, version: release.version}
   }
 
+  async function change(release?: Release) {
+    const previous = current()
+    await state.update(setting, release)
+    if (previous && previous.digest !== release?.digest) {
+      try { await workspace.fs.delete(path(previous)) } catch { /* A previous archive may already be gone. */ }
+    }
+  }
+
+  async function save(release: Release, archive: Uint8Array<ArrayBuffer>) {
+    await workspace.fs.createDirectory(directory)
+    await workspace.fs.writeFile(path(release), archive)
+    const result = await read(release)
+    await change(release)
+    return result
+  }
+  return {current, selected, read, save, clear: () => change()}
+}
+
+/** Manages an optional release compiler for explicit builds and test runs in the extension. */
+export function buildCommands(context: vscode.ExtensionContext, client: BaseLanguageClient) {
+  const global = compilerStore(context.globalStorageUri, context.globalState)
+  const project = context.storageUri && compilerStore(context.storageUri, context.workspaceState)
+  let pending: Promise<ReleaseInput> | undefined
+  let selecting: Promise<void> | undefined
+
+  async function store(target: typeof global, release: Release, archive: Uint8Array<ArrayBuffer>) {
+    await verify(release, archive)
+    await client.sendRequest('dx/verify', {archive, version: release.version})
+    return target.save(release, archive)
+  }
+
   async function install() {
-    const previous = stored()
+    const previous = global.current()
+    const pinned = project?.current()
     const choice = await window.showInformationMessage('Install the latest stable dX compiler from GitHub?', {
-      modal: true, detail: (previous ? 'Current compiler ' + previous.version + '. ' : '') +
+      modal: true, detail: (previous ? 'Default compiler ' + previous.version + '. ' : '') +
+        (pinned ? 'This workspace will keep ' + pinned.version + '. ' : '') +
         'Builds and tests use a private WebAssembly compiler and its matching standard library. ' +
         'Both options check GitHub for release metadata. Editing works offline without this download.'
     }, 'Download', 'Choose Archive')
     if (!choice) throw new vscode.CancellationError()
-    const release = await network('Checking the latest dX release', latest)
+    const release = await network('Checking the latest dX release', published)
     if (previous?.digest === release.digest) {
-      const result = await read(release).catch(() => undefined)
+      const result = await global.read(release).catch(() => undefined)
       if (result) {
         void window.showInformationMessage('dX ' + release.version + ' is already installed.')
         return result
@@ -91,26 +123,73 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     }
 
     const archive = await obtain(release, choice === 'Choose Archive')
-    await verify(release, archive)
-    const input = {archive, version: release.version}
-    await client.sendRequest('dx/verify', input)
-    await workspace.fs.createDirectory(context.globalStorageUri)
-    await workspace.fs.writeFile(path(release), archive)
-    const result = await read(release)
-    await context.globalState.update(setting, release)
-    if (previous && previous.digest !== release.digest) {
-      try { await workspace.fs.delete(path(previous)) } catch { /* A previous archive may already be gone. */ }
-    }
-    void window.showInformationMessage('Installed dX ' + release.version + ' for VS Code.')
+    const result = await store(global, release, archive)
+    void window.showInformationMessage('Installed dX ' + release.version + ' as the default compiler for VS Code.')
     return result
   }
 
-  const update = () => pending ??= install().finally(() => { pending = undefined })
+  async function choose() {
+    if (!project) throw new Error('Open a folder before selecting a workspace compiler.')
+    const previous = project.current()
+    const installed = global.current()
+    const invalid = 'Enter a stable release tag such as v0.52.0 or leave the field empty.'
+    const tag = (await window.showInputBox({
+      title: 'Select Workspace Compiler',
+      value: previous?.version ?? installed?.version,
+      placeHolder: 'v0.52.0',
+      prompt: 'Pin a dX release for this workspace. Clear the field to follow the default compiler.',
+      validateInput: value => value.trim() && !stableTag(value.trim()) ? invalid : undefined
+    }))?.trim()
+    if (tag === undefined) return
+    if (!tag) {
+      await project.clear()
+      void window.showInformationMessage('This workspace now uses the default dX compiler.')
+      return
+    }
+    if (!stableTag(tag)) throw new Error(invalid)
+    if (previous?.version === tag && await project.read(previous).catch(() => undefined)) {
+      void window.showInformationMessage('This workspace already uses dX ' + tag + '.')
+      return
+    }
+
+    // Repair a damaged pin against the original digest even if a release changes upstream.
+    let release = previous?.version === tag ? previous : installed?.version === tag ? installed : undefined
+    let archive = installed && installed.digest === release?.digest
+      ? (await global.read(installed).catch(() => undefined))?.archive : undefined
+    if (!archive || !release) {
+      const choice = await window.showInformationMessage('Use dX ' + tag + ' for this workspace?', {
+        modal: true, detail: release ? 'The archive must match the saved release digest.' :
+          'Both options check the release tag and archive digest with GitHub.'
+      }, 'Download', 'Choose Archive')
+      if (!choice) return
+      release ??= await network('Checking dX ' + tag, signal => published(signal, tag))
+      archive = await obtain(release, choice === 'Choose Archive')
+    }
+    await store(project, release, archive)
+    void window.showInformationMessage('Pinned dX ' + tag + ' for builds, runs and tests in this workspace.')
+  }
+
+  function update() {
+    if (selecting) throw new Error('Finish selecting the dX workspace compiler first.')
+    return pending ??= install().finally(() => { pending = undefined })
+  }
+
+  function pin() {
+    if (pending) throw new Error('Finish installing the default dX compiler first.')
+    return selecting ??= choose().finally(() => { selecting = undefined })
+  }
 
   async function acquire() {
     if (!workspace.isTrusted) throw new Error('Trust this workspace before using the dX compiler')
-    const previous = stored()
-    return previous ? read(previous).catch(() => update()) : update()
+    if (selecting) await selecting
+    if (project && project.selected() !== undefined) {
+      const pinned = project.current()
+      const input = pinned && await project.read(pinned).catch(() => undefined)
+      if (input) return input
+      throw new Error('The workspace compiler is missing or damaged. Run dX: Select Workspace Compiler to restore or clear the pin.')
+    }
+    const previous = global.current()
+    return previous ? global.read(previous).catch(() => update()) : update()
   }
 
   function compile(document: vscode.TextDocument, input: ReleaseInput, asModule: boolean, token: vscode.CancellationToken) {
@@ -152,6 +231,7 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
   }
   const commands = [
     register('dx.installCompiler', update),
+    register('dx.selectWorkspaceCompiler', pin),
     register('dx.build', () => build(false)),
     register('dx.buildModule', () => build(true))
   ]
