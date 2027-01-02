@@ -11,6 +11,10 @@ Keep private helpers above the tests as in [the program suite](../../../../../co
 Changing the length of an earlier test would shift a later helper and prevent the [checker](../../../../../compiler/test-case.dx) from reusing any checked test bodies.
 Compare insertions, type errors and repairs as well as same-width edits.
 
+After changing declarations or emitted Wasm, look for generated source and assumptions about the binary in `bench/` and `verify/`.
+Run the affected benchmarks with small inputs and use the full mode of each affected proof.
+For example, [build sessions](../../../../../bench/build-session.sh) need an exported entry in module mode and the [text pool proof](../../../../../verify/text-pool.md) reads the compiler's own initializer only in full mode.
+
 When a compiler suite slows down sharply, compare [heap sizes](../../../../../bench/heap.md#compiler-heap-sizing) with the same command and input before changing the checker.
 Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
 For discovery, measure an empty dX cache with both fresh and populated Wasmtime caches.
