@@ -66,14 +66,16 @@ select_script() {
   return 1
 }
 
-# Let a fixture or example select a native Bash group and a mapped host or example select its browser test.
+# Select a native Bash check from its script, a fixture or a packaged example input.
 # Other mixed groups still need a mapping for their own entry point.
 select_entry() {
   local scope name kind script rest
   [[ ! -L $repo/$1 ]] || return 1
   while read -r scope name kind script rest; do
     [[ $name == "$2" ]] || continue
-    if [[ $scope == native && $kind == bash && -z $rest && ( $1 == tests/fixtures/* || $1 == examples/* ) ]]; then
+    if [[ $scope == native && $kind == bash && -z $rest &&
+          ( $1 == "$script" || $1 == tests/fixtures/* || $1 == examples/* ||
+            $1 == tools/example.sh || $1 == tools/examples.txt ) ]]; then
       [[ -f $repo/$script && ! -L $repo/$script ]] || return 1
       if "$native"; then
         select_script "$name" --named
@@ -127,6 +129,10 @@ select_consumer_changes() {
 # Keep new library boundaries and linked directories on the full integration path.
 example_input() {
   local path=$1 dir
+  if [[ $path == tools/example.sh || $path == tools/examples.txt ]]; then
+    [[ ! -L $repo/tools ]] || false
+    return
+  fi
   [[ ! -L $repo/examples ]] || return 1
   if [[ $path =~ ^examples/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
     [[ $path != examples/shared/* || ! -L $repo/examples/shared ]] || false
@@ -285,6 +291,8 @@ if [[ -n $changed ]]; then
     while read -r scope name kind script flag; do
       if [[ $kind == script && $script == "$path" && -f $repo/$script ]]; then
         select_script "$name"
+        matched=true
+      elif [[ $scope == native && $kind == bash && $script == "$path" ]] && select_entry "$path" "$name"; then
         matched=true
       fi
     done < "$repo/tests/command-groups.txt"

@@ -32,6 +32,10 @@ python3 -IS "$driver" --batch denied "${run[@]}" --allow-run /bin/cat "$testcase
   printf 'Ada\nLin\nSam\n' | cmp - data/report.txt
 )
 
+# Select the project from an unrelated directory with its own report data.
+python3 -IS "$repo/tests/fixtures/cli/job-control.py" tasks "${run[@]}" --allow-terminal --write-dir . \
+  --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --project "$PWD/sample project" --target tasks jobs
+
 # Build an installed runner and check that cached commands receive fresh grants.
 mkdir -p runner/lib
 cp -- "${DX_COMPILER:-$repo/lib/dx.wasm}" runner/lib/dx.wasm

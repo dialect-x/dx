@@ -1,9 +1,11 @@
+(import session)
 (import task)
 (import std/cli)
 (import std/process)
 (import std/result)
 (import std/terminal)
 (import std/text)
+(import std/utf8)
 
 ; Reports a launch error separately from a task failure.
 (fn fail [(message text/T)] unit/T
@@ -23,6 +25,27 @@
         (raise (text/format "cannot open data/" file ", system error " code))))
     ((Err (Command stage (Host code))) (raise (text/format "cannot start stage " stage ", system error " code)))
     ((Err _) (raise "invalid pipeline"))))
+
+; Read only the report header so sort inherits every byte of the name list.
+(fn stream [] (result/T i32/T text/T)
+  (let/* [
+    (header (match (process/read-record 10 32)
+      ((Ok (Some {terminated true :bytes})) (utf8/decode bytes))
+      (_ (return (raise "expected a report name and a newline")))))
+    (report (match header
+      ((Ok name) (match (task/report (text/trim name))
+        ((Some (:as (:or (List) (Duplicates)) report)) report)
+        (_ (return (raise "expected list or duplicates")))))
+      (_ (return (raise "expected a UTF-8 report name")))))]
+    (match (process/capture-stages (task/stages report :stdin true) 1048576)
+      ((Ok output)
+        (let code (task/exit-code (get output statuses))
+          (do
+            (if (= code 0) (cli/write-bytes (get output stdout)) ())
+            (variant _ Ok code))))
+      ((Err (Command _ (Denied))) (raise "grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq"))
+      ((Err (Command _ (OutputLimit))) (raise "report exceeds 1 MiB"))
+      (_ (raise "cannot collect the report")))))
 
 (fn batch [(status i32/T) (line text/T)] (result/T i32/T text/T)
   (let name (text/trim line)
@@ -55,6 +78,8 @@
 (fn main [] unit/T
   (match (cli/parse-as "tasks" "Report names from data/names.txt." (task/arguments))
     ((Report report) (match (run report) ((Ok status) (cli/exit status)) ((Err why) (fail why))))
+    ((Stream) (match (stream) ((Ok status) (cli/exit status)) ((Err why) (fail why))))
+    ((Jobs) (match (session/run) ((Ok _) ()) ((Err why) (fail why))))
     ((Batch)
       (match (cli/fold-stdin-lines 0 batch)
         ((Ok status) (cli/exit status))

@@ -26,6 +26,25 @@
     (option/is-none (task/report "batch"))
     (option/is-none (task/report "--help"))))
 
+(test "stream reports hand stdin to sort and cannot save files"
+  (and
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "stream"))
+      ((Ok (Run (Stream))) true)
+      (_ false))
+    (match (task/stages (variant _ Duplicates) :stdin true)
+      ((:array {argv (:array "/usr/bin/sort") streams (:array)}
+        {argv (:array "/usr/bin/uniq" "-d") streams (:array)}) true)
+      (_ false))
+    (option/is-none (task/report "stream"))))
+
+(test "the job prompt cannot open another session from a report name"
+  (and
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "jobs"))
+      ((Ok (Run (Jobs))) true)
+      (_ false))
+    (option/is-none (task/report "jobs"))
+    (option/is-none (task/report "fg save"))))
+
 (test "rejects missing and unknown tasks"
   (and
     (match (command/parse "tasks" "" (task/arguments) (array/literal text/T))

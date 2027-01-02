@@ -83,7 +83,8 @@ while read -r path consumers; do
   if [[ $path == examples/* || $path == tests/fixtures/cli/* || $path == tests/fixtures/component/* ]]; then check_consumers "$path" "$consumers"; fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
-    [[ $registered == *" $group "* || ( ( $path == tests/fixtures/* || $path == examples/* ) && $native_scripts == *" $group "* ) ||
+    [[ $registered == *" $group "* || ( ( $path == tests/fixtures/* || $path == examples/* ||
+         $path == tools/example.sh || $path == tools/examples.txt ) && $native_scripts == *" $group "* ) ||
        ( ( $path == examples/* || $path == host/* || $path == support/vendor/* ) && $browser == *" $group "* ) ||
        ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
   done
@@ -409,7 +410,10 @@ check_change_discovery() (
   : >support/vendor/frame/lib.dx
   : >support/vendor/frame/canvas.dx
   printf '%s\n' 'host/drawing.dx before' 'support/vendor/frame/canvas.dx second before' >>tests/command-inputs.txt
-  mkdir -p examples/scene
+  mkdir -p examples/scene tools
+  : >tools/examples.txt
+  : >tools/example.sh
+  echo 'tools/examples.txt first extra' >>tests/command-inputs.txt
   : >examples/scene/lib.dx
   : >examples/tasks.dx
   echo 'examples/tasks.dx first extra' >> tests/command-inputs.txt
@@ -445,6 +449,20 @@ check_change_discovery() (
   grep -Fq 'Use --native to include extra for examples/tasks.dx' ../native-example
   bash "$runner" --native --list --changed | cmp - <(printf 'first\nextra\n')
   git restore -- examples/tasks.dx
+  # The catalog and the native script itself must select the same terminal checks.
+  echo change >>tools/examples.txt
+  bash "$runner" --list --changed 2> ../native-catalog | cmp - <(printf 'first\n')
+  grep -Fq 'Use --native to include extra for tools/examples.txt' ../native-catalog
+  bash "$runner" --native --list --changed | cmp - <(printf 'first\nextra\n')
+  git restore -- tools/examples.txt
+  echo 'tools/example.sh extra' >>tests/command-inputs.txt
+  bash "$runner" --native --list --changed | cmp - <(printf 'script-runner\nextra\n')
+  git restore -- tests/command-inputs.txt
+  echo '# Change the native command group.' >>extra.sh
+  bash "$runner" --list --changed 2> ../native-script | cmp - ../empty
+  grep -Fq 'Use --native to include extra for extra.sh' ../native-script
+  bash "$runner" --native --list --changed | cmp - <(printf 'extra\n')
+  git restore -- extra.sh
   # The editor runs its own tests, but an explicitly mapped input still selects its consumers.
   : >plugins/vscode/src/editor.ts
   bash "$runner" --list --changed | cmp - ../empty

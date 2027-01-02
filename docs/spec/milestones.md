@@ -1198,6 +1198,7 @@ Run a selected command from another project while keeping control of the current
   Check these transitions with a controlling pseudo-terminal.
 - Demonstrate the workflow with an ordinary dX command.
   Keep command parsing and job selection in dX and leave expression evaluation unchanged.
+  In the [tasks walkthrough](../guide/scripts.md#read-a-report-and-its-names-from-one-pipe), start a command from a separate directory, pipe a header and names into `stream` and use `jobs` to save a background report while the foreground one is stopped.
 
 ## v0.5.1 release milestone
 

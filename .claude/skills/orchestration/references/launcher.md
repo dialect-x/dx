@@ -84,6 +84,11 @@ Run `tests/commands.sh completion offline-help` to compare the checkout suggesti
 
 ## Portable tools and native runners
 
+For [terminal job checks](../../../../tests/job-control.sh), keep the driver in a separate process group and verify the foreground group before sending a control key.
+Use an input reader that retries `EINTR` after a stop because the system `cat` can exit on macOS after `SIGCONT`.
+For a resume race, make two stages stop themselves and hold them at separate gates after continuation.
+Release the last stage first and verify the other still owns the terminal until its gate opens.
+
 When tracing [checkout cache checks](../../../../tests/checkout-portable.sh) on Bash 5, keep `BASH_XTRACEFD` off descriptor 3.
 The launcher opens its compiler there and a cold trace can cause a second compilation.
 Use a separate descriptor such as 19 and compare the second invocation with an untraced run from another empty cache.

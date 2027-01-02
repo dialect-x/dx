@@ -141,6 +141,55 @@ The task returns the rightmost nonzero status, like a shell with `pipefail` enab
 It reports a signal as 128 plus the signal number.
 The [tests](../../examples/tasks/task.test.dx) cover these rules without launching any executables.
 
+### Read a report and its names from one pipe
+
+In the checkout, use `stream` to read one UTF-8 report name followed by names to sort.
+From inside the copied project, run it from another directory with its own data.
+The project path selects the command and the directory grant selects the files it can open through dX.
+
+```sh
+report_project="$PWD"
+mkdir incoming
+mkdir incoming/data
+cd incoming
+printf 'duplicates\nLin\nAda\nLin\n' |
+  "$project_dx" run --allow-run /usr/bin/sort --allow-run /usr/bin/uniq \
+    --project "$report_project" --target tasks stream
+```
+
+Expect `Lin` on its own line.
+The [record read](../../.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) stops at the first newline so `sort` sees the very next byte.
+The header can be `list` or `duplicates`.
+The command [captures up to 1 MiB](../../.claude/skills/dx/references/commands/processes.md#capturing-a-pipeline) of output and writes it only after both stages succeed.
+
+### Suspend one report while another runs
+
+Stay in `incoming` and create a name list for the background report.
+The interactive reports will read names from the terminal.
+
+```sh
+printf 'Zoe\nAda\nZoe\n' > data/names.txt
+"$project_dx" run --allow-terminal --write-dir . \
+  --allow-run /usr/bin/sort --allow-run /usr/bin/uniq \
+  --project "$report_project" --target tasks jobs
+```
+
+1. At `jobs> `, enter `list` and press Ctrl-Z while `sort` waits for input.
+   Use `jobs` to see both stages stopped.
+2. Enter `save`, then `wait save`.
+   Both stages should report `exit 0`.
+   The background job reads `incoming/data/names.txt` and replaces `incoming/data/report.txt`.
+3. Enter `fg list`, type `Lin`, `Ada` and `Lin` on separate lines and press Ctrl-D on an empty line.
+   The terminal should show `Ada` and `Lin` followed by both exit statuses.
+4. Enter `jobs` to confirm the list is empty, then `quit`.
+   In your shell, run `cat data/report.txt` to see `Ada` and `Zoe`.
+
+The [session](../../examples/tasks/session.dx) maps each report name to a job handle.
+Use `bg NAME` to resume without handing over the terminal.
+A background job that needs terminal input can stop again until you use `fg NAME`.
+Ctrl-C during `wait NAME` leaves the job running.
+Quitting closes the [job scope](../../.claude/skills/dx/references/commands/processes.md#terminal-jobs) and cleans up unfinished work.
+
 ## Reuse builds and inspect failures
 
 For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running.

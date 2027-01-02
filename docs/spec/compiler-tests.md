@@ -74,9 +74,11 @@ A new library or a linked directory still needs integration.
 For example, when extracting a shared JSON reader, include the groups that run every application importing it.
 You can insert consumers into an existing mapping for any of these inputs.
 If the file itself changes, the runner selects all its consumers.
-For an example or fixture that needs a native host, run `tests/commands.sh --native --list --changed` to include the corresponding Bash group.
+Run `tests/commands.sh --native --list --changed` to include the native Bash groups for changed scripts, fixtures and examples.
+The [example catalog](../../tools/examples.txt) and its [copy script](../../tools/example.sh) also select the terminal checks.
 Changing the [tasks example](../guide/scripts.md#run-project-tasks) selects both `packaging` and `terminal-input` with `--native`.
 The [terminal tests](../../tests/terminal-input.sh) exercise live editing, 500 immediate interrupts, restoration of modes and foreground group, independent stdin and grant changes between cached runs.
+The [job tests](../../tests/job-control.sh) check suspension, resumption, collection while editing and cleanup after injected launch failures.
 Changing either pipeline fixture selects `process-host` with `--native` and prints a reminder when the native checks are disabled.
 For example, adding a group to the `binary.sh` mapping selects that group and `script-runner`.
 Editing `binary.sh` also selects every existing group that embeds Wasm in a WAST script.

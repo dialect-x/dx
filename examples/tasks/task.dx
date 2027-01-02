@@ -7,7 +7,7 @@
 (export/enum T (List) (Duplicates) (Save))
 
 ; Selects a report directly or reads report names from a stream or prompt.
-(export/enum Request (Report T) (Batch) (Prompt))
+(export/enum Request (Report T) (Batch) (Prompt) (Stream) (Jobs))
 
 ; Lists the commands accepted at startup.
 (export/fn arguments [] (command/Parser Request)
@@ -17,14 +17,18 @@
       (variant _ Report (variant _ Duplicates))
       (variant _ Report (variant _ Save))
       (variant _ Batch)
-      (variant _ Prompt))
+      (variant _ Prompt)
+      (variant _ Stream)
+      (variant _ Jobs))
     (lambda [request] (match request
       ((Report (List)) "list")
       ((Report (Duplicates)) "duplicates")
       ((Report (Save)) "save")
       ((Batch) "batch")
-      ((Prompt) "prompt")))
-    "List names, show duplicates, save data/report.txt or read report names from stdin or the terminal."))
+      ((Prompt) "prompt")
+      ((Stream) "stream")
+      ((Jobs) "jobs")))
+    "List names, find duplicates or save a report. Use stream for a header and names or jobs for interactive control."))
 
 ; Accepts only a single report name within a batch or an interactive session.
 (export/fn report [(line text/T)] (option/T T)
@@ -34,7 +38,8 @@
 
 ; Builds the sorting and deduplication stages for a report.
 ; Save redirects the input and output through files in the granted working directory.
-(export/fn stages [(task T)] (array/T process/Stage)
+; With stdin enabled, list and duplicates read names from the inherited input stream.
+(export/fn stages [(task T) (stdin bool/T :default false)] (array/T process/Stage)
   (let/* [
     (sort (array/literal text/T "/usr/bin/sort"))
     (uniq (array/literal text/T "/usr/bin/uniq"))]
@@ -47,7 +52,7 @@
           (new {argv uniq streams (array/literal _ (variant _ Write (variant _ Stdout) "report.txt"))})))
       (_
         (array/literal process/Stage
-          (new {argv (array/literal _ "/usr/bin/sort" "names.txt")})
+          (new {argv (if stdin sort (array/literal _ "/usr/bin/sort" "names.txt"))})
           (new {argv (match task
             ((Duplicates) (array/literal _ "/usr/bin/uniq" "-d"))
             (_ uniq))}))))))

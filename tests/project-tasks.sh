@@ -8,7 +8,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx-project-tasks.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
 "$dx" test . > "$work/tests"
-grep -Fxq '4 passed, 0 failed, 0 file errors' "$work/tests"
+grep -Fxq '6 passed, 0 failed, 0 file errors' "$work/tests"
 "$dx" build . -o "$work/tasks.wasm"
 [[ ${2-} == --native ]] || exit 0
 
@@ -19,6 +19,22 @@ task() {
 task . list | cmp - <(printf 'Ada\nLin\nSam\n')
 task . duplicates | cmp - <(printf 'Ada\nLin\n')
 printf 'list\n\n duplicates\r\n' | task . batch | cmp - <(printf 'Ada\nLin\nSam\nAda\nLin\n')
+# A command from the copied project receives the caller's stream without a data directory.
+project=$PWD
+(
+  cd "$work"
+  stream=("$dx" run --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --project "$project" --target tasks stream)
+  printf 'duplicates\r\nAda\nLin\nAda\n' | "${stream[@]}" | cmp - <(printf 'Ada\n')
+  printf 'list\nLin\nAda\nAda\n' | "${stream[@]}" | cmp - <(printf 'Ada\nLin\n')
+  code=0
+  printf 'save\nAda\n' | "${stream[@]}" > refused 2> reason || code=$?
+  [[ $code == 2 && ! -s refused ]] || false
+  grep -Fq 'expected list or duplicates' reason
+)
+status=0
+task . jobs > "$work/jobs" 2> "$work/no-terminal" || status=$?
+[[ $status == 2 && ! -s $work/jobs ]] || false
+grep -Fq -- '--allow-terminal' "$work/no-terminal"
 status=0
 task . prompt > "$work/denied" 2> "$work/grant" || status=$?
 [[ $status == 2 && ! -s $work/denied ]] || false

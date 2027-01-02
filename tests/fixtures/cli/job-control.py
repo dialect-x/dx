@@ -166,11 +166,47 @@ def terminal(case, command):
 
     source, writer = os.pipe() if case == "pipe" else (slave, None)
     os.environ["DX_TEST_JOB_FAULT"] = case
-    child = subprocess.Popen([*command, case, sys.executable, __file__, os.environ["SLEEP_BIN"]],
-                             stdin=source, stdout=subprocess.PIPE, bufsize=0,
+    if case == "tasks":
+        Path("data").mkdir()
+        Path("data/names.txt").write_bytes(b"Zoe\nAda\nZoe\n")
+    else:
+        command = [*command, case, sys.executable, __file__, os.environ["SLEEP_BIN"]]
+    child = subprocess.Popen(command, stdin=source, stdout=subprocess.PIPE, bufsize=0,
+                             stderr=subprocess.PIPE if case == "tasks" else None,
                              preexec_fn=start, pass_fds=(slave,) if source != slave else ())
     try:
-        if case == "group":
+        if case == "tasks":
+            def command_line(line, *reports):
+                send(line.encode() + b"\r")
+                echo(b"jobs> ")
+                assert os.tcgetpgrp(slave) == child.pid
+                for report in reports:
+                    assert select.select([child.stderr], [], [], 3)[0], report
+                    output = child.stderr.readline()
+                    assert output == report.encode() + b"\n", (report, output)
+
+            echo(b"jobs> ")
+            send(b"list\r")
+            group = foreground()
+            send(b"\x1a")
+            stopped = f"stopped {int(signal.SIGTSTP)}"
+            echo(b"jobs> ")
+            assert child.stderr.readline() == f"list  {stopped} | {stopped}\n".encode()
+            command_line("jobs", f"list  {stopped} | {stopped}")
+            command_line("save", "Started save.")
+            command_line("wait save", "save  exit 0 | exit 0")
+            assert Path("data/report.txt").read_bytes() == b"Ada\nZoe\n"
+            send(b"fg list\r")
+            assert foreground() == group
+            send(b"Lin\nAda\nLin\n\x04")
+            expect("Ada")
+            expect("Lin")
+            echo(b"jobs> ")
+            assert child.stderr.readline() == b"list  exit 0 | exit 0\n"
+            command_line("jobs", "No jobs.")
+            command_line("fg list", "No job named list.")
+            send(b"quit\r")
+        elif case == "group":
             group = foreground()
 
             def members():
@@ -269,7 +305,7 @@ def terminal(case, command):
             prompt()
             pid("hold")
             send(b"\x04")
-        if case not in ("exit", "terminate"):
+        if case not in ("exit", "terminate", "tasks"):
             expect("done")
         status = child.wait(timeout=3)
         assert status == {"exit": 42, "terminate": -signal.SIGTERM}.get(case, 0), (case, status)

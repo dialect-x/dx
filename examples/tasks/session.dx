@@ -1,0 +1,91 @@
+(import task)
+(import std/array)
+(import std/cli)
+(import std/map)
+(import std/process)
+(import std/result)
+(import std/terminal)
+(import std/text)
+
+; A report name selects one job, so two saves cannot write the same file at once.
+(struct Session [(scope process/Jobs) (jobs (map/T text/T process/Job))])
+
+(fn describe [(state process/StageStatus)] text/T
+  (match state
+    ((Running) "running")
+    ((Stopped signal) (text/format "stopped " signal))
+    ((Finished (Exited code)) (text/format "exit " code))
+    ((Finished (Signaled signal)) (text/format "signal " signal))))
+
+(fn display [(session Session) (name text/T) (job process/Job) (state process/JobState)] unit/T
+  (let statuses (get state statuses)
+    (do
+      (if (get state interrupted) (cli/eprintln "Wait interrupted.") ())
+      (cli/eprintln (text/format name "  " (text/join (array/map statuses describe) " | ")))
+      (if (array/all statuses (lambda [s] (match s ((Finished _) true) (_ false))))
+        (match (process/forget-job job)
+          ((Ok _) (do (map/remove (get session jobs) name) ()))
+          (_ (cli/eprintln "Cannot forget the finished job.")))
+        ()))))
+
+(fn update [(job process/Job) (verb text/T)] (result/T process/JobState process/Error)
+  (match verb
+    ("fg" (process/foreground job))
+    ("bg" (do (try/result (process/background job)) (process/job-state job)))
+    ("wait" (process/wait-job job))
+    (_ (process/job-state job))))
+
+(fn manage [(session Session) (verb text/T) (name text/T)] unit/T
+  (match (map/get (get session jobs) name)
+    ((None) (if (text/= verb "jobs") () (cli/eprintln (text/format "No job named " name "."))))
+    ((Some job)
+      (match (update job verb)
+        ((Ok state) (display session name job state))
+        (_ (cli/eprintln (text/format "Cannot update " name ".")))))))
+
+; Foreground reports read typed names while a background save uses only the granted files.
+(fn launch [(session Session) (name text/T) (report task/T)] unit/T
+  (let save (match report ((Save) true) (_ false))
+    (if (map/contains (get session jobs) name)
+      (cli/eprintln (text/format "Use fg " name " or wait " name " first."))
+      (match (process/start-job (get session scope) (task/stages report :stdin (! save))
+        :cwd (if save "data" "") :foreground (! save))
+        ((Ok job)
+          (do
+            (map/put (get session jobs) name job)
+            (if save (cli/eprintln "Started save.") (manage session "jobs" name))))
+        ((Err (Command _ (Denied))) (cli/eprintln "Grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq."))
+        ((Err _) :when save (cli/eprintln "Check data/names.txt and grant --write-dir . to save."))
+        (_ (cli/eprintln "Cannot start the report."))))))
+
+(fn prompt [(input terminal/Input) (session Session)] (result/T unit/T terminal/Error)
+  (match (try/result (terminal/read-line input "jobs> "))
+    ((Eof) (variant _ Ok ()))
+    ((Cancelled) (prompt input session))
+    ((Text line)
+      (let command (text/trim line)
+        (if (text/= command "quit") (variant _ Ok ())
+          (do
+            (match (text/split command " ")
+              ((:array "") ())
+              ((:array "jobs")
+                (if (= (map/size (get session jobs)) 0) (cli/eprintln "No jobs.")
+                  (array/for-each (array/literal text/T "list" "duplicates" "save")
+                    (lambda [name] (manage session "jobs" name)))))
+              ((:array (:as (:or "fg" "bg" "wait") verb) name) (manage session verb (text/trim name)))
+              (_ (match (task/report command)
+                ((Some report) (launch session command report))
+                (_ (cli/eprintln "Use list, duplicates, save, jobs, fg NAME, bg NAME, wait NAME or quit.")))))
+            (prompt input session)))))))
+
+; Keeps the terminal editor and live jobs inside a single interactive session.
+(export/fn run [] (result/T unit/T text/T)
+  (let outcome (process/with-jobs (lambda [(scope process/Jobs)]
+    (result/T (result/T unit/T terminal/Error) process/Error)
+    (let session (new Session scope (map/create))
+      (variant _ Ok (terminal/with-input (lambda [input] (prompt input session)))))))
+    (match outcome
+      ((Ok (Ok _)) (variant _ Ok ()))
+      ((Err (Denied)) (raise "grant --allow-terminal for jobs"))
+      ((Err _) (raise "jobs needs a foreground terminal"))
+      (_ (raise "cannot read the terminal")))))

@@ -155,6 +155,7 @@ examples/shipping/wit/lib.wit component-choices packaging
 examples/tasks/data/names.txt packaging terminal-input
 examples/tasks/lib.dx packaging terminal-input
 examples/tasks/main.dx packaging terminal-input
+examples/tasks/session.dx packaging terminal-input
 examples/tasks/task.dx packaging terminal-input
 examples/tasks/task.test.dx packaging terminal-input
 examples/viewer/adapter.dx component-contract packaging
@@ -258,7 +259,7 @@ tests/fixtures/cli/capture.dx process-host
 tests/fixtures/cli/copy.dx files process-host
 tests/fixtures/cli/csv-row.dx formats
 tests/fixtures/cli/input-record.dx process-host
-tests/fixtures/cli/job-control.py job-control
+tests/fixtures/cli/job-control.py job-control terminal-input
 tests/fixtures/cli/job-fault.h job-control
 tests/fixtures/cli/json-total.dx formats
 tests/fixtures/cli/list-directory.dx directory
@@ -440,8 +441,8 @@ tools/doctor.sh doctor
 tools/dx-completion.bash completion offline-help
 tools/dx-completion.fish completion offline-help
 tools/dx-completion.zsh completion offline-help
-tools/example.sh completion offline-help packaging extension component-contract component-records component-choices service
-tools/examples.txt completion offline-help packaging extension component-contract component-records component-choices service
+tools/example.sh completion offline-help packaging extension component-contract component-records component-choices service terminal-input
+tools/examples.txt completion offline-help packaging extension component-contract component-records component-choices service terminal-input
 tools/lint-files.dx lint lint-changed
 tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
