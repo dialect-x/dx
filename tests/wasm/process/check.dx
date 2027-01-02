@@ -373,18 +373,19 @@
     (out (variant process/Stream Stdout))
     (err (variant process/Stream Stderr))
     (actions (array/literal process/StreamAction
-      (variant _ Write out "o") (variant _ Duplicate err out) (variant _ Append err "e")))
+      (variant _ Write out "o") (variant _ Duplicate err out) (variant _ Append err "e")
+      (variant _ Input (byte-array/literal 0 255 195 169))))
     (plan (array/literal _ (new process/Stage {argv a env edits streams (array/literal _ input)})
       (new process/Stage {argv b streams actions})))
     (bad (lambda [(item process/Stage)] (launch (array/literal _ (new process/Stage {argv a}) item) "")))
     ; Each stage records the exclusive ends of its arguments, environment and redirects.
     (header (byte-array/literal
       32 0 0 0 47 0 0 0 53 0 0 0
-      58 0 0 0 58 0 0 0 69 0 0 0))
+      58 0 0 0 58 0 0 0 79 0 0 0))
     (body (ascii (text/format
       "dir\u0000/a\u0000\u0000D=one two\u0000E=\u0000F\u0000\u0001\u0000a b\u0000"
       "/b\u0000x\u0000\u0002\u0001o\u0000\u0004\u0002\u0001\u0003\u0002e\u0000")))
-    (bytes (match (byte-array/concat (array/literal _ header body))
+    (bytes (match (byte-array/concat (array/literal _ header body (byte-array/literal 5 0 4 0 0 0 0 255 195 169)))
       ((Some request) request)
       (_ (trap))))]
     (do
@@ -456,6 +457,10 @@
       (expect "environment limit" (match (bad (new process/Stage {argv b env
         (array/repeat (variant process/EnvironmentEdit Unset "A") 129)}))
         ((Err (Environment 1 128 (TooLarge))) true) (_ false)))
+      ; The two offset tables, directory, argument vectors and two action headers take 43 bytes.
+      (expect "one byte over request limit" (match (bad (new process/Stage {argv b streams
+        (array/literal _ (variant _ Duplicate err out) (variant _ Input (byte-array/repeat 0 (- 1048576 42))))}))
+        ((Err (Redirect 1 1 (TooLarge))) true) (_ false)))
       (expect "action limit" (match (bad (new process/Stage {argv b streams (array/repeat input 129)}))
         ((Err (Redirect 1 128 (TooLarge))) true) (_ false)))
       (expect "NUL in second action" (match (bad (new process/Stage {argv b streams
@@ -605,7 +610,7 @@
       (check-streams first stdout stderr))))
 
 (fn redirections [] unit/T
-  (let bytes (ascii "\u0000\u0000\u0000\u0000logs\u0000\u0003\u0001out\u0000\u0004\u0002\u0001")
+  (let bytes (ascii "\u0000\u0000\u0000\u0000logs\u0000\u0005\u0000\u0003\u0000\u0000\u0000A\u0000B\u0003\u0001out\u0000\u0004\u0002\u0001")
     (do
       (prepare bytes :response -1 :reported 1)
       (expect "stream action index" (match (redirect false)

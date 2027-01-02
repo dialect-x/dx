@@ -643,12 +643,19 @@ Stream numbers 0, 1 and 2 select stdin, stdout and stderr.
 | 2 | NUL-terminated UTF-8 path | Create or truncate for writing. |
 | 3 | NUL-terminated UTF-8 path | Create or append. |
 | 4 | One source stream number | Duplicate the current source onto the target. |
+| 5 | Little-endian u32 length followed by that many raw bytes | Supply stdin with exactly those bytes. |
+
+Operation 5 requires target 0 and needs no directory grant.
+Count its six-byte header and payload toward the 1 MiB request limit.
+Reject a short header or a payload crossing the end of the current action list before any side effects.
+Use the same staging as `capture-input` when applying the action, including for an empty input.
+A later action can replace it without waiting for a writer.
 
 Preflight all stages, grants, path components and existing file types before starting a program or truncating a file.
 Resolve file actions relative to the selected directory or to the directory grant if the working directory was omitted.
 Reject parent components, symbolic links and nonregular files.
 Require a writable grant for operations 2 and 3.
-After connecting the pipes, open or duplicate descriptors in the specified order, including actions whose targets will be replaced.
+After connecting the pipes, apply the actions in order, including actions whose targets will be replaced.
 This lets an earlier action create a later input.
 Creation requests mode `0666` subject to the process umask.
 

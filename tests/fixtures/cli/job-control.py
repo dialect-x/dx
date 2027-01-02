@@ -33,11 +33,17 @@ def stage(name):
         sys.stdout.buffer.write(bytes(range(256)) * 1024)
         sys.exit(130)
     if name in ("stop-source", "int-source"):
-        assert os.tcgetpgrp(0) == os.getpgrp()
-        settings = termios.tcgetattr(0)
+        tty = 0
+        if name == "int-source":
+            assert sys.stdin.buffer.read() == b"\0\xff\n"
+            tty = os.open("/dev/tty", os.O_RDWR)
+        assert os.tcgetpgrp(tty) == os.getpgrp()
+        settings = termios.tcgetattr(tty)
         assert settings[3] & termios.ECHO
         settings[3] &= ~termios.ECHO
-        termios.tcsetattr(0, termios.TCSANOW, settings)
+        termios.tcsetattr(tty, termios.TCSANOW, settings)
+        if tty:
+            os.close(tty)
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         assert os.write(1, b"partial") == 7
     if name in ("stop-sink", "int-sink"):

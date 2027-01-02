@@ -1,7 +1,9 @@
 (import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/process)
 (import std/result)
+(import std/utf8)
 
 ; Leaves the innermost scope without returning a result.
 (export/tag abort [i32/T])
@@ -66,6 +68,49 @@
 (fn skip [] (result/T unit/T i32/T)
   (trap))
 
+(fn input [(s text/T)] process/StreamAction (variant _ Input (value (utf8/encode s))))
+
+(fn payload [] (result/T unit/T process/Error)
+  (do
+    (try/result (header))
+    (value (process/with-streams (array/literal _ (input "nested\n")) header))
+    (match (process/pipeline-stages (array/literal _ (new process/Stage {argv (array/literal _ "/bin/cat")})))
+      ((Ok (:array (Exited 0))) ())
+      (_ (trap)))
+    (variant _ Ok ())))
+
+(fn eof [] (result/T unit/T process/Error)
+  (match (try/result (process/read-record 10 0))
+    ((None) (variant _ Ok ()))
+    (_ (trap))))
+
+; A blank base takes five bytes and each Input takes six bytes before its payload.
+(fn boundary [] unit/T
+  (let/* [
+    (size (- 1048576 17))
+    (empty (input ""))]
+    (do
+      (value (process/with-streams
+        (array/literal _ (variant _ Input (byte-array/repeat 42 size)) empty) eof))
+      (match (process/with-streams
+        (array/literal _ empty (variant _ Input (byte-array/repeat 42 (+ size 1)))) skip)
+        ((Err (Action 1 (TooLarge))) ())
+        (_ (trap))))))
+
+; A malformed length or target must fail during preflight before the first file is truncated.
+(fn malformed [(target i32/T) (length i32/T) (size i32/T)] unit/T
+  (do
+    (memory/store-i32 process/arguments 4 0)
+    (memory/store-byte process/arguments 5 2)
+    (memory/store-byte process/arguments 6 1)
+    (memory/store-byte process/arguments 7 120)
+    (memory/store-byte process/arguments 8 0)
+    (memory/store-byte process/arguments 9 5)
+    (memory/store-byte process/arguments 10 target)
+    (memory/store-i32 process/arguments 11 length)
+    (expect (= (process/stream-operation 0 size) -2))
+    (expect (= (memory/load-i32 process/arguments 0) 1))))
+
 ; Each failed open follows a successful one.
 (fn repeat [(count i32/T)] unit/T
   (if (= count 0) ()
@@ -98,6 +143,10 @@
     (match (process/with-streams (array/literal _ (write "bad\u0000name")) skip)
       ((Err (Action 0 (InvalidArgument))) ())
       (_ (trap)))
+    (malformed 1 0 15)
+    (malformed 0 0 14)
+    (malformed 0 1 15)
+    (malformed 0 -1 15)
     (repeat 256)
     (cli/print "out")
     (cli/eprint "err")))
@@ -149,6 +198,9 @@
       (value (process/with-streams (array/literal _ (read "records")) handoff :base "a b"))
       (cat)))
     ("closed" (closed))
+    ("payload" (do
+      (value (process/with-streams (array/literal _ (input "é\nx\u0000y\n")) payload))
+      (cat)))
     ("write" (scopes))
     ("alone" (do
       (value (process/with-streams (array/literal _ (read "records") (write "guest")) header :base "a b"))
@@ -157,6 +209,8 @@
       (match (process/with-streams (array/literal _ (read "records")) skip)
         ((Err (Action 0 (Denied))) ())
         (_ (trap)))
+      (boundary)
+      (value (process/with-streams (array/literal _ (input "solo\n")) header))
       (handles)
       (value (depth 16))
       (value (depth 16))

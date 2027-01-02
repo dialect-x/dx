@@ -99,6 +99,36 @@
       ((Ok {statuses (:array (Signaled 13) (Exited 0)) :stdout}) (cli/write-bytes stdout))
       (_ (trap)))))
 
+; Two /bin/cat stages use 24 offset bytes, one cwd terminator, 18 argument bytes and one Input header.
+(fn limit [] unit/T
+  (let/* [
+    (size (- 1048576 49))
+    (data (byte-array/repeat 0 size))
+    (first (cat (array/literal _ (variant _ Input data))))]
+    (do
+      (byte-array/set data 0 255)
+      (byte-array/set data (- size 1) 65)
+      (match (process/capture-stages (array/literal _ first (cat)) size)
+        ((Ok {statuses (:array (Exited 0) (Exited 0)) :stdout}) (cli/write-bytes stdout))
+        (_ (trap))))))
+
+(fn supplied [(producer text/T) (reader text/T)] unit/T
+  (let/* [
+    (bytes (byte-array/literal 0 255 195 169 10 0))
+    (data (variant process/StreamAction Input bytes))
+    (ignored (new process/Stage {argv (array/literal _ producer "x")}))
+    (first (new process/Stage {argv (array/literal _ reader "-n" "1")
+      streams (array/literal _ (variant _ Input (byte-array/repeat 10 262144)))}))]
+    (do
+      ; Replacing the pipe on stage two must release its reader even with a busy writer.
+      (match (process/capture-stages-with-timeout (array/literal _ ignored (cat (array/literal _ data))) 6 5000)
+        ((Ok {statuses (:array (Signaled 13) (Exited 0)) :stdout}) (cli/write-bytes stdout))
+        (_ (trap)))
+      ; Closing stdin after one line must leave no blocked producer.
+      (match (process/pipeline-stages-with-timeout (array/literal _ first (cat)) 5000)
+        ((Ok (:array (Exited 0) (Exited 0))) ())
+        (_ (trap))))))
+
 ; Every invalid plan has a visible first action if the host executes before completing preflight.
 (fn forbidden [(mode text/T) (cwd text/T) (path text/T)] unit/T
   (let/* [
@@ -148,6 +178,14 @@
       ("bytes" (capture-byte-stream))
       ("file" (capture-file cwd path))
       ("line" (capture-line cwd path))
+      ("supplied" (supplied cwd path))
+      ("limit" (limit))
+      ("order" (let data (variant process/StreamAction Input (byte-array/literal 65 0 66))
+        (do
+          (success (array/literal _ (cat (array/literal _ data (read path)))) cwd)
+          (success (array/literal _ (cat (array/literal _ (read path) data))) cwd)
+          (success (array/literal _ (cat (array/literal _ (variant _ Input (byte-array/literal)))) (cat)) cwd)
+          (success (array/literal _ (cat) (cat)) cwd))))
       ("overflow" (repeat (array/literal process/Stage
         (new {argv (array/literal _ cwd "30")})
         (new {argv (array/literal _ path "forever")})) 48 true))
@@ -166,6 +204,7 @@
         ((Err (Redirect 0 0 (Denied))) ()) (_ (trap))))
       ((:or "read" "write" "invalid" "parent" "denied") (forbidden mode cwd path))
       ("partial" (repeat (array/literal _
-        (new process/Stage {argv (array/literal _ path "30") streams (array/literal _ (write "started"))})
-        (cat (array/literal _ (merge) (read "missing file")))) 48))
+        (new process/Stage {argv (array/literal _ path "30") streams
+          (array/literal _ (write "started") (variant _ Input (byte-array/literal 0 255)))})
+        (cat (array/literal _ (variant _ Input (byte-array/literal 1)) (read "missing file")))) 48))
       (_ (streams mode cwd path)))))

@@ -38,6 +38,10 @@ for runner in source native; do
     printf 'read <one>\n' | cmp - closed-out
   fi
 
+  invoke payload --allow-run /bin/cat <input >payload-out 2>payload-err
+  printf 'read <é>\nread <nested>\nx\000y\ncaller\n' | cmp - payload-out
+  [[ ! -s payload-err ]] || exit 1
+
   invoke write --write-dir grant --allow-run /bin/sh >write-out 2>write-err
   printf 'YBout' | cmp - write-out
   printf 'err' | cmp - write-err
@@ -57,5 +61,5 @@ for runner in source native; do
 
   invoke denied >denied-out 2>denied-err
   printf 'outer' | cmp - denied-err
-  [[ ! -s denied-out ]] || exit 1
+  printf 'read <solo>\n' | cmp - denied-out
 done

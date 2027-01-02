@@ -52,7 +52,7 @@ struct pipeline_location {
 };
 
 enum { PIPELINE_EDITS = 128, PIPELINE_ACTIONS = 128 };
-enum { STREAM_READ = 1, STREAM_WRITE, STREAM_APPEND, STREAM_DUPLICATE };
+enum { STREAM_READ = 1, STREAM_WRITE, STREAM_APPEND, STREAM_DUPLICATE, STREAM_INPUT };
 
 static int32_t pipeline_edits(const struct pipeline_command *item, struct pipeline_location *where) {
   int32_t index = 0;
@@ -141,9 +141,24 @@ static int32_t pipeline_actions(const struct pipeline_command *item, int root, b
     if (where->action == PIPELINE_ACTIONS) return -3;
     if (item->end - p < 3) return -2;
     unsigned mode = (unsigned char)*p++, target = (unsigned char)*p++;
-    if (mode < STREAM_READ || mode > STREAM_DUPLICATE || target > 2) return -2;
+    if (mode < STREAM_READ || mode > STREAM_INPUT || target > 2) return -2;
     int fd = -1;
-    if (mode == STREAM_DUPLICATE) {
+    if (mode == STREAM_INPUT) {
+      if (target != STDIN_FILENO || item->end - p < 4) return -2;
+      uint32_t size;
+      memcpy(&size, p, sizeof size);
+      p += sizeof size;
+      if (size > (size_t)(item->end - p)) return -2;
+      if (streams) {
+        int error = stage_input(&fd, p, size);
+        if (!error) error = pipeline_descriptor(&fd);
+        if (error) {
+          if (fd >= 0) close(fd);
+          return -256 - error;
+        }
+      }
+      p += size;
+    } else if (mode == STREAM_DUPLICATE) {
       unsigned source = (unsigned char)*p++;
       if (source > 2) return -2;
       if (!streams) continue;

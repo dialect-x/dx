@@ -242,6 +242,16 @@ for format in run native; do
   printf xB | cmp - out
   [[ ! -s err ]] || false
 
+  printf 'caller\n' | run_pipeline order '' "$base/report file"
+  printf 'xBA\000Bcaller\n' | cmp - out
+  [[ ! -s err ]] || false
+  run_pipeline limit '' ''
+  { printf '\377'; "$head_bin" -c 1048525 /dev/zero; printf A; } | cmp - out
+  [[ ! -s err ]] || false
+  (trap '' PIPE; run_pipeline supplied "$yes_bin" "$head_bin")
+  printf '\000\377\303\251\n\000\n' | cmp - out
+  [[ ! -s err ]] || false
+
   # Inspect the captured bytes only after the guest checked every status.
   run_pipeline report '' ''
   printf 'TWO WORDS\n' | cmp - out

@@ -68,9 +68,13 @@
 ; Identifies one of the three standard streams of a child.
 (export/enum Stream (Stdin) (Stdout) (Stderr))
 
-; Replaces the first stream with an open file or a copy of the second stream at this point in the list.
-; Write creates or truncates a file and Append creates or appends to it.
-(export/enum StreamAction (Read Stream text/T) (Write Stream text/T) (Append Stream text/T) (Duplicate Stream Stream))
+; Replaces a stream at this point in the list.
+; Read opens a file, Write creates or truncates it and Append creates or appends to it.
+; Duplicate copies the second stream to the first, sharing the current offset.
+; Input replaces stdin with exact bytes, including an empty array for immediate EOF.
+; Its six-byte header and payload count toward the 1 MiB request limit.
+(export/enum StreamAction (Read Stream text/T) (Write Stream text/T) (Append Stream text/T)
+  (Duplicate Stream Stream) (Input byte-array/T))
 
 ; Distinguishes stream setup and zero-based action failures from callback and restoration errors.
 ; Cleanup keeps both causes when a failed callback also fails to restore its streams.
@@ -262,6 +266,27 @@
       (memory/store-byte arguments (+ start 1) (stream-number target))
       (push (+ start 2) path))))
 
+(fn write-input [(start i32/T) (data byte-array/T) (at i32/T)] unit/T
+  (if (< at (byte-array/length data))
+    (do (memory/store-byte arguments (+ start at) (byte-array/get data at))
+      (write-input start data (+ at 1)))
+    ()))
+
+; Put the length before the binary payload so the next action can follow a NUL byte.
+(fn push-input [(start i32/T) (data byte-array/T)] (result/T i32/T Error)
+  (let/* [
+    (payload (+ start 6))
+    (size (byte-array/length data))]
+    (if (> size (- 1048576 payload)) (raise (variant Error TooLarge))
+      (let end (+ payload size)
+        (do
+          (try/result (reserve end))
+          (memory/store-byte arguments start 5)
+          (memory/store-byte arguments (+ start 1) 0)
+          (memory/store-i32 arguments (+ start 2) size)
+          (write-input payload data 0)
+          (variant _ Ok end))))))
+
 (fn push-action [(action StreamAction) (start i32/T)] (result/T i32/T Error)
   (if (> start (- 1048576 3)) (raise (variant Error TooLarge))
     (do
@@ -270,6 +295,7 @@
         ((Read stream path) (open-action start 1 stream path))
         ((Write stream path) (open-action start 2 stream path))
         ((Append stream path) (open-action start 3 stream path))
+        ((Input data) (push-input start data))
         ((Duplicate target source)
           (do
             (memory/store-byte arguments start 4)
@@ -570,12 +596,6 @@
 (fn collect [(size i32/T) (limit i32/T)] (result/T Output Error)
   (do (try/result (prepare limit))
     (output (spawn size limit) limit)))
-
-(fn write-input [(start i32/T) (data byte-array/T) (at i32/T)] unit/T
-  (if (< at (byte-array/length data))
-    (do (memory/store-byte arguments (+ start at) (byte-array/get data at))
-      (write-input start data (+ at 1)))
-    ()))
 
 ; Supplies exact bytes on stdin to an absolute executable and captures its stdout.
 ; Empty input gives immediate EOF and stderr stays inherited.

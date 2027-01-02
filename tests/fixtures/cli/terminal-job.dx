@@ -144,7 +144,10 @@
       (next "interrupted"))))
 
 (fn captured [(scope process/Jobs) (source text/T) (sink text/T)] process/JobCapture
-  (value (process/capture-job scope (array/literal _ (stage source) (stage sink)) 7)))
+  (let first (if (text/= source "int-source")
+    (with (stage source) {streams (array/literal _ (variant _ Input (byte-array/literal 0 255 10)))})
+    (stage source))
+    (value (process/capture-job scope (array/literal _ first (stage sink)) 7))))
 
 (fn completed [(scope process/Jobs)] unit/T
   (let/* [
@@ -234,6 +237,20 @@
       (value (process/with-jobs (lambda [scope] (limits old scope))))
       (cli/println "done"))))
 
+(fn supplied [(scope process/Jobs)] unit/T
+  (let/* [
+    (cat (new process/Stage {argv (array/literal _ "/bin/cat")}))
+    (first (with cat {streams (array/literal _ (variant _ Input (byte-array/literal 0 255 195 169)))}))
+    (file (with cat {streams (array/literal _ (variant _ Write (variant _ Stdout) "generated"))}))]
+    (do
+      (match (value (process/capture-job scope (array/literal _ first cat) 4))
+        ((Captured {statuses (:array (Exited 0) (Exited 0)) :stdout})
+          (expect (and (= (byte-array/length stdout) 4) (= (byte-array/get stdout 1) 255))))
+        (_ (trap)))
+      (match (states (value (process/start-job scope (array/literal _ first file) :cwd "grant")))
+        ((:array (Finished (Exited 0)) (Finished (Exited 0))) ())
+        (_ (trap))))))
+
 (fn plan [(scope process/Jobs)] unit/T
   (let/* [
     (first (with (stage "plan") {
@@ -276,7 +293,8 @@
         ("missing" (with (stage "last") {
           streams (array/literal _ (variant _ Read (variant _ Stdin) "absent"))}))
         (_ (stage "last"))))
-      (stages (array/literal _ (stage "marker") last))]
+      (first (with (stage "marker") {streams (array/literal _ (variant _ Input (byte-array/literal 0)))}))
+      (stages (array/literal _ first last))]
       (do
         (launch-error (process/start-job scope stages) mode)
         (launch-error (process/capture-job scope stages 64) mode)
@@ -306,7 +324,7 @@
     (match (array/get (cli/args) 0)
       ("group" (group scope))
       ("capture" (capture scope))
-      ("plan" (plan scope))
+      ("plan" (do (plan scope) (supplied scope)))
       ((:as (:or "missing" "denied" "fork" "join" "handoff" "restore" "restore-capture" "continue") mode)
         (fault scope mode))
       ("modes" (modes scope))
