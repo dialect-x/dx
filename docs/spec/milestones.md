@@ -1094,6 +1094,8 @@ Run a task in a project with its own copy of dX and pass data between the progra
 - Return the full Unix status byte from a native command and document the portable runtime's limit.
 - Reuse verified work when a project supplies its own compiler.
   Compare repeated runs with a fresh build and change the compiler and project inputs separately to check invalidation.
+- Select the project release in VS Code and run tests without changing the default compiler.
+  Check offline reuse and reject a damaged copy before it can run.
 - Exercise the workflow with a small task runner on the installed toolchain.
   Stream more than a pipe buffer, check a failed task and repeat a successful task offline.
 

@@ -65,7 +65,7 @@ One lists distinct names and the other lists duplicates.
 Both sort the input and stream it to `uniq`.
 No shell parses the arguments.
 
-Use the current checkout for this example until v0.53.0 ships.
+Use dX v0.53.0 or a current checkout for this example.
 To run child processes, [set up the native build tools](#native-build-tools) or use a launcher with the embedded runners already installed.
 The example expects `/usr/bin/sort` and `/usr/bin/uniq`.
 If your system uses other locations, change the paths in [task.dx](../../examples/tasks/task.dx) and the matching grants.
