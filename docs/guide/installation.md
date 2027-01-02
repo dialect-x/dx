@@ -42,6 +42,34 @@ Source checkouts and manually unpacked bundles are managed separately.
 You can [link the launcher](../spec/launcher.md) from either one into a directory on your search path.
 Keep its compiler, library and tools together in the original directory.
 
+## Install dX for one project
+
+From the project root, use an absolute prefix to keep this installation separate from the one in your home directory.
+The following command creates `.local/bin/dx` under the project and stores its toolchains under `.local/share/dx/toolchains`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash -s -- --prefix "$PWD/.local"
+```
+
+Keep the installation out of version control.
+Run the launcher directly without changing `PATH`.
+
+```sh
+project_dx="$PWD/.local/bin/dx"
+"$project_dx" doctor
+"$project_dx" --version
+"$project_dx" upgrade --check
+```
+
+The launcher remembers the prefix when you change directories.
+Run `"$project_dx" upgrade` or `"$project_dx" update` to replace only this installation.
+If another `dx` comes first on `PATH`, it stays in place.
+
+For a [specific release](#install-a-specific-release), put `--prefix "$PWD/.local"` before `--release` when running the installer.
+You can also [install an archive offline](#install-from-a-saved-archive).
+A [version check](#check-for-a-different-release) accepts the same prefix with `bash install.sh --prefix "$PWD/.local" --check`.
+A plain upgrade still selects the latest release.
+
 ## Keep another dx command
 
 Run `type -a dx` to list the aliases, functions and executables visible to your shell.

@@ -1,14 +1,22 @@
 # Keep bootstrap diagnostics available before either Wasmtime or the compiler works.
 check_installation() {
   local file=$1 selection=$2 launcher=$repo/dx kind=unpacked found engine identity version reply
-  local available=true
+  local available=true prefix= command=
+  if [[ $repo == */dx-tools && -f $repo/../install-prefix && ! -L $repo/../install-prefix ]]; then
+    prefix=$(<"$repo/../install-prefix")
+    if [[ $prefix != "${HOME-}/.local" ]]; then
+      printf -v command '%q' "${prefix%/}/bin/dx"
+    fi
+  elif [[ ${HOME-} == /* ]]; then
+    prefix=$HOME/.local
+  fi
   if [[ -f $repo/tools/seed.txt ]]; then
     kind=checkout
     if [[ $selection == default ]]; then selection=seed; fi
-  elif [[ ${HOME-} == /* && $repo == */dx-tools && -L $HOME/.local/bin/dx &&
-          $HOME/.local/bin/dx -ef $repo/../launch ]]; then
+  elif [[ $prefix == /* && $repo == */dx-tools && -L ${prefix%/}/bin/dx &&
+          ${prefix%/}/bin/dx -ef $repo/../launch ]]; then
     kind=managed
-    launcher=$HOME/.local/bin/dx
+    launcher=${prefix%/}/bin/dx
   fi
   printf 'Launcher    %s (%s)\n' "$launcher" "$kind"
   if found=$(type -P dx); then
@@ -16,13 +24,17 @@ check_installation() {
     if [[ ! $found -ef $launcher && ! $found -ef $repo/dx ]]; then
       echo 'Another dx comes first on PATH. Run type -a dx in your shell.' >&2
       if [[ $kind == managed ]]; then
-        echo 'Put "$HOME/.local/bin" first on PATH or run "$HOME/.local/bin/dx".' >&2
+        if [[ -n $command ]]; then echo "Run $command directly." >&2
+        else echo 'Put "$HOME/.local/bin" first on PATH or run "$HOME/.local/bin/dx".' >&2
+        fi
       fi
     fi
   else
     echo 'PATH        dx was not found'
     if [[ $kind == managed ]]; then
-      echo 'Add "$HOME/.local/bin" to PATH in your shell.' >&2
+      if [[ -n $command ]]; then echo "Run $command directly." >&2
+      else echo 'Add "$HOME/.local/bin" to PATH in your shell.' >&2
+      fi
     fi
   fi
 

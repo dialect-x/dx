@@ -225,6 +225,11 @@ check_selected_release() (
     grep -Fq 'Usage: bash install.sh' usage.log
   }
   bash "$repo/install.sh" --help | grep -F -- '--release'
+  invalid_option --prefix
+  invalid_option --prefix relative
+  invalid_option --prefix "$HOME" --prefix "$HOME"
+  invalid_option --prefix "$HOME"$'\nbad'
+  invalid_option --prefix "$HOME::other"
   invalid_option --release
   invalid_option --release latest
   invalid_option --release V1.2.3
@@ -364,6 +369,55 @@ check_selected_release() (
 )
 check_selected_release
 
+# Pin a separate launcher and exercise it from outside the project.
+check_project_prefix() (
+  local prefix="$HOME/Pat's project/.local"
+  local standalone=$prefix/bin/dx
+  mkdir "$HOME/prefix checks"
+  cd "$HOME/prefix checks"
+  local pinned=v1.2.3 hash=$other input=$work/alternate/dx-tools.tar.gz target status=0
+  if [[ -n $previous ]]; then
+    local pin
+    read -r pinned pin < "$repo/tools/seed.txt"
+    hash=$(awk -v tag="$pinned" -v pin="$pin" '$1 == tag && $5 == pin {print $3}' "$repo/releases/downloads.txt")
+    input=$previous
+  fi
+  local -a args=(--release "$pinned" --sha256 "$hash" --archive "$input")
+  mkdir -p "${standalone%/*}"
+  echo other > "$standalone"
+  if bash "$repo/install.sh" --prefix "$prefix" "${args[@]}" 2> collision; then exit 1; fi
+  grep -Fxq "Refusing to overwrite $standalone" collision
+  [[ $(<"$standalone") == other ]] || exit 1
+  rm "$standalone"
+  bash -s -- --prefix "$prefix/" "${args[@]}" < "$repo/install.sh" > project.out 2> project.err
+  grep -Fxq "Installed dX at $standalone" project.out
+  grep -Fq "Another dx comes first on PATH: $bin" project.err
+  printf 'To update dX, run %q upgrade.\n' "$standalone" | grep -Fxq -f - project.out
+  if grep -Fq 'export PATH=' project.err; then exit 1; fi
+  target=$(readlink "$standalone")
+  [[ $target == "$prefix"/share/dx/toolchains/release.??????????/launch ]] || exit 1
+  bash "$repo/install.sh" --prefix "$prefix" "${args[@]}" > repeat.out 2> repeat.err
+  grep -Fxq "dX is up to date at $standalone" repeat.out
+  [[ $(readlink "$standalone") == "$target" ]] || exit 1
+  mkdir 'elsewhere'
+  cd 'elsewhere'
+  export HOME=$PWD
+  "$standalone" upgrade --check "${args[@]}" | grep -Fxq "Installed dX archive matches $pinned (sha256:$hash)"
+  args=(--release "$version" --sha256 "$digest" --archive "$RELEASE/dx-tools.tar.gz")
+  "$standalone" update --check "${args[@]}" > comparison || status=$?
+  [[ $status == 3 && $(readlink "$standalone") == "$target" ]] || exit 1
+  "$standalone" update "${args[@]}" 2> update.err
+  [[ $(readlink "$standalone") != "$target" && -x $target ]] || exit 1
+  bash "$repo/install.sh" --check --prefix "$prefix" "${args[@]}" > expected
+  "$standalone" upgrade --check "${args[@]}" | cmp - expected
+  PATH="${standalone%/*}:$PATH" "$standalone" doctor > doctor.out 2> doctor.err
+  grep -Fxq "Launcher    $standalone (managed)" doctor.out
+  grep -Fxq "PATH        $standalone" doctor.out
+  [[ ! -s doctor.err && ! -e $HOME/.local && ! -e downloads ]] || exit 1
+  [[ $(readlink "$bin") == "$current" ]] || exit 1
+  echo 'Verified the project launcher and its pinned archive independently of the home installation'
+)
+
 # Install from a path with spaces, switch versions offline and then resume ordinary upgrades.
 check_saved_archive() (
   export HOME="$work/offline installation" FAULT=offline RELEASE=$named
@@ -377,6 +431,7 @@ check_saved_archive() (
   bash "$repo/install.sh" --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz'
   [[ $(dx eval '(+ 20 22)') == '42 : i32/T' ]] || exit 1
   current=$(readlink "$bin")
+  check_project_prefix
   dx upgrade --check --release "$version" --sha256 "$digest" --archive 'saved tools.tar.gz' |
     grep -Fxq "Installed dX archive matches $version (sha256:$digest)"
   status=0

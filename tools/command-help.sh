@@ -916,6 +916,7 @@ describe upgrade 'Update a managed installation of dX.' \
 Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).
 Use --sha256 with --release to verify a saved archive digest.
 Add --archive FILE to install the local archive without a download.
+A launcher installed with --prefix updates only that installation.
 The next plain dx upgrade follows the latest release again.'
 describe help 'Browse commands, standard library docs and local modules.' \
   'Use --commands to find a command by name, summary or option.

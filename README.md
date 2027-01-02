@@ -20,7 +20,7 @@ Run `dx` in a terminal, try `(+ 20 22)` and press Ctrl-D to exit.
 Use `dx --help` to list commands and `dx upgrade` (also `dx update`) to update dX.
 On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime) if Wasmtime is missing.
 
-[Review the installer](install.sh) · [Requirements and manual installation](docs/guide/installation.md) · [Another command named dx](docs/guide/installation.md#keep-another-dx-command)
+[Review the installer](install.sh) · [Install for one project](docs/guide/installation.md#install-dx-for-one-project) · [Requirements and manual installation](docs/guide/installation.md) · [Another command named dx](docs/guide/installation.md#keep-another-dx-command)
 
 ---
 

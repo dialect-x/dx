@@ -8,22 +8,37 @@ install_dx() (
   unset CDPATH
   umask 022
   local options='[--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
-  local usage="Usage: bash install.sh $options
+  local usage="Usage: bash install.sh [--prefix DIR] $options
        dx upgrade $options"
   local release=https://github.com/dialect-x/dx/releases/latest/download
-  local version='' digest='' archive='' check=false
+  local version='' digest='' archive='' check=false prefix=''
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
     printf '%s\n' "$usage"
+    echo 'Use --prefix with an absolute directory for a separate installation under DIR/bin and DIR/share/dx.'
     echo 'Select one release for this installation and optionally verify its archive against a saved SHA-256.'
     echo 'Add --archive FILE after the saved digest to install a local copy without downloading it.'
     echo 'Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).'
     echo 'With no arguments, install the latest release.'
     exit 0
   fi
-  if [[ ${1-} == --check ]]; then
-    check=true
-    shift
-  fi
+  while (( $# )); do
+    case $1 in
+      --prefix)
+        if [[ -n $prefix || ${2-} != /* || $2 == *[$'\r\n']* || $2 == *::* ]]; then
+          echo 'Expected one absolute installation prefix without line breaks or ::.' >&2
+          printf '%s\n' "$usage" >&2
+          exit 2
+        fi
+        prefix=$2
+        while [[ $prefix != / && $prefix == */ ]]; do prefix=${prefix%/}; done
+        shift 2 ;;
+      --check)
+        if $check; then printf '%s\n' "$usage" >&2; exit 2; fi
+        check=true
+        shift ;;
+      *) break ;;
+    esac
+  done
   if (( $# )); then
     local tag='^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$'
     if [[ $1 != --release || ! ${2-} =~ $tag ]] ||
@@ -37,7 +52,7 @@ install_dx() (
     archive=${6-}
     release=https://github.com/dialect-x/dx/releases/download/$version
   fi
-  [[ ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
+  [[ -n $prefix || ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
   local system tool lock=flock native=false
   local -a verify
   system=$(uname -s)
@@ -79,12 +94,13 @@ install_dx() (
       fi
     fi
   fi
-  local base=$HOME/.local/share/dx/toolchains
+  local destination=${prefix:-$HOME/.local}
+  local base=${destination%/}/share/dx/toolchains
   local previous='' checksum hash tools
   # Bash 3.2 can unwind function locals before the exit trap runs on failure.
   # Keep cleanup paths in this subshell and discard any inherited names.
   unset work stage link bin
-  bin=$HOME/.local/bin/dx
+  bin=${destination%/}/bin/dx
   stage='' link=''
   if $check; then
     [[ -d $base && -L $bin ]] || { echo "No managed dX installation at $bin" >&2; exit 1; }
@@ -106,7 +122,16 @@ install_dx() (
     echo 'Creating an alias leaves the original shortcut in place.' >&2
   }
   dx_path_hint() {
-    local selected
+    local selected command
+    if [[ $destination != "${HOME-}/.local" ]]; then
+      printf -v command '%q' "$bin"
+      if selected=$(type -P dx) && [[ ! $selected -ef $bin ]]; then
+        echo "Another dx comes first on PATH: $selected" >&2
+      fi
+      echo "Run $command directly from any directory." >&2
+      if [[ -z $previous ]]; then echo "To update dX, run $command upgrade."; fi
+      return 0
+    fi
     if ! selected=$(type -P dx); then
       echo 'Add "$HOME/.local/bin" to PATH in your shell.' >&2
       echo '  export PATH="$HOME/.local/bin:$PATH"' >&2
@@ -224,6 +249,15 @@ install_dx() (
   fi
   printf '%s\n' "$hash" > "$stage/archive.sha256"
   [[ -f $tools/install.sh ]] || { echo 'Missing dX updater.' >&2; exit 1; }
+  # Keep the archive's own updater for a traditional home install of an older release.
+  if [[ $(<"$tools/install.sh") == *'--prefix '* ]]; then
+    prefix=$destination
+  elif [[ -n $prefix ]]; then
+    # A piped installation has no script file to copy for the next upgrade.
+    { declare -f install_dx; echo 'install_dx "$@"'; } > "$stage/upgrade.sh"
+    bash -n "$stage/upgrade.sh"
+  fi
+  printf '%s\n' "$prefix" > "$stage/install-prefix"
   cat > "$stage/launch" <<'LAUNCH'
 #!/usr/bin/env bash
 set -eu -o pipefail
@@ -233,7 +267,11 @@ if [[ ${1-} == upgrade || ${1-} == update ]]; then
   if [[ $# == 1 && ( $1 == -h || $1 == --help ) ]]; then
     set -- help upgrade
   else
-    exec bash "$root/dx-tools/install.sh" "$@"
+    updater=$root/dx-tools/install.sh
+    if [[ -f $root/upgrade.sh ]]; then updater=$root/upgrade.sh; fi
+    IFS= read -r prefix < "$root/install-prefix"
+    if [[ -n $prefix ]]; then set -- --prefix "$prefix" "$@"; fi
+    exec bash "$updater" "$@"
   fi
 fi
 exec "$root/dx-tools/dx" "$@"
