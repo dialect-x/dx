@@ -6,7 +6,7 @@ compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -P -- "$(dirname -- "$0")/../.."
 repo=$PWD
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-select-spans.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 for module in tests/fixtures/span/host tools/span; do
   ./dx build --compiler "$compiler" --module "$module.dx" -o "$work/${module##*/}.wasm"

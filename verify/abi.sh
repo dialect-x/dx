@@ -22,7 +22,7 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --optimized ]]; then
   usage
 fi
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-abi.XXXXXXXX")
 trap 'wait; rm -rf -- "$work"' EXIT
 if [[ -z $compiler ]]; then
   compiler=$work/dx.wasm

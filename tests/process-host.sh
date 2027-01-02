@@ -3,7 +3,7 @@ set -euo pipefail
 unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 bash "$repo/tests/pipeline.sh"
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-process-host.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 timed=(timeout 10)

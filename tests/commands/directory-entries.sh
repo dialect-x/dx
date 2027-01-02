@@ -2,7 +2,7 @@
 # Exercises single-entry changes through the first and second WASI directory descriptors.
 set -euCo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-directory-entries.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 fixture=$repo/tests/fixtures/directory-entries.dx

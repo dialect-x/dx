@@ -47,7 +47,7 @@ if [[ -z $limit ]]; then
   limit=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
   [[ $limit =~ ^[1-9][0-9]{0,8}$ ]] || limit=8
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-effect.XXXXXXXX")
 trap 'wait; rm -rf -- "$work"' EXIT
 if [[ -z $compiler ]]; then
   compiler=$work/dx.wasm

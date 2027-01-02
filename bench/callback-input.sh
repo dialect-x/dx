@@ -12,7 +12,7 @@ if [[ -n $base && $base != - ]]; then
   [[ $base == /* ]] || base=$PWD/$base
 fi
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-callback-input.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 seed=${DX_COMPILER:-lib/dx.wasm}
 tools/bootstrap.sh --module "$work/current.wasm" "$seed"

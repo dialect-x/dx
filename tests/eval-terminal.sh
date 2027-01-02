@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks prompt boundaries and interrupts on a real controlling terminal.
 set -euCo pipefail
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-eval-terminal.XXXXXXXX")
 stopped=
 cleanup() {
   if [[ -n $stopped ]]; then kill -CONT "$stopped" 2>/dev/null || :; fi

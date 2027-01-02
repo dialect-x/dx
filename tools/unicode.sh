@@ -10,7 +10,7 @@ if (( $# > 1 )) || [[ $# == 1 && ( -z $1 || $1 == -* || $1 == *::* ) ]]; then
   exit 2
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-unicode.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 "$repo/dx" build "$repo/tools/unicode.dx" -o "$work/unicode.wasm"
 runner=(wasmtime run -W gc=y,function-references=y,tail-call=y)

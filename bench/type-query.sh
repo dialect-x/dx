@@ -20,7 +20,7 @@ while (( $# )); do
 done
 if [[ -n $adapter && $adapter != /* ]]; then adapter=$PWD/$adapter; fi
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-type-query.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 if [[ -z ${DX_COMPILER-} ]]; then
   tools/bootstrap.sh --command "$work/compiler.wasm" lib/dx.wasm

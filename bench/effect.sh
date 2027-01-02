@@ -9,7 +9,7 @@ elif (( $# )); then
   exit 2
 fi
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-effect.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 entry=$work/cycle.dx
 for variant in plain bound; do

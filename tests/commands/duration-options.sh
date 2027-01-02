@@ -2,7 +2,7 @@
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 dx="$repo/dx"
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-duration-options.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 

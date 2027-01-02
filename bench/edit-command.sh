@@ -5,7 +5,7 @@ if (( $# )); then
   echo 'Usage: bench/edit-command.sh' >&2
   exit 2
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-edit-command.XXXXXXXX")
 work=$(cd -- "$work" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 cd -- "$(dirname -- "$0")/.."

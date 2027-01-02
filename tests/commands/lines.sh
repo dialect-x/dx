@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-lines.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 { printf 'a%.0s' {1..4095}; printf '\r\n🙂\r\n\nlast'; } > line-input

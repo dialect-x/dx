@@ -2,7 +2,7 @@
 # Exercises the installed-command lint examples directly against a checkout.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-lint.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export PATH="$repo:$PATH"
 cd "$repo"

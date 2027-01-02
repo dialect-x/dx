@@ -13,7 +13,7 @@ if (( $# > 1 )) || [[ ${1-} == -* ]]; then
   exit 2
 fi
 base=$(git rev-parse --verify "${1-HEAD}^{commit}")
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-changed.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 unset DX_COMPILER
 git diff --no-renames --name-only -z "$base" -- >"$work/changes"

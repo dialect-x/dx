@@ -3,7 +3,7 @@ set -euo pipefail
 unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 dx="$repo/dx"
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-capabilities.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 wasi=wasi:random/random@0.2.0

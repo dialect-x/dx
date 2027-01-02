@@ -4,7 +4,7 @@ cd -- "$(dirname -- "$0")/.."
 check=false
 if [[ ${1-} == --check ]]; then check=true; shift; fi
 if (( $# )); then echo 'Usage: bash verify/editor-boundary.sh [--check]' >&2; exit 2; fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-editor-boundary.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 source verify/compiler.sh
 client=verify/editor-boundary.test.dx

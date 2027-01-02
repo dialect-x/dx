@@ -256,7 +256,7 @@ elif [[ -z $changed ]]; then
   if (( ! ${#names[@]} )); then full_suite; fi
 fi
 
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-commands.XXXXXXXX")
 work=$(cd "$work" && pwd)
 trap 'wait || true; rm -rf -- "$work"' EXIT
 if [[ -n $changed ]]; then

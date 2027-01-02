@@ -111,7 +111,7 @@ case ${1-} in
     [[ $mode == abi && $# == 1 ]] || usage ;;
   --*) usage ;;
 esac
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-run-wasm.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 if [[ ${1-} == --changed ]]; then
   # Include both sides of moves, staged and unstaged edits and new fixtures.

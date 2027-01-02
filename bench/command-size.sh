@@ -11,7 +11,7 @@ for arg in "$@"; do
   esac
 done
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-command-size.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 ./dx build bench/command-size.dx -o "$work/driver.wasm"
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)

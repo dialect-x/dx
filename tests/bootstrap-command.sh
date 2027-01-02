@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises single compiler builds from a clean checkout without Node.
 set -euCo pipefail
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-bootstrap-command.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 seed=$1
 adapter=$2

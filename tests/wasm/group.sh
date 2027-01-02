@@ -12,7 +12,7 @@ esac
 readonly kind=$2
 selected=$3
 helper_root=${4-}
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-group.XXXXXXXX")
 work=$(cd "$work" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)

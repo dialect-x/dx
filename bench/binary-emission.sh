@@ -6,7 +6,7 @@ if (( $# > 1 )) || [[ ! ${1-21} =~ ^[0-9]*[13579]$ ]]; then
   exit 2
 fi
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-binary-emission.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/modules"
 ./dx build --module compiler/adapter.dx -o "$work/adapter.wasm"

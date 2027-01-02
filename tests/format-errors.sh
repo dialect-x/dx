@@ -5,7 +5,7 @@ unset CDPATH
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 fmt=("$root/dx" fmt)
 if [[ -n ${DX_COMPILER-} ]]; then fmt+=(--compiler "$DX_COMPILER"); fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-format-errors.XXXXXXXX")
 work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"

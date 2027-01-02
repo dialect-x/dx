@@ -5,7 +5,7 @@ if (( $# > 2 )) || [[ ! ${1-7} =~ ^[0-9]*[13579]$ ]]; then
   echo 'Usage: bench/call-positions.sh [ODD_SAMPLES [BASELINE.wasm]]' >&2
   exit 2
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-call-positions.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 compilers=()
 if (( $# == 2 )); then

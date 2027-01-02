@@ -5,7 +5,7 @@ set -euCo pipefail
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -P -- "$(dirname -- "$0")/../.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-repository-queries.XXXXXXXX")
 source tests/commands/query-fixture.sh
 ./dx build --compiler "$compiler" tests/fixtures/repository-queries.dx -o "$work/query.wasm"
 query=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/query.wasm")

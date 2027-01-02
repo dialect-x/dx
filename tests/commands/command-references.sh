@@ -2,7 +2,7 @@
 # Checks the imports left by command pruning and the adapters for a host procedure.
 set -euCo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-command-references.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 source "$repo/tests/commands/binary.sh"

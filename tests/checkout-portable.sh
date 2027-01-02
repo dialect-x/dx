@@ -5,7 +5,7 @@ set -euCo pipefail
 [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $BASH_VERSINFO -ge 5 &&
     ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]] || exit 0
 source "$PWD/tests/release-loop.sh"
-scratch=$(mktemp -d)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/dx-checkout-portable.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 # Exercise the logical names a shell on macOS can inherit through /var.
 mkdir "$scratch/physical"

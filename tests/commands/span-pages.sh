@@ -6,7 +6,7 @@ compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -- "$(dirname -- "$0")/../.."
 source tests/commands/binary.sh
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-span-pages.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 # Both sides import the same named preview type from selector-command.
 cp tests/fixtures/span/{check,client,range,session}.dx tools/selector-command.dx "$work/"
