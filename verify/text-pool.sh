@@ -70,6 +70,11 @@ reject_pool split restarted-block 's/^    call 7$/    drop\
     call 7/'
 reject_pool split repeated-block 's/^    call 7$/    call 6/'
 reject_pool split missing-block '/^    call 7$/d'
+reject_pool split empty-block '/^    call 7$/i\
+    call $empty
+/^)$/i\
+  (func $empty (param i32) (result i32) local.get 0)
+'
 
 # Match the live writer even on hosts without a solver.
 if $check; then

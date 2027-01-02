@@ -142,7 +142,7 @@
     (_ false)))
 
 ; Replaces each leading call by the body of its block so one sequence holds every copy.
-; The copies check then rejects anything in a block except a global and a call to the helper.
+; Each block must contribute a copy before checking the full sequence in declaration order.
 (fn expanded [(source byte-array/T) (types wasm/TypeSection) (functions (array/T wasm/DefinedFunction))
   (base i32/T) (code Code) (user i32/T)] (option/T Code)
   (match code
@@ -152,7 +152,7 @@
         (_ (if (and (!= user block) (carries types (try/option (array/maybe-get functions index))))
           () (return (variant _ None))))
         (steps (match (try/option (body source functions index))
-          ((Link (LocalGet 0) steps) steps)
+          ((Link (LocalGet 0) (:as (Link (GlobalGet _) (Link (Call _ _) _)) steps)) steps)
           (_ (return (variant _ None)))))
         (items (match (list/reverse steps)
           ((Link (End) items) (list/reverse items))

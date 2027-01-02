@@ -12,7 +12,7 @@ bash verify/text-pool.sh
 The [driver](text-pool.sh) checks the command compiler, its adapter, the verifier itself and three clients with user startup and both active and passive data.
 One client has more than 512 literals so that its initializer calls private blocks.
 It also checks the size proof on the actual writer.
-Run `tests/commands.sh text-pool` to check the verifier, all three clients, eight altered binaries and the shape of the live writer without Z3.
+Run `tests/commands.sh text-pool` to check the verifier, all three clients, nine altered binaries and the shape of the live writer without Z3.
 The ordinary dX tests also require no solver.
 
 ## Checking another module
@@ -41,7 +41,7 @@ The helper must take those two arguments, issue that copy using `array.len` and 
 An empty array consumes zero bytes and still requires its own copy.
 
 Above 512 literals the initializer calls private blocks in turn.
-Each block must take one i32 and return one, start from that parameter and then call the helper for its share of the globals.
+Each block must take one i32 and return one, start from that parameter and then call the helper for at least one global.
 The checker puts the block bodies in call order and requires the result to be the same sequence of copies.
 
 After the last copy the offset must equal the segment size.
@@ -73,7 +73,7 @@ At the length the recursion returns the exact end without another write.
 
 The driver validates each changed Wasm module before requiring rejection.
 It changes the helper stride, overlaps two inline copies and redirects, duplicates or omits the drop.
-It also restarts the offset before a block, repeats a block and omits one.
+It also restarts the offset before a block, repeats a block, omits one and inserts an empty block.
 Five type-checked source edits must each produce `sat`.
 They use an unsigned comparison, reject empty copies, measure one byte per unit, advance by one byte or shift by seven bits.
 The [binary tests](text-pool.test.dx) and [source tests](text-size.test.dx) cover extra bytes, missing bytes, startup order, distinct slots, signatures and shadowed operators.
