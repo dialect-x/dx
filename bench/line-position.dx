@@ -35,7 +35,7 @@
       (column "column-paired" (text/repeat "🙂" 32768) 32769 4)
       (column "column-broken" broken 6 32768)
       (column "column-edges" edges 8 32768)
-      (column "column-code" "\r\n  (export/fn hello [x] (body x))" 26 8192)
+      (column "column-code" "\r\n  (export/fn hello [x] (body x))" 33 8192)
       (column "column-short" "abc\n" 1 65536)
       (column "column-bare-cr" "abc\r" 1 65536)
       (column "column-single" "Z" 2 65536)

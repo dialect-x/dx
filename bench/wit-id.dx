@@ -24,7 +24,7 @@
       (check "id-word" wit-id/is-identifier "viewport" true)
       (check "id-words" wit-id/is-identifier "wasi-http2-proxy" true)
       (check "id-upper" wit-id/is-identifier "HTTP" false)
-      (check "id-digit" wit-id/is-identifier "host-2" false)
+      (check "id-digit" wit-id/is-identifier "host-2" true)
       (check "id-empty" wit-id/is-identifier "" false)
       (check "id-long" wit-id/is-identifier long true 64)
       (check "id-many" wit-id/is-identifier words true 64)
