@@ -40,11 +40,16 @@ Check every byte in the combined file because reopening both descriptors at the 
 Run the native executable directly with stdin closed and check a WASI file read during redirection.
 A launcher can supply an open null device before the process starts, hiding reuse of descriptor zero by the directory grant.
 
+When [testing a failed restore](../../../../tests/fixtures/cli/stream-fault.h), write again after receiving the error and compare the actual bytes at the original destination.
+A dangling pipe can raise SIGPIPE and a WASI stdout write can report success even when the caller receives nothing.
+For a [combined output limit](../../../../tests/project-tasks.sh), show that the same input succeeds alone and exceeds the limit only when repeated.
+
 For [child deadlines](../../../../tests/process-host.sh), test both orders of process exit and stream closure.
 Have a descendant keep a pipe and an observable resource open after the leader exits.
 Remove the group signal in a disposable build and require the resource check to fail even when the call still reports a timeout.
 For [multiple stages](../../../../tests/fixtures/cli/pipeline-deadline.py), close the upstream leader’s stdout on exit and let the downstream reader wait for EOF before closing its output.
 Keep a descendant of the first stage observable through stderr while the second stage outlives the budget.
+For a [shared launch deadline](../../../../tests/fixtures/cli/pipeline-clock.h), advance the clock after each spawn and assert both the timeout and the number of launches.
 Keep test logs outside the directory grant so a redirect cannot create a file that the command must reject as missing.
 
 Check [helper failures](../../../../tests/script-runner.sh) with and without `flock` and verify that both paths preserve the builder's exit status.
