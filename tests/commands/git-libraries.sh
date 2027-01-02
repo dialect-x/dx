@@ -146,6 +146,9 @@ check_registry() (
   check 2 fetch --registry "../$name" "$revision" --json --propose data "$review"
   check 2 fetch --registry "../$name" "$revision" --propose data "$review" --json
   check 2 deps --registry --propose data "$review"
+  check 2 fetch --registry "../$name" "$revision" --with-lock
+  check 2 fetch --registry "../$name" "$revision" --propose data "$review" --with-lock --with-lock
+  reject '2 matching registry packages' fetch --registry "../$name" "$revision" --name reader --propose data "$review" --with-lock
   reject '2 matching registry packages' fetch --registry "../$name" "$revision" --name reader --propose data "$review"
   grep -Fq '"other", "stable/data/reader"' ../err
   reject 'No matching registry package' fetch --registry "../$name" "$revision" --name absent --propose data "$review"
@@ -159,7 +162,39 @@ check_registry() (
   grep -Fq "(depend data (git \"../$name\" \"$revision\" \"other\"))" "$review/lib.dx"
   check 0 fetch --plan --summary --candidate "$review"
   grep -Fq 'directory "other"' ../out
+  reject 'Invalid Git UTF-8 in "fixture/lib.dx"' fetch --registry "../$name" "$revision" --subject stream --propose data ../broken --with-lock
+  [[ ! -e ../broken && ! -e dx.lock && ! -s ../out ]]
+  cmp lib.dx ../accepted
+
+  # Resolve the selected revision in one trip and compare it with both separate steps.
+  local trace="$work/trace-$1" combined="../combined-$1"
+  mkdir -p "$trace/real"
+  ln -s "$(type -P git)" "$trace/real/git"
+  (set -C; cat > "$trace/git" <<'SH'
+#!/bin/sh
+if [ "${5-}" = fetch ]; then printf '%s\n' fetch >> "${0%/*}/calls"; fi
+exec "${0%/*}/real/git" "$@"
+SH
+  )
+  chmod +x "$trace/git"
+  PATH="$trace:$PATH" check 0 fetch --workspace .. --registry "../$name" "$revision" --name reader \
+    --propose data "$combined" --with-lock --directory other .
+  printf 'fetch\n' | cmp - "$trace/calls"
+  [[ ! -e dx.lock && -s $combined/dx.lock && ! -s ../out ]]
+  cmp lib.dx ../accepted
   check 0 fetch --resolve-update "$review"
+  diff -r "$combined" "$review"
+
+  # An identical commit in a different repository still requires its own fetch.
+  mkdir "$work/unavailable-$1"
+  (
+    cd "$work/unavailable-$1"
+    printf '(library "app" (depend separate (git "../missing" "%s" "other")))\n' "$revision" > lib.dx
+    PATH="$trace:$PATH" check 1 fetch --registry "../$name" "$revision" --exposes json --propose data ../incomplete --with-lock
+    grep -Fq 'missing' ../err
+    printf 'fetch\nfetch\nfetch\n' | cmp - "$trace/calls"
+    [[ ! -e ../incomplete && ! -e dx.lock ]]
+  )
   printf '%s\n' '(import data/json)' '(test "use the selected package" (= (json/value) 42))' > use.test.dx
   check 0 test --candidate "$review" use.test.dx
   grep -Fq '1 passed' ../out

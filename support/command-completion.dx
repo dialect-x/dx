@@ -117,7 +117,7 @@
   (match key
     (_ :when (set/contains seen "--registry")
       (match key
-        ("--directory" (set/contains seen "--propose"))
+        ((:or "--directory" "--with-lock") (set/contains seen "--propose"))
         ("--json" (! (set/contains seen "--propose")))
         ("--propose" (! (set/contains seen "--json")))
         (_ (registry-flag key seen))))

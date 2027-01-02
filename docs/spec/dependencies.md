@@ -70,7 +70,7 @@ Run `./dx test compiler/registry.test.dx compiler/git-tree.test.dx compiler/fetc
 
 ### Searching a registry at a Git commit
 
-Use `dx fetch --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH]] [DIR]` before adding a dependency.
+Use `dx fetch --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH] [--with-lock]] [DIR]` before adding a dependency.
 Supply a public HTTPS URL or a Git path relative to `DIR`, which defaults to the current directory.
 Use the full lowercase commit ID from a trusted source.
 Branches, tags and shortened IDs are rejected before contacting Git.
@@ -112,10 +112,29 @@ Use the JSON listing for the full set.
 
 A proposal saves the selected Git dependency in `review/lib.dx` with the original files in `review/base`.
 The lookup needs Git and can contact the specified repository.
-It leaves the project's `lib.dx`, `dx.lock` and package cache alone.
+By default the lookup leaves the project's `lib.dx`, `dx.lock` and package cache alone.
 Review the plan before running `dx fetch --resolve-update review` to fetch the selected sources and resolve their dependencies.
 [Try the proposed graph](../../.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) before using `dx fetch --accept-update review`.
 If you already have the directory, [prepare the same pin offline](#adding-dependencies-without-fetching) with `--prepare-update` and `--add-git`.
+
+#### Resolving the proposal during the search
+
+If you are ready to fetch the proposed dependencies, add `--with-lock` after the proposal directory.
+
+```sh
+dx fetch --registry ../collection "$commit" --exposes shape --name vector --propose geometry review --with-lock
+dx deps --compare-lock --candidate review
+```
+
+This is an alternative to the separate proposal and resolution steps above.
+The resolver reuses the Git data from the search for packages in that same repository at that same commit.
+It may contact other repositories allowed by the proposed manifest.
+For a preview of that access before resolution, omit `--with-lock` and inspect the plan first.
+
+The command publishes `review` only after the graph passes the usual update checks.
+As with `--resolve-update`, verified snapshots can remain in the project cache even if a later dependency fails.
+The private Git repository lasts only for this command.
+The project's manifest and lock stay unchanged until you accept the proposal.
 
 ### Finding a package by name or namespace
 

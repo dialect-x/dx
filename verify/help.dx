@@ -373,6 +373,7 @@
         "Use --registry REPOSITORY COMMIT to list packages at an exact revision without changing the project."
         "Add --name, --exposes or --subject to narrow the search and --json for a machine-readable result."
         "Use --propose NICKNAME DIR to stage one match for review and --directory PATH to choose between matches."
+        "Add --with-lock to resolve the proposed graph now and reuse the registry fetch without accepting the update."
         "Use --plan to print direct dependencies as JSON without fetching or writing a lock."
         "Use --plan --summary for a readable list of paths, Git revisions and repository permissions."
         "Use --plan --compare FILE to review changes to dependencies and repository grants since an earlier lib.dx, or - for stdin."

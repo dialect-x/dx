@@ -85,6 +85,8 @@ check_launcher '--exposes' deps --registry --name page --ex
 check_launcher '--exposes --subject' deps --json --registry --name page --
 check_launcher '--affected' deps --registry --affected module --print0 --
 check_launcher '' deps --registry --pin-group module --name
+check_launcher '--with-lock' fetch --registry ../store revision --propose math review --wi
+check_launcher '' fetch --registry ../store revision --wi
 check_launcher '' fetch --su
 check_launcher '' fetch --ca
 check_launcher '' fetch --plan hello --su

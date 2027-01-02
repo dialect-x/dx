@@ -3031,7 +3031,7 @@ dependencies() {
     exit
   fi
   local -a report_options=() restore_from=() registry_request=()
-  local update_action= update_dir= registry_nickname= registry_directory=
+  local update_action= update_dir= registry_nickname= registry_directory= registry_lock=
   local baseline= candidate= observations= export_to= unpack= unpack_mode= fetch_input= input_flag=
   query=deps
   if [[ $mode == fetch ]]; then
@@ -3243,6 +3243,10 @@ dependencies() {
           [[ -n $registry_nickname && -z $registry_directory && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
           registry_directory=$2
           shift 2 ;;
+        --with-lock)
+          [[ -n $registry_nickname && -z $registry_lock ]] || { usage; exit 2; }
+          registry_lock=1
+          shift ;;
         --subject|--name|--exposes)
           [[ -n ${2-} && $2 != -* && ${report_options[0]-} != --affected && ${report_options[0]-} != --pin-group ]] ||
             { usage; exit 2; }

@@ -22,6 +22,8 @@ The search reads committed manifests in temporary storage and leaves the project
 Replace `--json` with `--propose NICKNAME DIR` to stage a matching Git dependency for review.
 If the search has several matches, add `--directory PATH` after the proposal to select one reported `directory`.
 Inspect `dx fetch --plan --summary --candidate DIR` before resolving the proposed lock.
+If you have already approved Git access for the proposed graph, add `--with-lock` after `--propose NICKNAME DIR` to resolve it during the search and reuse the registry download.
+Review `dx deps --compare-lock --candidate DIR` before acceptance.
 With a known path, `--prepare-update DIR --add-git NAME REPOSITORY COMMIT --directory PATH` prepares the same dependency offline.
 
 Use [`--registry --affected PACKAGE DIR`](../../../../../docs/spec/dependencies.md#selecting-affected-packages) to include the changed package and every library that depends on it through local paths.

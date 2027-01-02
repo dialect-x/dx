@@ -1,8 +1,24 @@
 # The compiler chooses each pin and validates the tree, batch, inventory and lock.
-# Keep Git and all provider files in a private directory beside the snapshot destination.
+# Always stage the provider files beside the destination so the final rename stays on one filesystem.
 fetch_git() {
   env -i PATH="$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-    GIT_ALLOW_PROTOCOL=file:https git -C "$job" "$@" 3>&- || exit 1
+    GIT_ALLOW_PROTOCOL=file:https git -C "${git_home:-$job}" "$@" 3>&- || exit 1
+}
+
+# Keep the registry in private scratch space for the second Git host in a combined proposal.
+fetch_revision() {
+  if [[ -n $registry_lock && ${#registry_request[@]} -gt 0 ]]; then
+    git_home=$work/registry
+    mkdir -- "$git_home"
+    printf '%s\n' "$key" > "$work/registry-pin"
+  fi
+  fetch_git init --quiet --bare --template= --object-format="$format" </dev/null
+  fetch_git -c http.followRedirects=false fetch --quiet --no-tags --no-recurse-submodules \
+    --no-auto-gc --depth=1 -- "$source" "$commit" </dev/null
+  if [[ $(fetch_git cat-file -t "$commit" </dev/null) != commit ]]; then
+    echo 'Expected a Git commit ID' >&2
+    exit 1
+  fi
 }
 
 fetch_host() (
@@ -11,6 +27,7 @@ fetch_host() (
   if (( ${#registry_request[@]} )); then cache=$work/_build/dx-deps; fi
   job=
   local -a keys=()
+  local git_home=
   # Keep cleanup paths in the subshell after Bash 3.2 drops function locals.
   jobs=()
   trap 'for private in ${jobs[@]+"${jobs[@]}"}; do rm -rf -- "$private"; done' EXIT
@@ -33,6 +50,8 @@ fetch_host() (
         format=sha1
         if [[ ${#commit} == 64 ]]; then format=sha256; fi
         key=$commit:$source
+        git_home=
+        if [[ $key == "$registry_pin" ]]; then git_home=$work/registry; fi
         for (( i=0; i<${#keys[@]}; ++i )); do
           if [[ ${keys[i]} == "$key" ]]; then job=${jobs[i]}; break; fi
         done
@@ -40,14 +59,7 @@ fetch_host() (
           mkdir -p -- "$cache"
           job=$(mktemp -d "$cache/.fetch-XXXXXXXX")
           jobs+=("$job")
-          fetch_git init --quiet --bare --template= --object-format="$format" </dev/null
-          # The private repository is discarded after its snapshots are read.
-          fetch_git -c http.followRedirects=false fetch --quiet --no-tags --no-recurse-submodules \
-            --no-auto-gc --depth=1 -- "$source" "$commit" </dev/null
-          if [[ $(fetch_git cat-file -t "$commit" </dev/null) != commit ]]; then
-            echo 'Expected a Git commit ID' >&2
-            exit 1
-          fi
+          if [[ -z $git_home ]]; then fetch_revision; fi
           fetch_git ls-tree -rz "$commit" </dev/null > "$job/tree"
           keys+=("$key")
         fi
@@ -129,8 +141,9 @@ fetch_export() (
 
 # Give connected commands a reply pipe while keeping the offline modes off the Git path.
 fetch_connected() {
-  mkfifo "$work/replies"
-  "${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"
+  local replies=$work/${1:-replies}
+  mkfifo "$replies"
+  "${invocation[@]}" < "$replies" | fetch_host 3> "$replies"
 }
 
 # Keep the project grant first and the review directory separate from the live workspace.
@@ -159,12 +172,22 @@ fetch_update() (
   else
     "${invocation[@]}" </dev/null
   fi
+  if [[ -n $registry_lock ]]; then
+    # Reuse only the exact source and commit selected by the manifest reader.
+    # The normal resolver still verifies every snapshot before publishing the proposal.
+    registry_request=()
+    IFS= read -r registry_pin < "$work/registry-pin"
+    fetch_prepare --dir "$project::." --dir "$update_dir::update"
+    invocation+=(-- --resolve-update)
+    fetch_connected lock-replies
+  fi
   if [[ $update_action == --prepare-update ]]; then publish_directory_export; fi
 )
 
 if [[ -z $work ]]; then stream_work; fi
 set -o pipefail
 local -a invocation
+local registry_pin=
 if (( ${#registry_request[@]} )); then
   # Resolve local repositories from the caller's directory without granting the project to the reader.
   local project_entry=$entry
