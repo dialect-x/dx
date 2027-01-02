@@ -55,6 +55,19 @@ For arithmetic, evaluate each expression three ways.
 Write the operands as literals, pass literals to a function and read the operands from parsed text, which the compiler cannot fold.
 For a library, write one command that reads a JSON array per line and prints one answer per line.
 
+## Generate input for a host feature
+
+A host feature often copies something that already exists, and that original can supply the expected result.
+Translate each random [pipeline](../../../dx/references/commands/processes.md) into a Bash pipeline, run both in separate directories and compare the files, streams and statuses.
+Ignore `SIGPIPE` in the stages and give each stage its own output files, since the order of concurrent writes can vary.
+
+For [editable input](../../../../../std/terminal.dx), keep the line, cursor and history in a short Python model.
+Type random keys into a pseudo-terminal and compare each submitted line.
+Divide the input at any byte, including inside a character, because a terminal read can end anywhere.
+Wait for each prompt before typing, because the kernel edits a line that arrives before the program changes the terminal mode.
+Keep reading the display as well, since a full terminal buffer blocks the program.
+Hand-written cases had passed on an editor that reordered a split emoji, while random input found the error within 3,000 lines.
+
 ## Apply every suggested edit in the checkout
 
 An editor command that proposes source, such as argument labels or a rename, needs no model.
