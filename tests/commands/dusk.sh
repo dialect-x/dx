@@ -41,9 +41,9 @@ voyage() {
   local pilot=$1 helm=$2 ticks=$3 position=$4
   wasmtime run -W "$features" --invoke 'steer(1024,32,1472)' "component-$pilot.wasm" | cmp - <(echo "$helm")
   record "$pilot" >"$pilot.tape"
-  [[ $(wc -c <"$pilot.tape") -eq $((ticks + 1)) ]]
+  [[ $(wc -c <"$pilot.tape") -eq $((ticks + 1)) ]] || false
   replay <"$pilot.tape" >"$pilot.trace"
-  [[ $(wc -l <"$pilot.trace") -eq $((ticks + 1)) ]]
+  [[ $(wc -l <"$pilot.trace") -eq $((ticks + 1)) ]] || false
   head -n 1 "$pilot.trace" | cmp - <(echo '0 1024 0 0 0 3776 0')
   tail -n 1 "$pilot.trace" | cmp - <(echo "$ticks $position 0 5 0 0 1")
   printf '%s.\n' "$(<"$pilot.tape")" | reject "Rejected input at tick $ticks" replay

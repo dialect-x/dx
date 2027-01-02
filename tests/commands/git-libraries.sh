@@ -128,14 +128,14 @@ check_registry() (
   check 0 fetch --registry "../$name" "$revision" --name missing
   printf '(registry)\n' | cmp - ../out
   reject 'other/lib.dx:' fetch --registry "../$name" "$(snapshot)" --name missing
-  [[ ! -s ../out ]]
+  [[ ! -s ../out ]] || false
   reject 'full lowercase Git commit' fetch --registry ../absent main
   check 2 fetch --registry "../$name"
   check 2 fetch --registry "../$name" "$revision" --name one --name two
   check 2 fetch --registry "../$name" "$revision" --print0
   check 2 fetch --registry "../$name" "$revision" --affected other
   check 2 fetch --locked --registry "../$name" "$revision"
-  [[ ! -e lib.dx && ! -e dx.lock && ! -e _build ]]
+  [[ ! -e lib.dx && ! -e dx.lock && ! -e _build ]] || false
 
   mkdir "$work/buyer-$1"
   cd "$work/buyer-$1"
@@ -154,16 +154,16 @@ check_registry() (
   reject 'No matching registry package' fetch --registry "../$name" "$revision" --name absent --propose data "$review"
   reject 'No matching registry package at "other"' fetch --registry "../$name" "$revision" --subject data \
     --propose data "$review" --directory other
-  [[ ! -e $review && ! -e _build && ! -e dx.lock && ! -s ../out ]]
+  [[ ! -e $review && ! -e _build && ! -e dx.lock && ! -s ../out ]] || false
   cmp lib.dx ../accepted
   check 0 fetch --workspace .. --registry "../$name" "$revision" --name reader --propose data "$review" --directory other .
-  [[ ! -e _build && ! -e dx.lock && ! -e $review/dx.lock && ! -s ../out ]]
+  [[ ! -e _build && ! -e dx.lock && ! -e $review/dx.lock && ! -s ../out ]] || false
   cmp lib.dx "$review/base/lib.dx"
   grep -Fq "(depend data (git \"../$name\" \"$revision\" \"other\"))" "$review/lib.dx"
   check 0 fetch --plan --summary --candidate "$review"
   grep -Fq 'directory "other"' ../out
   reject 'Invalid Git UTF-8 in "fixture/lib.dx"' fetch --registry "../$name" "$revision" --subject stream --propose data ../broken --with-lock
-  [[ ! -e ../broken && ! -e dx.lock && ! -s ../out ]]
+  [[ ! -e ../broken && ! -e dx.lock && ! -s ../out ]] || false
   cmp lib.dx ../accepted
 
   # Resolve the selected revision in one trip and compare it with both separate steps.
@@ -180,7 +180,7 @@ SH
   PATH="$trace:$PATH" check 0 fetch --workspace .. --registry "../$name" "$revision" --name reader \
     --propose data "$combined" --with-lock --directory other .
   printf 'fetch\n' | cmp - "$trace/calls"
-  [[ ! -e dx.lock && -s $combined/dx.lock && ! -s ../out ]]
+  [[ ! -e dx.lock && -s $combined/dx.lock && ! -s ../out ]] || false
   cmp lib.dx ../accepted
   check 0 fetch --resolve-update "$review"
   diff -r "$combined" "$review"
@@ -193,7 +193,7 @@ SH
     PATH="$trace:$PATH" check 1 fetch --registry "../$name" "$revision" --exposes json --propose data ../incomplete --with-lock
     grep -Fq 'missing' ../err
     printf 'fetch\nfetch\nfetch\n' | cmp - "$trace/calls"
-    [[ ! -e ../incomplete && ! -e dx.lock ]]
+    [[ ! -e ../incomplete && ! -e dx.lock ]] || false
   )
   printf '%s\n' '(import data/json)' '(test "use the selected package" (= (json/value) 42))' > use.test.dx
   # Check an unsaved call against the proposed Git snapshot before installing its manifest.
@@ -207,11 +207,11 @@ SH
     "$combined/dx.lock" > "../stale-$1/dx.lock"
   check 2 fix --suggest-import --candidate "../stale-$1" --stdin-file use.test.dx < ../trial
   grep -Fq 'candidate lock:' ../err
-  [[ ! -s ../out && ! -e dx.lock ]]
+  [[ ! -s ../out && ! -e dx.lock ]] || false
   check 0 test --candidate "$review" use.test.dx
   grep -Fq '1 passed' ../out
   cmp lib.dx ../accepted
-  [[ ! -e dx.lock ]]
+  [[ ! -e dx.lock ]] || false
   check 0 fetch --accept-update "$review"
   cmp lib.dx "$review/lib.dx"
   cmp dx.lock "$review/dx.lock"
@@ -590,7 +590,7 @@ PY
   check 0 test .
   grep -Fq '1 passed, 0 failed, 0 file errors' ../out
   reject 'Expected a direct Git dependency' fetch --prepare-update "$proposal" --pin missing "$second"
-  [[ ! -e $proposal ]]
+  [[ ! -e $proposal ]] || false
   check 0 fetch --prepare-update "$proposal" --pin n "$second"
   cmp lib.dx "$proposal/base/lib.dx"
   cmp dx.lock "$proposal/base/dx.lock"

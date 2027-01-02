@@ -10,7 +10,7 @@ cd "$work"
 export DX_CACHE_DIR=$work/cache
 mkdir bin
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-  [[ ! -e $root/lib/build-host ]]
+  [[ ! -e $root/lib/build-host ]] || false
   printf '%s\n' '#!/bin/sh' 'echo node >> "${0%/*}/calls"' 'exit 42' > bin/node
   chmod +x bin/node
   export PATH=$work/bin:$PATH
@@ -43,7 +43,7 @@ cmp imported.wasm direct.wasm
 (import std/cli)
 (fn main [] unit/T (cli/println (compile (+ 40 2))))
 DX
-[[ $(wasmtime command.wasm) == 42 ]]
+[[ $(wasmtime command.wasm) == 42 ]] || false
 
 reject() {
   local status=0

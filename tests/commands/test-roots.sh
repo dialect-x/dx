@@ -34,7 +34,7 @@ run() {
     printf '0 passed, 1 failed, 0 file errors\n' | cmp - out
     printf '%s:1:43: FAIL standard root (returned false)\n  (sample/ok)\n' "$entry" | cmp - err
   else
-    [[ ! -s err ]]
+    [[ ! -s err ]] || false
     printf 'ok %s · standard root\n1 passed, 0 failed, 0 file errors\n' "$entry" | cmp - out
   fi
 }

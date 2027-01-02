@@ -91,7 +91,7 @@ check_directory_name() (
   change='(replace (atom 41) 42 :expect 1)'
   checked 0 "$file:1:27: 41 => 42"$'\n' $'(export/fn price [] i32/T 42)\n' --workspace "$folder" --as-module \
     --against "$caller" --test "$suite" --write "$change"
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
   printf '(export/fn price [] i32/T 9)\n' | cmp - orders/price.dx
 )
 check_directory_name
@@ -105,7 +105,7 @@ check_link_parent() (
   printf '%s\n' '(fn fee [] i32/T 41)' '(test "fee" (= (fee) 42))' >billing/entry.dx
   checked 0 "$file:1:18: 41 => 42"$'\n' $'(fn fee [] i32/T 42)\n(test "fee" (= (fee) 42))\n' \
     --test "./$file" --write "$change"
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
   printf '%s\n' '(fn fee [] i32/T 17)' '(test "other" false)' | cmp - other/entry.dx
 )
 check_link_parent
@@ -145,7 +145,7 @@ checked 2 '' "$original" --as-module --source "$change"
 grep -Fq 'expected a local .dx module under shop/src' err
 checked 0 "$edited" "$original" --find-library --source "$change"
 invoke 0 "$edited" "$file" select --check --find-library --source "$change" --stdin-file shop/tests/new.dx
-[[ ! -e shop/tests/new.dx ]]
+[[ ! -e shop/tests/new.dx ]] || false
 checked 0 "$file:2:22: (view/width) => (+ 1 (view/width))"$'\n' "$edited" --workspace shop --find-library --write "$change"
 for option in --as-module --find-library; do
   invoke 2 '' "$file" select --compiler "$compiler" --check "$option" "$change" -
@@ -167,9 +167,9 @@ for file in "$saved" shop/src/menu/new.dx; do
   invoke 2 '' buffer select --check --as-module --source '(replace (atom 20) true)' --stdin-file "$file"
   grep -Fq "$work/$file:2:49: argument 2 of 'select' expects i32/T, got bool/T" err
   invoke 1 '' buffer select --check --as-module '(replace (atom 7) 1)' --stdin-file "$file"
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
   cmp before "$saved"
-  [[ ! -e shop/src/menu/new.dx ]]
+  [[ ! -e shop/src/menu/new.dx ]] || false
 done
 invoke 0 $'20\n' buffer select --forms '(inside (file "new.dx") (atom 20))' --stdin-file "$file"
 invoke 0 "$revised" buffer select --source "$change" --stdin-file "$file"
@@ -276,13 +276,13 @@ checked 2 '' "$original" --test "$caller" --as-module --test "$suite" --write "$
 grep -Fxq 'No tests found' err
 checked 0 $'(export/fn width [] i32/T 42)\n' "$original" --test "$earlier" --as-module --against "$caller" \
   --against shop/tests/use.dx --source "$different"
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 
 invoke 2 '' buffer select --check --as-module --test "$suite" --source "$change" --stdin-file "$saved"
 grep -Fxq '    actual: 21' err
 replace_fixture valid "$buffer" '20 false' '43 false'
 invoke 0 "$valid" buffer select --check --test "$suite" --as-module --against "$caller" --source '(replace (atom 20) 43)' --stdin-file "$saved"
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 cmp before "$saved"
 
 # An ordinary passing test cannot hide a failing example in the caller.
@@ -304,11 +304,11 @@ grep -Fxq '    actual: 42' err
 same='(replace (atom 43) (+ 40 3) :expect 1)'
 row='{"path":"'"$file"'","line":1,"column":27,"start":26,"end":28,"text":"43","replacement":"(+ 40 3)"}'
 checked 0 "$row"$'\n' "$original" --json --as-module --test "$suite" "$same"
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 replace_fixture edited "$original" 43 '(+ 40 3)'
 checked 0 "$file:1:27: 43 => (+ 40 3)"$'\n' "$edited" --as-module --test "$suite" --against "$caller" \
   --test shop/tests/example.dx --write "$same"
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 "$repo/dx" test --compiler "$compiler" --find-library "$suite" >|saved-run
 grep -Fxq '1 passed, 0 failed, 0 file errors' saved-run
 
@@ -392,9 +392,9 @@ checked 2 '' "$original" --as-module --test "$suite" --test "$file" --source "$w
 grep -Fq "$work/$suite:2:16: FAIL caller" err
 new=amounts/src/draft.dx
 invoke 0 "$edited" "$file" select --compiler "$compiler" --check --as-module --test "$new" --source "$change" --stdin-file "./$new"
-[[ ! -s err && ! -e $new ]]
+[[ ! -s err && ! -e $new ]] || false
 invoke 0 "$edited" "$file" select --check --as-module --test-module "$new" --source "$change" --stdin-file "./$new"
-[[ ! -s err && ! -e $new ]]
+[[ ! -s err && ! -e $new ]] || false
 
 # A saved library caller can expose a built-in name and still call the built-in in its body.
 price=amounts/src/price.dx
@@ -418,4 +418,4 @@ invoke 0 "$edited" "$file" select --check --as-module --test-module "$price" --s
 printf %s "$original" | cmp - "$file"
 checked 0 "$file:7:28: 41 => 42"$'\n' "$edited" --workspace amounts --as-module --test "$file" \
   --test-module "$price" --test "$suite" --write "$change"
-[[ ! -s err ]]
+[[ ! -s err ]] || false

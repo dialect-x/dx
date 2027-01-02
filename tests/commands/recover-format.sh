@@ -51,7 +51,7 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y checks.wast
 reject() {
   local status=0
   recover "$@" >|out 2>|err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || false
 }
 reject 'branch and loop.wat' choose missing
 printf 'unknown export missing\n' | cmp - err
@@ -77,7 +77,7 @@ cat >format/sample.dx <<'DX'
 DX
 status=0
 "$repo/dx" fmt --compiler "$compiler" --check format/sample.dx >format/out 2>format/err || status=$?
-[[ $status == 1 ]]
+[[ $status == 1 ]] || false
 "$repo/dx" fmt --compiler "$compiler" format/sample.dx
 cmp - format/sample.dx <<'DX'
 (export/*

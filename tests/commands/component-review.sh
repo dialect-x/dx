@@ -95,7 +95,7 @@ SH
     --check-component "$PWD/client.wasm" --check-adapters view/logic app <original.lock | cmp - /dev/null
   grep -q '^read ' staged
   grep -q '^check ' staged
-  [[ $(cut -d' ' -f2- staged | sort -u | wc -l) -eq 1 ]]
+  [[ $(cut -d' ' -f2- staged | sort -u | wc -l) -eq 1 ]] || false
 
   # A competing writer claims the destination after the initial path check.
   export claim=$PWD/claimed.wasm PATH="$PWD/traced:$PATH"
@@ -200,7 +200,7 @@ cp updated.dx app/lib.dx
 reject 1 'outside the input packages' "$dx" deps --wit --candidate 'candidate lock' --export app/wit/preview app
 reject 1 'dependency cache' project --export app/_build/dx-deps/preview
 reject 1 'candidate lock:' "$dx" deps --wit --candidate original.lock --export stale app
-[[ ! -e app/wit/preview && ! -e app/_build/dx-deps/preview && ! -e stale ]]
+[[ ! -e app/wit/preview && ! -e app/_build/dx-deps/preview && ! -e stale ]] || false
 
 # Inspection cannot fall back to the installed lock or replace files under review.
 reject 2 'Usage:' project --write-adapters view/logic
@@ -261,7 +261,7 @@ cmp preview/audit.wit app/wit/audit.wit
 diff -r preview/deps/0 world
 printf '\n' >>app/wit/lib.wit
 reject 1 'Outdated WIT contract' "$dx" deps --wit --candidate 'candidate lock' --target report --export outdated --docs app
-[[ ! -e outdated && ! -e app/dx.lock ]]
+[[ ! -e outdated && ! -e app/dx.lock ]] || false
 
 # Keep one entry and cache key while changing the price used at compile time.
 mkdir -p original replacement house/{src,wit}

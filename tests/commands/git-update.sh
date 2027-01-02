@@ -12,16 +12,16 @@ umask 027
 review='../review copy'
 project() {
   check "$1" fetch --workspace .. "${@:2}"
-  [[ ! -s ../out && ! -e ../blocked/called ]]
+  [[ ! -s ../out && ! -e ../blocked/called ]] || false
 }
 original() {
   cmp lib.dx ../original
-  [[ ! -e dx.lock && ! -e .dx-update ]]
+  [[ ! -e dx.lock && ! -e .dx-update ]] || false
 }
 installed() {
   cmp lib.dx "$review/lib.dx"
   cmp dx.lock "$review/dx.lock"
-  [[ ! -e .dx-update && -z $(find lib.dx dx.lock ! -perm 640) ]]
+  [[ ! -e .dx-update && -z $(find lib.dx dx.lock ! -perm 640) ]] || false
 }
 
 printf '(library "shop" (depend rates (path "../local")))\r\n' >lib.dx
@@ -38,7 +38,7 @@ fixture_git -C ../store commit -qm Rate
 pin=$(git -C ../store rev-parse HEAD)
 project 0 --registry ../store "$pin" --name rates --exposes price --propose archived ../root-review
 grep -Fq "(depend archived (git \"../store\" \"$pin\"))" ../root-review/lib.dx
-[[ ! -e ../root-review/dx.lock && ! -e _build ]]
+[[ ! -e ../root-review/dx.lock && ! -e _build ]] || false
 original
 project 2 --accept-update
 project 2 --prepare-update "$review" . .
@@ -60,17 +60,17 @@ project 2 --prepare-update "$review" --directory lib
 project 1 --prepare-update "$review" --add-path rates ../local
 project 1 --prepare-update "$review" --add-path words ../local --add-git books ../store "$pin" --directory ../bad
 project 1 --prepare-update "$review" --add-git n ../store "$pin" --directory a --add-path 'bad nickname' ../local
-[[ ! -e $review ]]
+[[ ! -e $review ]] || false
 original
 project 0 --prepare-update ../no-lock --add-git archived ../store "$pin"
 project 1 --resolve-update ../no-lock --offline
 grep -Fq 'Offline resolution needs an accepted dx.lock' ../err
-[[ ! -e ../no-lock/dx.lock ]]
+[[ ! -e ../no-lock/dx.lock ]] || false
 original
 project 0 --prepare-update "$review"
 cmp lib.dx "$review/lib.dx"
 cmp lib.dx "$review/base/lib.dx"
-[[ ! -e $review/dx.lock && ! -e $review/base/dx.lock ]]
+[[ ! -e $review/dx.lock && ! -e $review/base/dx.lock ]] || false
 project 1 --prepare-update "$review"
 project 1 --accept-update .
 grep -Fq 'separate from the project' ../err
@@ -157,7 +157,7 @@ inspect_quote() {
   cp ../out "../$stage/calls"
   check 0 effects "${scope[@]}" --stdin-file quote.dx amount <../draft.dx
   cp ../out "../$stage/effects"
-  [[ ! -e ../blocked/called ]]
+  [[ ! -e ../blocked/called ]] || false
 }
 
 mkdir ../proposed ../installed
@@ -202,7 +202,7 @@ snapshot=$(find _build/dx-deps -name price.dx)
 mv "$snapshot" ../hidden
 check 1 definition --workspace .. --candidate "$review" quote.dx --select '(atom price/value)'
 grep -Fq price.dx ../err
-[[ ! -s ../out ]]
+[[ ! -s ../out ]] || false
 project 1 --accept-update "$review"
 grep -Fq price.dx ../err
 mv ../hidden "$snapshot"
@@ -256,7 +256,7 @@ project 1 --resolve-update ../undo
 cmp dx.lock ../undo/dx.lock
 mv ../hidden ../local
 project 0 --resolve-update ../undo
-[[ ! -e ../undo/dx.lock ]]
+[[ ! -e ../undo/dx.lock ]] || false
 installed
 check 0 deps --workspace .. --compare-lock --candidate ../undo --observe-at "$ready"
 grep -Fq '"pins":[]' ../out
@@ -264,4 +264,4 @@ project 0 --accept-update ../undo --min-age 365d --as-of "$ready" --observations
 original
 check 0 build --workspace .. --module quote.dx -o ../restored.wasm
 cmp ../before.wasm ../restored.wasm
-[[ ! -e ../blocked/called ]]
+[[ ! -e ../blocked/called ]] || false

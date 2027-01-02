@@ -21,7 +21,7 @@ compare() {
     printf '%s %s %s\n' "$mode" "$line" "$column" >>"$work/$name.requests"
     printf '%s\n' "$answer" >>"$work/$name.expected"
   done <"$work/$name.plan"
-  [[ ${#offsets[@]} == "$count" ]]
+  [[ ${#offsets[@]} == "$count" ]] || false
   standalone type --compiler "$compiler" --with-definition "$entry" --offsets "${offsets[@]}" |
     "${query[@]}" "${modes[@]}" >"$work/$name.batch"
   diff -u "$work/$name.expected" "$work/$name.batch"

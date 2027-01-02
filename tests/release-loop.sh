@@ -203,9 +203,9 @@ check_session_driver() {
   cat > "$peer" <<'SH'
 #!/usr/bin/env bash
 set -eu
-[[ $1 == check && $2 == --stdio ]]
+[[ $1 == check && $2 == --stdio ]] || false
 read -r first
-[[ $first == first ]]
+[[ $first == first ]] || false
 if read -r -t 0; then exit 3; fi
 case $3 in
   exact|overflow)
@@ -216,7 +216,7 @@ case $3 in
   *) printf 'first\n' ;;
 esac
 read -r second
-[[ $second == second ]]
+[[ $second == second ]] || false
 if [[ $3 == exact || $3 == overflow ]]; then printf '\n'; else printf 'second\n'; fi
 if read -r extra; then exit 4; fi
 if [[ $3 == extra ]]; then printf 'extra\n'; fi
@@ -229,7 +229,7 @@ SH
   for mode in overflow missing extra; do
     status=0
     "${driver[@]}" "$mode" first second > "$dir/$mode" 2> "$dir/$mode.err" || status=$?
-    [[ $status == 2 && ! -s $dir/$mode ]]
+    [[ $status == 2 && ! -s $dir/$mode ]] || false
   done
   grep -Fxq 'Replies exceed 1 MiB' "$dir/overflow.err"
   grep -Fxq 'Missing dX reply' "$dir/missing.err"
@@ -1211,7 +1211,7 @@ check_lint_example() (
     awk '$0 == "; @param-unit n ns" {print "  std/duration.dx:" NR ":3 Parameter unit declared here. @param-unit n ns"}' "$duration"
     tail -n 2 expected
   } > explained
-  [[ $(wc -l < explained) -eq 7 ]]
+  [[ $(wc -l < explained) -eq 7 ]] || false
   dx lint --rule all --explain timeout.dx | cmp explained -
   dx lint --rule flow --explain timeout.dx | cmp <(tail -n +2 explained) -
   for rule in unused-local flow all; do
@@ -1251,7 +1251,7 @@ check_timestamp_example() (
   grep -Fq 'Parameter unit declared here. @param-unit seconds s' problems
   grep -Fq 'warning [double-encoding] Result encoded with json reaches parameter 1 of another json encoder.' problems
   grep -Fq 'Both calls use this encoder. @encode value json' problems
-  [[ $(grep -c 'warning \[' problems) == 2 ]]
+  [[ $(grep -c 'warning \[' problems) == 2 ]] || false
   dx lint --rule all --deny-warnings corrected.dx > clean
   grep -Fq 'unit checked 1,' clean
   expect '"1970-01-01T00:00:01Z"' dx run corrected.dx
@@ -1268,7 +1268,7 @@ check_segment_example() (
   grep -Fxq '  segment.dx:7:39 Read here.' problems
   grep -Fxq '  segment.dx:7:27 Extracted the Ok payload here.' problems
   grep -Fxq '  segment.dx:7:5 Received as parameter 1.' problems
-  [[ $(grep -c 'warning \[' problems) == 1 ]]
+  [[ $(grep -c 'warning \[' problems) == 1 ]] || false
   dx lint --rule encoding --deny-warnings once.dx > clean
   expect 'x%2Fy' dx run once.dx
   # A successful decode before the next encode is a known comparison.
@@ -1313,7 +1313,7 @@ DX
     printf '; A clock 📦\r\n' > draft
     cat client/units.dx >> draft
     expect_status 3 dx lint --workspace . --rule all --deny-warnings --sexp --stdin-file "$draft" < draft > proposed
-    [[ ! -e $draft ]]
+    [[ ! -e $draft ]] || false
     grep -Fq '(warning unused-local ' proposed
     grep -Fq '(file 1 "clock/time.dx" ' proposed
     grep -Fq 'unit-mismatch' proposed
@@ -1329,7 +1329,7 @@ DX
     grep -Fqx 'unit checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0' corrected
     expect_status 1 dx lint --workspace . --rule all --sexp --stdin-file "$draft" \
       < <(printf '%s\n' '(fn broken [] i32/T missing)') > failed-buffer 2> buffer-error
-    [[ ! -s failed-buffer ]]
+    [[ ! -s failed-buffer ]] || false
     grep -Fq "unbound name 'missing'" buffer-error
     expect_status 1 dx lint --workspace client --stdin-file clock/time.dx < draft > denied 2> denied-error
     grep -Fq 'Expected an entry inside the granted workspace' denied-error
@@ -1350,7 +1350,7 @@ DX
     cmp with-effects client/before.dx
     expect_status 1 dx lint --workspace . --preview-fix --stdin-file "$draft" \
       < <(printf '%s\n' '(fn bad [] i32/T missing)') > invalid-preview 2> invalid-preview-error
-    [[ ! -s invalid-preview ]]
+    [[ ! -s invalid-preview ]] || false
     grep -Fq "unbound name 'missing'" invalid-preview-error
     for flag in --sexp --deny-warnings --preview-fix; do
       expect_status 2 dx lint --preview-fix "$flag" "$draft" >/dev/null 2>&1
@@ -1528,30 +1528,30 @@ MD
   local -a selected=(test --cases 1 --filter answer)
   expect "$ok" dx "${selected[@]}" --seed 42 sample.md
   local modules=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
-  [[ ${#modules[@]} == 1 && -f ${modules[0]} ]]
+  [[ ${#modules[@]} == 1 && -f ${modules[0]} ]] || false
   DX_CACHE_DIR="$PWD/sample.md" expect "$ok" dx "${selected[@]}" --seed 42 sample.md 2> uncached.err
-  [[ ! -s uncached.err ]]
+  [[ ! -s uncached.err ]] || false
   ln "${modules[0]}" previous
   # Switching between grouped and focused requests must preserve the single-fence key.
   cp sample.md 'second page.md'
   local both=$'ok sample.md · answer (1 case)\nok second page.md · answer (1 case)\n2 passed, 0 failed, 0 file errors'
   expect "$both" dx "${selected[@]}" --seed 42 ./sample.md 'second page.md' sample.md
   local grouped=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
-  [[ ${#grouped[@]} == 2 && previous -ef ${modules[0]} ]]
+  [[ ${#grouped[@]} == 2 && previous -ef ${modules[0]} ]] || false
   ln "${grouped[0]}" warm-first
   ln "${grouped[1]}" warm-second
   expect "$both" dx "${selected[@]}" --seed 42 sample.md 'second page.md'
-  [[ warm-first -ef ${grouped[0]} && warm-second -ef ${grouped[1]} ]]
+  [[ warm-first -ef ${grouped[0]} && warm-second -ef ${grouped[1]} ]] || false
   printf '%s\n' 'Prose after the fence.' >> sample.md
   if dx "${selected[@]}" --seed 41 sample.md > result 2> failure; then exit 1; fi
   grep -Fq 'sample.md:3:' failure
-  [[ previous -ef ${modules[0]} ]]
+  [[ previous -ef ${modules[0]} ]] || false
   printf '%s\n' '(export/fn value [] i32/T 41)' >| value.dx
   touch -r previous value.dx
   expect "$both" dx "${selected[@]}" --seed 41 sample.md 'second page.md'
-  [[ ! warm-first -ef ${grouped[0]} && ! warm-second -ef ${grouped[1]} ]]
+  [[ ! warm-first -ef ${grouped[0]} && ! warm-second -ef ${grouped[1]} ]] || false
   expect "$ok" dx "${selected[@]}" --seed 41 sample.md
-  [[ ! previous -ef ${modules[0]} ]]
+  [[ ! previous -ef ${modules[0]} ]] || false
   # Replacing a cached binary must trigger a rebuild even when its source is unchanged.
   printf '\0asm\1\0\0\0' >| "${modules[0]}"
   expect "$ok" dx "${selected[@]}" --seed 41 sample.md
@@ -1581,28 +1581,28 @@ MD
   local ok=$'ok shared.md · first\nok shared.md · second\n2 passed, 0 failed, 0 file errors'
   expect "$ok" dx test shared.md
   local files=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
-  [[ ${#files[@]} == 2 ]]
+  [[ ${#files[@]} == 2 ]] || false
   ln "${files[0]}" first
   ln "${files[1]}" second
   expect "$ok" dx test shared.md
-  [[ first -ef ${files[0]} && second -ef ${files[1]} ]]
+  [[ first -ef ${files[0]} && second -ef ${files[1]} ]] || false
   mv shared.dx actual.dx
   ln -s actual.dx shared.dx
   expect "$ok" dx test shared.md
-  [[ ! first -ef ${files[0]} && ! second -ef ${files[1]} ]]
+  [[ ! first -ef ${files[0]} && ! second -ef ${files[1]} ]] || false
   mv -T actual.dx shared.dx
   ln "${files[0]}" refreshed-first
   ln "${files[1]}" refreshed-second
   printf '%s\n' 'broken' >| "${files[0]%.wasm}.inputs"
   expect "$ok" dx test shared.md
-  [[ ! refreshed-first -ef ${files[0]} && refreshed-second -ef ${files[1]} ]]
+  [[ ! refreshed-first -ef ${files[0]} && refreshed-second -ef ${files[1]} ]] || false
   printf '\0asm\1\0\0\0' >| "${files[1]}"
   expect "$ok" dx test shared.md
-  [[ ! refreshed-second -ef ${files[1]} ]]
+  [[ ! refreshed-second -ef ${files[1]} ]] || false
   printf '%s\n' '(export/fn n [] i32/T 2)' >| shared.dx
   touch -d @1 shared.dx
   if dx test shared.md > output 2> failures; then exit 1; fi
-  [[ $(<output) == '0 passed, 2 failed, 0 file errors' ]]
+  [[ $(<output) == '0 passed, 2 failed, 0 file errors' ]] || false
   grep -Fq 'shared.md:3:15: FAIL first' failures
   grep -Fq 'shared.md:7:16: FAIL second' failures
 )
@@ -1632,10 +1632,10 @@ DX
   local expected=$'ok documented.dx · answer\nok documented.dx · ordinary\n2 passed, 0 failed, 0 file errors'
   expect "$expected" dx test documented.dx
   local modules=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
-  [[ ${#modules[@]} == 1 ]]
+  [[ ${#modules[@]} == 1 ]] || false
   ln "${modules[0]}" saved-example
   expect "$expected" dx test documented.dx
-  [[ saved-example -ef ${modules[0]} ]]
+  [[ saved-example -ef ${modules[0]} ]] || false
   expect $'ok guide.md · guide\nok documented.dx · answer\nok documented.dx · ordinary\n3 passed, 0 failed, 0 file errors' dx test guide.md documented.dx
   expect $'ok documented.dx · ordinary\n1 passed, 0 failed, 0 file errors' dx test --filter ordinary documented.dx guide.md
   mkdir suites
@@ -1829,7 +1829,7 @@ check_greet_example() (
   grep -Fxq '1 passed, 0 failed, 0 file errors' saved.out
   bash -euCo pipefail ../lint-preview.sh > previewed
   cmp ../lint-expected previewed
-  [[ ! -e ready.dx && ! -L ready.dx ]]
+  [[ ! -e ready.dx && ! -L ready.dx ]] || false
   expect_status 1 bash -euCo pipefail ../check.sh > callers.out 2> callers.err
   grep -Fxq '3 checked, 0 errors, 0 skipped' callers.out
   grep -Fq "greeting.test.dx:6:37: unbound name 'greeting/arguments'" callers.err
@@ -2117,7 +2117,7 @@ check_tcp_script() (
     local grant=$1
     shift
     if timeout -k 2 20 dx run "$@" >| out 2>| err; then exit 1; else [[ $? == 1 ]]; fi
-    [[ ! -s out ]]
+    [[ ! -s out ]] || false
     printf 'requires --allow-%s %s\n' "$grant" "$address" | cmp - err
   }
 
@@ -2134,11 +2134,11 @@ check_tcp_script() (
     pid=
     if [[ $(<server-error) != 'TCP error 98' ]]; then cat server-error >&2; exit 1; fi
   done
-  [[ -n $pid && $ready == "listening on $address" ]]
+  [[ -n $pid && $ready == "listening on $address" ]] || false
 
   denied connect request.dx "$port" blocked
   local records=("$DX_CACHE_DIR"/dx-tcp-v1/*.inputs)
-  [[ ${#records[@]} == 2 ]]
+  [[ ${#records[@]} == 2 ]] || false
   ln "${records[@]}" .
   expect 'first 🌱' timeout -k 2 20 dx run --allow-connect "$address" request.dx "$port" 'first 🌱'
   denied connect --allow-connect "$other" request.dx "$port" blocked
@@ -2147,7 +2147,7 @@ check_tcp_script() (
   expect second timeout -k 2 20 dx run --read-dir . --allow-connect "$address" request.dx "$port" second
   wait "$pid"
   pid=
-  [[ ! -s server-error ]]
+  [[ ! -s server-error ]] || false
   denied listen --allow-listen "$other" serve.dx "$port"
   denied listen --allow-connect "$address" serve.dx "$port"
   denied listen serve.dx "$port"
@@ -2165,31 +2165,31 @@ check_native_package() (
   "${build[@]}" --allow-connect "$grant" main.dx --format native -o service
   PATH='' expect -3 ./service
   local proof=("$DX_CACHE_DIR"/dx-clock-process-tcp-v1/*.inputs)
-  [[ ${#proof[@]} == 1 && -f ${proof[0]} ]]
+  [[ ${#proof[@]} == 1 && -f ${proof[0]} ]] || false
   ln "${proof[0]}" saved
   mkdir child
   "${build[@]}" --allow-listen "$grant" child/../main.dx --format native -o service
-  [[ saved -ef ${proof[0]} ]]
+  [[ saved -ef ${proof[0]} ]] || false
   PATH='' expect -1 ./service
   ln service original
   if dx build - --format native -o service 2> source-error <<< '(fn main [] unit/T true)'; then exit 1; fi
   grep -Fq '<stdin>:1:20: function result expects unit/T' source-error
   ln main.dx source-alias
   if "${build[@]}" main.dx --format native -o source-alias 2> source-output; then exit 1; fi
-  [[ source-alias -ef main.dx ]]
+  [[ source-alias -ef main.dx ]] || false
   if dx build main.dx --format native -o service 2> missing; then exit 1; fi
   grep -Fq 'requires --allow-clock' missing
   if CC=false "${build[@]}" main.dx --format native -o service; then exit 1; fi
   ln -s service alias
   if "${build[@]}" main.dx --format native -o alias 2> invalid; then exit 1; fi
   grep -Fq 'Invalid output path' invalid
-  [[ -L alias && original -ef service ]]
+  [[ -L alias && original -ef service ]] || false
   PATH='' expect -1 ./service
   dx build --compiler "$compiler" --allow-clock --allow-connect "$grant" - --format native -o service < main.dx
   PATH='' expect denied ./service
   cp "$work/tcp modes/lib.dx" .
   if "${build[@]}" --target mix --format native -o dx.lock 2> reserved; then exit 1; fi
-  [[ ! -e dx.lock ]]
+  [[ ! -e dx.lock ]] || false
   "${build[@]}" --allow-connect "$grant" --target mix --format native -o service
   PATH='' expect -3 ./service
 
@@ -2229,7 +2229,7 @@ check_tcp_modes() (
 DX
   expect -1 dx run --source-map --allow-clock --allow-run /usr/bin/true main.dx
   expect -3 dx run --source-map --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" main.dx
-  [[ -d $DX_CACHE_DIR/dx-clock-process-tcp-trace-v1 ]]
+  [[ -d $DX_CACHE_DIR/dx-clock-process-tcp-trace-v1 ]] || false
   printf '%s\n' '(library "mix" (target mix (command "main.dx")))' > lib.dx
   expect -3 dx run --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" --target mix
   expect -1 dx run --allow-clock --allow-run /usr/bin/true --allow-listen "$grant" --target mix
@@ -2237,14 +2237,14 @@ DX
   expect -3 dx run --compiler "$compiler" --source-map --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" --target mix
   status=0
   dx run --allow-connect "$grant" --target mix > out 2> err || status=$?
-  [[ $status == 1 && ! -s out && $(<err) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ $status == 1 && ! -s out && $(<err) == 'Monotonic clock access requires --allow-clock' ]] || false
 
   # The installed entry point independently checks port fields before loading any guest.
   for field in '' 01 +1 -1 65536 4294967297; do
     printf '%s\0%s\0wasi\0\0' "$field" 0 >| grants
     status=0
     "$host" 5< grants || status=$?
-    [[ $status == 2 ]]
+    [[ $status == 2 ]] || false
   done
 )
 
@@ -2278,14 +2278,14 @@ DX
   expect "$second" dx run --read-dir second read.dx 'two words'
   expect "$first" dx run --source-map --read-dir 'first λ' read.dx --sources
   DX_SCRIPT_DIRECTORY=second expect $'plain\nno directory\nno file\ndenied\nprivate' dx run read.dx plain
-  [[ $(<'first λ/message') == first && $(<second/message) == second ]]
+  [[ $(<'first λ/message') == first && $(<second/message) == second ]] || false
   expect $'--sources\nmessage\nfirst\nchanged\nprivate' dx run --write-dir 'first λ' read.dx --sources
-  [[ $(<'first λ/message') == X && $(<second/message) == second ]]
+  [[ $(<'first λ/message') == X && $(<second/message) == second ]] || false
   expect "$second" dx run --read-dir second read.dx 'two words'
   expect $'--sources\nmessage\nX\ndenied\nprivate' dx run --read-dir 'first λ' read.dx --sources
   mkdir empty
   expect $'new\nno directory\nno file\nchanged\nprivate' dx run --source-map --write-dir empty read.dx new
-  [[ $(<empty/message) == X ]]
+  [[ $(<empty/message) == X ]] || false
   cat > replace.dx <<'DX'
 (import std/cli)
 
@@ -2296,9 +2296,9 @@ DX
     (_ "denied"))))
 DX
   expect denied dx run --read-dir empty replace.dx
-  [[ $(<empty/message) == X ]]
+  [[ $(<empty/message) == X ]] || false
   expect replaced dx run --write-dir empty replace.dx
-  [[ $(<empty/message) == Y && $(<second/message) == second ]]
+  [[ $(<empty/message) == Y && $(<second/message) == second ]] || false
   cat > create.dx <<'DX'
 (import std/cli)
 
@@ -2324,7 +2324,7 @@ DX
   for invalid in file/child link/child invalid/../child /outside; do
     expect failed dx run --write-dir dirs create.dx all "$invalid"
   done
-  [[ -d dirs/parent/猫/leaf && ! -e dirs/blocked && ! -e dirs/invalid && ! -e dirs/child ]]
+  [[ -d dirs/parent/猫/leaf && ! -e dirs/blocked && ! -e dirs/invalid && ! -e dirs/child ]] || false
   cat > rename.dx <<'DX'
 (import std/cli)
 
@@ -2338,14 +2338,14 @@ DX
 DX
   echo kept >| dirs/file
   expect failed dx run --read-dir dirs rename.dx file other
-  [[ $(<dirs/file) == kept && ! -e dirs/other ]]
+  [[ $(<dirs/file) == kept && ! -e dirs/other ]] || false
   expect ok dx run --write-dir dirs rename.dx file 'parent/猫/leaf/λ'
   expect ok dx run --write-dir dirs rename.dx 'parent/猫/leaf' renamed
-  [[ $(<dirs/renamed/λ) == kept && ! -e dirs/file && ! -e dirs/parent/猫/leaf ]]
+  [[ $(<dirs/renamed/λ) == kept && ! -e dirs/file && ! -e dirs/parent/猫/leaf ]] || false
   expect failed dx run --write-dir dirs rename.dx parent renamed
-  [[ -d dirs/parent && ! -e dirs/renamed/parent && $(<dirs/renamed/λ) == kept ]]
+  [[ -d dirs/parent && ! -e dirs/renamed/parent && $(<dirs/renamed/λ) == kept ]] || false
   if dx run --read-dir missing read.dx > output 2> error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s output && $(<error) == 'Could not preopen granted directory: missing' ]]
+  [[ ! -s output && $(<error) == 'Could not preopen granted directory: missing' ]] || false
   printf '%s\n' '(fn main [] unit/T (trap))' > fail-read.dx
   if dx run --source-map --read-dir second fail-read.dx 2> trap-error; then exit 1; else [[ $? == 1 ]]; fi
   grep -Fq '0: fail-read.dx:1:' trap-error
@@ -2365,7 +2365,7 @@ check_process_script() (
   chmod +x "$program"
   expect '<two words><><λ>' dx run --allow-run "$program" capture.dx "$program" 'two words' '' λ
   local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" original.wasm
   expect 'second' dx run --allow-run /usr/bin/printf capture.dx /usr/bin/printf '%s' second
   local other="$PWD/"$'child\nnext line'
@@ -2374,16 +2374,16 @@ check_process_script() (
   expect '<first>' dx run --allow-run "$other" --allow-run /usr/bin/env capture.dx "$other" first
   expect '' dx run --allow-run "$other" --allow-run /usr/bin/env capture.dx /usr/bin/env
   if dx run --allow-run "$program" --allow-run /usr/bin/env capture.dx "$other" > changed 2> removed; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s changed && $(<removed) == "requires --allow-run $other" ]]
+  [[ ! -s changed && $(<removed) == "requires --allow-run $other" ]] || false
   if dx run capture.dx "$program" > output 2> error; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s output && $(<error) == "requires --allow-run $program" ]]
+  [[ ! -s output && $(<error) == "requires --allow-run $program" ]] || false
   if dx run --allow-run "$program" capture.dx "$PWD/./child λ" > alias 2> denied; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s alias && $(<denied) == "requires --allow-run $PWD/./child λ" ]]
+  [[ ! -s alias && $(<denied) == "requires --allow-run $PWD/./child λ" ]] || false
   if dx run --allow-run /usr/bin/false capture.dx /usr/bin/false > failed 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s failed && ! -s diagnostic ]]
+  [[ ! -s failed && ! -s diagnostic ]] || false
   expect '' dx run --allow-run /usr/bin/env capture.dx /usr/bin/env
   expect '<again>' dx run --allow-run "$program" capture.dx "$program" again
-  [[ original.wasm -ef ${records[0]} ]]
+  [[ original.wasm -ef ${records[0]} ]] || false
 
   # Reject incomplete or malformed lists before executing even a valid first grant.
   local encoded status
@@ -2391,7 +2391,7 @@ check_process_script() (
     printf '%b' "$encoded" >| paths
     status=0
     "$1" /usr/bin/printf unexpected 3< original.wasm 4>/dev/null 5< paths >| out 2>| err || status=$?
-    [[ $status == 2 && ! -s out && ! -s err ]]
+    [[ $status == 2 && ! -s out && ! -s err ]] || false
   done
 
   cat > pair.dx <<'DX'
@@ -2421,27 +2421,27 @@ check_timed_script() (
   export CC=false WASMTIME_C_API="$PWD/missing-sdk" DX_CACHE_DIR=$PWD/cache
   local status=0
   dx run --allow-run /usr/bin/printf time.dx /usr/bin/printf unexpected > output 2> error || status=$?
-  [[ $status == 1 && ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ $status == 1 && ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || false
   local records=("$DX_CACHE_DIR"/dx-clock-process-v1/*.wasm)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" original.wasm
   dx run --allow-clock --allow-run /usr/bin/printf time.dx /usr/bin/printf '%s' 'two words' > out 2> elapsed
-  [[ $(<out) == 'two words' ]]
+  [[ $(<out) == 'two words' ]] || false
   grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' elapsed
   if dx run --allow-clock --allow-run /usr/bin/false time.dx /usr/bin/printf unexpected > changed 2> removed; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s changed && $(<removed) == 'requires --allow-run /usr/bin/printf' ]]
+  [[ ! -s changed && $(<removed) == 'requires --allow-run /usr/bin/printf' ]] || false
   if dx run --allow-clock --allow-run /usr/bin/false time.dx /usr/bin/false > failed 2> measured; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s failed ]]
+  [[ ! -s failed ]] || false
   grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' measured
   if dx run --allow-run /usr/bin/printf time.dx /usr/bin/printf unexpected > denied 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s denied && $(<diagnostic) == 'Monotonic clock access requires --allow-clock' ]]
-  [[ original.wasm -ef ${records[0]} ]]
+  [[ ! -s denied && $(<diagnostic) == 'Monotonic clock access requires --allow-clock' ]] || false
+  [[ original.wasm -ef ${records[0]} ]] || false
   # Moving a combined record into the process cache cannot remove the clock requirement.
   local plain=$DX_CACHE_DIR/dx-process-v1
   mkdir -p "$plain"
   mv "${records[0]}" "${records[0]%.wasm}.inputs" "$plain/"
   if dx run --allow-run /usr/bin/printf time.dx /usr/bin/printf unexpected > relabel 2> reason; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s relabel && $(<reason) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ ! -s relabel && $(<reason) == 'Monotonic clock access requires --allow-clock' ]] || false
 )
 
 # Keep child streams and source positions stable across grant changes and mapped builds.
@@ -2473,23 +2473,23 @@ DX
       kind=clock-process-trace
       flags+=(--allow-clock)
       dx build --source-map timed.dx -o timed.wasm
-      [[ -s timed.wasm.map ]]
+      [[ -s timed.wasm.map ]] || false
       if dx run --source-map --allow-run /usr/bin/printf timed.dx > missing 2> reason; then exit 1; else [[ $? == 1 ]]; fi
-      [[ ! -s missing && $(<reason) == 'Monotonic clock access requires --allow-clock' ]]
+      [[ ! -s missing && $(<reason) == 'Monotonic clock access requires --allow-clock' ]] || false
     fi
     status=0
     dx run "${flags[@]}" --allow-run /usr/bin/printf "$name.dx" > "$name.out" 2> "$name.err" || status=$?
-    [[ $status == 1 && $(<"$name.out") == 'child output' ]]
+    [[ $status == 1 && $(<"$name.out") == 'child output' ]] || false
     grep -Fxq 'before child' "$name.err"
     grep -Fxq "  0: $name.dx:7:3" "$name.err"
     records=("$DX_CACHE_DIR/dx-$kind-v1/"*.frames)
-    [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+    [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
     ln "${records[0]}" "$name.frames"
     expect denied dx run "${flags[@]}" --allow-run /usr/bin/false "$name.dx" 2> "$name.denied"
-    [[ $(<"$name.denied") == 'before child' ]]
+    [[ $(<"$name.denied") == 'before child' ]] || false
     status=0
     dx run "${flags[@]}" --allow-run /usr/bin/printf "$name.dx" > "$name.again" 2> "$name.trace" || status=$?
-    [[ $status == 1 && $name.frames -ef ${records[0]} ]]
+    [[ $status == 1 && $name.frames -ef ${records[0]} ]] || false
     cmp "$name.out" "$name.again"
     cmp "$name.err" "$name.trace"
   done
@@ -2497,10 +2497,10 @@ DX
   # Library runs still report retained imports when no loose-file proof is available.
   printf '%s\n' '(library "scripts")' > lib.dx
   expect denied dx run --source-map child.dx 2> library-denied
-  [[ $(<library-denied) == 'before child' ]]
+  [[ $(<library-denied) == 'before child' ]] || false
   status=0
   dx run --source-map --allow-clock --allow-run /usr/bin/printf timed.dx > library-out 2> library-error || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   cmp timed.out library-out
   cmp timed.err library-error
 )
@@ -2514,28 +2514,28 @@ check_library_process() (
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
   dx build --target child -o capture.wasm
   local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" original
   expect 'first λ' dx run --allow-run /usr/bin/printf --target child /usr/bin/printf '%s' 'first λ'
   if dx run --allow-run /usr/bin/false capture.dx /usr/bin/printf ignored > output 2> error; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s output && $(<error) == 'requires --allow-run /usr/bin/printf' ]]
+  [[ ! -s output && $(<error) == 'requires --allow-run /usr/bin/printf' ]] || false
   expect 'again' dx run --allow-run /usr/bin/printf capture.dx /usr/bin/printf again
-  [[ original -ef ${records[0]} ]]
+  [[ original -ef ${records[0]} ]] || false
 
   cd ..
   export DX_CACHE_DIR=$PWD/cache
   expect 'second' dx run --workspace . --allow-clock --allow-run /usr/bin/printf scripts/time.dx /usr/bin/printf second 2> elapsed
   grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' elapsed
   records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" timed
   dx build --workspace . scripts/time.dx -o time.wasm
   if dx run --workspace . --allow-run /usr/bin/printf scripts/time.dx /usr/bin/printf ignored > out 2> clock; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s out && $(<clock) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ ! -s out && $(<clock) == 'Monotonic clock access requires --allow-clock' ]] || false
   if dx run --workspace . --allow-clock scripts/time.dx /usr/bin/printf ignored > blocked 2> child; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s blocked && $(<child) == 'requires --allow-run /usr/bin/printf' ]]
+  [[ ! -s blocked && $(<child) == 'requires --allow-run /usr/bin/printf' ]] || false
   if dx run --workspace . --allow-clock --allow-run /usr/bin/false scripts/time.dx /usr/bin/false > failed 2> measured; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s failed && timed -ef ${records[0]} ]]
+  [[ ! -s failed && timed -ef ${records[0]} ]] || false
   grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' measured
 )
 
@@ -2571,14 +2571,14 @@ DX
   local -a names=(--env DX_VISIBLE --env DX_ABSENT --env DX_EMPTY --env DX_VISIBLE)
   expect $'first λ\nmissing\n\nmissing\nDX_VISIBLE=first λ\nDX_EMPTY=' dx run "${flags[@]}" "${names[@]}" show.dx
   local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" original.wasm
   export DX_VISIBLE=$'new=2\nline' DX_ABSENT=present
   expect $'new=2\nline\nmissing\n\npresent\nDX_VISIBLE=new=2\nline\nDX_ABSENT=present\nDX_EMPTY=' dx run "${flags[@]}" "${names[@]}" show.dx
   expect $'missing\nprivate\nmissing\nmissing\nDX_HIDDEN=private' dx run "${flags[@]}" --env DX_HIDDEN show.dx
   expect $'missing\nmissing\nmissing\nmissing' dx run "${flags[@]}" show.dx
   expect $'missing\nprivate\nmissing\nmissing\ndenied' dx run --env DX_HIDDEN show.dx
-  [[ original.wasm -ef ${records[0]} ]]
+  [[ original.wasm -ef ${records[0]} ]] || false
   expect $'missing\nprivate\nmissing\nmissing\nDX_HIDDEN=private' dx run "${flags[@]}" --allow-clock --env DX_HIDDEN timed.dx
   unset DX_HIDDEN
   expect $'missing\nmissing\nmissing\nmissing' dx run "${flags[@]}" --allow-clock --env DX_HIDDEN timed.dx
@@ -2611,13 +2611,13 @@ DX
   local key
   key=$(printf '%s' "$PWD/read.dx" | sha256sum)
   local records=("$DX_CACHE_DIR"/dx-run-v1/${key%% *}*.wasm)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" original.wasm
   export DX_VALUE=
   expect $'hidden\n\nsecond\nchanged' dx run --write-dir second --env DX_VALUE read.dx
   unset DX_VALUE
   expect $'hidden\nabsent\nX\ndenied' dx run --read-dir second --env DX_VALUE read.dx
-  [[ $(<"$path/data") == original && $(<second/data) == X && original.wasm -ef ${records[0]} ]]
+  [[ $(<"$path/data") == original && $(<second/data) == X && original.wasm -ef ${records[0]} ]] || false
   expect $'caller value\nabsent\noriginal\ndenied' dx run --source-map --read-dir "$path" --env DX_SCRIPT_DIRECTORY read.dx
   sed '/^  (do$/a\    (clock/now)' read.dx > timed.dx
   export DX_VALUE=timed
@@ -2625,7 +2625,7 @@ DX
   expect $'hidden\nabsent\nmissing\ndenied' dx run --allow-clock timed.dx
   expect $'hidden\ntimed\noriginal\ndenied' dx run --allow-clock --read-dir "$path" --env DX_VALUE timed.dx
   if dx run --env DX_VALUE timed.dx > out 2> error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || false
 )
 
 # The preopen applies to the guest while a child keeps the launcher's working directory.
@@ -2661,15 +2661,15 @@ DX
   expect $'one\nread only\n'"$PWD"$'\nDX_LABEL=value λ' dx run --read-dir first "${flags[@]}" child.dx
   expect $'one\nread only\nno pwd\nno env' dx run --read-dir first child.dx
   if dx run --write-dir first "${flags[@]}" timed.dx > out 2> error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || false
   local records=("$DX_CACHE_DIR"/dx-clock-process-v1/*.wasm)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" original.wasm
   expect $'two\nchanged\n'"$PWD"$'\nDX_LABEL=value λ' dx run --write-dir second --allow-clock "${flags[@]}" timed.dx
   export DX_LABEL=again
   expect $'X\nread only\nno pwd\nDX_LABEL=again' dx run --read-dir second --allow-clock --allow-run /usr/bin/env --env DX_LABEL timed.dx
   expect $'one\nread only\n'"$PWD"$'\nno env' dx run --read-dir first --allow-clock --allow-run /usr/bin/pwd timed.dx
-  [[ original.wasm -ef ${records[0]} && $(<first/data) == one && $(<second/data) == X ]]
+  [[ original.wasm -ef ${records[0]} && $(<first/data) == one && $(<second/data) == X ]] || false
   expect $'one\nread only\n'"$PWD"$'\nDX_LABEL=again' dx run --source-map --read-dir first --allow-clock "${flags[@]}" timed.dx
   expect $'X\nread only\nno pwd\nno env' dx run --source-map --read-dir second --allow-clock timed.dx
 )
@@ -2694,14 +2694,14 @@ SH
       chmod +x trace/wasmtime
       export PATH="$PWD/trace:$PATH"
       printf 'true\n' | expect 'bool/T' dx eval --compiler "$1" --type
-      [[ $(<trace/starts) == x ]]
+      [[ $(<trace/starts) == x ]] || false
       printf '42\n' | DX_COMPILER="$selected" expect '42 : i32/T' dx eval
-      [[ $(<trace/starts) == xx ]]
+      [[ $(<trace/starts) == xx ]] || false
       # Append an empty custom section so the valid command requires a protocol probe.
       cp "$selected" changed.wasm
       printf '\000\001\000' >> changed.wasm
       printf '42\n' | expect '42 : i32/T' dx eval --compiler changed.wasm
-      [[ $(<trace/starts) == xxxx ]]
+      [[ $(<trace/starts) == xxxx ]] || false
     )
   fi
   printf '%s\n' '(import dep)' '(fn main [] i32/T (dep/value))' > check.dx
@@ -2709,58 +2709,58 @@ SH
   cp -p dep.dx before
   expect '' dx check --compiler "$selected" check.dx
   local checks=("$DX_CACHE_DIR"/dx-check-v1/*.inputs)
-  [[ ${#checks[@]} == 1 && -s ${checks[0]} ]]
+  [[ ${#checks[@]} == 1 && -s ${checks[0]} ]] || false
   ln "${checks[0]}" original.inputs
   DX_COMPILER="$selected" expect '' dx check check.dx
-  [[ original.inputs -ef ${checks[0]} ]]
+  [[ original.inputs -ef ${checks[0]} ]] || false
   printf '%s\n' '(export/fn value [] i32/T bad)' >| dep.dx
   touch -r before dep.dx
   if dx check --compiler "$selected" check.dx > checked 2> check-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s checked && $(<check-error) == "$PWD/dep.dx:1:27: unbound name 'bad'" ]]
+  [[ ! -s checked && $(<check-error) == "$PWD/dep.dx:1:27: unbound name 'bad'" ]] || false
   printf '%s\n' '(export/fn value [] i32/T 2)' >| dep.dx
   touch -r before dep.dx
   expect '' dx check --compiler "$selected" check.dx
-  [[ ! original.inputs -ef ${checks[0]} ]]
+  [[ ! original.inputs -ef ${checks[0]} ]] || false
   printf '%s\n' '(import dep)' '(import std/cli)' '(export/fn main [] unit/T (cli/println (dep/value)))' > command.dx
   dx build --compiler "$selected" command.dx -o command.wasm
   expect 2 wasmtime command.wasm
   local commands=("$DX_CACHE_DIR"/dx-run-v1/*.wasm)
-  [[ ${#commands[@]} == 1 && -s ${commands[0]} ]]
+  [[ ${#commands[@]} == 1 && -s ${commands[0]} ]] || false
   ln "${commands[0]}" first.wasm
   DX_COMPILER=$selected dx build command.dx --format wat -o command.wat
   wasm-tools print --name-unnamed command.wasm | cmp command.wat -
   dx build --compiler "$selected" --module command.dx --format wat -o library.wat
   local modules=("$DX_CACHE_DIR"/dx-module-v1/*.wasm)
-  [[ ${#modules[@]} == 1 && -s ${modules[0]} ]]
+  [[ ${#modules[@]} == 1 && -s ${modules[0]} ]] || false
   ln "${modules[0]}" first-module.wasm
   DX_COMPILER=$selected dx build --module command.dx -o library.wasm
   wasm-tools print --name-unnamed library.wasm | cmp library.wat -
   grep -Fq '(export "main"' library.wat
   grep -Fq '(export "_start"' command.wat
-  [[ first-module.wasm -ef ${modules[0]} && ! ${commands[0]} -ef ${modules[0]} ]]
+  [[ first-module.wasm -ef ${modules[0]} && ! ${commands[0]} -ef ${modules[0]} ]] || false
   dx build --compiler "$selected" --source-map command.dx -o mapped.wasm
   local traces=("$DX_CACHE_DIR"/dx-trace-v1/*.frames)
-  [[ ${#traces[@]} == 1 && -s ${traces[0]} && -s mapped.wasm.map ]]
+  [[ ${#traces[@]} == 1 && -s ${traces[0]} && -s mapped.wasm.map ]] || false
   ln "${traces[0]}" first.frames
   DX_COMPILER=$selected expect 2 dx run --source-map command.dx
-  [[ first.frames -ef ${traces[0]} ]]
+  [[ first.frames -ef ${traces[0]} ]] || false
   expect 2 dx run --compiler "$selected" command.dx
-  [[ first.wasm -ef ${commands[0]} ]]
+  [[ first.wasm -ef ${commands[0]} ]] || false
   printf '%s\n' '(export/fn value [] i32/T 3)' >| dep.dx
   touch -r before dep.dx
   dx build --compiler "$selected" command.dx -o changed.wasm
   expect 3 wasmtime changed.wasm
   DX_COMPILER=$selected dx build --source-map command.dx -o mapped.wasm
   expect 3 wasmtime mapped.wasm
-  [[ ! first.frames -ef ${traces[0]} ]]
+  [[ ! first.frames -ef ${traces[0]} ]] || false
   ln "${traces[0]}" edited.frames
   cp mapped.wasm saved-mapped.wasm
   cp mapped.wasm.map saved-mapped.map
   dx build --compiler "$selected" --module command.dx -o changed-module.wasm
-  [[ ! first-module.wasm -ef ${modules[0]} ]]
+  [[ ! first-module.wasm -ef ${modules[0]} ]] || false
   if cmp -s library.wasm changed-module.wasm; then exit 1; fi
   ln "${modules[0]}" edited-module.wasm
-  [[ ! first.wasm -ef ${commands[0]} ]]
+  [[ ! first.wasm -ef ${commands[0]} ]] || false
   ln "${commands[0]}" edited.wasm
   expect '' dx check --compiler "$selected" check.dx
   ln "${checks[0]}" edited.inputs
@@ -2768,23 +2768,23 @@ SH
   local -a flags=(--allow-run /usr/bin/printf)
   expect first dx run --compiler "$selected" "${flags[@]}" capture.dx /usr/bin/printf first
   local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
-  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
   ln "${records[0]}" original.wasm
   export DX_COMPILER=$selected
   expect second dx run "${flags[@]}" capture.dx /usr/bin/printf second
   if dx run capture.dx /usr/bin/printf ignored > out 2> err; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s out && $(<err) == 'requires --allow-run /usr/bin/printf' && original.wasm -ef ${records[0]} ]]
+  [[ ! -s out && $(<err) == 'requires --allow-run /usr/bin/printf' && original.wasm -ef ${records[0]} ]] || false
   expect timed dx run --allow-clock "${flags[@]}" time.dx /usr/bin/printf timed 2> elapsed
   if dx run "${flags[@]}" time.dx /usr/bin/printf ignored > denied 2> clock; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s denied && $(<clock) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ ! -s denied && $(<clock) == 'Monotonic clock access requires --allow-clock' ]] || false
 
   printf '%s\n' '(fn main [] unit/T bad)' > invalid.dx
   if dx run invalid.dx > invalid-output 2> invalid-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s invalid-output && $(<invalid-error) == "$PWD/invalid.dx:1:20: unbound name 'bad'" ]]
+  [[ ! -s invalid-output && $(<invalid-error) == "$PWD/invalid.dx:1:20: unbound name 'bad'" ]] || false
 
   cp changed.wasm saved.wasm
   if dx build invalid.dx -o changed.wasm > failed-output 2> failed-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s failed-output ]]
+  [[ ! -s failed-output ]] || false
   cmp invalid-error failed-error
   cmp changed.wasm saved.wasm
 
@@ -2793,23 +2793,23 @@ SH
   printf '\000\001\000' >> selected.wasm
   touch -r initial.wasm selected.wasm
   expect '' dx check check.dx
-  [[ ! edited.inputs -ef ${checks[0]} ]]
+  [[ ! edited.inputs -ef ${checks[0]} ]] || false
   ln "${checks[0]}" replaced.inputs
   dx build command.dx --format wat -o changed.wat
   wasm-tools print --name-unnamed changed.wasm | cmp changed.wat -
-  [[ ! edited.wasm -ef ${commands[0]} ]]
+  [[ ! edited.wasm -ef ${commands[0]} ]] || false
   dx build --module command.dx -o replaced-module.wasm
-  [[ ! edited-module.wasm -ef ${modules[0]} ]]
+  [[ ! edited-module.wasm -ef ${modules[0]} ]] || false
   cmp replaced-module.wasm changed-module.wasm
   dx build --source-map command.dx -o mapped.wasm
-  [[ ! edited.frames -ef ${traces[0]} ]]
+  [[ ! edited.frames -ef ${traces[0]} ]] || false
   cmp mapped.wasm saved-mapped.wasm
   cmp mapped.wasm.map saved-mapped.map
   expect replaced dx run "${flags[@]}" capture.dx /usr/bin/printf replaced
-  [[ ! original.wasm -ef ${records[0]} ]]
+  [[ ! original.wasm -ef ${records[0]} ]] || false
   ln "${records[0]}" replaced.wasm
   expect cached dx run "${flags[@]}" capture.dx /usr/bin/printf cached
-  [[ replaced.wasm -ef ${records[0]} ]]
+  [[ replaced.wasm -ef ${records[0]} ]] || false
 
   # An extensionless entry can import a sibling with the same stem.
   printf '%s\n' '(export/fn get [] i32/T 7)' > task.dx
@@ -2822,10 +2822,10 @@ SH
   expect 8 dx ./task
   printf '%s\n' '#!/usr/bin/env dx' '(fn main [] unit/T bad)' >| task
   if dx run task > bad-script 2> location; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s bad-script && $(<location) == "$PWD/task:2:20: unbound name 'bad'" ]]
+  [[ ! -s bad-script && $(<location) == "$PWD/task:2:20: unbound name 'bad'" ]] || false
   printf '%s\n' '(fn main [] unit/T ())' >| task
   if dx run task > no-marker 2> marker; then exit 1; else [[ $? == 2 ]]; fi
-  [[ ! -s no-marker && $(<marker) == *'extensionless script with a shebang.' ]]
+  [[ ! -s no-marker && $(<marker) == *'extensionless script with a shebang.' ]] || false
 
   # A command that returns no proof must fail without executing stale output.
   mkdir fallback
@@ -2835,17 +2835,17 @@ SH
   mv legacy.wasm selected.wasm
   touch -r initial.wasm selected.wasm
   if PATH="$PWD/fallback:$PATH" dx run "${flags[@]}" capture.dx /usr/bin/printf stale > result 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s result && $(<diagnostic) == "Cannot compile source: "* && replaced.wasm -ef ${records[0]} ]]
+  [[ ! -s result && $(<diagnostic) == "Cannot compile source: "* && replaced.wasm -ef ${records[0]} ]] || false
   if PATH="$PWD/fallback:$PATH" dx check check.dx > no-report 2> legacy-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s no-report && $(<legacy-error) == "Cannot check source: "* && replaced.inputs -ef ${checks[0]} ]]
+  [[ ! -s no-report && $(<legacy-error) == "Cannot check source: "* && replaced.inputs -ef ${checks[0]} ]] || false
   if PATH="$PWD/fallback:$PATH" dx build command.dx -o changed.wasm > no-build 2> old-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s no-build && $(<old-error) == "Cannot compile source: "* ]]
+  [[ ! -s no-build && $(<old-error) == "Cannot compile source: "* ]] || false
   cmp changed.wasm saved.wasm
   if PATH="$PWD/fallback:$PATH" dx build --module command.dx -o changed-module.wasm > no-module 2> module-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s no-module && $(<module-error) == "Cannot compile source: "* ]]
+  [[ ! -s no-module && $(<module-error) == "Cannot compile source: "* ]] || false
   cmp replaced-module.wasm changed-module.wasm
   if PATH="$PWD/fallback:$PATH" dx build --source-map command.dx -o mapped.wasm > no-map 2> map-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s no-map && $(<map-error) == "Cannot compile source: "* ]]
+  [[ ! -s no-map && $(<map-error) == "Cannot compile source: "* ]] || false
   cmp mapped.wasm saved-mapped.wasm
   cmp mapped.wasm.map saved-mapped.map
 )
@@ -2987,15 +2987,15 @@ DX
   dx deps --registry --print0 --subject ui collections | cmp - directories
   dx deps --compiler "$1" --print0 --registry --subject visual collections | cmp - directories
   (cd app && expect "$expected" dx fetch --plan <<< ignored)
-  [[ ! -e app/dx.lock && ! -e app/_build ]]
+  [[ ! -e app/dx.lock && ! -e app/_build ]] || false
   echo untouched > app/dx.lock
   expect "$expected" dx fetch --compiler "$1" --workspace . --plan app
   if dx fetch --workspace bin --plan app > out 2> err; then exit 1; fi
-  [[ ! -s out && $(<err) == *'inside the granted workspace'* ]]
+  [[ ! -s out && $(<err) == *'inside the granted workspace'* ]] || false
   echo '(library "app" (depend x (path "/abs")))' >| app/lib.dx
   if dx fetch --plan app >| out 2>| err; then exit 1; fi
-  [[ ! -s out && $(<err) == *'invalid or repeated library field'* ]]
-  [[ $(<app/dx.lock) == untouched && ! -e app/_build && ! -e bin/called ]]
+  [[ ! -s out && $(<err) == *'invalid or repeated library field'* ]] || false
+  [[ $(<app/dx.lock) == untouched && ! -e app/_build && ! -e bin/called ]] || false
 )
 
 # Reject malformed batches before writing and never replace an existing snapshot entry.
@@ -3007,13 +3007,13 @@ check_fetch_blobs() (
   printf '[{"path":"lib.dx","id":"%s"},{"path":"api.dx","id":"%s"}]\n%s blob 2\nok\n%s blob 1\n\377\n' \
     "$id" "$id" "$id" "$id" > malformed
   if "${stage[@]}" < malformed 2> error; then exit 1; fi
-  [[ $(<error) == *'Invalid Git UTF-8'* && ! -e lib.dx && ! -e api.dx ]]
+  [[ $(<error) == *'Invalid Git UTF-8'* && ! -e lib.dx && ! -e api.dx ]] || false
   printf '[{"path":"nested/src/api.dx","id":"%s"}]\n%s blob 4\n\360\237\231\202\n' "$id" "$id" > batch
   "${stage[@]}" < batch
-  [[ $(<nested/src/api.dx) == '🙂' ]]
+  [[ $(<nested/src/api.dx) == '🙂' ]] || false
   echo untouched >| nested/src/api.dx
   if "${stage[@]}" < batch 2>| error; then exit 1; fi
-  [[ $(<error) == *'Cannot stage nested/src/api.dx'* && $(<nested/src/api.dx) == untouched ]]
+  [[ $(<error) == *'Cannot stage nested/src/api.dx'* && $(<nested/src/api.dx) == untouched ]] || false
 )
 
 # Publish only validated bytes in the selected library and preserve unrelated staging files.
@@ -3032,15 +3032,15 @@ JSON
   local -a compiler=(wasmtime run --dir "$PWD::." "$1" --entry app)
   echo original > app/dx.lock
   if "${compiler[@]}" publish-lock <<< '{}' 2> error; then exit 1; fi
-  [[ $(<app/dx.lock) == original && ! -e app/dx.lock.dx-stage ]]
+  [[ $(<app/dx.lock) == original && ! -e app/dx.lock.dx-stage ]] || false
   echo unrelated > app/dx.lock.dx-stage
   "${compiler[@]}" check-lock < candidate
   if "${compiler[@]}" publish-lock < candidate 2>| error; then exit 1; fi
-  [[ $(<error) == *'cannot create stage'* && $(<app/dx.lock.dx-stage) == unrelated && $(<app/dx.lock) == original ]]
+  [[ $(<error) == *'cannot create stage'* && $(<app/dx.lock.dx-stage) == unrelated && $(<app/dx.lock) == original ]] || false
   rm app/dx.lock.dx-stage
   "${compiler[@]}" publish-lock < candidate
   cmp app/dx.lock candidate
-  [[ ! -e dx.lock && ! -e app/dx.lock.dx-stage ]]
+  [[ ! -e dx.lock && ! -e app/dx.lock.dx-stage ]] || false
 )
 
 # Save the shipping example and reviewed graph with the compiler that accepted the update.
@@ -3800,17 +3800,17 @@ SH
     dx build --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
       --feature wasmtime-48 --feature component-model --grant width --select-provider compact -o compact-widget.wasm
     [[ $(dx run --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
-      --feature wasmtime-48 --feature component-model --grant width --select-provider compact --invoke 'center(50)') == 175 ]]
-    [[ $(wasmtime run --invoke 'center(50)' compact-widget.wasm) == 175 ]]
+      --feature wasmtime-48 --feature component-model --grant width --select-provider compact --invoke 'center(50)') == 175 ]] || false
+    [[ $(wasmtime run --invoke 'center(50)' compact-widget.wasm) == 175 ]] || false
     (
       cd ../../consumer
       dx build --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
         --provider-dependency display --provider-target display widget \
         --feature wasmtime-48 --feature component-model --grant width --select-provider display/compact -o widget.wasm
-      [[ $(wasmtime run --invoke 'center(50)' widget.wasm) == 175 ]]
+      [[ $(wasmtime run --invoke 'center(50)' widget.wasm) == 175 ]] || false
       [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
         --provider-dependency display --provider-target display widget \
-        --feature wasmtime-48 --feature component-model --grant width --select-provider display/compact --invoke 'center(50)') == 175 ]]
+        --feature wasmtime-48 --feature component-model --grant width --select-provider display/compact --invoke 'center(50)') == 175 ]] || false
     )
   fi
 
@@ -3855,7 +3855,7 @@ check_search_inputs() (
   expect "$path"$'\n'"$path" "${search[@]}" -l Straße "$path" miss "$path" miss
   expect "$path"$'\n'"$path" "${search[@]}" -l Straße "$path" miss binary miss "$path" miss
   if "${search[@]}" absent miss - < "$path" > out 2> err; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
   if "${search[@]}" Straße "$path" absent "$path" >| out 2>| err; then exit 1; else [[ $? == 2 ]]; fi
   cmp out - <<< "$path:2:Straße"
   grep -Fq absent err
@@ -3883,23 +3883,23 @@ check_repair_preview() (
   expect "$path:1:7: insert ')'" dx fix --compiler "$1" --edits "$path"
   expect '(f "🙂")' dx fix --compiler "$1" - < "$path"
   expect "<stdin>:1:7: insert ')'" dx fix --compiler "$1" --edits - < "$path"
-  [[ $(<"$path") == '(f "🙂"' ]]
+  [[ $(<"$path") == '(f "🙂"' ]] || false
   if printf ']' | dx fix --compiler "$1" --edits - > out 2> issue; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
   cmp issue - <<< "<stdin>:1:1: unexpected ']'"
   chmod 751 "$path"
   ln "$path" other
   if dx fix --compiler "$1" --write "$path" 2>| issue; then exit 1; else [[ $? == 1 ]]; fi
   cmp issue - <<< 'Refusing to replace a link or special file'
-  [[ $path -ef other && $(<other) == '(f "🙂"' ]]
+  [[ $path -ef other && $(<other) == '(f "🙂"' ]] || false
   rm other
   ln -s "$path" alias
   if dx fix --write alias 2>| issue; then exit 1; else [[ $? == 1 ]]; fi
-  [[ -L alias && $(<alias) == '(f "🙂"' ]]
+  [[ -L alias && $(<alias) == '(f "🙂"' ]] || false
   (umask 077; dx fix --compiler "$1" --write "$path")
-  [[ -x $path && $(<alias) == '(f "🙂")' ]]
+  [[ -x $path && $(<alias) == '(f "🙂")' ]] || false
   dx fix --write "$path"
-  [[ $(<alias) == '(f "🙂")' ]]
+  [[ $(<alias) == '(f "🙂")' ]] || false
 )
 
 # Check directory discovery and ordered diagnostics with Node blocked.
@@ -3932,7 +3932,7 @@ last/end.dx
 OUT
   if dx fmt --check empty ./src/ 'file name.dx' last > stdout 2> actual; then exit 1; else [[ $? == 1 ]]; fi
   cmp expected actual
-  [[ ! -s stdout && $(<"$unusual") == $'(do\n1)' ]]
+  [[ ! -s stdout && $(<"$unusual") == $'(do\n1)' ]] || false
   if dx fmt --compiler "$1" --check src 'file name.dx' last 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   cmp expected actual
   if dx fmt --compiler "$1" --check src/error.dx src/invalid.dx 'file name.dx' 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
@@ -3956,16 +3956,16 @@ OUT
   ln -s target alias.data
   if dx fmt alias.data 'file name.dx' src/error.dx 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   cmp target unusual.data
-  [[ $(<'file name.dx') == $'(do\n1)' ]]
+  [[ $(<'file name.dx') == $'(do\n1)' ]] || false
   dx fmt alias.data alias.data
-  [[ -L alias.data ]]
+  [[ -L alias.data ]] || false
   printf '; comment\0tail\n(do\n  1)\n' > expected-target
   cmp target expected-target
   dx fmt --compiler "$1" - < 'file name.dx' > formatted
-  [[ $(<formatted) == $'(do\n  1)' ]]
+  [[ $(<formatted) == $'(do\n  1)' ]] || false
   dx fmt --compiler "$1" --check - < formatted
   if dx fmt --compiler "$1" --check - < 'file name.dx' 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
-  [[ $(<actual) == '<stdin>' ]]
+  [[ $(<actual) == '<stdin>' ]] || false
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     cp 'file name.dx' first.dx
     cp first.dx second.dx
@@ -3981,19 +3981,19 @@ OUT
   fi
   if dx fmt last src >| stdout 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   cmp errors actual
-  [[ ! -s stdout && $(<last/end.dx) == $'(do\n1)' ]]
+  [[ ! -s stdout && $(<last/end.dx) == $'(do\n1)' ]] || false
   rm src/error.dx src/invalid.dx
   ln -s src linked
   if dx fmt --check last linked/ unusual.data 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   cmp actual - <<< $'last/end.dx\nCannot open formatting path: linked/\nunusual.data'
   if dx fmt last linked/ 2>| actual; then exit 1; fi
   if dx fmt last 'file name.dx' 2>| actual; then exit 1; fi
-  [[ $(<last/end.dx) == $'(do\n1)' ]]
+  [[ $(<last/end.dx) == $'(do\n1)' ]] || false
   chmod +x "$unusual"
   ln "$unusual" original
   dx fmt src empty last
-  [[ -x $unusual && $unusual -ef original && $(<original) == $'(do\n  1)' ]]
-  [[ $(<src/.git/skip.dx) == ']' && $(<src/link.dx) == ']' ]]
+  [[ -x $unusual && $unusual -ef original && $(<original) == $'(do\n  1)' ]] || false
+  [[ $(<src/.git/skip.dx) == ']' && $(<src/link.dx) == ']' ]] || false
   cp 'file name.dx' last/end.dx
   dx fmt --compiler "$1" last src
   dx fmt --check src empty last
@@ -4003,9 +4003,9 @@ OUT
 check_native_tests() (
   local compiler=$1 tools=${1%/*}/../tools file
   for file in {test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs; do
-    [[ ! -e $tools/$file ]]
+    [[ ! -e $tools/$file ]] || false
   done
-  [[ ! -e ${1%/*}/test-discovery.wasm ]]
+  [[ ! -e ${1%/*}/test-discovery.wasm ]] || false
   mkdir "$work/test runner"
   cd "$work/test runner"
   export DX_CACHE_DIR=$PWD/cache
@@ -4020,24 +4020,24 @@ DX
   local output=$'hello 🙂ok guest.test.dx · guest\n1 passed, 0 failed, 0 file errors'
   local reply='{"status":0,"stdout":"hello 🙂ok guest.test.dx · guest\n1 passed, 0 failed, 0 file errors\n","stderr":"warning"}'
   expect "$output" dx test --jobs 02 --filter guest . 2> warning
-  [[ $(<warning) == warning ]]
+  [[ $(<warning) == warning ]] || false
   expect "$output" dx test guest.test.dx 2> again
-  [[ $(<again) == warning ]]
+  [[ $(<again) == warning ]] || false
   local details='{"status":0,"stdout":"hello 🙂ok guest.test.dx · guest\n1 passed, 0 failed, 0 file errors\n","stderr":"warning","outcome":"passed","results":[{"label":"guest","line":3,"column":3,"outcome":"pass"}]}'
   printf 'test\nresults\ntest\n' | expect "$reply"$'\n'"$details"$'\n'"$reply" dx test --stdio guest.test.dx 2> session
-  [[ ! -s session ]]
+  [[ ! -s session ]] || false
   expect '<stdin>:1:13 one' dx test --compiler "$compiler" --list --seed -2147483648 - <<< '(test "one" true)'
   expect $'ok <stdin> · one\n1 passed, 0 failed, 0 file errors' dx test --jobs 1 - <<< '(test "one" true)'
   if dx test --cases 0 2> range; then exit 1; else [[ $? == 2 ]]; fi
-  [[ $(<range) == '--cases expects an integer in 1..2147483647' ]]
+  [[ $(<range) == '--cases expects an integer in 1..2147483647' ]] || false
   if dx test --stdio --list guest.test.dx 2> usage; then exit 1; else [[ $? == 2 ]]; fi
-  [[ $(<usage) == "$(dx test --help)" ]]
+  [[ $(<usage) == "$(dx test --help)" ]] || false
   if dx test absent.dx 2> absent; then exit 1; else [[ $? == 1 ]]; fi
   grep -Fq 'absent.dx' absent
   printf '%s\n' '(import std/cli)' '(test "exit" (do (cli/exit 7) true))' > exit.dx
   if dx test exit.dx > failed 2> error; then exit 1; else [[ $? == 1 ]]; fi
   grep -Fq 'FAIL exit (exit 7)' error
-  [[ $(<failed) == '0 passed, 1 failed, 0 file errors' ]]
+  [[ $(<failed) == '0 passed, 1 failed, 0 file errors' ]] || false
   printf '%s\n' '(import/fn read "extra" "read" [] bool/T) (test "f" (read))' > foreign.dx
   local denied='{"status":1,"stdout":"","stderr":"foreign.dx: Missing test host function \"extra\" \"read\"\n"}'
   local listed='{"status":0,"stdout":"foreign.dx:1:53 f\n","stderr":""}'
@@ -4054,7 +4054,7 @@ DX
 check_uncached_commands() (
   local compiler=$1 command
   local -a flags=()
-  [[ -z $(find "${compiler%/*}/../tools" -name '*.mjs' -print -quit) ]]
+  [[ -z $(find "${compiler%/*}/../tools" -name '*.mjs' -print -quit) ]] || false
   mkdir "$work/uncached commands"
   cd "$work/uncached commands"
   printf '%s\n' '#!/bin/sh' 'echo unexpected-node >&2' 'exit 91' > node
@@ -4065,9 +4065,9 @@ check_uncached_commands() (
   export PATH="$PWD:$PATH" DX_CACHE_DIR="$PWD/answer.dx/cache"
   for command in check build run; do
     if dx "$command" missing.dx >| result 2>| error; then exit 1; else [[ $? == 1 ]]; fi
-    [[ ! -s result && $(<error) == 'missing.dx: not found' ]]
+    [[ ! -s result && $(<error) == 'missing.dx: not found' ]] || false
     if dx "$command" invalid.dx >| result 2>| error; then exit 1; else [[ $? == 1 ]]; fi
-    [[ ! -s result && $(<error) == "$PWD/invalid.dx:1:20: function result expects unit/T, got i32/T" ]]
+    [[ ! -s result && $(<error) == "$PWD/invalid.dx:1:20: function result expects unit/T, got i32/T" ]] || false
   done
   for command in default explicit; do
     if [[ $command == explicit ]]; then flags=(--compiler ./selected.wasm --workspace .); fi
@@ -4078,7 +4078,7 @@ check_uncached_commands() (
     expect '' dx build "${flags[@]}" --module answer.dx -o answer.wat --format wat
     wasm-tools validate answer.wat
     expect '' dx build "${flags[@]}" --source-map answer.dx -o mapped.wasm
-    [[ -s mapped.wasm.map ]]
+    [[ -s mapped.wasm.map ]] || false
     expect 42 dx run "${flags[@]}" --source-map answer.dx
   done
 )
@@ -4285,7 +4285,7 @@ check_release_loop() {
 ~~~
 MD
   if dx test guide.MD > guide.out 2> guide.err; then exit 1; fi
-  [[ ! -s guide.out && $(<guide.err) == "guide.MD:8:15: unbound name 'missing'" ]]
+  [[ ! -s guide.out && $(<guide.err) == "guide.MD:8:15: unbound name 'missing'" ]] || false
   cat > examples.md <<'MD'
 ~~~dx
 (import answer)
@@ -4305,28 +4305,28 @@ MD
     dx test --list --jobs 2 release.md examples.md ./release.md
   expect 'release.md:20:16 answer' dx test --list --filter answer examples.md release.md
   if dx test --list guide.MD release.md > pages.out 2> pages.err; then exit 1; fi
-  [[ $(<pages.err) == "guide.MD:8:15: unbound name 'missing'" && $(<pages.out) == 'release.md:20:16 answer' ]]
+  [[ $(<pages.err) == "guide.MD:8:15: unbound name 'missing'" && $(<pages.out) == 'release.md:20:16 answer' ]] || false
   cat guide.MD examples.md > mixed.md
   if dx test --list mixed.md > mixed.out 2> mixed.err; then exit 1; fi
-  [[ $(<mixed.err) == "mixed.md:8:15: unbound name 'missing'" ]]
-  [[ $(<mixed.out) == $'mixed.md:13:11 猫\nmixed.md:18:11 猫\nmixed.md:19:15 extra' ]]
+  [[ $(<mixed.err) == "mixed.md:8:15: unbound name 'missing'" ]] || false
+  [[ $(<mixed.out) == $'mixed.md:13:11 猫\nmixed.md:18:11 猫\nmixed.md:19:15 extra' ]] || false
   if dx test --list --filter absent examples.md > empty.out 2> empty.err; then exit 1; fi
-  [[ ! -s empty.out && $(<empty.err) == 'No tests match "absent"' ]]
+  [[ ! -s empty.out && $(<empty.err) == 'No tests match "absent"' ]] || false
   local matches=$'ok examples.md · 猫\nok examples.md · 猫\n2 passed, 0 failed, 0 file errors'
   (
     export DX_CACHE_DIR="$work/fence-cache"
     expect "$matches" dx test --jobs 2 --filter 猫 examples.md
     local modules=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
-    [[ ${#modules[@]} == 2 ]]
+    [[ ${#modules[@]} == 2 ]] || false
     ln "${modules[0]}" first
     ln "${modules[1]}" second
     expect "$matches" dx test --jobs 2 --filter 猫 release.md examples.md
-    [[ first -ef ${modules[0]} && second -ef ${modules[1]} ]]
+    [[ first -ef ${modules[0]} && second -ef ${modules[1]} ]] || false
     sed 's/(n) 2)/(n) 3)/' examples.md > changed
     mv changed examples.md
     if dx test --jobs 1 --filter 猫 examples.md > changed.out 2> changed.err; then exit 1; fi
     grep -Fq 'examples.md:9:11: FAIL 猫' changed.err
-    [[ $(<changed.out) == $'ok examples.md · 猫\n1 passed, 1 failed, 0 file errors' ]]
+    [[ $(<changed.out) == $'ok examples.md · 猫\n1 passed, 1 failed, 0 file errors' ]] || false
     if [[ first -ef ${modules[0]} ]]; then [[ ! second -ef ${modules[1]} ]]
     else [[ second -ef ${modules[1]} ]]
     fi
@@ -4336,14 +4336,14 @@ MD
   expect $'ok examples.md · extra\n1 passed, 0 failed, 0 file errors' dx test --jobs 1 --filter extra examples.md
   DX_CACHE_DIR="$PWD/examples.md" expect "$matches" dx test --filter 猫 examples.md
   if dx test --filter absent examples.md > absent.out 2> absent.err; then exit 1; fi
-  [[ ! -s absent.out && $(<absent.err) == 'No tests match "absent"' ]]
+  [[ ! -s absent.out && $(<absent.err) == 'No tests match "absent"' ]] || false
   cat mixed.md guide.MD > errors.md
   if dx test errors.md > errors.out 2> errors.err; then exit 1; fi
-  [[ $(<errors.out) == $'ok errors.md · 猫\nok errors.md · 猫\nok errors.md · extra\n3 passed, 0 failed, 1 file error' ]]
-  [[ $(<errors.err) == $'errors.md:8:15: unbound name \'missing\'\nerrors.md:28:15: unbound name \'missing\'' ]]
+  [[ $(<errors.out) == $'ok errors.md · 猫\nok errors.md · 猫\nok errors.md · extra\n3 passed, 0 failed, 1 file error' ]] || false
+  [[ $(<errors.err) == $'errors.md:8:15: unbound name \'missing\'\nerrors.md:28:15: unbound name \'missing\'' ]] || false
   if dx test --jobs 2 errors.md release.md guide.MD ./release.md > combined.out 2> combined.err; then exit 1; fi
-  [[ $(<combined.out) == $'ok errors.md · 猫\nok errors.md · 猫\nok errors.md · extra\nok ./release.md · answer\n4 passed, 0 failed, 2 file errors' ]]
-  [[ $(<combined.err) == "$(cat errors.err guide.err)" ]]
+  [[ $(<combined.out) == $'ok errors.md · 猫\nok errors.md · 猫\nok errors.md · extra\nok ./release.md · answer\n4 passed, 0 failed, 2 file errors' ]] || false
+  [[ $(<combined.err) == "$(cat errors.err guide.err)" ]] || false
   expect 'two words' ./greet 'two words'
   check_pipeline native
   (
@@ -4354,10 +4354,10 @@ MD
     dx lint --sexp 'first λ.dx' last.dx > both
     expect $'first λ.dx: x\nlast.dx: x' dx run --read-dir . "$unread" 'first λ.dx' last.dx < both
     if dx run --read-dir . "$unread" last.dx 'first λ.dx' < both > reordered 2> reordered-error; then exit 1; fi
-    [[ ! -s reordered && $(<reordered-error) == 'unexpected lint path at record 1' ]]
+    [[ ! -s reordered && $(<reordered-error) == 'unexpected lint path at record 1' ]] || false
     echo >> last.dx
     if dx run --read-dir . "$unread" 'first λ.dx' last.dx < both > stale 2> stale-error; then exit 1; fi
-    [[ ! -s stale && $(<stale-error) == 'last.dx: source revision mismatch' ]]
+    [[ ! -s stale && $(<stale-error) == 'last.dx: source revision mismatch' ]] || false
     # A link before a parent step must not select the library beside its target.
     mkdir -p direct other/direct other/link
     ln -s other/link linked
@@ -4396,10 +4396,10 @@ MD
       plain=$DX_CACHE_DIR/dx-run-v1/${key%% *}
       denied_clock() {
         if dx run "$@" measured.dx >| clock-out 2>| clock-error; then exit 1; else [[ $? == 1 ]]; fi
-        [[ ! -s clock-out && $(<clock-error) == 'Monotonic clock access requires --allow-clock' ]]
+        [[ ! -s clock-out && $(<clock-error) == 'Monotonic clock access requires --allow-clock' ]] || false
       }
       denied_clock
-      [[ -s $record.wasm && -s $record.inputs ]]
+      [[ -s $record.wasm && -s $record.inputs ]] || false
       CC=false WASMTIME_C_API="$PWD/missing" expect ran dx run --allow-clock measured.dx
       denied_clock
       # Relabelling a clock proof as a plain command cannot make it executable.
@@ -4418,7 +4418,7 @@ MD
       denied_clock --source-map
       record=$DX_CACHE_DIR/dx-clock-trace-v1/${key%% *}
       plain=$DX_CACHE_DIR/dx-trace-v1/${key%% *}
-      [[ -s $record.frames && -s $record.inputs ]]
+      [[ -s $record.frames && -s $record.inputs ]] || false
       cp "$record.frames" "$plain.frames"
       cp "$record.inputs" "$plain.inputs"
       denied_clock --source-map
@@ -4483,19 +4483,19 @@ DX
       for line in 1 2; do
         expect '' dx build --source-map main.dx -o out/app.wasm
         if wasmtime out/app.wasm 2>| frames; then exit 1; fi
-        [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
+        [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]] || false
         expect "../provider/api.dx:$line:47" dx locate "${BASH_REMATCH[1]}" < out/app.wasm.map
         if dx run --source-map main.dx 2>| trace; then exit 1; else [[ $? == 134 ]]; fi
-        [[ $(<trace) == *"provider/api.dx:$line:47"$'\n  1: main.dx:2:24' ]]
+        [[ $(<trace) == *"provider/api.dx:$line:47"$'\n  1: main.dx:2:24' ]] || false
         if [[ $line == 1 ]]; then
           cp -p provider/api.dx previous
           { printf '\n'; cat previous; } >| provider/api.dx
           touch -r previous provider/api.dx
         fi
       done
-      [[ ! -e $DX_CACHE_DIR/dx-trace-v1 ]]
+      [[ ! -e $DX_CACHE_DIR/dx-trace-v1 ]] || false
       if dx build --source-map main.dx -o dx.lock 2> rejected; then exit 1; else [[ $? == 2 ]]; fi
-      [[ ! -e dx.lock && ! -e dx.lock.map ]]
+      [[ ! -e dx.lock && ! -e dx.lock.map ]] || false
       cp out/app.wasm saved
       cp out/app.wasm.map saved.map
       printf '%s\n' stale > dx.lock
@@ -4513,16 +4513,16 @@ DX
       grep -Fq '"../consumer/main.dx"' sibling.wasm.map
       grep -Fq '"../provider/api.dx"' sibling.wasm.map
       if dx run "${args[@]}" 2> trace; then exit 1; else [[ $? == 134 ]]; fi
-      [[ $(<trace) == *$'  0: ../provider/api.dx:2:47\n  1: ../consumer/main.dx:2:24' ]]
+      [[ $(<trace) == *$'  0: ../provider/api.dx:2:47\n  1: ../consumer/main.dx:2:24' ]] || false
       cp -p ../previous ../provider/api.dx
       if dx run "${args[@]}" 2>| trace; then exit 1; else [[ $? == 134 ]]; fi
-      [[ $(<trace) == *$'  0: ../provider/api.dx:1:47\n  1: ../consumer/main.dx:2:24' ]]
+      [[ $(<trace) == *$'  0: ../provider/api.dx:1:47\n  1: ../consumer/main.dx:2:24' ]] || false
       if dx build --workspace . --source-map ../consumer/main.dx -o outside.wasm 2> outside; then
         exit 1
       else [[ $? == 1 ]]
       fi
       cmp outside - <<< 'Expected an entry inside the granted workspace'
-      [[ ! -e outside.wasm && ! -e outside.wasm.map ]]
+      [[ ! -e outside.wasm && ! -e outside.wasm.map ]] || false
       printf '%s\n' '(fn main [] unit/T ())' > loose.dx
       expect '' dx build --workspace .. --source-map loose.dx -o loose.wasm
       grep -Fq '"loose.dx"' loose.wasm.map
@@ -4539,7 +4539,7 @@ DX
       grep -Fq '"file":"🌱 #.wasm"' "$module.map"
       grep -Fq '"../%E7%8C%AB%20%23.dx"' "$module.map"
       if wasmtime "$module" 2> frames; then exit 1; fi
-      [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
+      [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]] || false
       expect '../fail.dx:1:47' dx locate "${BASH_REMATCH[1]}" < "$module.map"
       # Count only mapped compiles so a cache hit can still run the guest and resolve its trap.
       (
@@ -4557,15 +4557,15 @@ SH
         base=$DX_CACHE_DIR/dx-trace-v1/${key%% *}
         check_mapped_trap() {
           if dx run --source-map "$entry" >| trap-out 2>| trap-error; then exit 1; else [[ $? == 134 ]]; fi
-          [[ ! -s trap-out && $(<trap-error) == *$'dX source locations\n  0: fail.dx:'"$1"$':47\n  1: %E7%8C%AB%20%23.dx:2:24' ]]
-          [[ $(<monitor/compiles) == "$2" ]]
+          [[ ! -s trap-out && $(<trap-error) == *$'dX source locations\n  0: fail.dx:'"$1"$':47\n  1: %E7%8C%AB%20%23.dx:2:24' ]] || false
+          [[ $(<monitor/compiles) == "$2" ]] || false
         }
         check_mapped_trap 1 x
-        [[ -s $base.frames && -s $base.inputs && ! -e $DX_CACHE_DIR/dx-run-v1/${key%% *}.inputs ]]
+        [[ -s $base.frames && -s $base.inputs && ! -e $DX_CACHE_DIR/dx-run-v1/${key%% *}.inputs ]] || false
         check_mapped_trap 1 x
         # Reuse a run for a different module URL and source root.
         expect '' dx build --source-map "$entry" -o 'new #.wasm'
-        [[ $(<monitor/compiles) == x ]]
+        [[ $(<monitor/compiles) == x ]] || false
         grep -aFq 'new%20%23.wasm.map' 'new #.wasm'
         grep -Fq '"file":"new #.wasm"' 'new #.wasm.map'
         grep -Fq '"fail.dx"' 'new #.wasm.map'
@@ -4577,13 +4577,13 @@ SH
         touch -r before fail.dx
         # A build must refresh both the sidecar and the next run after a backdated edit.
         expect '' dx build --source-map "$entry" -o "$module"
-        [[ $(<monitor/compiles) == xxx ]]
+        [[ $(<monitor/compiles) == xxx ]] || false
         if wasmtime "$module" 2>| frames; then exit 1; fi
-        [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
+        [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]] || false
         expect '../fail.dx:2:47' dx locate "${BASH_REMATCH[1]}" < "$module.map"
         check_mapped_trap 2 xxx
         if dx run "$entry" 2> plain-error; then exit 1; else [[ $? == 134 ]]; fi
-        [[ $(<plain-error) != *'dX source locations'* ]]
+        [[ $(<plain-error) != *'dX source locations'* ]] || false
         check_mapped_trap 2 xxx
         printf '%064d\n' 0 >| "$base.inputs"
         check_mapped_trap 2 xxxx
@@ -4670,15 +4670,15 @@ DX
       cmp sibling.wasm single.wasm
       chmod 750 single.wasm
       expect '' dx build --workspace . --module consumer/use.dx -o single.wasm
-      [[ $(stat -c %a single.wasm) == 750 ]]
+      [[ $(stat -c %a single.wasm) == 750 ]] || false
       local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
-      [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+      [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
       ln "${records[0]}" saved
       dx build --workspace . --module consumer/use.dx -o - | cmp sibling.wasm -
-      [[ saved -ef ${records[0]} ]]
+      [[ saved -ef ${records[0]} ]] || false
       printf 'damaged' >> saved
       dx build --workspace . --module consumer/use.dx -o - | cmp sibling.wasm -
-      [[ ! saved -ef ${records[0]} ]]
+      [[ ! saved -ef ${records[0]} ]] || false
       printf '%s\n' '(export/fn value [] i32/T 43)' >| provider/api.dx
       touch -d @1 provider/api.dx
       expect '' dx build --workspace . --module consumer/use.dx -o changed.wasm
@@ -4700,11 +4700,11 @@ DX
 DX
       printf 'input' | expect $'42\n--literal λ\nhidden\ninput' dx run --workspace . consumer/command.dx '--literal λ'
       local commands=("$DX_CACHE_DIR"/dx-library-build-v1/*)
-      [[ ${#commands[@]} == 1 && -s ${commands[0]} ]]
+      [[ ${#commands[@]} == 1 && -s ${commands[0]} ]] || false
       ln "${commands[0]}" command-record
       expect '' dx build --workspace . consumer/command.dx -o command.wasm
       printf 'next' | expect $'42\nsecond\nvisible\nnext' dx run --workspace . --env DX_SAMPLE consumer/command.dx second
-      [[ command-record -ef ${commands[0]} ]]
+      [[ command-record -ef ${commands[0]} ]] || false
       printf '%s\n' '(export/fn value [] i32/T 44)' >| provider/api.dx
       touch -d @1 provider/api.dx
       expect $'44\nmissing\nhidden' dx run --workspace . consumer/command.dx </dev/null
@@ -4721,13 +4721,13 @@ DX
       touch -r prior provider/api.dx
       expect '' dx build --workspace . consumer/timed.dx -o timed.wasm
       local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
-      [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+      [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
       ln "${records[0]}" clock-record
       for round in 1 2; do
         if dx run --workspace . consumer/timed.dx >| output 2>| error; then exit 1; else [[ $? == 1 ]]; fi
-        [[ ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+        [[ ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || false
         expect 46 dx run --workspace . --allow-clock consumer/timed.dx
-        [[ clock-record -ef ${records[0]} ]]
+        [[ clock-record -ef ${records[0]} ]] || false
       done
       cp -p prior provider/api.dx
       expect 42 dx run --workspace . consumer/timed.dx
@@ -4890,7 +4890,7 @@ SH
       touch -r first-manifest lib.dx
       if dx run --target app > rejected-out 2> rejected-error; then exit 1; else [[ $? == 1 ]]; fi
       if dx run --compiler "$1" --target app 2> explicit-error; then exit 1; else [[ $? == 1 ]]; fi
-      [[ ! -s rejected-out ]]
+      [[ ! -s rejected-out ]] || false
       grep -Fq "unknown target 'app'" rejected-error
       cmp rejected-error explicit-error
       cmp plans - <<< $'entry\nentry\nentry\nentry\ncompiler'
@@ -4899,11 +4899,11 @@ SH
         export DX_CACHE_DIR="$PWD/check target"
         expect '' dx check --target app
         local records=("$DX_CACHE_DIR"/dx-library-check-v1/*)
-        [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+        [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
         ln "${records[0]}" target-check
         expect '' dx check main.dx
         expect '' dx check --target app
-        [[ target-check -ef ${records[0]} ]]
+        [[ target-check -ef ${records[0]} ]] || false
         cmp checks - <<< $'combined\nverify\nverify'
         cp -p answer.dx initial-answer
         printf '%s\n' '(export/fn value [] i32/T unknown)' >| answer.dx
@@ -4915,7 +4915,7 @@ SH
         cp -p initial-answer answer.dx
         printf damaged >> target-check
         expect '' dx check --target app
-        [[ ! target-check -ef ${records[0]} ]]
+        [[ ! target-check -ef ${records[0]} ]] || false
         sed 's/main.dx/next.dx/' first-manifest >| lib.dx
         touch -r first-manifest lib.dx
         expect '' dx check next.dx
@@ -4949,10 +4949,10 @@ SH
         local expected=$1 status=0
         shift
         dx deps "$@" >| actual-report 2>| actual-error || status=$?
-        [[ $status == "$expected" ]]
+        [[ $status == "$expected" ]] || false
         status=0
         dx deps --compiler "$selected" "$@" >| full-report 2>| full-error || status=$?
-        [[ $status == "$expected" ]]
+        [[ $status == "$expected" ]] || false
         cmp actual-report full-report
         cmp actual-error full-error
       }
@@ -4972,7 +4972,7 @@ SH
       grep -Fq 'stale dx.lock' actual-error
       rm consumer/dx.lock
       compare_report 0 --workspace . consumer
-      [[ $(wc -l < reports) == 7 ]]
+      [[ $(wc -l < reports) == 7 ]] || false
     )
     (
       export DX_CACHE_DIR="$PWD/target clock" CC=false WASMTIME_C_API="$PWD/missing"
@@ -4982,15 +4982,15 @@ SH
       printf '%s\n' '(library "example" (target app (command "timed.dx")))' >| lib.dx
       expect '' dx build --target app -o timed-target.wasm
       local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
-      [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+      [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
       ln "${records[0]}" target-record
       expect timed dx run --allow-clock --target app
       if dx run --target app >| output 2>| error; then exit 1; else [[ $? == 1 ]]; fi
-      [[ ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+      [[ ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || false
       expect timed dx run --allow-clock timed.dx
-      [[ target-record -ef ${records[0]} ]]
+      [[ target-record -ef ${records[0]} ]] || false
       expect '' dx build --source-map --target app -o mapped-target.wasm
-      [[ -s mapped-target.wasm.map ]]
+      [[ -s mapped-target.wasm.map ]] || false
       expect timed dx run --source-map --allow-clock --target app
       printf '%s\n' '(import std/clock)' '(fn main [] unit/T (do (clock/now) (trap)))' >| timed.dx
       if dx run --source-map --allow-clock --target app 2>| error; then exit 1; else [[ $? == 1 ]]; fi
@@ -5001,7 +5001,7 @@ SH
       printf '%s\n' '#!/bin/sh' 'echo "$1" >&2' 'exit 45' > fallback/node
       chmod +x fallback/node
       if PATH="$PWD/fallback:$PATH" dx run --target app 2>| error; then exit 1; else [[ $? == 1 ]]; fi
-      [[ $(<error) == "Cannot compile source: "* ]]
+      [[ $(<error) == "Cannot compile source: "* ]] || false
       cp -p original-manifest lib.dx
       expect 42 dx run --target app
     )
@@ -5065,7 +5065,7 @@ DX
     echo 'Expected compile-time evaluation to trap' >&2
     exit 1
   fi
-  [[ ! -s failed.wasm ]]
+  [[ ! -s failed.wasm ]] || false
   grep -Fxq '<stdin>:1:28: compile-time expression trapped' failed.err
   dx build --workspace . --module - >nested.wasm <<< '(import answer) (export/fn value [] i32/T (compile (+ (answer/value) (compile 0))))'
   cmp literal.wasm nested.wasm
@@ -5076,7 +5076,7 @@ DX
     echo 'Expected an error in the imported file' >&2
     exit 1
   fi
-  [[ ! -s broken.wasm ]]
+  [[ ! -s broken.wasm ]] || false
   grep -Fxq "$PWD/broken.dx:1:16: function result expects i32/T, got bool/T" broken.err
   if dx check --workspace . - 2> imported.err <<< '(import broken)'; then exit 1; fi
   cmp broken.err imported.err
@@ -5084,7 +5084,7 @@ DX
     echo 'Expected the compiler to reject invalid UTF-8' >&2
     exit 1
   fi
-  [[ ! -s invalid.wasm ]]
+  [[ ! -s invalid.wasm ]] || false
   grep -Fxq '<stdin>: invalid UTF-8 at byte 0' invalid.err
   expect '(fn f [] i32/T 42)' dx fmt - <<< '(fn f [] i32/T 42)'
   dx fmt --check answer.dx

@@ -84,7 +84,7 @@ reject_vendor check 'vendor/drawing/src/panel.dx: not found'
 cp ../extra.dx vendor/drawing/src/panel.dx
 reject_vendor check 'Git dependency content differs from dx.lock'
 reject_vendor export 'Git dependency content differs from dx.lock'
-[[ ! -e export ]]
+[[ ! -e export ]] || false
 mv ../original.dx vendor/drawing/src/panel.dx
 
 # Compare the vendored files with the locked export before restoring the nested source tree offline.
@@ -127,7 +127,7 @@ check 0 fetch --locked --unpack-tree kit ../unpacked pins
 check 0 fetch --locked --export ../full pins
 cp pins/dx.lock ../tree.lock
 reject_vendor stage 'expected check, stage or export' --repository-paths --repository-paths
-[[ ! -e vendor ]]
+[[ ! -e vendor ]] || false
 verify . stage --repository-paths | cmp - <(printf 'Staged 3 libraries and 6 files\n')
 diff -r ../unpacked vendor
 mv ../registry ../offline
@@ -141,7 +141,7 @@ cp vendor/ui/paint/color.dx ../original-color
 printf '; changed\n' >>vendor/ui/paint/color.dx
 reject_vendor check 'Git dependency content differs from dx.lock' --repository-paths
 reject_vendor export 'Git dependency content differs from dx.lock' --repository-paths
-[[ ! -e export ]]
+[[ ! -e export ]] || false
 mv ../original-color vendor/ui/paint/color.dx
 verify . export --repository-paths | cmp - <(printf 'Exported 3 libraries and 11 files\n')
 diff -r ../full export
@@ -169,7 +169,7 @@ DX
 check 0 fetch pins
 for action in stage check export; do
   reject_vendor "$action" 'ambiguous vendor destination: vendor/ui/paint/' --repository-paths
-  [[ ! -e vendor && ! -e export ]]
+  [[ ! -e vendor && ! -e export ]] || false
 done
 verify . stage
 verify . check

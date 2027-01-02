@@ -69,24 +69,24 @@ check_file_rows() {
   printf 'name,id\nJo,2' | "$@" -i first --input - -i last > out
   printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"name":"Jo","id":"2"}' '{"name":"Mi\nra","id":"3"}' | cmp - out
   "$@" --limit 0 -i missing </dev/null > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
   "$@" --limit 2 -i first -i broken -i missing </dev/null > out
   printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"id":"4","name":"valid"}' | cmp - out
   "$@" --limit 1 -i one -i two id name </dev/null > out
   printf '%s\n' '{"id":"01","name":"a,b"}' | cmp - out
   "$@" --limit -1 -i first </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fq "invalid --limit '-1'" err
   status=0
   "$@" -i one -i two id name </dev/null > out
   printf '%s\n' '{"id":"01","name":"a,b"}' '{"id":"02","name":"c"}' | cmp - out
   "$@" -i first -i broken -i missing </dev/null > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"id":"4","name":"valid"}' | cmp - out
   printf 'broken: record 3, field 2: expected 2 fields, got 1\n' | cmp - err
   status=0
   "$@" -i first -i - -i - </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq 'csv-json: only one input can be stdin' err
 }
 check_file_rows wasmtime run --dir batches::. filter.wasm
@@ -94,10 +94,10 @@ check_file_rows wasmtime run --dir batches::. filter.wasm
 check_saved_rows() {
   local status=0
   "$@" --output rows -i first -i last </dev/null > out
-  [[ ! -s out && ! -e batches/rows.dx-stage ]]
+  [[ ! -s out && ! -e batches/rows.dx-stage ]] || false
   printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"name":"Mi\nra","id":"3"}' | cmp - batches/rows
   "$@" -o rows -i first -i broken </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out && ! -e batches/rows.dx-stage ]]
+  [[ $status == 1 && ! -s out && ! -e batches/rows.dx-stage ]] || false
   printf 'broken: record 3, field 2: expected 2 fields, got 1\n' | cmp - err
   printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"name":"Mi\nra","id":"3"}' | cmp - batches/rows
 }
@@ -107,7 +107,7 @@ check_saved_rows wasmtime run --dir batches::. filter.wasm
 start_timed_session 15 wasmtime run --dir batches::. filter.wasm -o rows --limit 1
 printf 'name,id\nAda,2\n' >&3
 cat <&4 > preview-output
-[[ ! -s preview-output && ! -e batches/rows.dx-stage ]]
+[[ ! -s preview-output && ! -e batches/rows.dx-stage ]] || false
 printf '%s\n' '{"name":"Ada","id":"2"}' | cmp - batches/rows
 stop_session
 
@@ -128,7 +128,7 @@ start_timed_session 15 wasmtime run filter.wasm --limit 1
 printf 'id,value\n1,"a\nb"\n' >&3
 expect_line '{"id":"1","value":"a\nb"}'
 cat <&4 > end-of-preview
-[[ ! -s end-of-preview ]]
+[[ ! -s end-of-preview ]] || false
 stop_session
 
 if [[ ${1-} == --native ]]; then

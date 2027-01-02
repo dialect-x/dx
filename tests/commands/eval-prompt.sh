@@ -32,7 +32,7 @@ replay() {
   shift
   # Drive the host one line per prompt so pasted input cannot hide a missing reply.
   sed -n 's/^dx> //p' "$name" > "$name.in"
-  [[ $(tail -n 1 "$name.in") == :quit ]]
+  [[ $(tail -n 1 "$name.in") == :quit ]] || false
   if ! python3 -IS "$repo/tests/terminal.py" "$bundle/dx" --replay "$@" < "$name.in" > "$name.out"; then
     diff -u "$name" "$name.out" >&2 || :
     exit 1
@@ -49,8 +49,8 @@ example dx 'Try a project module' > "$project/offer.dx"
 example console 'Try a project module' > project-session
 replay project-session eval --workspace "$project"
 eval_offer=("$bundle/dx" eval --workspace "$project" --import offer)
-[[ $("${eval_offer[@]}" '(get (offer/today) cents)') == '125 : i32/T' ]]
-[[ $("${eval_offer[@]}" --type '(offer/today)') == 'offer/Quote' ]]
+[[ $("${eval_offer[@]}" '(get (offer/today) cents)') == '125 : i32/T' ]] || false
+[[ $("${eval_offer[@]}" --type '(offer/today)') == 'offer/Quote' ]] || false
 if (cd "$project" && "$bundle/dx" eval --import offer 0) > out 2> err; then exit 1; fi
 [[ ! -s out ]] && grep -Fq 'standard library namespace' err || exit 1
 if "$bundle/dx" eval --workspace "$project" --import ../offer 0 >| out 2>| err; then exit 1; fi
@@ -102,7 +102,7 @@ printf '%s\n' '(library "store" (depend spring (path "../season")))' > 'group/te
 example console 'Try a project module' 2 > browse-session
 replay browse-session eval --workspace group --project 'group/test shop'
 nested=(--workspace group --project 'group/test shop' --import spring/offer)
-[[ $("$bundle/dx" eval "${nested[@]}" '(offer/today)') == '{:cents 125 :stock 9} : offer/Quote' ]]
+[[ $("$bundle/dx" eval "${nested[@]}" '(offer/today)') == '{:cents 125 :stock 9} : offer/Quote' ]] || false
 start_timed_session 90 "$bundle/dx" eval "${nested[@]}" --type --stdio
 printf '%s\n' '(offer/today)' >&3
 expect_line '{"ok":true,"type":"offer/Quote"}' 30
@@ -175,7 +175,7 @@ mv 'review draft/dx.lock' bad-link
 mv "$manifest" 'review draft/original'
 ln -s original "$manifest"
 reject_preview 1 'candidate lib.dx:' "${proposal[@]}" '(offer/today)'
-[[ ! -e $HOME/calls ]]
+[[ ! -e $HOME/calls ]] || false
 
 # macOS can leave a reader blocked after the last writer closes a named pipe.
 # The relay withholds the first EOF from the real worker until the launcher opens the pipe again.

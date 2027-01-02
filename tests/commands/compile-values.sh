@@ -52,5 +52,5 @@ grep -Fxq '3 passed, 0 failed, 0 file errors' batch
 cat "$fixture/oversized.dx" "$fixture/fib.dx" >invalid.dx
 status=0
 "$dx" build --module - <invalid.dx >invalid.wasm 2>error || status=$?
-[[ $status == 1 && ! -s invalid.wasm ]]
+[[ $status == 1 && ! -s invalid.wasm ]] || false
 grep -Fxq '<stdin>:1:24: expected at most 128 compile-time UTF-16 code units' error

@@ -20,7 +20,7 @@ run() {
   "$repo/dx" "$command" --compiler "$compiler" "$@" >"$name.out" 2>"$name.err" || status=$?
   if [[ $status != "$expected" ]]; then cat "$name.err" >&2; exit 1; fi
   if (( expected )); then
-    [[ ! -s $name.out ]]
+    [[ ! -s $name.out ]] || false
   else
     [[ ! -s $name.err ]] || { cat "$name.err" >&2; exit 1; }
   fi
@@ -45,7 +45,7 @@ grep -q '^Usage: dx bindings ' twice.err
 run simple 0 calls "$work/locals.dx"
 run combined 0 calls --bindings "$work/locals.dx"
 simple=$(<simple.out)
-[[ $simple == *')' ]]
+[[ $simple == *')' ]] || false
 printf '%s %s)\n' "${simple%)}" "$(<bindings.out)" | cmp - combined.out
 run missing 2 calls --bindings
 cmp extra.err missing.err
@@ -73,11 +73,11 @@ grep -Fq "'select' is reserved" external.err
 printf '%s\n' check bindings 'calls --bindings' 'bindings --origins' check calls bindings |
   "$repo/dx" check --compiler "$compiler" --workspace . --find-library --stdio "$menu" >mixed
 sed -n '1p;5p' mixed >checks
-[[ $(grep -c "'select' is reserved" checks) == 2 ]]
+[[ $(grep -c "'select' is reserved" checks) == 2 ]] || false
 sed '1d;5d' mixed >analyses
 printf '%s\n' bindings 'calls --bindings' 'bindings --origins' calls bindings |
   "$repo/dx" check --compiler "$compiler" --workspace . --as-module --stdio "$menu" >named
-[[ $(grep -c '"ok":true' named) == 5 ]]
+[[ $(grep -c '"ok":true' named) == 5 ]] || false
 cmp named analyses
 
 # A directory change can add a second loose caller without touching any previously read file.
@@ -90,16 +90,16 @@ echo '(export/fn amount [] i32/T 9)' >loose/shared/value.dx
 start_timed_session 45 "$repo/dx" check --compiler "$compiler" --workspace loose --find-library --stdio loose/app/shared/price.dx
 printf '%s\n' bindings >&3
 IFS= read -r -t 15 initial <&4
-[[ $initial == '{"ok":true,"bindings":'* ]]
+[[ $initial == '{"ok":true,"bindings":'* ]] || false
 echo '(import app/shared/price)' >loose/other.dx
 printf '%s\n' bindings >&3
 IFS= read -r -t 15 conflict <&4
-[[ $conflict == '{"ok":false,'*'different import roots'* ]]
+[[ $conflict == '{"ok":false,'*'different import roots'* ]] || false
 mv loose/other.dx loose/other.off
 printf '%s\n' bindings >&3
 expect_line "$initial" 15
 mv loose/app/main.dx loose/app/main.off
 printf '%s\n' bindings >&3
 IFS= read -r -t 15 missing <&4
-[[ $missing == '{"ok":false,'*'not found'* ]]
+[[ $missing == '{"ok":false,'*'not found'* ]] || false
 stop_session

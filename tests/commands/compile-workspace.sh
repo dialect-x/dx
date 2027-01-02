@@ -29,14 +29,14 @@ compiler() {
 request() {
   local status=0
   compiler "$2" module >"$1.frames" || status=$?
-  [[ $status == 4 ]]
+  [[ $status == 4 ]] || false
   wasmtime run -W "$features" --dir . exchange.wasm "$1"
 }
 reject() {
   local name=$1 status=0 mode=replay
   if [[ $name == unsupported ]]; then mode=; fi
   compiler "$mode" module >"$name.out" 2>"$name.err" || status=$?
-  [[ $status == 1 && ! -s $name.out ]]
+  [[ $status == 1 && ! -s $name.out ]] || false
   grep -Fxq "$2" "$name.err"
 }
 changed='compile-time input changed during evaluation'

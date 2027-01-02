@@ -22,7 +22,7 @@ reject() {
   local file=$1 status=0
   wasm-tools validate "$file"
   verify "$file" >"$file.out" 2>"$file.err" || status=$?
-  [[ $status == 1 && ! -s $file.out ]]
+  [[ $status == 1 && ! -s $file.out ]] || false
   cmp "$file.err" <(printf '%s\n' 'array/prepend not verified')
 }
 

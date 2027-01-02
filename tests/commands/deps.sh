@@ -279,7 +279,7 @@ deps 0 "${granted[@]}" --registry --subject ui --print0 stable
 printf '%s\0' format/vector "ui/$unusual" | cmp - "$stdout"
 deps 0 "${compiler[@]}" --registry --print0 --subject missing .
 cmp /dev/null "$stdout"
-[[ ! -e stable/format/vector/dx.lock && ! -e stable/format/vector/_build ]]
+[[ ! -e stable/format/vector/dx.lock && ! -e stable/format/vector/_build ]] || false
 # A change selects its own package and consumers across subjects, without following Git pins.
 mkdir -p stable/{charts,app,demo}
 put "$registry/stable/charts" '(library "panel" (depend draw (path "../format/vector")))'
@@ -318,7 +318,7 @@ deps 1 "${compiler[@]}" --registry --affected charts --affected ui/vector --prin
 expect_text "$stderr" 'Expected a package directory in the registry: "ui/vector"'
 deps 1 "${granted[@]}" --registry --affected stable/app --print0 .
 expect_text "$stderr" 'Z/lib.dx: local dependency "absent" is missing from the registry'
-[[ ! -e stable/demo/dx.lock && ! -e stable/demo/_build ]]
+[[ ! -e stable/demo/dx.lock && ! -e stable/demo/_build ]] || false
 # Explicit nested dependencies belong to the public package, even when another package shares them.
 mkdir -p bundle/{app/.vendor/{wire,peer,unused},client,base}
 put "$registry/bundle/app" '(library "app" (depend wire (path ".vendor/wire")))'
@@ -354,7 +354,7 @@ deps 1 "${compiler[@]}" --registry --print0 --subject ui
 expect_text "$stderr" 'broken/lib.dx:'
 deps 1 "${compiler[@]}" --json --registry --subject ui
 expect_text "$stderr" 'broken/lib.dx:'
-[[ ! -e dx.lock && ! -e Z/dx.lock && ! -e Z/_build ]]
+[[ ! -e dx.lock && ! -e Z/dx.lock && ! -e Z/_build ]] || false
 
 mkdir "$workspace"/{app,left,right,shared}
 cd -- "$app"
@@ -497,7 +497,7 @@ deps 2 "${compiler[@]}" --compare-lock --json
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --registry
 deps 2 "${compiler[@]}" --json --compare-lock "$baseline" --target widget
 deps 2 "${compiler[@]}" --json --compare-lock "$baseline" --json
-[[ ! -e dx.lock && ! -e _build ]]
+[[ ! -e dx.lock && ! -e _build ]] || false
 ln -s ../left external
 deps 1 "${compiler[@]}" --workspace . --compare-lock "$baseline" external
 expect_text "$stderr" 'inside the granted workspace'
@@ -876,7 +876,7 @@ check_module_queries() {
   expect_stdout "$PWD/$draft:2:33"
   "$repo/dx" rename "${context[@]}" --stdin-file "$draft" 2 33 y <"$file" >"$stdout"
   printf '%s' $'(import view)\n(export/fn select [] i32/T (let y (view/width) (select y 0 true)))' | cmp - "$stdout"
-  [[ ! -e $draft ]]
+  [[ ! -e $draft ]] || false
   invoke 1 type "${compiler[@]}" --workspace app/src --as-module "$file" 2 5
   expect_text "$stderr" '--as-module requires a module in a library'
   invoke 1 type "${compiler[@]}" --workspace app/tests --as-module "$file" 2 5
@@ -915,7 +915,7 @@ check_named_module() (
   "${named[@]}" --stdin-import app/src/view.dx "$file" >"$stdout" 2>"$stderr" <<'DX' || failed=$?
 (export/fn width [] bool/T true)
 DX
-  [[ $failed == 1 ]]
+  [[ $failed == 1 ]] || false
   cmp /dev/null "$stdout"
   expect_text "$stderr" "$file:2:"
   expect_text "$stderr" "argument 2 of 'select' expects bool/T"
@@ -929,10 +929,10 @@ DX
   capture 2 "${named[@]}" --target sample
 
   printf '%s\n' '(export/fn select [] i32/T 1)' | "${named[@]}" --stdin-file app/src/unsaved.dx
-  [[ ! -e app/src/unsaved.dx ]]
+  [[ ! -e app/src/unsaved.dx ]] || false
   local status=0
   printf '%s\n' '(export/fn select [] i32/T false)' | "${named[@]}" --stdin-file "$file" >"$stdout" 2>"$stderr" || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   cmp /dev/null "$stdout"
   expect_text "$stderr" "$file:1:28: function result expects i32/T, got bool/T"
   "${named[@]}" --stdio "$file" >"$stdout" 2>"$stderr" <<'REQUESTS'

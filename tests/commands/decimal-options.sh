@@ -16,7 +16,7 @@ check_range() {
   "$@" --dx-complete --min -2 --ma > out
   printf '%s\0' --max | cmp - out
   "$@" --dx-complete -m - > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
 
   printf '%s\n' -2 -1.20 -0 .125 5e2 > input
   "$@" -m-1.2 --max=1.25e-1 < input > out
@@ -25,24 +25,24 @@ check_range() {
   printf '5e2\n' | cmp - out
 
   "$@" < input > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq 'in-range: missing required option --min' err
   for bad in 1e- -1e309 NaN; do
     status=0
     "$@" --min "$bad" -m0 < input > out 2> err || status=$?
-    [[ $status == 2 && ! -s out ]]
+    [[ $status == 2 && ! -s out ]] || false
     grep -Fxq "in-range: invalid --min '$bad', expected a finite decimal" err
   done
   status=0
   "$@" -m1 -M0 < input > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   printf "%s\n" 'in-range: --max must be at least --min' "Try 'in-range --help' for usage." | cmp - err
   "$@" -m2 -M1 --help | cmp - help
   printf '1\n2\n3\n' | "$@" -m2 -M2 > out
   printf '2\n' | cmp - out
   status=0
   printf '1\noops\n2\n' | "$@" -m0 > out 2> err || status=$?
-  [[ $status == 1 && $(cat out) == 1 ]]
+  [[ $status == 1 && $(cat out) == 1 ]] || false
   grep -Fxq 'in-range: expected one finite decimal per line' err
 }
 
@@ -63,7 +63,7 @@ cat > repeated.dx <<'DX'
       (f64/= (array/get values 0) (f64/literal 0.5))
       (f64/= (array/get values 1) (f64/literal -2))))))
 DX
-[[ $("$repo/dx" run repeated.dx -l.5 --limit=-2) == true ]]
+[[ $("$repo/dx" run repeated.dx -l.5 --limit=-2) == true ]] || false
 
 # The decimal parser's rounding path uses f64.div.
 # Integer-only commands should not retain that path through the shared argument scanner.
@@ -84,9 +84,9 @@ check_scale() {
   printf '%s\0' --factor | cmp - out
   "$@" -v3 -v-0 --value=1e-1 > out
   printf '%s\n' 1.5 -0 0.05 | cmp - out
-  [[ $("$@" -f2 --factor=-1.5 -v4) == -6 ]]
+  [[ $("$@" -f2 --factor=-1.5 -v4) == -6 ]] || false
   "$@" --factor=1e400 -v4 > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq "scale: invalid --factor '1e400', expected a finite decimal" err
 }
 scale_source="$repo/tests/fixtures/cli/scale.dx"
@@ -129,13 +129,13 @@ DX
 wasmtime run point.wasm -h > help
 grep -Fxq 'Usage: point [OPTIONS] <x> [y] [z] [extra...]' help
 grep -Fxq '      Vertical coordinate. (default: 0.5)' help
-[[ $(wasmtime run point.wasm -- -2.5) == '-2.5,0.5,0,0' ]]
-[[ $("$repo/dx" run positional.dx -- -.5 2e1 -1 0 1) == '-0.5,20,-1,2' ]]
+[[ $(wasmtime run point.wasm -- -2.5) == '-2.5,0.5,0,0' ]] || false
+[[ $("$repo/dx" run positional.dx -- -.5 2e1 -1 0 1) == '-0.5,20,-1,2' ]] || false
 point_error() {
   local message=$1 status=0
   shift
   wasmtime run point.wasm "$@" > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq "point: $message" err
 }
 point_error 'missing argument <x>'

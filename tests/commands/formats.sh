@@ -108,22 +108,22 @@ check_named_files() {
   "$@" -i day1 -i day2 -c0 </dev/null > out
   printf '%s\n' '["id"]' '["1"]' '["name"]' '["B,C"]' | cmp - out
   "$@" -i day1 -i duplicate -i day2 -nid </dev/null > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf '["1"]\n' | cmp - out
   printf 'duplicate: csv-columns: ambiguous column "id"\n' | cmp - err
   status=0
   "$@" -i day1 -i bad -i day2 -nid </dev/null > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf '["1"]\n' | cmp - out
   printf 'bad: record 2, field 2: invalid CSV at UTF-16 offset 21\n' | cmp - err
 }
 check_saved_columns() {
   local status=0
   "$@" -o rows -i day1 -i day2 -nid -nname </dev/null > out
-  [[ ! -s out && ! -e csv-files/rows.dx-stage ]]
+  [[ ! -s out && ! -e csv-files/rows.dx-stage ]] || false
   printf '%s\n' '["1","Ada"]' '["02","B,C"]' | cmp - csv-files/rows
   "$@" -o rows -i day1 -i duplicate -nid </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out && ! -e csv-files/rows.dx-stage ]]
+  [[ $status == 1 && ! -s out && ! -e csv-files/rows.dx-stage ]] || false
   printf 'duplicate: csv-columns: ambiguous column "id"\n' | cmp - err
   printf '%s\n' '["1","Ada"]' '["02","B,C"]' | cmp - csv-files/rows
 }
@@ -287,7 +287,7 @@ start_timed_session 15 wasmtime run json-csv.wasm --array --limit 1 --no-header 
 printf '%s' '[{"x":17},' >&3
 expect_line 17
 cat <&4 > end-of-preview
-[[ ! -s end-of-preview ]]
+[[ ! -s end-of-preview ]] || false
 stop_session
 
 check_json_patch() {
@@ -349,17 +349,17 @@ check_file_projection() {
   "$@" --array -i array -i array x </dev/null > out
   printf 'x\n7\n7\n' | cmp - out
   "$@" --array -i array -i bad-array -i missing x </dev/null > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf 'x\n7\n8\n' | cmp - out
   printf '%s\n' 'bad-array: array index 1, $["x"]: missing field' | cmp - err
   status=0
   "$@" -i first -i broken -i missing x </dev/null > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf 'x\n9007199254740993\n4\n' | cmp - out
   printf 'broken: line 2: invalid UTF-8 at byte 8\n' | cmp - err
   status=0
   "$@" -i first -i - -i - x </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq 'json-csv: only one input can be stdin' err
 }
 check_file_patch() {
@@ -369,9 +369,9 @@ check_file_patch() {
   "$@" --limit 1 -i first -i missing '[]' </dev/null > out
   printf '%s\n' '{"x":9007199254740993}' | cmp - out
   printf '1\nmalformed\n' | "$@" --limit 1 --lines '[{"op":"remove","path":""}]' > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
   "$@" --lines -i first -i broken '[]' </dev/null > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf '%s\n' '{"x":9007199254740993}' '{"x":4}' | cmp - out
   printf 'broken: line 2: invalid UTF-8 at byte 8\n' | cmp - err
 }
@@ -381,11 +381,11 @@ check_saved_projection() {
   printf 'previous\n' > "$report"
   ln "$report" old-report
   "$@" -o 'δ report.csv' -i first -i broken x </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out && ! -e $report.dx-stage && $report -ef old-report ]]
+  [[ $status == 1 && ! -s out && ! -e $report.dx-stage && $report -ef old-report ]] || false
   printf 'broken: line 2: invalid UTF-8 at byte 8\n' | cmp - err
   printf 'previous\n' | cmp - "$report"
   printf '%s' '{"x":1.000}' | "$@" --output 'δ report.csv' -i first -i - -i 'other file' x > out 2> err
-  [[ ! -s out && ! -s err && ! -e $report.dx-stage && ! $report -ef old-report ]]
+  [[ ! -s out && ! -s err && ! -e $report.dx-stage && ! $report -ef old-report ]] || false
   printf '%s\n' x 9007199254740993 1.000 '"red,🙂"' | cmp - "$report"
   printf 'previous\n' | cmp - old-report
   unlink old-report
@@ -394,7 +394,7 @@ check_saved_projection() {
   printf 'occupied' > "$report.dx-stage"
   status=0
   "$@" -o 'δ report.csv' -i missing x </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || false
   grep -Fq 'δ report.csv: cannot create stage' err
   printf 'occupied' | cmp - "$report.dx-stage"
   cmp good-report "$report"
@@ -405,7 +405,7 @@ check_saved_projection() {
   for source in './δ report.csv.dx-stage' alias; do
     status=0
     "$@" -o 'δ report.csv' -i first -i "$source" x </dev/null > out 2> err || status=$?
-    [[ $status == 1 && ! -s out && ! -e $report.dx-stage ]]
+    [[ $status == 1 && ! -s out && ! -e $report.dx-stage ]] || false
     printf '%s: input is the output staging file\n' "$source" | cmp - err
     cmp good-report "$report"
   done
@@ -417,12 +417,12 @@ check_saved_projection() {
   "$@" -o - --limit 0 -i missing x </dev/null | cmp - "$report"
   status=0
   "$@" --output= x </dev/null > out 2> err || status=$?
-  [[ $status == 2 && ! -s out && ! -e json-inputs/.dx-stage ]]
+  [[ $status == 2 && ! -s out && ! -e json-inputs/.dx-stage ]] || false
   grep -Fxq 'json-csv: expected a path for --output' err
 
   status=0
   "$@" -o folder -i first x </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out && -d json-inputs/folder && ! -e json-inputs/folder.dx-stage ]]
+  [[ $status == 1 && ! -s out && -d json-inputs/folder && ! -e json-inputs/folder.dx-stage ]] || false
   grep -Fq 'folder: cannot rename stage' err
 }
 
@@ -430,15 +430,15 @@ check_saved_patch() {
   local status=0
   cp json-inputs/first json-inputs/edit
   "$@" --output edit -i edit -i missing '[]' </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out && ! -e json-inputs/edit.dx-stage ]]
+  [[ $status == 1 && ! -s out && ! -e json-inputs/edit.dx-stage ]] || false
   grep -Eq '^missing: input error [0-9]+$' err
   cmp json-inputs/first json-inputs/edit
   "$@" -o edit -i edit '[{"op":"move","from":"/x","path":"/y"}]' </dev/null > out
-  [[ ! -s out && ! -e json-inputs/edit.dx-stage ]]
+  [[ ! -s out && ! -e json-inputs/edit.dx-stage ]] || false
   printf '%s\n' '{"y":9007199254740993}' | cmp - json-inputs/edit
   ln -s edit json-inputs/link
   "$@" -o link --lines -i first '[{"op":"remove","path":""}]' </dev/null > out
-  [[ ! -s out && ! -L json-inputs/link && -f json-inputs/link && ! -s json-inputs/link ]]
+  [[ ! -s out && ! -L json-inputs/link && -f json-inputs/link && ! -s json-inputs/link ]] || false
   printf '%s\n' '{"y":9007199254740993}' | cmp - json-inputs/edit
   unlink json-inputs/link
 }
@@ -450,7 +450,7 @@ check_file_projection "${grant[@]}" json-csv.wasm
 check_file_patch "${grant[@]}" json-patch.wasm
 status=0
 wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y json-csv.wasm -i first --no-header x </dev/null > out 2> err || status=$?
-[[ $status == 1 && ! -s out ]]
+[[ $status == 1 && ! -s out ]] || false
 grep -Eq '^first: input error [0-9]+$' err
 if [[ ${1-} == --native ]]; then
   "$repo/dx" build --read-dir json-inputs "$projection" --format native -o files-to-csv
@@ -458,7 +458,7 @@ if [[ ${1-} == --native ]]; then
   check_file_patch "$repo/dx" run --read-dir json-inputs "$patch_script"
   status=0
   env -i PATH=/nonexistent ./files-to-csv -i first -o first x </dev/null > out 2> err || status=$?
-  [[ $status == 1 && ! -s out && ! -e json-inputs/first.dx-stage ]]
+  [[ $status == 1 && ! -s out && ! -e json-inputs/first.dx-stage ]] || false
   grep -Fq 'first: cannot create stage' err
   printf '%s' '{"x":9007199254740993}' | cmp - json-inputs/first
   "$repo/dx" build --write-dir json-inputs "$projection" --format native -o publish-csv

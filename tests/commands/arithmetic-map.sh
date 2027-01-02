@@ -27,7 +27,7 @@ check=(wasmtime run -W gc=y,function-references=y,tail-call=y --dir . check.wasm
 wasm-tools parse oracle.wat -o oracle.wasm
 
 frame() {
-  [[ $log =~ $'\n'[[:blank:]]+"$1:"[[:blank:]]+"$2 - " ]]
+  [[ $log =~ $'\n'[[:blank:]]+"$1:"[[:blank:]]+"$2 - " ]] || false
 }
 
 # Execute trapping calls separately so a failed invocation retains its own backtrace.

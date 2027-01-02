@@ -33,9 +33,9 @@ run_lint 0 --changed --list
 printf './%s\n' app/delay.dx app/lib.dx app/other.dx app/std/view.dx clock/lib.dx clock/time.dx | cmp - "$work/out"
 fixture_git commit -qm baseline
 run_lint 0 --changed --list --explain
-[[ ! -s $work/out && ! -s $work/err ]]
+[[ ! -s $work/out && ! -s $work/err ]] || false
 run_lint 0 --changed --rule all
-[[ ! -s $work/out && ! -s $work/err ]]
+[[ ! -s $work/out && ! -s $work/err ]] || false
 run_lint 1 --changed missing.dx
 grep -Fq 'Cannot resolve lint source: missing.dx' "$work/err"
 run_lint 1 --workspace app --changed --list clock
@@ -48,7 +48,7 @@ mv "$work/edited" clock/time.dx
 for pass in unstaged staged; do
   run_lint 0 --workspace . --changed --list app
   printf '%s\n' app/delay.dx app/std/view.dx | cmp - "$work/out"
-  [[ ! -s $work/err ]]
+  [[ ! -s $work/err ]] || false
   if [[ $pass == unstaged ]]; then fixture_git add clock/time.dx; fi
 done
 run_lint 0 --workspace . --changed --explain --list app
@@ -56,13 +56,13 @@ printf '%s\n' app/delay.dx app/std/view.dx | cmp - "$work/out"
 printf '%s\n' 'app/delay.dx: input clock/time.dx' 'app/std/view.dx: input clock/time.dx' | cmp - "$work/err"
 run_lint 3 --workspace . --changed --rule all --deny-warnings --sexp app
 grep -Fq 'warning unit-mismatch' "$work/out"
-[[ ! -s $work/err ]]
+[[ ! -s $work/err ]] || false
 mv "$work/out" "$work/selected"
 run_lint 3 --workspace . --rule all --deny-warnings --sexp app/delay.dx app/std/view.dx
 cmp "$work/selected" "$work/out"
 fixture_git commit -qm units
 run_lint 0 --workspace . --changed --list app
-[[ ! -s $work/out ]]
+[[ ! -s $work/out ]] || false
 cd app
 run_lint 3 --workspace .. --changed --base HEAD^ --rule unit --deny-warnings --explain delay.dx
 grep -Fq 'Result unit declared here. @returns-unit ms' "$work/out"
@@ -90,7 +90,7 @@ fixture_git commit -qm removed
 odd=$'app/new λ\ncase.dx'
 printf '%s\n' '(fn fresh [] i32/T (let spare 1 0))' > "$odd"
 run_lint 0 --workspace . --changed --print0 app
-[[ ! -s $work/err ]]
+[[ ! -s $work/err ]] || false
 mv "$work/out" "$work/paths"
 run_lint 0 --workspace . --changed --print0 --explain app
 cmp "$work/paths" "$work/out"

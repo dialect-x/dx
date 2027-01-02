@@ -36,7 +36,7 @@ reject_build() {
   local expected=$1 status=0
   shift
   "$dx" build "$@" >|failed.wasm 2>|diagnostic || status=$?
-  [[ $status == 1 && ! -s failed.wasm ]]
+  [[ $status == 1 && ! -s failed.wasm ]] || false
   grep -Fxq "$expected" diagnostic
 }
 printf '%s\n' '(export/fn answer [] i32/T (compile (i32/div 1 0)))' >trap.dx

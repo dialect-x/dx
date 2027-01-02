@@ -32,7 +32,7 @@ reject() {
   local status=0
   change "$1" "$2"
   "${runtime[@]}" "$work/checker.wasm" < "$work/$1.wasm" > "$work/$1.out" 2> "$work/$1.err" || status=$?
-  [[ $status == 1 && ! -s $work/$1.out ]]
+  [[ $status == 1 && ! -s $work/$1.out ]] || false
   cmp "$work/$1.err" <(printf 'unsupported hexadecimal decoder\n')
   printf 'Rejected %s\n' "$1"
 }
@@ -85,7 +85,7 @@ WAT
 }
 
 entry=$(sed -n 's/^  (export "check" (func \([0-9][0-9]*\)))$/\1/p' "$work/original.wat")
-[[ $entry =~ ^[0-9]+$ ]]
+[[ $entry =~ ^[0-9]+$ ]] || false
 
 # Constrain the query to the last step of a concrete input and run that input in both modules.
 witness() {
@@ -105,7 +105,7 @@ witness() {
   before=$(observe original "$prefix" "$unit" "$name-before")
   after=$(observe "$name" "$prefix" "$unit" "$name-after")
   printf '%s returned %s then %s\n' "$name" "$before" "$after"
-  [[ $before == "$5" && $after == "$6" && $before != "$after" ]]
+  [[ $before == "$5" && $after == "$6" && $before != "$after" ]] || false
 }
 
 witness colon 's/i32.const 9$/i32.const 10/' "" 58 1/0 0/10

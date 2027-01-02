@@ -29,7 +29,7 @@ fi
 bash tests/run-wasm.sh --abi --compiler "$command"
 effects=(bash verify/effect.sh --compiler "$command")
 selected=$("${effects[@]}" --list --model caughtCases --model pipelineExits --model caughtCases)
-[[ $selected == $'pipelineExits 64 run\ncaughtCases 64 run' ]]
+[[ $selected == $'pipelineExits 64 run\ncaughtCases 64 run' ]] || false
 # Cover every mode and fixture source on the minimal PATH before the full command suite.
 "${effects[@]}" --model callbacks --model pipelineExits --model caughtCases --model alternatives \
   --model resultProducers --model resultPayloads --model resultFields --model partial --model nestedPulls
@@ -54,7 +54,7 @@ started=$SECONDS
 DX_CACHE_DIR="$work/edit cache" "${mutations[@]}" > "$work/repeated"
 echo "Effect mutations with two damaged entries $((SECONDS - started))s"
 cmp "$work/callbacks" "$work/repeated"
-[[ $cache/rows.wasm -ef $work/reused && ! $cache/collision.wasm -ef $work/stale ]]
+[[ $cache/rows.wasm -ef $work/reused && ! $cache/collision.wasm -ef $work/stale ]] || false
 cmp "$cache/bound-callbacks.wasm" "$work/expected"
 
 reject() {
@@ -85,7 +85,7 @@ pair=(--from-adapter "$module" "$driver")
 reject 'Usage:' --module "$work/bad.wasm" --from-adapter "$module"
 reject 'Usage:' "$work/bad" "${pair[@]}"
 reject 'Expected an import-free adapter' --command "$work/bad.wasm" --from-adapter "$command" "$driver"
-[[ ! -e $work/bad.wasm ]]
+[[ ! -e $work/bad.wasm ]] || false
 mkdir "$work"/{compiler,std,tools}
 cp -- compiler/*.dx "$work/compiler/"
 cp -- std/*.dx "$work/std/"
@@ -97,7 +97,7 @@ cp -- tools/bootstrap.sh "$work/tools/"
   mv compiler/adapter.dx original
   echo '(fn broken [] i32/T missing-bootstrap-name)' > compiler/adapter.dx
   reject "compiler/adapter.dx:1:21: unbound name 'missing-bootstrap-name'" --module next.wasm "${pair[@]}"
-  [[ ! -e next.wasm && ! -s out ]]
+  [[ ! -e next.wasm && ! -s out ]] || false
   mv -f original compiler/adapter.dx
   tools/bootstrap.sh --module next.wasm "${pair[@]}"
   cmp "$module" next.wasm
@@ -150,15 +150,15 @@ WAT
   reply=$work/imports.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
   reply=$work/no-driver.wasm reject 'Expected an import-free compiler module' --module "$bad" "$seed"
   reply=$work/invalid-body.wasm reject 'type mismatch' --command "$bad" "$seed"
-  [[ ! -e $bad ]]
+  [[ ! -e $bad ]] || false
 )
 if reply=$command status=1 tools/bootstrap.sh --command "$bad" "$seed"; then exit 1; fi
-[[ ! -e $bad ]]
+[[ ! -e $bad ]] || false
 printf 'damaged' > "$work/invalid"
 if reply=$work/invalid tools/bootstrap.sh --command "$bad" "$seed" 2>| "$work/error"; then exit 1; fi
-[[ ! -e $bad ]]
+[[ ! -e $bad ]] || false
 if reply=$command race=$bad tools/bootstrap.sh --command "$bad" "$seed" 2>| "$work/error"; then exit 1; fi
-[[ $(<"$bad") == winner ]]
+[[ $(<"$bad") == winner ]] || false
 shopt -s nullglob
 staged=("$work"/.bootstrap-* "$work/one pass"/.bootstrap-*)
-(( ${#staged[@]} == 0 ))
+(( ${#staged[@]} == 0 )) || false

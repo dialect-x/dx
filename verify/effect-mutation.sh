@@ -28,7 +28,7 @@ restore() {
   [[ $input == "$key" ]] || return 1
   cp "$path.wasm" "$dir/compiler.wasm" || return 1
   actual=$(sha256sum < "$dir/compiler.wasm") || return 1
-  [[ ${actual%% *} == "$output" ]]
+  [[ ${actual%% *} == "$output" ]] || false
 }
 publish() (
   local path=$1 dir=$2 key=$3 stage digest

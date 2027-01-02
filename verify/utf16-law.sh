@@ -27,7 +27,7 @@ reject_change() {
   sed "$2" "$work/original.wat" | wasm-tools parse - -o "$wasm"
   wasm-tools validate "$wasm"
   "${runtime[@]}" "$work/checker.wasm" < "$wasm" > "$wasm.out" 2> "$wasm.err" || status=$?
-  [[ $status == 1 && ! -s $wasm.out ]]
+  [[ $status == 1 && ! -s $wasm.out ]] || false
   cmp "$wasm.err" <(printf 'unsupported UTF-16 predicate\n')
   printf 'Rejected %s\n' "$1"
 }
@@ -50,7 +50,7 @@ fi
 replay() {
   local wat="$work/$1.wat" wasm="$work/$5/$1-replay.wasm" entry
   entry=$(sed -n 's/^  (export "check" (func \([0-9][0-9]*\)))$/\1/p' "$wat")
-  [[ $entry =~ ^[0-9]+$ ]]
+  [[ $entry =~ ^[0-9]+$ ]] || false
   {
     sed '$d' "$wat"
     printf '  (func (export "witness") (result i32) i32.const %d ' "$3"
@@ -87,10 +87,10 @@ mutate() {
   after=$(replay "$name" "$width" "$a" "$b" "$name")
   if [[ $guard == pair ]]; then
     printf '%s [%d %d] returned %s then %s\n' "$name" "$a" "$b" "$before" "$after"
-    [[ $before == 1 && $after == 0 ]]
+    [[ $before == 1 && $after == 0 ]] || false
   else
     printf '%s [%d] returned %s then %s\n' "$name" "$a" "$before" "$after"
-    [[ $before == 0 && $after == 1 ]]
+    [[ $before == 0 && $after == 1 ]] || false
   fi
 }
 

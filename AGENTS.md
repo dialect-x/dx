@@ -184,6 +184,7 @@ Keep integration runs separate because verified dependency records describe impo
 Run `./dx test FILE.md` after editing named documentation tests or `./dx test --markdown DIR` for a guide tree.
 Run `./dx test FILE.dx` after editing an `@example` fence in a module.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
+In shell tests, end standalone `[[ … ]]` and `(( … ))` assertions with `|| false` so Bash 3.2 respects `set -e` and functions can still return a status.
 
 Use a unique system temporary directory for disposable logs, builds, test copies and probes.
 Respect `TMPDIR` so each job can isolate its own files.

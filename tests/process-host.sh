@@ -517,36 +517,36 @@ printf 'first\n雪\n' | cmp - echo.out
 timeout 12 ./live checks <&-
 for mode in capture measure; do
   timeout 8 ./live "$mode" >sibling.pid 2>diagnostics
-  [[ ! -s diagnostics ]]
+  [[ ! -s diagnostics ]] || false
   for file in sibling.pid capture.pid; do
     read -r pid <"$file"
-    [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+    [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]] || false
     rm "$file"
   done
 done
 pid=$(./live early)
-[[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+[[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]] || false
 if ./live trap >pid 2>failure; then exit 1; fi
 grep -Fq 'wasm trap' failure
 read -r pid <pid
-[[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+[[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]] || false
 
 # Both active scopes must release their direct children on return, exit and trap.
 for mode in nested-early nested-exit nested-trap; do
   status=0
   ./live "$mode" >pids 2>diagnostics || status=$?
   if [[ $mode == nested-trap ]]; then
-    [[ $status != 0 ]]
+    [[ $status != 0 ]] || false
     grep -Fq 'wasm trap' diagnostics
   elif [[ $mode == nested-exit ]]; then
-    [[ $status == 255 && ! -s diagnostics ]]
+    [[ $status == 255 && ! -s diagnostics ]] || false
   else
-    [[ $status == 0 && ! -s diagnostics ]]
+    [[ $status == 0 && ! -s diagnostics ]] || false
   fi
   mapfile -t pair <pids
-  [[ ${#pair[@]} == 2 && ${pair[0]} != "${pair[1]}" ]]
+  [[ ${#pair[@]} == 2 && ${pair[0]} != "${pair[1]}" ]] || false
   for pid in "${pair[@]}"; do
-    [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+    [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]] || false
   done
 done
 
@@ -561,7 +561,7 @@ for mode in watch death; do
     sleep 0.01
   done
   read -r pid <"$mode.pid"
-  [[ $pid =~ ^[0-9]+$ && -e /proc/$pid ]]
+  [[ $pid =~ ^[0-9]+$ && -e /proc/$pid ]] || false
   if [[ $mode == death ]]; then
     kill -KILL "$host"
     wait "$host" 2>/dev/null && exit 1
@@ -574,7 +574,7 @@ for mode in watch death; do
   if [[ $mode == watch ]]; then
     echo resume >&9
     wait "$host"
-    [[ ! -e /proc/$pid ]]
+    [[ ! -e /proc/$pid ]] || false
   fi
 done
 exec 9>&-

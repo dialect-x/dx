@@ -31,7 +31,7 @@ cd "$work/module"
 ln -s "$repo/dx" dx
 release_example "$guide" bash 1 'Pipe source and binary data' > pipe.sh
 bash pipe.sh
-[[ $(wasmtime run -W gc=y,function-references=y,tail-call=y --invoke answer rebuilt.wasm 2> /dev/null) == 42 ]]
+[[ $(wasmtime run -W gc=y,function-references=y,tail-call=y --invoke answer rebuilt.wasm 2> /dev/null) == 42 ]] || false
 release_example "$guide" sh 1 'Resolve local imports' | sed 's/^project=.*/project=$PWD/' > imports.sh
 bash imports.sh
-[[ $(wasmtime run -W gc=y,function-references=y,tail-call=y --invoke answer main.wasm 2> /dev/null) == 42 ]]
+[[ $(wasmtime run -W gc=y,function-references=y,tail-call=y --invoke answer main.wasm 2> /dev/null) == 42 ]] || false

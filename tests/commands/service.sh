@@ -60,7 +60,7 @@ reject 'Unknown option' jsonrpc --invalid "$file"
 reject 'regular file' cli missing.dx
 status=0
 "$dx" cli "$file" greet --name Ada --name Jo >|out 2>|err || status=$?
-[[ $status == 1 && ! -s out ]]
+[[ $status == 1 && ! -s out ]] || false
 grep -Fx 'duplicate field name' err
 
 # Errors in generated calls belong to the service while actual source errors retain their spans.

@@ -19,7 +19,7 @@ printf '%s' '(test "saved" true)' >"$file"
 usage() {
   local status=0
   "$repo/dx" test --stdio "$@" </dev/null >|out 2>|err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -q '^Usage: dx test ' err
 }
 usage
@@ -88,7 +88,7 @@ printf '%s' '(import std/cli)
 (test "two \"λ\" \\ \nlist" (= (compile (+ (compile 40) 2)) 42))
 (test "other" (do (cli/exit 7) false))' >|"$file"
 printf 'test\n' | "$repo/dx" test --workspace .input --stdio --filter "$label" "$file" >|out 2>|err
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 printf '%s\n' '{"status":0,"stdout":"ok .input/app/probe.test.dx · two \"λ\" \\ \nlist\n1 passed, 0 failed, 0 file errors\n","stderr":""}' | cmp - out
 
 # Start on a draft and verify the saved module after changing and listing drafts.

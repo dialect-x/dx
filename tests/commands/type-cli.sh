@@ -47,7 +47,7 @@ type_map() (
   map_file=$work/std/map.dx
   printf '%s' '(export/fn get [] i32/T missing)' >"$map_file"
   reject 1 "'get' is reserved for a built-in form" type --compiler "$compiler" "$map_file" 1 12
-  [[ ! -e dx && ! -e tools ]]
+  [[ ! -e dx && ! -e tools ]] || false
   cp "$query_dx" dx
   cp -R "$repo/tools" tools
   query_dx=$work/dx

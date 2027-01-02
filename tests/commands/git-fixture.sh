@@ -1,7 +1,7 @@
 # Shares compiler selection and command checks for temporary Git libraries.
 compiler=()
 if (( $# )); then
-  [[ $# == 2 && $1 == --compiler && -f $2 ]]
+  [[ $# == 2 && $1 == --compiler && -f $2 ]] || false
   if [[ $2 == /* ]]; then compiler=(--compiler "$2"); else compiler=(--compiler "$PWD/$2"); fi
 fi
 

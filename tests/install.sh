@@ -687,19 +687,19 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   # Request native sessions for an already installed archive.
   if WASMTIME_C_API="$work/missing" dx upgrade 2> sdk.log; then exit 1; fi
   grep -Fq WASMTIME_C_API sdk.log
-  [[ $(readlink "$bin") == "$updated" && $(dx run sample.dx) == 42 ]]
+  [[ $(readlink "$bin") == "$updated" && $(dx run sample.dx) == 42 ]] || false
   prior_tools=${updated%/*}/dx-tools/tools
   portable_modules=$(find "$prior_tools" -type f | sort)
   [[ -f $prior_tools/eval-command.sh && ! -e $prior_tools/eval.mjs ]] || exit 1
   export WASMTIME_C_API=$sdk
   dx upgrade
   active=$(readlink "$bin")
-  [[ $active != "$updated" && -x $updated ]]
-  [[ -z $(find "${active%/*}/dx-tools/tools" -name '*.mjs' -print -quit) ]]
+  [[ $active != "$updated" && -x $updated ]] || false
+  [[ -z $(find "${active%/*}/dx-tools/tools" -name '*.mjs' -print -quit) ]] || false
   [[ $(find "$prior_tools" -type f | sort) == "$portable_modules" ]] || exit 1
-  [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
+  [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]] || false
   CC=false dx upgrade
-  [[ $(readlink "$bin") == "$active" ]]
+  [[ $(readlink "$bin") == "$active" ]] || false
   WASMTIME_C_API= CC=false dx upgrade --check > native-check.out
   grep -Fq 'archive matches latest' native-check.out
   [[ $(readlink "$bin") == "$active" ]] || exit 1
@@ -711,7 +711,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     cd -P -- "$work"
     mkdir "managed project"
     cd "managed project"
-    [[ $(command -v dx) == "$bin" ]]
+    [[ $(command -v dx) == "$bin" ]] || false
     source "$repo/tests/release-loop.sh"
     check_component_example
     check_reader_example
@@ -732,7 +732,7 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   if WASMTIME_C_API= dx upgrade 2> missing.log; then exit 1; fi
   grep -Fq WASMTIME_C_API missing.log
   if CC=false dx upgrade; then exit 1; fi
-  [[ $(readlink "$bin") == "$active" ]]
+  [[ $(readlink "$bin") == "$active" ]] || false
   dx test answer.test.dx | grep -F '1 passed, 0 failed'
   # Exercise the quick installer with the SDK present from the start.
   (

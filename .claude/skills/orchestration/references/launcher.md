@@ -52,7 +52,8 @@ When testing shell completion on Bash 3.2, check `type complete` first because a
 Sourcing a process substitution can succeed without registering a completion.
 Verify `complete -p` and the actual candidate words with the same setup shown to users.
 
-On Bash 3.2, deliberately change an expected value and check that the group fails because `set -e` alone can miss a false `[[ ... ]]`.
+On Bash 3.2, deliberately change an expected value and check that the group fails because `set -e` alone can miss a false `[[ ... ]]` or `(( ... ))`.
+Use `|| false` for a bare assertion so a function used in a condition can still return failure to its caller.
 For [generated Wasm assertions](../../../../tests/wasm/json/run.sh), use a distinct file per case and stop explicitly on a failed redirection.
 Break each case separately because Bash 3.2 can repeat a stale file after a `noclobber` error.
 Run `bash -n` on the script because an EXIT trap can hide a late syntax error.

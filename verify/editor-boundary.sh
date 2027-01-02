@@ -39,7 +39,7 @@ wasm-tools print "$work/original.wasm" | sed 's/array.get_u/array.get_s/g' | was
 wasm-tools validate "$work/signed.wasm"
 status=0
 "${runtime[@]}" "$work/law.wasm" < "$work/signed.wasm" > "$work/out" 2> "$work/err" || status=$?
-[[ $status == 1 && ! -s $work/out ]]
+[[ $status == 1 && ! -s $work/out ]] || false
 cmp "$work/err" <(printf 'unsupported editor boundary\n')
 
 check_witness() {
@@ -50,15 +50,15 @@ check_witness() {
     exit 1
   fi
   before=$("${runtime[@]}" --invoke check "$work/original.wasm" "$left" "$right" "$offset" 2> "$work/$name.before")
-  [[ $before == 0 ]]
+  [[ $before == 0 ]] || false
   after=$("${runtime[@]}" --invoke check "$work/$name.wasm" "$left" "$right" "$offset" 2> "$work/$name.after") || status=$?
   if (( offset < 0 )); then
-    [[ $status != 0 ]]
+    [[ $status != 0 ]] || false
     grep -Fq 'wasm trap: out of bounds array access' "$work/$name.after"
     after=trap
     claim='(and (not safe) (= actual zero))'
   else
-    [[ $status == 0 && $after == 1 ]]
+    [[ $status == 0 && $after == 1 ]] || false
     claim='(and safe (= actual one))'
   fi
   if ! $check; then
@@ -81,7 +81,7 @@ reject_editor_test() {
   local label=$1 passes=$2 failures=$3 status=0
   shift 3
   ./dx test "$@" > "$work/$label.log" 2>&1 || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   grep -Fq '(returned false)' "$work/$label.log"
   grep -Fxq "$passes passed, $failures failed, 0 file errors" "$work/$label.log" || { cat "$work/$label.log"; return 1; }
 }

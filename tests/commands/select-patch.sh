@@ -6,14 +6,14 @@ source "$(dirname -- "$0")/edit-fixture.sh"
 fixture=(wasmtime run -W gc=y,function-references=y,tail-call=y --dir . fixture.wasm)
 path=$work/code.dx
 "${fixture[@]}" prepare "$path" >cases
-[[ -s cases ]]
+[[ -s cases ]] || false
 
 # Check the filtered rows before applying edits to the same table.
 cp table code.dx
 table_query() {
   local expected=$1 selector=$2
   invoke 0 "$(<"$expected")"$'\n' /dev/null select --compiler "$compiler" --json "$selector" "$path"
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
 }
 table_error() {
   invoke 2 '' /dev/null select --compiler "$compiler" --json "$1" "$path"
@@ -22,7 +22,7 @@ table_error() {
 table_query topics '(column (where (rows Log) state (variant Status Ready)) topic)'
 table_query literal '(where (rows Log) count 3)'
 invoke 1 '' /dev/null select --compiler "$compiler" --json '(where (rows Log) topic alpha)' "$path"
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 table_query rows '(rows Log)'
 table_error '(rows Other)' 'Expected one local struct declaration for Other'
 table_error '(column (rows Log) typo)' 'Unknown column Log.typo'

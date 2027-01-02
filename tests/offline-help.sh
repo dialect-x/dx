@@ -117,7 +117,7 @@ check_setup
 help_contains() {
   local contents
   contents=$(<"$1")
-  [[ ${contents//$'\n    '/ } == *"$2"* ]]
+  [[ ${contents//$'\n    '/ } == *"$2"* ]] || false
 }
 
 # Plain names need only Bash and the installed filenames.
@@ -600,9 +600,9 @@ ENGINE
     ./dx help --sexp --file - < "$work/pages/builtin \"helper\"/buffer" | cmp - "$work/pages/unsaved.out"
     status=0
     ./dx help --search missing-dx-help-term 2> "$work/unseeded.err" || status=$?
-    [[ $status == 2 ]]
+    [[ $status == 2 ]] || false
     cmp "$work/unseeded.err" "$work/pages/missing-term.err"
-    [[ ! -e $DX_CACHE_DIR ]]
+    [[ ! -e $DX_CACHE_DIR ]] || false
     # A completion cannot follow a link or block on a non-regular module.
     ln -s array.dx std/linked.dx
     mkfifo std/pipe.dx
@@ -616,7 +616,7 @@ ENGINE
     mv tools/builtin/array-write.dx "$work/unrelated"
     status=0
     ./dx help std/array/get > "$work/unavailable" 2> "$work/template.err" || status=$?
-    [[ $status == 2 && ! -s $work/unavailable ]]
+    [[ $status == 2 && ! -s $work/unavailable ]] || false
     printf '%s\n' 'Cannot package operation example array-write.dx' \
       'Cannot read documentation for std/array/get.' | cmp - "$work/template.err"
     file=tools/builtin/arithmetic.dx
@@ -681,7 +681,7 @@ ENGINE
     mv "$work/reader" support/help.dx
     status=0
     ./dx help std/i64/absent 2> "$work/diagnostic" || status=$?
-    [[ $status == 2 ]]
+    [[ $status == 2 ]] || false
     grep -Fq 'Missing symbol absent.' "$work/diagnostic"
   )
   check_unseeded_help

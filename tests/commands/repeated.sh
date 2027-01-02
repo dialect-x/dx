@@ -39,9 +39,9 @@ DX
 
 check_repeated() {
   local status=0
-  [[ $("$@" run) == '0:0:::' ]]
-  [[ $("$@" -vvIa --include= run -v -I a -mread --mode=write -mread -- -vv -Ib) == '3:3:a,,a:read,write,read:-vv,-Ib' ]]
-  [[ $("$@" --verbose -Irun run -vvv --include 'a b') == '4:2:run,a b::' ]]
+  [[ $("$@" run) == '0:0:::' ]] || false
+  [[ $("$@" -vvIa --include= run -v -I a -mread --mode=write -mread -- -vv -Ib) == '3:3:a,,a:read,write,read:-vv,-Ib' ]] || false
+  [[ $("$@" --verbose -Irun run -vvv --include 'a b') == '4:2:run,a b::' ]] || false
   "$@" run -h > out
   grep -Fq -- '-v, --verbose (repeatable)' out
   grep -Fq -- '-I, --include <DIR> (repeatable)' out
@@ -49,7 +49,7 @@ check_repeated() {
   "$@" --dx-complete run -mread --mode=w > out
   printf '%s\0' --mode=write | cmp - out
   "$@" run -mread -mbad -mwrite > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fq "invalid --mode 'bad'" err
 }
 check_repeated "$repo/dx" run repeated.dx

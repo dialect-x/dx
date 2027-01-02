@@ -42,10 +42,10 @@ reject 2 'my tool'
 grep -Fq -- '--name' err
 reject 2 --name 'true' reserved
 reject 2 --name 'bad") (source "other' injected
-[[ ! -e 'my tool' && ! -e reserved && ! -e injected && ! -e repeated ]]
+[[ ! -e 'my tool' && ! -e reserved && ! -e injected && ! -e repeated ]] || false
 # The project directory follows the caller's creation mask along with the files inside it.
 (umask 027; "$dx" new shared >| out)
-[[ -z $(find shared -type d ! -perm 750) && -z $(find shared -type f ! -perm 640) ]]
+[[ -z $(find shared -type d ! -perm 750) && -z $(find shared -type f ! -perm 640) ]] || false
 # Run the guide as written, then exercise other names and an explicit target.
 export PATH=${dx%/*}:$PATH
 starter() {
@@ -59,7 +59,7 @@ grep -Fxq 'Hello, world!' command.out
 starter 2 library
 grep -Fxq '(import labels/greeting)' library.out
 grep -Fxq '"Hello, Ada!" : text/T' library.out
-[[ ! -e 'shared labels/main.dx' ]]
+[[ ! -e 'shared labels/main.dx' ]] || false
 "$dx" fmt --check hello 'shared labels'
 mkdir 'work space'
 "$dx" new 'work space/hello-2/'
@@ -163,13 +163,13 @@ export PATH=$PWD/offline:$PATH
 "$dx" fetch --workspace . --prepare-update review --add-path labels '../shared labels' \
   --add-git words ../registry "$revision" --directory stable/text/words hello
 cmp hello/lib.dx review/base/lib.dx
-[[ ! -e review/dx.lock && ! -e hello/dx.lock ]]
+[[ ! -e review/dx.lock && ! -e hello/dx.lock ]] || false
 "$dx" fetch --workspace . --plan --candidate review hello > plan
 grep -Fq '"directory":"stable/text/words"' plan
 grep -Fq "$revision" plan
 PATH=$online "$dx" fetch --workspace . --resolve-update review hello
 cmp hello/lib.dx review/base/lib.dx
-[[ ! -e hello/dx.lock && -s review/dx.lock ]]
+[[ ! -e hello/dx.lock && -s review/dx.lock ]] || false
 preview=(--workspace . --project hello --candidate review)
 [[ $("$dx" eval "${preview[@]}" --import labels/greeting '(greeting/message "Ada")') == '"Hello, Ada!" : text/T' ]] || exit 1
 [[ $("$dx" eval "${preview[@]}" --import words/greeting '(greeting/message "Ada")') == '"Welcome, Ada!" : text/T' ]] || exit 1
@@ -254,11 +254,11 @@ export PATH=$online
 # A second invocation cannot replace an edited source or turn the library into a command.
 printf '%s\n' '; local edit' >> 'shared labels/greeting.dx'
 reject 1 --name tool 'shared labels'
-[[ ! -e 'shared labels/main.dx' ]]
+[[ ! -e 'shared labels/main.dx' ]] || false
 tail -n 1 'shared labels/greeting.dx' | grep -Fxq '; local edit'
 ln -s absent linked
 reject 1 linked
-[[ -L linked && ! -e absent ]]
+[[ -L linked && ! -e absent ]] || false
 # Name the actual problem with a destination instead of a shell error or an unrelated rule.
 grep -Fxq 'Expected a new project directory but linked already exists.' err
 reject 1 --name tool 'shared labels'
@@ -267,5 +267,5 @@ reject 1 missing/tool
 grep -Fxq 'Cannot open the parent directory of missing/tool.' err
 reject 1 --name tool 'two::parts'
 grep -Fxq 'Expected a new project directory without :: in its path: two::parts' err
-[[ ! -e missing && ! -e 'two::parts' ]]
-[[ -z $(find . -name '.dx-export-*' -print -quit) && ! -e $HOME/calls ]]
+[[ ! -e missing && ! -e 'two::parts' ]] || false
+[[ -z $(find . -name '.dx-export-*' -print -quit) && ! -e $HOME/calls ]] || false

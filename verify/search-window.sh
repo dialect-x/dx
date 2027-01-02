@@ -27,7 +27,7 @@ reject_change() {
   sed "$2" "$work/original.wat" | wasm-tools parse - -o "$wasm"
   wasm-tools validate "$wasm"
   "${runtime[@]}" "$work/checker.wasm" < "$wasm" > "$wasm.out" 2> "$wasm.err" || status=$?
-  [[ $status == 1 && ! -s $wasm.out ]]
+  [[ $status == 1 && ! -s $wasm.out ]] || false
   cmp "$wasm.err" <(printf 'unsupported search window\n')
   printf 'Rejected %s\n' "$1"
 }
@@ -46,7 +46,7 @@ reject_change bound 's/i32.gt_u$/i32.gt_s/'
 replay() {
   local wat="$work/$1.wat" wasm="$work/$2/$1-replay.wasm" entry
   entry=$(sed -n 's/^  (export "check" (func \([0-9][0-9]*\)))$/\1/p' "$wat")
-  [[ $entry =~ ^[0-9]+$ ]]
+  [[ $entry =~ ^[0-9]+$ ]] || false
   {
     sed '$d' "$wat"
     printf '  (func (export "witness") (result i32)\n'
@@ -93,7 +93,7 @@ mutate() {
   before=$(replay original "$name" "$unit")
   after=$(replay "$name" "$name" "$unit")
   printf '%s [%d] returned %s then %s\n' "$name" "$unit" "$before" "$after"
-  [[ $before == 1 && $after == 0 ]]
+  [[ $before == 1 && $after == 0 ]] || false
 }
 
 if ! $check; then prove original; fi

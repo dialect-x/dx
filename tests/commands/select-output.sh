@@ -28,7 +28,7 @@ grep -Fq 'JSON views are read-only' err
 printf '%s\n' '{}' | cmp - item.json
 printf '# Title\n' >heading
 invoke 0 $'(heading "Title" "1" "1")\n' heading "${query[@]}" --forms '(form heading)' --stdin-file 'new page.md'
-[[ ! -e 'new page.md' ]]
+[[ ! -e 'new page.md' ]] || false
 # The selector and the launcher's offline help must describe the same options.
 "$repo/dx" select --help | awk 'NR > 1 && !/^    / { done=1 } !done' >usage
 for flag in --json --forms --write; do

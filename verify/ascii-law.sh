@@ -25,7 +25,7 @@ reject_change() {
   wasm-tools print "$work/original.wasm" | sed "$2" | wasm-tools parse - -o "$file"
   wasm-tools validate "$file"
   "${runtime[@]}" "$work/check.wasm" < "$file" > "$file.out" 2> "$file.err" || status=$?
-  [[ $status == 1 && ! -s $file.out ]]
+  [[ $status == 1 && ! -s $file.out ]] || false
   cmp "$file.err" <(printf 'unsupported ASCII comparison\n')
   printf 'Rejected %s\n' "$1"
 }
@@ -69,7 +69,7 @@ mutate() {
   before=$(replay original "$a" "$b" "$width-original")
   after=$(replay "$width" "$a" "$b" "$width-changed")
   printf 'Width %s replayed U+%04X and U+%04X with results %s then %s\n' "$width" "$a" "$b" "$before" "$after"
-  [[ $before == "$2" && $after == "$3" ]]
+  [[ $before == "$2" && $after == "$3" ]] || false
 }
 
 mutate 25 1 0

@@ -36,10 +36,10 @@ check_edits() {
     cmp "$id.source" code.dx
     if [[ $code != "$status" ]]; then echo "Unexpected preview status $code for $id" >&2; cat err >&2; exit 1; fi
     if [[ $code == 2 ]]; then
-      [[ -s err && ! -s $id.preview ]]
+      [[ -s err && ! -s $id.preview ]] || false
       continue
     fi
-    [[ ! -s err ]]
+    [[ ! -s err ]] || false
     code=0
     if [[ $name == patch ]]; then
       "$repo/dx" select --compiler "$compiler" --write "$query" code.dx </dev/null >|written 2>|err || code=$?

@@ -58,7 +58,7 @@ check 0 fetch --locked --plan --since-lock - . "$second" < dx.lock
 grep -Fq '"transfer":{"snapshots":1,"files":2,' ../out
 check 0 fetch --workspace .. --locked --export ../delta --since-lock dx.lock . "$second"
 cmp ../out ../pins
-[[ ! -e ../delta/$shared_dir ]]
+[[ ! -e ../delta/$shared_dir ]] || false
 cp -R "$cache" ../expected
 for path in "$second/$cache"/*; do
   if [[ ${path##*/} != "$shared_dir" ]]; then
@@ -145,7 +145,7 @@ check 2 fetch --locked --export ../refused --since-lock - --candidate -
 check 2 fetch --locked --from ../changes --since-lock dx.lock
 check 2 fetch --locked --from ../changes --candidate
 check 1 fetch --locked --export ../refused --candidate ../base "$second"
-[[ ! -s ../out && ! -e ../refused ]]
+[[ ! -s ../out && ! -e ../refused ]] || false
 printf '\377' | check 1 fetch --locked --plan --candidate - "$second"
 grep -Fq 'candidate dx.lock:' ../err
 cmp "$second/dx.lock" ../base
@@ -155,9 +155,9 @@ mkdir ../review
 cp "$second/lib.dx" ../review/
 cp ../base ../review/dx.lock
 check 1 fetch --locked --from ../whole --candidate ../base ../review
-[[ ! -s ../out && ! -e ../review/$cache ]]
+[[ ! -s ../out && ! -e ../review/$cache ]] || false
 check 1 fetch --locked --from ../changes --candidate ../later ../review
-[[ ! -s ../out && ! -e ../review/$cache ]]
+[[ ! -s ../out && ! -e ../review/$cache ]] || false
 cmp ../review/dx.lock ../base
 check 0 fetch --workspace .. --locked --from ../changes --from '../original files' --candidate - ../review < ../later
 cmp ../out ../new-pins
@@ -166,7 +166,7 @@ cmp ../review/dx.lock ../base
 mv ../review/dx.lock ../review/accepted
 check 0 fetch --locked --from ../empty --candidate ../later ../review
 cmp ../out ../new-pins
-[[ ! -e ../review/dx.lock && ! -e ../blocked/called ]]
+[[ ! -e ../review/dx.lock && ! -e ../blocked/called ]] || false
 check 0 fetch --accept-lock ../later ../review
 cmp ../review/dx.lock ../later
 
@@ -227,7 +227,7 @@ refuse_restore() {
   check 1 fetch --locked "$@" ../copy
   grep -Fq "$why" ../err
   cmp ../copy/dx.lock ../later
-  [[ ! -s ../out && ! -e ../copy/$cache && ! -e ../blocked/called ]]
+  [[ ! -s ../out && ! -e ../copy/$cache && ! -e ../blocked/called ]] || false
 }
 check 2 fetch --locked --from ../delta --from
 check 2 fetch --locked --from ../delta --from --plan
@@ -251,7 +251,7 @@ cmp ../out ../new-pins
 echo edited > "../copy/$cache/$shared_dir/api.dx"
 check 1 fetch --locked --from ../combined --from ../delta ../copy
 grep -Fq 'content differs from dx.lock' ../err
-[[ ! -s ../out && ! -e ../blocked/called ]]
+[[ ! -s ../out && ! -e ../blocked/called ]] || false
 cmp ../copy/dx.lock ../later
 diff -r "$cache" '../original files'
 diff -r "$second/$cache" ../later-files
@@ -259,12 +259,12 @@ diff -r "$second/$cache" ../later-files
 # Verify every graph even when all the damaged files were counted in an earlier project or lock.
 reject() {
   check 1 fetch --locked --plan --since-lock dx.lock . "$second"
-  [[ ! -s ../out ]]
+  [[ ! -s ../out ]] || false
   grep -Fq "$second: " ../err
   grep -Fq "$1" ../err
   check 1 fetch --locked --export ../refused . "$second"
   grep -Fq "$1" ../err
-  [[ ! -s ../out && ! -e ../refused ]]
+  [[ ! -s ../out && ! -e ../refused ]] || false
   # A single dependency export still verifies the other packages and their grants.
   check 1 fetch --locked --unpack-tree r ../refused "$second"
   grep -Fq "$1" ../err
@@ -282,4 +282,4 @@ mv ../no-grant "$second/lib.dx"
 reject 'not allowed by root'
 cmp dx.lock ../base
 cmp "$second/dx.lock" ../later
-[[ ! -e ../blocked/called ]]
+[[ ! -e ../blocked/called ]] || false

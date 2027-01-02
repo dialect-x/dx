@@ -58,9 +58,9 @@ done
 for index in 1 2 3 5 6 7; do
   if (( index < 4 )); then kind=skipped; else kind=repeated; fi
   run zone 1 "${walls[index]}: $kind local time" --resolve reject "${walls[0]}" "${walls[index]}" < central
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
 done
 printf TZif | run zone 1 'invalid or unsupported TZif file' "${instants[@]}"
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 head -c 1048577 /dev/zero | run zone 1 'zone file exceeds 1 MiB' "${instants[@]}"
-[[ ! -s out && ! -e bin/calls ]]
+[[ ! -s out && ! -e bin/calls ]] || false

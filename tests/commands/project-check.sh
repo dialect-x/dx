@@ -47,7 +47,7 @@ if [[ -c /dev/full ]]; then
     fi
     status=0
     "$dx" "${report[@]}" >/dev/full 2>|err || status=$?
-    [[ $status == 1 ]]
+    [[ $status == 1 ]] || false
     printf 'stdout error 51\n' | cmp - err
   done
 fi
@@ -89,7 +89,7 @@ grep -Fxq '(export/fn cost [] i32/T 1)' common/price.dx
 # A fresh file can be checked before it exists, including when it imports a saved module.
 "$dx" check --all --stdin-file 'my shop/src/new.dx' <<<'(import lib) (fn f [] i32/T (lib/total))' |
   grep -Fx '5 checked, 0 errors, 0 skipped'
-[[ ! -e 'my shop/src/new.dx' ]]
+[[ ! -e 'my shop/src/new.dx' ]] || false
 expect_failure 1 --all --stdin-file 'my shop/lib.dx' <<<'(library "shop"'
 grep -Fq 'my shop/lib.dx: manifest:1:1: unclosed delimiter' err
 grep -Fxq '4 checked, 1 error, 0 skipped' err
@@ -166,7 +166,7 @@ rm 'my shop/src/invalid.dx'
 request check "$warm"
 request 'check-entry "my shop/src/extra.dx" "(fn one [] i32/T 1)"' \
   '{"ok":true,"checked":4,"reused":3,"skipped":0,"errors":[]}'
-[[ ! -e 'my shop/src/extra.dx' ]]
+[[ ! -e 'my shop/src/extra.dx' ]] || false
 request check "$warm"
 # The sibling appeared in the last graph but neither caller needs it any more.
 echo '(export/fn total [] i32/T 1)' >|'my shop/src/lib.dx'
@@ -183,4 +183,4 @@ echo '(export/fn = [(x bool/T) (y bool/T)] bool/T true)' >std/bool.dx
 expect_failure 1 --workspace . --all std
 grep -Fq "$PWD/std/bool.dx:1:12: '=' is reserved" err
 "$dx" check --all --stdin-file std/bool.dx std <<<'(fn answer [] i32/T 1)' | grep -Fx '1 checked, 0 errors, 0 skipped'
-[[ ! -e $DX_CACHE_DIR.blocked ]]
+[[ ! -e $DX_CACHE_DIR.blocked ]] || false

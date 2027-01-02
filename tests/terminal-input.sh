@@ -12,7 +12,7 @@ driver=$repo/tests/fixtures/cli/terminal-input.py
 run=("$repo/dx" run)
 if "$repo/dx" build --allow-terminal "$testcase" -o refused.wasm 2>refused; then exit 1; fi
 grep -Fq 'Configure grants' refused
-[[ ! -e refused.wasm ]]
+[[ ! -e refused.wasm ]] || false
 "$repo/dx" build --allow-terminal "$testcase" --format native -o interactive
 "$repo/dx" build --allow-run /bin/cat "$testcase" --format native -o ungranted
 python3 -IS "$driver" --batch denied "$PWD/ungranted"

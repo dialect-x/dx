@@ -1,0 +1,21 @@
+(import shell-assertion)
+(import std/array)
+(import std/equal)
+(import std/text)
+
+(test "bare string and arithmetic checks include a generated script"
+  (equal/same (shell-assertion/unguarded (text/format
+    "#!/bin/bash\nset -e\n  [[ -e $file ]]  \ncat >peer <<'SH'\n"
+    "\t(( count == 4 ))\nSH\n[[\t$answer == ok ]]"))
+    (array/literal _ 3 5 7)))
+
+(test "a continued assertion reports its first line only"
+  (equal/same (shell-assertion/unguarded
+    "[[ $(dx run \\\n  project) == ok ]]\n[[ $(echo \\\n  wrong) == ok ]] || false\n")
+    (array/literal _ 1)))
+
+(test "explicit failures and conditions are allowed"
+  (= 0 (array/length (shell-assertion/unguarded (text/format
+    "if [[ x ]]; then\n  (( count > 0 )) || false\nfi\n"
+    "[[ $x == y ]] || exit 1\nwhile (( i )); do break; done\n"
+    "if \\\n  [[ x ]]\nthen :; fi\n# [[ ignored ]]\n")))))

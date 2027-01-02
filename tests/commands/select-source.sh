@@ -27,7 +27,7 @@ invoke 2 '' "$file" "${source_command[@]}" --check '(replace (atom 42) true)' -
 grep -Eq '^<stdin>:2:.*function result expects i32/T' err
 for atom in absent stays; do
   invoke 1 '' "$file" "${source_command[@]}" "(replace (atom $atom) 1)" -
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
 done
 
 for option in --write --forms --spans --json; do

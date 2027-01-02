@@ -33,7 +33,7 @@ cd ..
 fixture_git add .
 fixture_git commit -qm first
 "$dx" test --workspace . --list 'app λ/'{a.dx,b.test.dx,c.dx} > "$work/names"
-[[ $(wc -l < "$work/names") -eq 3 ]]
+[[ $(wc -l < "$work/names") -eq 3 ]] || false
 run_test 0 --workspace . --list 'app λ'
 grep ' separate$' "$work/names" | cmp - "$work/out"
 run_test 0 --workspace . --list --inline 'app λ'

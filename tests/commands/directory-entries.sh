@@ -13,23 +13,23 @@ cp original tree/資料/λ
 if [[ ${1-} == --native ]]; then
   "$repo/dx" run --read-dir tree "$fixture" read
   cmp original tree/資料/λ
-  [[ -d tree/empty && ! -L tree/資料/alias ]]
+  [[ -d tree/empty && ! -L tree/資料/alias ]] || false
   writer=("$repo/dx" run --write-dir tree "$fixture")
 else
   writer=(wasmtime run --dir tree::. entries.wasm)
 fi
 "${writer[@]}" create
-[[ $(readlink tree/資料/🌱) == ./λ && $(readlink tree/link) == absent ]]
-[[ -d tree/empty && ! -L tree/資料/bad ]]
+[[ $(readlink tree/資料/🌱) == ./λ && $(readlink tree/link) == absent ]] || false
+[[ -d tree/empty && ! -L tree/資料/bad ]] || false
 cmp original tree/資料/λ
 "${writer[@]}" remove
-[[ -d tree/empty && ! -e tree/資料 && ! -L tree/link ]]
+[[ -d tree/empty && ! -e tree/資料 && ! -L tree/link ]] || false
 
 mkdir -p other/empty
 touch tree/file other/file
 printf 'héllö' >tree/notes
 wasmtime run --dir tree::. --dir other::other entries.wasm metadata
-[[ tree/notes -ef other/λ && -L tree/second && ! -e tree/alias ]]
+[[ tree/notes -ef other/λ && -L tree/second && ! -e tree/alias ]] || false
 wasmtime run --dir tree::. --dir other::other entries.wasm second
-[[ -f tree/file && -d tree/empty && ! -L tree/alias ]]
-[[ ! -e other/file && ! -e other/empty && $(readlink other/alias) == λ ]]
+[[ -f tree/file && -d tree/empty && ! -L tree/alias ]] || false
+[[ ! -e other/file && ! -e other/empty && $(readlink other/alias) == λ ]] || false

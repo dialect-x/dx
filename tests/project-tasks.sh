@@ -21,7 +21,7 @@ task . duplicates | cmp - <(printf 'Ada\nLin\n')
 printf 'list\n\n duplicates\r\n' | task . batch | cmp - <(printf 'Ada\nLin\nSam\nAda\nLin\n')
 status=0
 task . prompt > "$work/denied" 2> "$work/grant" || status=$?
-[[ $status == 2 && ! -s $work/denied ]]
+[[ $status == 2 && ! -s $work/denied ]] || false
 grep -Fq -- '--allow-terminal' "$work/grant"
 status=0
 "$dx" run --allow-run /usr/bin/sort --read-dir . . list > "$work/output" 2> "$work/error" || status=$?
@@ -48,11 +48,11 @@ task "$work" duplicates | cmp - <(printf 'Ada\nLin\n')
 printf 'previous report\n' > "$work/data/report.txt"
 status=0
 task "$work" save > "$work/preview" 2> "$work/read-only" || status=$?
-[[ $status == 2 && ! -s $work/preview ]]
+[[ $status == 2 && ! -s $work/preview ]] || false
 grep -Fq -- '--write-dir .' "$work/read-only"
 printf 'previous report\n' | cmp - "$work/data/report.txt"
 "$dx" run --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --write-dir "$work" . save > "$work/saved"
-[[ ! -s $work/saved ]]
+[[ ! -s $work/saved ]] || false
 printf 'Ada\nLin\n' | cmp - "$work/data/report.txt"
 task . list | cmp - <(printf 'Ada\nLin\nSam\n')
 "$dx" build . -o "$work/repeated.wasm"

@@ -85,7 +85,7 @@ printf 'report\n' > app/note.txt
 save .deps/value.dx < "$work/old"
 quiet "replacing a dependency with identical bytes"
 stop
-[[ -z $(ls -A "$TMPDIR") ]]
+[[ -z $(ls -A "$TMPDIR") ]] || false
 
 # The selected preview follows a sibling change and drops it on a clean tree.
 start --workspace . --list --changed --watch --explain --inline app
@@ -165,12 +165,12 @@ expect 'replacement'
 printf '%s\n' '(test "third" true)' | save solo/two.test.dx
 expect 'third'
 stop
-[[ -z $(ls -A "$TMPDIR") ]]
+[[ -z $(ls -A "$TMPDIR") ]] || false
 
 reject() {
   local status=0
   "$dx" test --watch "$@" </dev/null >| "$work/out" 2>| "$work/err" || status=$?
-  [[ $status == 2 && ! -s $work/out && -s $work/err ]]
+  [[ $status == 2 && ! -s $work/out && -s $work/err ]] || false
 }
 reject --watch
 reject --stdio app/a.test.dx

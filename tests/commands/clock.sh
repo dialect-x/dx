@@ -115,11 +115,11 @@ if [[ ${1-} != --native ]]; then exit 0; fi
   "$dx" build --workspace . shop/main.dx --format native -o accepted
   if "$dx" build --workspace . --candidate proposal shop/main.dx --format native -o preview 2>err; then exit 1; fi
   grep -Fq 'requires --allow-clock' err
-  [[ ! -e preview ]]
+  [[ ! -e preview ]] || false
   "$dx" build --workspace . --allow-clock --candidate proposal shop/main.dx --format native -o preview
-  [[ $(PATH='' ./preview) == 43 && $(PATH='' ./accepted) == 42 ]]
+  [[ $(PATH='' ./preview) == 43 && $(PATH='' ./accepted) == 42 ]] || false
   "$dx" build --workspace . shop/main.dx --format native -o current
-  [[ $(PATH='' ./current) == 42 ]]
+  [[ $(PATH='' ./current) == 42 ]] || false
 )
 if "$dx" build clock.dx --format native -o denied 2>err; then exit 1; fi
 grep -Fq 'requires --allow-clock' err

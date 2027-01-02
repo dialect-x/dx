@@ -44,7 +44,7 @@ if CC=false bash "$work/tools/test-host.sh" --refresh 2>"$work/bad-display"; the
 grep -Fq 'eval-text.dx' "$work/bad-display"
 mv "$work/original-text" "$work/tools/eval-text.dx"
 sha256sum --check --status "$work/before"
-[[ -z $(find "$work/lib" -name '.dx-test-host-*' -print -quit) ]]
+[[ -z $(find "$work/lib" -name '.dx-test-host-*' -print -quit) ]] || false
 check_previews
 # Removing one path cannot silently narrow the recorded dependency set.
 cp "$work/lib/test-host.inputs" "$work/stamp"
@@ -86,8 +86,8 @@ DX
     CC=false DX_CACHE_DIR=$saved_cache dx test "${args[@]}" marked/price.test.dx >"$choice.saved"
     cmp expected "$choice.saved"
     # A focused fallback must never publish a portable suite to the native cache.
-    [[ -n $(find "$saved_cache/portable/dx-test-v1" -name '*.wasm' -print -quit) ]]
-    [[ -z $(find "$saved_cache/dx-test-v1" -name '*.wasm' -print -quit) ]]
+    [[ -n $(find "$saved_cache/portable/dx-test-v1" -name '*.wasm' -print -quit) ]] || false
+    [[ -z $(find "$saved_cache/dx-test-v1" -name '*.wasm' -print -quit) ]] || false
     CC=false dx test "${args[@]}" marked >"$choice.batch"
     printf '%s\n' 'ok marked/label.test.dx · literal @example' 'ok marked/price.test.dx · price' \
       'ok marked/price.test.dx · ordinary' '3 passed, 0 failed, 0 file errors' | cmp - "$choice.batch"
@@ -134,7 +134,7 @@ export DX_CACHE_DIR="$PWD/answer.dx/cache"
 dx check answer.dx
 dx build answer.dx -o answer.wasm
 cp answer.wasm original.wasm
-[[ $(dx run answer.dx) == 42 ]]
+[[ $(dx run answer.dx) == 42 ]] || false
 
 # The seed and the edited compiler report different messages for the same missing input.
 source_file=../compiler/library-input.dx
@@ -142,7 +142,7 @@ sed 's/"not found"/"checkout missing"/' "$source_file" > revised
 cp revised "$source_file"
 for command in check build run; do
   if dx "$command" missing.dx >| result 2>| diagnostic; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s result && $(<diagnostic) == 'missing.dx: checkout missing' ]]
+  [[ ! -s result && $(<diagnostic) == 'missing.dx: checkout missing' ]] || false
 done
 printf '%s\n' '(fn broken [] unit/T 42)' >> "$source_file"
 if dx build answer.dx -o answer.wasm >| result 2>| diagnostic; then exit 1; else [[ $? == 1 ]]; fi
@@ -151,22 +151,22 @@ grep -Fq 'library-input.dx:' diagnostic
 cmp original.wasm answer.wasm
 if DX_CACHE_DIR="$work/cache" dx test answer.test.dx >| result 2>| diagnostic; then exit 1; else [[ $? == 1 ]]; fi
 grep -Fq 'Could not rebuild the dX compiler' diagnostic
-[[ $(dx run --compiler ../lib/dx.wasm --workspace . answer.dx) == 42 ]]
+[[ $(dx run --compiler ../lib/dx.wasm --workspace . answer.dx) == 42 ]] || false
 cp revised "$source_file"
 dx build --source-map answer.dx -o mapped.wasm
-[[ -s mapped.wasm.map && $(dx run --source-map answer.dx) == 42 ]]
+[[ -s mapped.wasm.map && $(dx run --source-map answer.dx) == 42 ]] || false
 printf '%s\n' '(library "example" (target app (command "answer.dx")))' > lib.dx
 dx check --target app
 dx build --target app -o target.wasm
-[[ $(dx run --target app) == 42 ]]
+[[ $(dx run --target app) == 42 ]] || false
 
 # Exercise the Bash 3.2 path on modern Linux with inherited descriptors.
 # The publisher runs in a subshell whose $$ still refers to the parent.
 printf '%s\n' 'unset BASHPID BASH_ENV' > "$work/legacy-shell"
 BASH_ENV="$work/legacy-shell" dx run answer.dx 10<answer.test.dx > legacy-result 2> legacy-error
-[[ $(<legacy-result) == 42 && ! -s legacy-error ]]
+[[ $(<legacy-result) == 42 && ! -s legacy-error ]] || false
 printf 'check\n' | BASH_ENV="$work/legacy-shell" dx check --stdio answer.dx > legacy-check
-[[ $(<legacy-check) == '{"ok":true}' ]]
+[[ $(<legacy-check) == '{"ok":true}' ]] || false
 # The verified checkout and its seed disagree on the missing import.
 printf '%s\n' '(import absent)' '(fn main [] unit/T ())' > broken.dx
 if BASH_ENV="$work/legacy-shell" dx build broken.dx -o answer.wasm \
@@ -174,6 +174,6 @@ if BASH_ENV="$work/legacy-shell" dx build broken.dx -o answer.wasm \
   exit 1
 else [[ $? == 1 ]]
 fi
-[[ ! -s result && $(<diagnostic) == *'absent.dx: checkout missing' ]]
+[[ ! -s result && $(<diagnostic) == *'absent.dx: checkout missing' ]] || false
 cmp original.wasm answer.wasm
-[[ -z $(find "$TMPDIR" -mindepth 1 -print -quit) ]]
+[[ -z $(find "$TMPDIR" -mindepth 1 -print -quit) ]] || false

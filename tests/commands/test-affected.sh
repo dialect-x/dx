@@ -64,18 +64,18 @@ printf '%s\n' 'two λ/b.test.dx: input two λ/value.dx' 'two λ/a.test.dx: input
 run_selected 0 --affected0-from - --affected link/value.dx 'two λ' </dev/null
 cmp expected out
 run_selected 1 --affected0-from - 'two λ' </dev/null
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf '%s\n' 'No tests found' | cmp - err
 run_selected 1 --explain --affected0-from - --list --filter first 'two λ' </dev/null
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf '%s\n' 'No tests match "first"' | cmp - err
 printf 'link/value.dx\0incomplete' > partial
 run_selected 1 --affected0-from partial 'two λ'
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf '%s\n' 'Expected a NUL byte after the last changed input path.' | cmp - err
 printf 'link/value.dx\0\0' > empty-field
 run_selected 1 --affected0-from - 'two λ' <empty-field
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf '%s\n' 'Empty changed input path in --affected0-from input.' | cmp - err
 run_selected 1 --affected0-from 'two λ'
 grep -Fq 'Expected a regular changed input path list' err
@@ -95,7 +95,7 @@ grep -Fxq 'two λ/c.test.dx: input two λ/c.test.dx' err
 grep -Fq 'FAIL other' err
 grep -Fxq '0 passed, 1 failed, 0 file errors' out
 run_selected 1 --affected 'two λ/value.dx' 'two λ/c.test.dx'
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf '%s\n' 'No tests found' | cmp - err
 run_selected 1 --affected 'two λ' --list
 grep -Fq 'Expected a test input path' err
@@ -130,10 +130,10 @@ printf '(\n' | cmp - 'two λ/value.dx'
 mv 'two λ/value.dx' broken
 run_selected 0 "${draft[@]}" <proposal
 cmp expected out
-[[ ! -e 'two λ/value.dx' ]]
+[[ ! -e 'two λ/value.dx' ]] || false
 run_selected 1 --list "${draft[@]}" <broken
 grep -Fq 'value.dx:1:1: unclosed delimiter' err
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 cp proposal 'two λ/value.dx'
 run_selected 1 --stdin-import 'two λ/a.test.dx' 'two λ' <proposal
 printf '%s\n' 'No tests found' | cmp - err
@@ -172,7 +172,7 @@ printf '%s\n' '(import view/word)' '(test "shadowed" (= (word/value) 8))' > app/
 cp -R app lazy
 run_selected 0 --workspace . --list app
 run_selected 1 --workspace . --list --affected target/word.dx app lazy
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf '%s\n' 'No tests found' | cmp - err
 # A complete listing keeps its table while the other suite only records its inputs.
 # Match bytes because records start with a binary digest that is invalid UTF-8.
@@ -235,9 +235,9 @@ if [[ -d $DX_CACHE_DIR/dx-tests-v4 ]]; then
   for record in "$DX_CACHE_DIR"/dx-tests-v4/*.bin; do
     [[ -f $record ]] || continue
     if (( i % 2 == 0 )); then printf 'damaged\n' >| "$record"; fi
-    (( ++i ))
+    i=$((i + 1))
   done
-  (( i >= 35 ))
+  (( i >= 35 )) || false
 fi
 printf '%s\n' 'batch/00.test.dx: input batch/value.dx' 'batch/17.test.dx: input batch/value.dx' \
   'batch/34.test.dx: input batch/value.dx' > parallel
@@ -250,7 +250,7 @@ cmp parallel err
 printf '%s\0' batch/value.dx > batch-inputs
 for opt in --list --explain; do
   printf '\377' | run_selected 1 --jobs 2 "$opt" --stdin-import batch/value.dx batch
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
   printf '%s\n' '<stdin>: invalid UTF-8' | cmp - err
 done
 for pass in mixed warm; do

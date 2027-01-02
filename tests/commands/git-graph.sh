@@ -37,7 +37,7 @@ item+='(export/fn make [] T (new T (immutable-array/get (labels/title) (cfg/row)
 shared=$(snapshot common '' "$item")
 printf 'title\nchanged\n' > "$repos/common/names.csv"
 other=$(GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z snapshot common '' "$item")
-[[ $(fixture_git -C "$repos/common" log -1 --format=%at,%ct "$other") == 978307200,978307200 ]]
+[[ $(fixture_git -C "$repos/common" log -1 --format=%at,%ct "$other") == 978307200,978307200 ]] || false
 factory='(import model/api :as i) (export/fn make [] i/T (i/make))'
 reader='(import data/api :as d) (export/fn read [(x d/T)] text/T (d/read x))'
 left=$(snapshot left "$(depend model ../common "$shared")" "$factory")
@@ -85,7 +85,7 @@ cmp dx.lock ../original
 printf 'title\nchanged\n' > "$cache/$digest/names.csv"
 check 1 fetch --locked
 grep -Fq 'differs from dx.lock' ../err
-[[ ! -s ../out ]]
+[[ ! -s ../out ]] || false
 cmp dx.lock ../original
 printf 'title\nchanged\n' | cmp - "$cache/$digest/names.csv"
 printf 'title\nshared\n' > "$cache/$digest/names.csv"
@@ -128,7 +128,7 @@ printf '(lock-changes)\n' | cmp - ../out
   cmp "$draft/dx.lock" ../original
   printf 'title\nshared\n' > "$cache/$digest/names.csv"
   check 0 fetch --resolve-update "$draft" --offline
-  [[ ! -s ../out ]]
+  [[ ! -s ../out ]] || false
   check 0 check --all --candidate ../original
   grep -Fxq '1 checked, 0 errors, 0 skipped' ../out
   check 0 check --candidate - --all < dx.lock
@@ -207,7 +207,7 @@ PY
   grep -Fq '(depend "need" "common")' ../out
   check 0 fetch --prepare-update ../empty --remove view --remove factory
   check 0 fetch --resolve-update ../empty --offline
-  [[ ! -e ../empty/dx.lock && ! -e ../blocked/called ]]
+  [[ ! -e ../empty/dx.lock && ! -e ../blocked/called ]] || false
   cmp lib.dx "$draft/base/lib.dx"
   cmp dx.lock ../original
 )
@@ -241,24 +241,24 @@ TEXT
   check 2 fetch --locked --plan --summary
   check 2 fetch --summary
   check 1 fetch --plan --compare - </dev/null
-  [[ ! -s ../out ]]
+  [[ ! -s ../out ]] || false
   grep -Fq 'baseline lib.dx: expected' ../err
   printf '\377' | check 1 fetch --plan --compare -
-  [[ ! -s ../out ]]
+  [[ ! -s ../out ]] || false
   grep -Fq 'baseline lib.dx: invalid UTF-8 at byte 0' ../err
   check 1 fetch --plan --compare ..
-  [[ ! -s ../out ]]
+  [[ ! -s ../out ]] || false
   grep -Fq 'Expected a readable --compare file' ../err
   check 2 fetch --plan --compare
   check 2 fetch --plan --compare lib.dx --compare lib.dx
   check 2 fetch --locked --compare lib.dx
   check 2 fetch --compare lib.dx
-  [[ ! -e ../blocked/called ]]
+  [[ ! -e ../blocked/called ]] || false
   cmp dx.lock ../unknown
 )
 reject_unknown() {
   PATH="$work/blocked:$PATH" check 1 "$@"
-  [[ ! -s ../out && ! -e ../blocked/called ]]
+  [[ ! -s ../out && ! -e ../blocked/called ]] || false
   grep -Fq 'dx.lock: extra or repeated lockfile field' ../err
   cmp dx.lock ../unknown
 }
@@ -266,7 +266,7 @@ reject_unknown deps --json
 reject_unknown check "$entry"
 reject_unknown fetch --locked
 reject_unknown fetch --locked --export ../rejected
-[[ ! -e ../rejected ]]
+[[ ! -e ../rejected ]] || false
 reject_unknown fetch
 cp ../original dx.lock
 
@@ -435,7 +435,7 @@ check_snapshot_transfers
 
 mv "$cache/$digest" ../missing
 PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
-[[ ! -s ../out && ! -e ../blocked/called ]]
+[[ ! -s ../out && ! -e ../blocked/called ]] || false
 grep -Fq api.dx ../err
 grep -Fq '(locked library "common")' ../err
 check 1 run "$entry"
@@ -445,11 +445,11 @@ mv ../missing "$cache/$digest"
 mv "$cache/$digest/names.csv" ../original.csv
 printf 'title\nedited\n' > "$cache/$digest/names.csv"
 PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
-[[ ! -s ../out && ! -e ../blocked/called ]]
+[[ ! -s ../out && ! -e ../blocked/called ]] || false
 grep -Fq "$digest" ../err
 grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
 PATH="$work/blocked:$PATH" check 1 deps --compare-lock ../original --observe-at 2026-12-28T12:00:00Z
-[[ ! -s ../out && ! -e ../blocked/called ]]
+[[ ! -s ../out && ! -e ../blocked/called ]] || false
 grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
 cmp dx.lock ../original
 mv ../original.csv "$cache/$digest/names.csv"
@@ -459,7 +459,7 @@ grep -Fq 'not allowed by root' ../err
 plan "$right"
 cp ../altered dx.lock
 check 1 deps --compare-lock ../original
-[[ ! -s ../out ]]
+[[ ! -s ../out ]] || false
 grep -Fq 'stale Git dependency' ../err
 check 1 deps
 grep -Fq 'stale Git dependency' ../err
@@ -517,7 +517,7 @@ printf 'ignored during planning and resolution\n' > "$proposal/dx.lock"
   check 1 fetch --print-lock --candidate "$proposal/invalid"
   grep -Fq 'candidate lib.dx: invalid UTF-8 at byte 0' ../err
   cmp /dev/null ../out
-  [[ ! -e ../blocked/called ]]
+  [[ ! -e ../blocked/called ]] || false
 )
 # Removing a grant in the proposal must take effect even when the project still allows it.
 cp '../accepted lib.dx' "$proposal/invalid/lib.dx"
@@ -552,7 +552,7 @@ cp ../side-lock "$proposal/dx.lock"
   cp "$proposal/lib.dx" "$proposal/dx.lock" ../verified/
   check 1 fetch --accept-update ../verified --min-age 2d \
     --as-of 2026-12-30T11:59:59Z --observations ../side-history
-  [[ $(grep -c 'Wait until' ../err) == 3 ]]
+  [[ $(grep -c 'Wait until' ../err) == 3 ]] || false
   cmp dx.lock ../original
   cmp lib.dx ../live.dx
   # A proposal removing the last Git dependency omits the lock even with a live one beside the caller.
@@ -563,7 +563,7 @@ cp ../side-lock "$proposal/dx.lock"
   check 0 deps --compare-lock dx.lock "$proposal/unpinned"
   cmp ../out ../unpinned
   grep -Fq 'common' ../out
-  [[ ! -e ../blocked/called ]]
+  [[ ! -e ../blocked/called ]] || false
 )
 cmp dx.lock ../original
 cmp lib.dx ../live.dx
@@ -691,7 +691,7 @@ cmp ../changes ../proposed-changes
 PATH="$work/blocked:$PATH" check 0 deps --workspace .. --compare-lock - --json . < ../original
 cmp ../changes ../out
 cmp ../updated dx.lock
-[[ ! -e ../blocked/called && ! -e dx.lock.dx-stage ]]
+[[ ! -e ../blocked/called && ! -e dx.lock.dx-stage ]] || false
 python3 -I - <<'PY'
 import json
 from pathlib import Path
@@ -716,25 +716,25 @@ PY
   mv ../out '../pin history'
   cmp '../pin history' ../proposed-history
   cp '../pin history' ../saved-history
-  [[ $(wc -l < '../pin history') -eq 1 && ! -s ../err ]]
+  [[ $(wc -l < '../pin history') -eq 1 && ! -s ../err ]] || false
   grep -Fq '"observedAt":"2026-12-28T12:00:00Z"' '../pin history'
   check 1 deps --json --compare-lock ../original --min-age 48h --as-of "$ready" --observations - </dev/null
-  [[ ! -s ../out && $(grep -c 'has no observation' ../err) == 3 ]]
+  [[ ! -s ../out && $(grep -c 'has no observation' ../err) == 3 ]] || false
   grep -Fq "\"common\" at $other " ../err
   check 1 deps --compare-lock - --min-age 2d --as-of "$early" --observations '../pin history' < ../original
-  [[ ! -s ../out && $(grep -c "Wait until $ready." ../err) == 3 ]]
+  [[ ! -s ../out && $(grep -c "Wait until $ready." ../err) == 3 ]] || false
   grep -Fq "\"common\" at $other " ../err
   sed "s/$other/$shared/" '../pin history' > ../prior
   check 1 deps --compare-lock ../original --min-age 2d --as-of "$ready" --observations ../prior
-  [[ ! -s ../out && $(wc -l < ../err) -eq 1 ]]
+  [[ ! -s ../out && $(wc -l < ../err) -eq 1 ]] || false
   grep -Fq "\"common\" at $other " ../err
   grep -Fq 'has no observation' ../err
   check 0 deps --json --compare-lock ../original --min-age 48h --as-of "$ready" --observations - < '../pin history'
   cmp ../changes ../out
-  [[ ! -s ../err ]]
+  [[ ! -s ../err ]] || false
   check 0 deps --workspace .. --compare-lock - --min-age 48h --as-of "$ready" --observations '../pin history' . < ../original
   grep -Fq '(via "factory" "model")' ../out
-  [[ ! -s ../err && ! -e ../blocked/called ]]
+  [[ ! -s ../err && ! -e ../blocked/called ]] || false
   cmp '../pin history' ../saved-history
   cmp ../updated dx.lock
 )
@@ -824,7 +824,7 @@ grep -Fq '(depend "again" "events")' ../out
 grep -Fq '(depend "direct" "events")' ../out
 grep -Fq '(depend "caller" "client")' ../out
 grep -Fq '(depend "data" "events")' ../out
-[[ $(grep -c '(library "events"' ../out) == 1 ]]
+[[ $(grep -c '(library "events"' ../out) == 1 ]] || false
 grep -Fq "(pin \"../repos/monorepo\" \"$revision\" \"pkg/events\")" ../out
 check 0 fetch --prepare-update ../one-alias --remove direct
 check 0 fetch --resolve-update ../one-alias --offline
@@ -963,7 +963,7 @@ mv dx.lock ../with-pins.lock
 printf '(library "app" (depend local (path "../edit/pkg")) (allow-git "../repos/monorepo"))' >lib.dx
 check 1 deps --workspace .. .
 grep -Fq "$denied" ../err
-[[ ! -e dx.lock ]]
+[[ ! -e dx.lock ]] || false
 
 # Two direct pins can advance independently while a package keeps its original types.
 newer=$(

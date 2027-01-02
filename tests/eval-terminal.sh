@@ -57,7 +57,7 @@ finish_session() {
   wait "$session" || status=$?
   session=
   exec 3>&- 4<&-
-  [[ $status == "$1" ]]
+  [[ $status == "$1" ]] || false
 }
 
 # Deliver an interrupt after Readline returns and before the request reaches the compiler.
@@ -117,7 +117,7 @@ stopped=
 expect_reply 'dx> '
 printf '(text/builder)\r' >&3
 expect_reply $'(text/builder)\r\ntext/Builder\r\ndx> '
-[[ $(wc -l <"$DX_TRACE") == 1 ]]
+[[ $(wc -l <"$DX_TRACE") == 1 ]] || false
 finish_session 0
 
 start_session
@@ -129,7 +129,7 @@ status=0
 wait "$session" || status=$?
 session=
 exec 3>&- 4<&-
-[[ $status == 1 ]]
+[[ $status == 1 ]] || false
 
 # Run the same terminal checks before and after installing the native host.
 tools/distribute.sh "$DX_COMPILER" "$work/installed"
@@ -242,7 +242,7 @@ check_value_session() {
 
   local docs
   docs=$(./dx help --search 'Limits the number of items read')
-  [[ $docs == 'std/iter/take '* ]]
+  [[ $docs == 'std/iter/take '* ]] || false
   printf ':search Limits the number of items read\r' >&3
   expect_reply $':search Limits the number of items read\r\n'"$docs"$'\r\ndx> '
   docs=$(./dx help std/text/trim)
@@ -272,7 +272,7 @@ check_value_session() {
     printf '(array/literal _ "ok")\r' >&3
     expect_reply $'(array/literal _ "ok")\r\n["ok"] : (array/T text/T)\r\ndx> '
   done
-  [[ $(wc -l <"$DX_TRACE") == 1 ]]
+  [[ $(wc -l <"$DX_TRACE") == 1 ]] || false
   finish_session 0
 
   start_session 'exec ./dx eval --timeout 50 --import std/text'
@@ -295,7 +295,7 @@ check_value_session() {
 
 check_value_session portable
 tools/test-host.sh --install
-[[ ! -e tools/eval.mjs && ! -e tools/eval-runtime.mjs ]]
+[[ ! -e tools/eval.mjs && ! -e tools/eval-runtime.mjs ]] || false
 check_value_session native
 unset -f history
 
@@ -318,7 +318,7 @@ printf '%s\n' ':quit' ':type (i32// 1 0)' 42 | expect_eval 0 '{"ok":false,"diagn
 {"ok":true,"type":"i32/T","value":"42"}
 ' '' --stdio
 help=$(./dx eval --help 2>&1)
-[[ $help == 'Usage: dx eval '* && $help == *'Use --timeout '* && $help == *':help'* && $help == *':type EXPR'* && $help == *':search TERM'* ]]
+[[ $help == 'Usage: dx eval '* && $help == *'Use --timeout '* && $help == *':help'* && $help == *':type EXPR'* && $help == *':search TERM'* ]] || false
 expect_eval 0 "$help"$'\n' '' --type --help
 expect_eval 1 '' $'--compiler requires FILE.wasm\n' --compiler
 expect_eval 1 '' $'Cannot read compiler: missing.wasm\n' --compiler missing.wasm 42

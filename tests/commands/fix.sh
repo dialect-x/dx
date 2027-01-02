@@ -39,7 +39,7 @@ added=$'(import lib/cart :as c)\r\n\r\n'"$client"
 bind=("${fix[@]}" --import lib/cart --as c --workspace store --find-library)
 printf %s "$client" > draft
 invoke 0 "$added" draft "${bind[@]}" --stdin-file store/cmd/total.dx
-[[ ! -e store/cmd/total.dx ]]
+[[ ! -e store/cmd/total.dx ]] || false
 invoke 0 "$added" draft "${fix[@]}" --import lib/cart --as c --workspace store -
 invoke 0 "$added" draft "${fix[@]}" --import lib/cart --as c --workspace store --as-module --stdin-file store/cmd/total.dx
 invoke 2 '' draft "${fix[@]}" --import lib/cart --as c --workspace store --stdin-file store/cmd/total.dx
@@ -50,10 +50,10 @@ invoke 0 "$added" /dev/null "${bind[@]}" store/cmd/total.dx
 cmp draft store/cmd/total.dx
 invoke 0 '' /dev/null "${bind[@]}" --write store/cmd/total.dx
 printf %s "$added" | cmp - store/cmd/total.dx
-[[ -x store/cmd/total.dx ]]
+[[ -x store/cmd/total.dx ]] || false
 ln store/cmd/total.dx unchanged
 invoke 0 '' /dev/null "${bind[@]}" --write store/cmd/total.dx
-[[ unchanged -ef store/cmd/total.dx ]]
+[[ unchanged -ef store/cmd/total.dx ]] || false
 rm unchanged
 invoke 1 '' /dev/null "${fix[@]}" --import std/cli --as c --write store/cmd/total.dx
 grep -Fq "import name 'c' is already in use" err
@@ -75,7 +75,7 @@ printf %s "${client/i32/bool}" | cmp - store/cmd/broken.dx
 ln -s broken.dx store/cmd/link.dx
 invoke 2 '' /dev/null "${bind[@]}" --write store/cmd/link.dx
 grep -Fq 'Cannot open fix path' err
-[[ -L store/cmd/link.dx && -z $(find store -name '.dx-fix-*' -print -quit) ]]
+[[ -L store/cmd/link.dx && -z $(find store -name '.dx-fix-*' -print -quit) ]] || false
 invoke 1 '' draft "${bind[@]}" --write -
 grep -Fq 'Usage: dx fix' err
 invoke 1 '' draft "${bind[@]}" --write --stdin-file store/cmd/total.dx
@@ -89,7 +89,7 @@ answer=$'(import cart)\n(fn count [] i32/T)\nCounts items.\n'
 data='[{"target":"cart","name":"cart/count","signature":"(fn count [] i32/T)","documentation":"Counts items."}]'
 invoke 0 "$answer" order "${choices[@]}" --workspace store --find-library --stdin-file store/cmd/new.dx
 invoke 0 "$data"$'\n' order "${choices[@]}" --json --workspace store --as-module --stdin-file store/cmd/new.dx
-[[ ! -e store/cmd/new.dx && ! -e store/dx.lock ]]
+[[ ! -e store/cmd/new.dx && ! -e store/dx.lock ]] || false
 invoke 0 "$answer" order "${choices[@]}" --workspace store -
 (
   cd store
@@ -121,7 +121,7 @@ invoke 0 "$provider" customer/src/order.dx "${choices[@]}" --workspace . --find-
 invoke 2 '' /dev/null "${choices[@]}" --workspace customer --as-module customer/src/order.dx
 grep -Fq 'outside' err
 printf '%s\n' '(fn total [] i32/T (rate/price))' | cmp - customer/src/order.dx
-[[ ! -e customer/src/draft.dx && ! -e customer/dx.lock ]]
+[[ ! -e customer/src/draft.dx && ! -e customer/dx.lock ]] || false
 
 # Proposed imports use the draft nickname and resolution for each revision.
 mkdir 'price review'
@@ -150,7 +150,7 @@ grep -Fq 'Expected a library source file' err
 invoke 0 "$provider" /dev/null "${choices[@]}" --workspace . --as-module customer/src/order.dx
 cmp accepted.dx customer/lib.dx
 printf '%s\n' '(fn total [] i32/T (rate/price))' | cmp - customer/src/order.dx
-[[ ! -e customer/src/draft.dx && ! -e customer/dx.lock ]]
+[[ ! -e customer/src/draft.dx && ! -e customer/dx.lock ]] || false
 
 # A direct standard import needs no workspace, even for a standalone pipe.
 say='(fn main [] unit/T (cli/println "hello"))'
@@ -180,7 +180,7 @@ SH
   PATH="$work/bin:$PATH" invoke 0 '' /dev/null "${fix[@]}" --write interrupted.dx
   cmp repaired interrupted.dx
   IFS= read -r path < removed
-  [[ ! -e $path && ! -s err ]]
+  [[ ! -e $path && ! -s err ]] || false
 )
 
 # Check both declarations after repair and preserve the CRLF boundaries during a write.
@@ -239,7 +239,7 @@ if [[ $OSTYPE == linux* ]] && unshare -rm true 2>/dev/null; then
       select --compiler "$compiler" --write "(replace (atom x) longer-name)" full/complete.dx
     cmp broken.dx full/broken.dx
     cmp complete.dx full/complete.dx
-    [[ -z $(find full -name ".dx-*" -print -quit) ]]
+    [[ -z $(find full -name ".dx-*" -print -quit) ]] || false
     umount full
   ' bash "$repo/dx" "$compiler"
 fi

@@ -40,7 +40,7 @@ for format in run native; do
   }
   # Send more bytes than fit in a pipe without passing them through the guest.
   run_pipeline '' "$head_bin" -c 16777216 /dev/zero '|' /bin/cat '|' "$wc_bin" -c
-  [[ $(tr -d '[:space:]' <out) == 16777216 ]]
+  [[ $(tr -d '[:space:]' <out) == 16777216 ]] || false
   printf 'exit 0\nexit 0\nexit 0\n' | cmp - err
   (trap '' PIPE; run_pipeline '' "$yes_bin" x '|' "$head_bin" -n 1)
   printf 'x\n' | cmp - out
@@ -51,7 +51,7 @@ for format in run native; do
   printf '%s\n' '<><$(false); *>' | cmp - out
   printf 'notice\nexit 0\nexit 127\n' | cmp - err
   run_pipeline '' /bin/sh -c 'exit 42' '|' /bin/sh -c 'kill -TERM $$' '|' /bin/sh -c 'exit 255'
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
   printf 'exit 42\nsignal 15\nexit 255\n' | cmp - err
 
   # Each stage sees the same directory and only the granted environment.
@@ -68,15 +68,15 @@ for format in run native; do
   printf ready | cmp - out
   for bad in '..' 'inner/../inner' 'outside' /; do
     run_pipeline "$bad" /bin/sh -c 'echo started'
-    [[ ! -s out ]]
+    [[ ! -s out ]] || false
     grep -Eq '^(denied|invalid|host [0-9]+)$' err
   done
   run_pipeline '' /bin/sh -c 'echo started > marker' '|' /bin/cat '|' /bin/../bin/sh -c true
   grep -Fxq denied err
-  [[ ! -e marker && ! -s out ]]
+  [[ ! -e marker && ! -s out ]] || false
   run_pipeline '' /bin/sh -c 'echo started > marker' '|' cat
   grep -Fxq invalid err
-  [[ ! -e marker && ! -s out ]]
+  [[ ! -e marker && ! -s out ]] || false
   run_pipeline '' /bin/cat '|' '|'
   grep -Fxq invalid err
   run_pipeline '' "$sleep_bin" 30 '|' "$PWD/missing"
@@ -84,7 +84,7 @@ for format in run native; do
 done
 
 "$repo/dx" run --allow-run /bin/cat "$fixture" . /bin/cat </dev/null >out 2>err
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 grep -Fxq denied err
 
 # Stream at the stage limit with fewer free descriptors than a full set of pipes.
@@ -92,10 +92,10 @@ chain=(/bin/cat)
 for ((i=1; i<32; i++)); do chain+=('|' /bin/cat); done
 (ulimit -n 48; "${timed[@]}" ./pipeline '' "${chain[@]}") <'grant/inner/project files/item' >out 2>err
 cmp 'grant/inner/project files/item' out
-[[ $(grep -c '^exit 0$' err) == 32 ]]
+[[ $(grep -c '^exit 0$' err) == 32 ]] || false
 ./pipeline '' "${chain[@]}" '|' /bin/cat </dev/null >out 2>err
 grep -Fxq large err
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 
 # Keep the host alive so both leaked descriptors and unreaped stages are observable.
 mkfifo gate
@@ -107,7 +107,7 @@ for ((i=0; i<300; i++)); do
   sleep 0.02
 done
 grep -Fxq ready state
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 ps -A -o ppid= | awk -v host="$host" '$1 == host { found=1 } END { exit found }'
 exec 9>&-
 wait "$host"
@@ -141,57 +141,57 @@ for format in run native; do
   # Each byte sent to the two streams has a distinct destination in the two orders.
   printf stale > "$target"
   run_pipeline combined "$base" 'report file'
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
   printf ABx | cmp - "$target"
   run_pipeline separate "$base" 'report file'
   printf x | cmp - out
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
   printf AB | cmp - "$target"
   run_pipeline append "$base" 'report file'
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
   printf ABABx | cmp - "$target"
   run_pipeline append "$base" "output files/$format file"
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
   printf ABx | cmp - "$folder/output files/$format file"
 
   # Opening the same path twice gives independent offsets and each earlier truncate still happens.
   printf keep > "$folder/discarded"
   run_pipeline independent "$base" 'report file'
-  [[ ! -s out && ! -s err && -f "$folder/discarded" && ! -s "$folder/discarded" ]]
+  [[ ! -s out && ! -s err && -f "$folder/discarded" && ! -s "$folder/discarded" ]] || false
   printf xB | cmp - "$target"
 
   run_pipeline environment '' 'nightly build 🌱'
   printf '%s\n' '<nightly build 🌱><first=stage><><unset><unset>' '<unset><original><unset><retained><unset>' | cmp - out
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
   run_pipeline statuses '' unused
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
 
   # A replacement in the middle must close the original writer so the last stage sees EOF.
   for action in copy redirect; do
     run_pipeline "$action" "$base" 'output files/binary result'
-    [[ ! -s out && ! -s err ]]
+    [[ ! -s out && ! -s err ]] || false
     cmp "$folder/input bytes" "$folder/output files/binary result"
   done
   run_pipeline input '' "$base/report file"
   printf xB | cmp - out
-  [[ ! -s err ]]
+  [[ ! -s err ]] || false
 
   # A later denied command or invalid path must prevent the first stage from truncating anything.
   printf safe > "$folder/untouched"
   run_pipeline denied "$base" unused
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
   for path in '..' '../other' 'output files/../bad' 'linked' 'output files' 'fifo'; do
     run_pipeline write "$base" "$path"
-    [[ ! -s out && ! -s err ]]
+    [[ ! -s out && ! -s err ]] || false
   done
   for path in '/absolute' '' '.' 'output files/'; do
     run_pipeline invalid "$base" "$path"
-    [[ ! -s out && ! -s err ]]
+    [[ ! -s out && ! -s err ]] || false
   done
   run_pipeline parent "$base" 'through/preexisting'
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
   run_pipeline read "$base" 'linked'
-  [[ ! -s out && ! -s err ]]
+  [[ ! -s out && ! -s err ]] || false
   printf safe | cmp - "$folder/untouched"
   printf old | cmp - "$work/preexisting"
 done
@@ -204,7 +204,7 @@ printf xB | cmp - "$target"
 
 # Repeated opens must fit with few descriptors available and with an inherited stream closed.
 (ulimit -n 48; "${timed[@]}" ./staged replace "$base" 'report file' <&-) >out 2>err
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf x | cmp - err
 printf AB | cmp - "$target"
 
@@ -218,7 +218,7 @@ for ((i=0; i<500; i++)); do
   sleep 0.02
 done
 printf ready | cmp - stage-state
-[[ -f grant/started && ! -s err ]]
+[[ -f grant/started && ! -s err ]] || false
 ps -A -o ppid= | awk -v host="$host" '$1 == host { found=1 } END { exit found }'
 exec 9>&-
 wait "$host"

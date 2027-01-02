@@ -68,7 +68,7 @@ if [[ $(uname -s) == Linux ]] && type -P sha256sum >/dev/null; then
     { head -c 64 saved | tr a-f A-F; tail -c +65 saved; } >"$hint"
     bash -O nocasematch "$work/dx" "${probe[@]}" >out
     printf %s "$expected" | cmp - out
-    [[ ! -e node-called ]]
+    [[ ! -e node-called ]] || false
   )
 fi
 
@@ -80,11 +80,11 @@ for i in 1 2 3; do
 done
 failed=0
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-[[ $failed == 0 && ! -e node-called ]]
+[[ $failed == 0 && ! -e node-called ]] || false
 for i in 1 2 3; do printf %s "$expected" | cmp - "launch-$i"; done
 if "$verified"; then
   files=("$cache"/*.wasm)
-  [[ ${#files[@]} == 1 && -f ${files[0]} ]]
+  [[ ${#files[@]} == 1 && -f ${files[0]} ]] || false
   printf broken >"${files[0]}"
   invoke 0 "$expected" "${search[@]}"
 fi

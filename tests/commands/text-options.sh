@@ -34,11 +34,11 @@ check_render() {
   "$@" --dx-complete --in > out
   printf '%s\0' --input | cmp - out
   "$@" > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq 'render: missing required option --input' err
   status=0
   "$@" -i data --format > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq 'render: missing value for --format' err
   "$@" -i data > out
   printf 'data:csv\n' | cmp - out

@@ -1,0 +1,34 @@
+; @module
+; Finds test assertions that Bash 3.2 can silently ignore under set -e.
+
+(import std/array)
+(import std/ascii)
+(import std/text)
+(import std/vector)
+
+(fn last-line [(lines (array/T text/T)) (i i32/T)] i32/T
+  (if (and (< (+ i 1) (array/length lines)) (text/ends-with (array/get lines i) "\\"))
+    (last-line lines (+ i 1)) i))
+
+(fn begins [(line text/T) (op text/T)] bool/T
+  (or (text/starts-with line (text/format op " ")) (text/starts-with line (text/format op "\t"))))
+
+(fn scan [(lines (array/T text/T)) (i i32/T) (out (vector/T i32/T))] unit/T
+  (if (>= i (array/length lines)) ()
+    (let/* [
+      (first (ascii/trim-start (array/get lines i)))
+      (last (last-line lines i))
+      (end (ascii/trim-end (array/get lines last)))]
+      (do
+        (if (or (and (begins first "[[") (text/ends-with end "]]"))
+          (and (begins first "((") (text/ends-with end "))")))
+          (vector/push out (+ i 1)) ())
+        (scan lines (+ last 1) out)))))
+
+; Reports one-based lines of bare spaced tests in shell scripts, including generated script bodies.
+; Joins backslash continuations and leaves compound shell syntax to the shell.
+(export/fn unguarded [(source text/T)] (array/T i32/T)
+  (let out ((vector/create i32/T))
+    (do
+      (scan (text/lines source) 0 out)
+      (array/of-vector out))))

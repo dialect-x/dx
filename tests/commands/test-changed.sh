@@ -32,7 +32,7 @@ select_app 0 --list
 grep -Fq 'consumer' "$work/out"
 fixture_git commit -qm initial
 select_app 0 --list
-[[ ! -s $work/out ]]
+[[ ! -s $work/out ]] || false
 printf 'No affected tests\n' | cmp - "$work/err"
 select_app 1 --filter 'no "name"'
 printf '%s\n' 'No tests match "no \"name\""' | cmp - "$work/err"
@@ -57,7 +57,7 @@ select_app 0 --list
 grep -Fxq 'app/other.test.dx: input provider/lib.dx' "$work/err"
 fixture_git show HEAD:provider/lib.dx >| provider/lib.dx
 select_app 0
-[[ ! -s $work/out ]]
+[[ ! -s $work/out ]] || false
 cd app
 run_test 0 --workspace .. --list --changed --base HEAD^ --explain main.test.dx
 printf '%s\n' 'main.test.dx: input provider/word.dx' | cmp - "$work/err"
@@ -95,7 +95,7 @@ SH
   for GIT_RESULT in 0 75; do
     export GIT_RESULT
     select_app 1
-    [[ ! -s $work/out ]]
+    [[ ! -s $work/out ]] || false
     if [[ $GIT_RESULT == 0 ]]; then grep -Fq 'Invalid Git test input list' "$work/err"; fi
   done
   run_test 0 --workspace . --list --affected app/main.test.dx app
@@ -104,7 +104,7 @@ SH
 rm provider/word.dx
 select_app 1 --list
 grep -Fq 'word.dx' "$work/err"
-[[ ! -s $work/out ]]
+[[ ! -s $work/out ]] || false
 printf '%s\n' '(export/fn value [] i32/T 9)' > provider/word.dx
 select_app 1
 grep -Fxq '0 passed, 1 failed, 0 file errors' "$work/out"

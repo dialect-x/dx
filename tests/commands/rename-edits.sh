@@ -14,7 +14,7 @@ selector='(inside (form +) (atom x))'
 printf '(fn f [(x i32/T)] i32/T (+ x 1))' | "$dx" rename --edits - --select "$selector" longer > selected
 echo '{"spans":[[8,9],[27,28]],"replacement":"longer"}' | cmp - selected
 if "$dx" rename --edits - --select "$selector" longer < original > out 2> ambiguous; then exit 1; fi
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 grep -Fq 'expected exactly one reference anchor' ambiguous
 # Every request uses its own buffer and returns only the requested representation.
 "$dx" check --stdio 'test file.dx' > replies <<'REQUESTS'
@@ -34,7 +34,7 @@ printf '(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))' > capture.dx
 for flag in '' --edits; do
   status=0
   "$dx" rename $flag capture.dx 1 9 y > out 2> "error$flag" || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || false
 done
 cmp error error--edits
 grep -Fq 'would change the binding' error

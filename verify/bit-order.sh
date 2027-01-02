@@ -35,10 +35,10 @@ change() {
   wasm-tools validate "$file"
   "${runtime[@]}" "$1" "$2" < "$file" > "$file.out" 2> "$file.err" || status=$?
   if [[ $5 == verified ]]; then
-    [[ $status == 0 && ! -s $file.err ]]
+    [[ $status == 0 && ! -s $file.err ]] || false
     cmp "$file.out" <(printf 'verified\n')
   else
-    [[ $status == 1 && ! -s $file.out ]]
+    [[ $status == 1 && ! -s $file.out ]] || false
     cmp "$file.err" <(printf '%s\n' "$5")
   fi
   printf '%s produced %s\n' "$3" "$5"
@@ -61,7 +61,7 @@ replay() {
   local actual
   actual=$(wasmtime run -W tail-call=y --invoke check "$work/$1.wasm" "$2" 2> "$work/$1.err.log") ||
     { cat "$work/$1.err.log" >&2; exit 1; }
-  [[ $actual == "$3" ]]
+  [[ $actual == "$3" ]] || false
   printf '%s returned %s for %s\n' "$1" "$actual" "$2"
 }
 

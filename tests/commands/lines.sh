@@ -17,7 +17,7 @@ cmp expected-integers out
 check_integer_error() {
   local input=$1 line=$2 column=$3 token=$4 status=0
   printf '%s' "$input" | "$repo/dx" run "$integer_script" > out 2> err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf '8\n' | cmp - out
   printf 'line %s, column %s: invalid integer: %s\n' "$line" "$column" "$token" | cmp - err
 }
@@ -28,7 +28,7 @@ check_integer_error $'8\n \t  🙂x 9' 2 5 🙂x
 check_integer_error $'8 nope\n\377' 1 3 nope
 status=0
 printf '8\n\377' | "$repo/dx" run "$integer_script" > out 2> err || status=$?
-[[ $status == 1 ]]
+[[ $status == 1 ]] || false
 printf '8\n' | cmp - out
 printf 'invalid UTF-8 at byte 2\n' | cmp - err
 check_lines "$repo/dx" run "$repo/tests/fixtures/cli/number-lines.dx"
@@ -44,7 +44,7 @@ printf 'a\nb\n' | "${lines[@]}" - 0 > out
 printf '0\ta\n1\tb\n' | cmp - out
 status=0
 "${lines[@]}" - bad <<< 'unread' > out 2> err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || false
 grep -Fq "invalid start 'bad'" err
 if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$repo/tests/fixtures/cli/number-lines.dx" --format native -o lines-command

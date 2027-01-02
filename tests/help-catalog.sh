@@ -43,9 +43,9 @@ compare() {
       exit 1
     fi
     if (( expected == 0 )); then
-      [[ -s $output && ! -s $work/error ]]
+      [[ -s $output && ! -s $work/error ]] || false
     else
-      [[ ! -s $output ]]
+      [[ ! -s $output ]] || false
       printf 'No standard library documentation matches %s.\n' "$3" | cmp - "$work/error"
     fi
     if [[ $output != "$work/installed" ]]; then cmp "$work/installed" "$output"; fi

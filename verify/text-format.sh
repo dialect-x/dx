@@ -44,7 +44,7 @@ reject_format() {
   wasm-tools print "$work/$1.wasm" | sed "$3" | wasm-tools parse - -o "$file"
   wasm-tools validate "$file"
   "${runtime[@]}" < "$file" > "$file.out" 2> "$file.err" || status=$?
-  [[ $status == 1 && ! -s $file.out ]]
+  [[ $status == 1 && ! -s $file.out ]] || false
   cmp "$file.err" <(printf 'text format not verified\n')
   printf 'Rejected %s\n' "$2"
 }

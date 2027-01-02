@@ -186,9 +186,9 @@ BLOCK
       ln "$bundle/lib/$helper.wasm" "$work/$helper.wasm"
     done
     PATH="$work/no-engine:$PATH" bash "$bundle/tools/test-host.sh" --install
-    [[ ! -e $work/no-engine/calls ]]
+    [[ ! -e $work/no-engine/calls ]] || false
     for helper in test-files test-output test-record; do
-      [[ $bundle/lib/$helper.wasm -ef $work/$helper.wasm ]]
+      [[ $bundle/lib/$helper.wasm -ef $work/$helper.wasm ]] || false
     done
     bash "$tests/markdown-discovery.sh" "$bundle"
     bash "$tests/markdown-input.sh" "$bundle"

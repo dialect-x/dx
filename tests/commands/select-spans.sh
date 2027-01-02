@@ -17,11 +17,11 @@ cd "$work"
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 client=("${engine[@]}" --preload reader=host.wasm --preload span=span.wasm client.wasm)
 "${client[@]}" names >names
-[[ -s names ]]
+[[ -s names ]] || false
 while IFS= read -r name; do
   "${client[@]}" source "$name" >|code.dx
   "${client[@]}" queries "$name" >|queries
-  [[ -s queries ]]
+  [[ -s queries ]] || false
   "$repo/dx" select --compiler "$compiler" --stdio code.dx <queries >|replies
   "${client[@]}" check "$name" <replies >|expected
   # Label every response so an empty result cannot absorb a neighboring match.
@@ -50,7 +50,7 @@ reject() {
 
 "${client[@]}" source calls >|code.dx
 select_file 0 --json '(form fn f)'
-[[ -s out ]]
+[[ -s out ]] || false
 mv out function-row
 for query in '(enclosing (form fn) (atom g))' '(enclosing (form fn f) (child (form g) (atom x)))'; do
   select_file 0 --json "$query"

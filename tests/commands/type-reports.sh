@@ -23,7 +23,7 @@ cat sample.dx | check entries type --sexp - --select "$names"
 cp actual selected
 cat selected | check unpack select --forms '(child (clause :result bool/T) (text))' -
 invoke 0 type --sexp sample.dx --select '(atom absent)'
-[[ ! -s actual ]]
+[[ ! -s actual ]] || false
 reject 2 --sexp type --sexp sample.dx --offsets 1
 reject 1 'returns atoms' type --sexp sample.dx --select '(form fn)'
 cat unsaved | check unsaved-forms type --sexp --with-definition - --select '(any (atom fn) (atom value))'

@@ -6,8 +6,8 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
 hello="$repo/examples/hello.dx"
-[[ $("$repo/dx" run "$hello") == 'Hello from dX!' ]]
-[[ $("$repo/dx" run "$hello" 'first 🙂' second third) == 'first 🙂' ]]
+[[ $("$repo/dx" run "$hello") == 'Hello from dX!' ]] || false
+[[ $("$repo/dx" run "$hello" 'first 🙂' second third) == 'first 🙂' ]] || false
 
 cat > destination.dx <<'DX'
 (import std/argument)
@@ -28,7 +28,7 @@ destination -o report.txt > out
 printf 'report.txt\n' | cmp - out
 status=0
 destination > out 2> err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || false
 grep -Fxq 'destination: missing required option --output' err
 
 cat > no-fields.dx <<'DX'
@@ -37,10 +37,10 @@ cat > no-fields.dx <<'DX'
 (fn main [] unit/T
   (do (cli/parse "ping" "Check readiness.") (cli/println "ready")))
 DX
-[[ $("$repo/dx" run no-fields.dx) == ready ]]
+[[ $("$repo/dx" run no-fields.dx) == ready ]] || false
 "$repo/dx" run no-fields.dx -h > out
 grep -Fq 'Check readiness.' out
 status=0
 "$repo/dx" run no-fields.dx extra > out 2> err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || false
 grep -Fq "unexpected argument 'extra'" err

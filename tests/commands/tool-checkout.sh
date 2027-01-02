@@ -32,7 +32,7 @@ block_node() {
 # Portable test helpers also have a verified checkout path on Apple Silicon and ARM64 Linux.
 verified_test_checkout() {
   if "$verified"; then
-    (( BASH_VERSINFO >= 5 ))
+    (( BASH_VERSINFO >= 5 )) || false
   else
     [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $BASH_VERSINFO -ge 5 &&
       ( $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]] &&

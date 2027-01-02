@@ -121,7 +121,7 @@ exercise() {
   start_session "$query_dx" check "$@" --workspace . --stdio consumer/main.dx
   check_replies valid
   check_replies entries
-  [[ ! -e peer/new.dx ]]
+  [[ ! -e peer/new.dx ]] || false
   change 'bool/T true'
   check_replies broken
   check_replies draft
@@ -140,7 +140,7 @@ exercise() {
   start_session "$query_dx" check "$@" --workspace . --stdio consumer/client.dx
   check_replies switch
   stop_session
-  [[ ! -e node-called && ! -e lib/session-line.wasm ]]
+  [[ ! -e node-called && ! -e lib/session-line.wasm ]] || false
 }
 exercise
 exercise --compiler "$compiler"

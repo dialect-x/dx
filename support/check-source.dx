@@ -2,6 +2,7 @@
 ; Checks source formatting before the repository's public documentation.
 
 (import check-docs)
+(import shell-assertion)
 (import std/array)
 (import std/cli)
 (import std/directory)
@@ -38,6 +39,13 @@
         ((Err error)
           (issue out (reader/diagnostic path source (get error offset) (get error message))))))))
 
+(fn check-shell [(out text/Builder) (path text/T)] unit/T
+  (match (cli/read-file-text path :follow false)
+    ((Err _) (cli/exit 2))
+    ((Ok source)
+      (array/for-each (shell-assertion/unguarded source) (lambda [line]
+        (issue out (text/format path ":" line ": Add || false to make the assertion fail on Bash 3.2.")))))))
+
 ; Matches the byte order of UTF-8 directory entries even when a name contains a surrogate pair.
 (fn walk [(out text/Builder) (path text/T)] unit/T
   (match (cli/read-directory path)
@@ -56,6 +64,9 @@
                     (issue out (text/format child " must use lowercase words separated by hyphens")) ())
                   (file out child)))
               ((File) :when (text/ends-with name ".md") (file out child))
+              ((File) :when (and (or (text/ends-with name ".sh") (text/ends-with name ".bash"))
+                (or (text/starts-with child "tests/") (text/starts-with child "verify/")))
+                (check-shell out child))
               (_ ())))))))))
 
 ; Checks repository formatting before documentation and exits with status 1 for source problems.

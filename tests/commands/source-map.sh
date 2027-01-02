@@ -66,7 +66,7 @@ for kind in command exports command; do
   flags=()
   if [[ $kind == exports ]]; then flags=(--module); fi
   (umask 022; "$repo/dx" build ${flags[@]+"${flags[@]}"} --source-map "$file" -o "$wasm")
-  [[ $(find "$wasm" -perm 600) == "$wasm" && $(find "$map" -perm 640) == "$map" ]]
+  [[ $(find "$wasm" -perm 600) == "$wasm" && $(find "$map" -perm 640) == "$map" ]] || false
   check "$kind"
 done
 module direct '$direct'

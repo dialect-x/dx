@@ -22,16 +22,16 @@ wasm-tools objdump 'test file.wasm' | awk -F'|' 'NF > 2 {print ($1 ~ /custom/ ? 
   done > reference
 awk -F '\t' 'NR > 1 { print $4 "," $4+$5 "," $5 }' table | cmp - reference
 awk -F '\t' 'NR == 1 {at=8; next} $3 != at {exit 1} {at=$4+$5} END {print at}' table > total
-[[ $(cat total) == "$(wc -c < 'test file.wasm' | tr -d ' ')" ]]
+[[ $(cat total) == "$(wc -c < 'test file.wasm' | tr -d ' ')" ]] || false
 "$dx" size --json 'test file.wasm' |
   "$dx" run "$repo/examples/json-csv.dx" --no-header header payload bytes > csv
 awk -F '\t' 'NR > 1 {print $3 "," $4 "," $5}' table | cmp - csv
 printf '\0asm\1\0\0\0' | "$dx" size --json > empty
-[[ ! -s empty ]]
+[[ ! -s empty ]] || false
 reject() {
   local status=0
   "$dx" size > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || false
   grep -Fq "$1" err
 }
 printf '\0asm\1\0\0\0\1\1\0\0\2\1\377' | reject 'invalid custom section name at byte 13'

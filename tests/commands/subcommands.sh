@@ -33,13 +33,13 @@ cat > routes.dx <<'DX'
       (command/subcommand "go" "Selected."
         (command/combine (command/empty) (command/empty) (lambda [left right] ())) ready))))
 DX
-[[ $("$repo/dx" run routes.dx go) == ready ]]
+[[ $("$repo/dx" run routes.dx go) == ready ]] || false
 "$repo/dx" run routes.dx skip -h > out
 grep -Fq -- '--left' out
 "$repo/dx" build routes.dx -o routes.wasm
 routes() { wasmtime run routes.wasm "$@"; }
-[[ $(routes words one two) == 2 ]]
-[[ $(routes colors red blue red) == 3 ]]
+[[ $(routes words one two) == 2 ]] || false
+[[ $(routes colors red blue red) == 3 ]] || false
 routes colors -h > out
 grep -Fxq 'Usage: demo colors [OPTIONS] <color...>' out
 routes --dx-complete colors red b > out
@@ -47,7 +47,7 @@ printf 'blue\0' | cmp - out
 for command in words colors; do
   status=0
   routes "$command" > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fq "missing argument <${command%s}>" err
 done
 
@@ -58,9 +58,9 @@ report() {
 report --format names list protocols > out
 printf 'jsonrpc\nwebsocket\n' | cmp - out
 report list protocols -fnames | cmp - out
-[[ $(report show csv) == 'CSV records, fields and streams' ]]
-[[ $(report -fcsv show csv --format=names) == csv ]]
-[[ $(report show -V) == 'test-report 0.1.0' ]]
+[[ $(report show csv) == 'CSV records, fields and streams' ]] || false
+[[ $(report -fcsv show csv --format=names) == csv ]] || false
+[[ $(report show -V) == 'test-report 0.1.0' ]] || false
 report --help > out
 grep -Fq 'List test groups. Defaults to --format=csv.' out
 grep -Fq 'Describe one test group. Defaults to --format=description.' out
@@ -79,5 +79,5 @@ report --dx-complete show jsonr > out
 printf 'jsonrpc\0' | cmp - out
 status=0
 report show absent > out 2> err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || false
 grep -Fq "invalid group 'absent'" err

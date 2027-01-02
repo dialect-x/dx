@@ -28,7 +28,7 @@ matches shorthand '(exact {:field})'
 cp heads code.dx
 matches names '(form f)'
 invoke 0 $'g\n' /dev/null select --compiler "$compiler" --forms '(inside (file "code.dx") (form f) (atom g))' code.dx
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 
 cp calls code.dx
 matches parameter '(nth (form fn f) 2 0 0)'
@@ -52,7 +52,7 @@ matches preview --write "$change"
 cmp edited code.dx
 invoke 0 $'code.dx:4:26: 1 => "🙂"\n' /dev/null select --compiler "$compiler" --write \
   '(replace (inside (form export/fn h) (atom 1)) "🙂")' code.dx
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 cmp literal code.dx
 reject literal 'Expected one selector or patch' '(form fn) (form g)'
 matches remaining '(atom g)'

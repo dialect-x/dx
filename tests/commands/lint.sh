@@ -11,7 +11,7 @@ flow_source_list() {
   sed -n '/^  set -- std\/array.dx /,/^  done$/p' "$1"
 }
 flow_source_list "$repo/support/README.md" > "$work/documented"
-[[ -s $work/documented ]]
+[[ -s $work/documented ]] || false
 flow_source_list "$repo/tests/commands/lint.sh" | cmp - "$work/documented"
 ./dx test tools/compiler-frame.test.dx support/vendor/analysis/*.test.dx support/vendor/documentation/tag.test.dx \
   support/editor-protocol.test.dx support/flow-{lint,source}.test.dx
@@ -24,7 +24,7 @@ if [[ -c /dev/full ]]; then
   printf '(fn count [] i32/T (let unused 3 4))\n' > "$work/report.dx"
   status=0
   ./dx lint "$work/report.dx" >/dev/full 2> "$work/report.err" || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf 'stdout error 51\n' | cmp - "$work/report.err"
 fi
 
@@ -66,9 +66,9 @@ fi
 expect_status 3 dx lint --rule unit --explain --deny-warnings tests/fixtures/lint-time.dx > "$work/time"
 grep -Fq 'Result in min reaches parameter 4 expecting s.' "$work/time"
 grep -Fq 'Result in s reaches parameter 3 expecting min.' "$work/time"
-[[ $(grep -c 'Result in ns reaches parameter .* expecting ms\.' "$work/time") == 7 ]]
-[[ $(grep -c '^  std/tcp.dx:.*@param-unit timeout-ms ms$' "$work/time") == 3 ]]
-[[ $(grep -c '^  std/process.dx:.*@param-unit .*ms ms$' "$work/time") == 3 ]]
+[[ $(grep -c 'Result in ns reaches parameter .* expecting ms\.' "$work/time") == 7 ]] || false
+[[ $(grep -c '^  std/tcp.dx:.*@param-unit timeout-ms ms$' "$work/time") == 3 ]] || false
+[[ $(grep -c '^  std/process.dx:.*@param-unit .*ms ms$' "$work/time") == 3 ]] || false
 grep -Fxq 'unit checked 21, unknown inputs 0, exhausted inputs 0, indirect calls 0' "$work/time"
 
 # Follow a captured alias while leaving a same-named lambda parameter unknown.
@@ -90,7 +90,7 @@ grep -Fxq 'encoding checked 0, unknown inputs 0, exhausted inputs 0, indirect ca
 
 # The same encoder can flow through a pipeline, a match arm or a conditional binding.
 expect_status 3 dx lint --rule encoding --explain --deny-warnings tests/fixtures/lint-url.dx > "$work/url"
-[[ $(grep -c 'warning \[' "$work/url") == 3 ]]
+[[ $(grep -c 'warning \[' "$work/url") == 3 ]] || false
 grep -Fq 'lint-url.dx:28:7 warning [double-encoding]' "$work/url"
 grep -Fq 'lint-url.dx:28:7 Extracted the Ok payload here.' "$work/url"
 grep -Fq 'lint-url.dx:32:10 warning [double-encoding]' "$work/url"
@@ -125,16 +125,16 @@ dx lint --rule encoding tests/fixtures/lint-url.dx | grep -F ' via Ok pattern at
   echo '(import value) (fn f [] i32/T (let spare (value/count) 7))' > nested/src/ui/view.dx
   sed 's/spare/_/' nested/src/ui/view.dx > revised
   expect_status 3 dx lint --deny-warnings nested > warnings 2> errors
-  [[ ! -s errors ]]
+  [[ ! -s errors ]] || false
   grep -Fq "nested/src/ui/view.dx:" warnings
   grep -Fq "No read of 'spare'" warnings
   dx lint --workspace . --preview-fix --stdin-file nested/src/ui/new.dx < nested/src/ui/view.dx | cmp - revised
-  [[ ! -e nested/src/ui/new.dx ]]
+  [[ ! -e nested/src/ui/new.dx ]] || false
   dx lint --workspace . --rule all --sexp nested/src/ui/view.dx > saved
   dx lint --workspace . --rule all --sexp --stdin-file nested/src/ui/view.dx < nested/src/ui/view.dx | cmp - saved
   grep -Fq '"nested/src/value.dx"' saved
   expect_status 1 dx lint --workspace nested/src --preview-fix nested/src/ui/view.dx > denied 2> no-library
-  [[ ! -s denied ]]
+  [[ ! -s denied ]] || false
   grep -Fq 'value.dx: not found' no-library
 
   # The project and toolchain can each supply a file called std/cli.dx.
@@ -158,7 +158,7 @@ dx lint --rule encoding tests/fixtures/lint-url.dx | grep -F ' via Ok pattern at
   echo '(import shared/cost) (export/fn price [] i32/T (let spare (cost/cost) 7))' > app/shared/price.dx
   sed 's/spare/_/' app/shared/price.dx > revised
   expect_status 3 dx lint --deny-warnings app > warnings 2> errors
-  [[ ! -s errors ]]
+  [[ ! -s errors ]] || false
   grep -Fq "No read of 'spare'" warnings
   dx lint --workspace . --preview-fix app/shared/price.dx | cmp - revised
   dx lint --workspace . --rule all --sexp app/shared/price.dx > saved
@@ -169,10 +169,10 @@ dx lint --rule encoding tests/fixtures/lint-url.dx | grep -F ' via Ok pattern at
   cmp entries directory
   mv app/shared/price.dx draft
   dx lint --workspace . --preview-fix --stdin-file app/shared/price.dx < draft | cmp - revised
-  [[ ! -e app/shared/price.dx ]]
+  [[ ! -e app/shared/price.dx ]] || false
   mv draft app/shared/price.dx
   expect_status 1 dx lint --workspace app/shared --preview-fix app/shared/price.dx > denied 2> no-caller
-  [[ ! -s denied ]]
+  [[ ! -s denied ]] || false
   grep -Fq 'shared/cost.dx: not found' no-caller
 
   # A file at the expected path does not prove which caller, if any, supplies the root.
@@ -180,12 +180,12 @@ dx lint --rule encoding tests/fixtures/lint-url.dx | grep -F ' via Ok pattern at
   echo '(export/fn cost [] i32/T 5)' > shared/cost.dx
   echo '(import app/shared/price)' > other.dx
   expect_status 1 dx lint --workspace . --preview-fix app/shared/price.dx > rejected 2> conflict
-  [[ ! -s rejected ]]
+  [[ ! -s rejected ]] || false
   grep -Fq 'different import roots' conflict
   mv other.dx unrelated
   mv app/bridge.dx moved
   expect_status 1 dx lint --workspace . --rule all app/shared/price.dx > orphan 2> missing
-  [[ ! -s orphan ]]
+  [[ ! -s orphan ]] || false
   grep -Fq 'shared/cost.dx: not found' missing
 )
 
@@ -207,7 +207,7 @@ dx lint --rule encoding tests/fixtures/lint-url.dx | grep -F ' via Ok pattern at
   mkdir -p "$work/project/std"
   cp "$work/operator" "$work/project/std/bool.dx"
   expect_status 1 dx lint --workspace "$work/project" "$work/project/std" > "$work/no-report" 2> "$work/not-standard"
-  [[ ! -s $work/no-report ]]
+  [[ ! -s $work/no-report ]] || false
   grep -Fq "'=' is reserved" "$work/not-standard"
   expect_status 1 dx lint --workspace "$work/project" std/bool.dx > "$work/denied-report" 2> "$work/outside"
   grep -Fq 'inside the granted workspace' "$work/outside"
@@ -271,7 +271,7 @@ SH
     files+=("$path")
   done
   expect_status 1 dx lint --workspace . --deny-warnings --sexp "${files[@]}" >serial 2>serial-err
-  [[ ! -e $trace ]]
+  [[ ! -e $trace ]] || false
   # The command runner normally supplies an explicit compiler, which may predate batch support.
   unset DX_COMPILER
   expect_status 1 dx lint --workspace . --deny-warnings --sexp group/ >ordered 2>ordered-err
@@ -310,13 +310,13 @@ SH
     '(fn encode [(n i32/T)] i32/T n)' '(fn run [] i32/T (encode (encode 0)))' > repeated
   dx lint --rule encoding --explain --stdin-file draft.dx < repeated > codec
   grep -Fxq '  draft.dx:5:4 Both calls use this encoder. @encode n url' codec
-  [[ $(grep -c '@encode' codec) == 1 ]]
+  [[ $(grep -c '@encode' codec) == 1 ]] || false
   grep -Fxq 'draft.dx:7:34 note [encoding-incomplete] Unsupported expression.' codec
   # Locate the second tag even when its text matches an earlier one.
   printf '%s\r\n' '; @returns-unit ms' '; Time in milliseconds.' '  ; @returns-unit ms' \
     '(fn clock [] i32/T 0)' '(fn run [] i32/T (clock))' > duplicate
   expect_status 1 dx lint --rule unit --explain --stdin-file draft.dx < duplicate > discarded 2> duplicate-error
-  [[ ! -s discarded ]]
+  [[ ! -s discarded ]] || false
   grep -Fq 'draft.dx:3:5 duplicate @returns-unit' duplicate-error
   # A complete group reads all staged snapshots once, even when its first entry triggers status 3.
   mkdir good
@@ -331,7 +331,7 @@ SH
   # Discard a partial report before retrying the same staged snapshots individually.
   expect_status 3 env fault=reader dx lint --rule all --deny-warnings --sexp good > recovered 2> recovered-err
   cmp two recovered
-  [[ ! -s recovered-err ]]
+  [[ ! -s recovered-err ]] || false
   printf '%s\n' grouped grouped single single | cmp - "$readers"
   unset readers
   expect_status 3 dx lint --deny-warnings --sexp good/a.dx "$second" > bindings
@@ -341,7 +341,7 @@ SH
   printf '%s\n' grouped | cmp - "$readers"
   expect_status 3 env fault=reader dx lint --deny-warnings --sexp good > retried 2> retry-err
   cmp bindings retried
-  [[ ! -s retry-err ]]
+  [[ ! -s retry-err ]] || false
   printf '%s\n' grouped grouped single single | cmp - "$readers"
   unset readers
   # Check a late annotation failure after an earlier warning and keep the following entry.
@@ -358,10 +358,10 @@ SH
   cp group/17.dx pair/b.dx
   for failure in truncated short extra stopped; do
     expect_status 1 env fault="$failure" dx lint --sexp pair >result-"$failure" 2>error-"$failure"
-    [[ ! -s result-$failure ]]
+    [[ ! -s result-$failure ]] || false
     grep -Fq 'pair: lint batch failed' "error-$failure"
     expect_status 1 env fault="$failure" dx lint --rule flow pair >flow-"$failure" 2>flow-error-"$failure"
-    [[ ! -s flow-$failure ]]
+    [[ ! -s flow-$failure ]] || false
     grep -Fq 'pair: lint batch failed' "flow-error-$failure"
   done
 )
@@ -395,7 +395,7 @@ SH
   # A dependency can change between obtaining the binding report and checking the proposal.
   echo '(export/fn count [] bool/T false)' > "$lint_source.changed"
   expect_status 1 dx lint --preview-fix draft.dx > rejected 2> error
-  [[ ! -s rejected ]]
+  [[ ! -s rejected ]] || false
   grep -Fq 'bool/T' error
   printf '%s\n' bindings check bindings bindings check | cmp - "$trace"
 )

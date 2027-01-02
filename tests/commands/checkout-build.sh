@@ -35,7 +35,7 @@ exercise() {
   check_replies valid
   answer 43
   stop_session
-  [[ ! -e node-called && ! -e lib/session-line.wasm ]]
+  [[ ! -e node-called && ! -e lib/session-line.wasm ]] || false
 }
 exercise 'answer file.wasm'
 exercise answer.wat --compiler "$compiler"
@@ -64,7 +64,7 @@ preview() {
   printf 'build-import "price.dx" "\0007"\n' >&3
   expect_line '{"ok":false,"diagnostic":"expected a JSON string containing the import source"}'
   cmp last "$output"
-  [[ ! -e shop/price.dx ]]
+  [[ ! -e shop/price.dx ]] || false
   printf '%s\n' '(export/fn value [] i32/T 44)' >shop/price.dx
   printf 'build\n' >&3
   expect_line "$ok"
@@ -80,7 +80,7 @@ preview() {
   rm shop/price.dx
   printf '%s\n' "$draft" | "$query_dx" build "$@" --module --stdio shop/quote.dx -o alias/price.dx >rejected
   printf '{"ok":false,"diagnostic":"Invalid output path: alias/price.dx"}\n' | cmp - rejected
-  [[ ! -e shop/price.dx && ! -e node-called ]]
+  [[ ! -e shop/price.dx && ! -e node-called ]] || false
 }
 preview draft.wasm
 
@@ -94,7 +94,7 @@ for kind in plain mapped; do
   status=0
   timeout 30 "$query_dx" build "${arguments[@]}" loose/command.dx -o loose/pipe </dev/null >|rejected 2>&1 || status=$?
   printf 'Invalid output path: loose/pipe\n' | diff -u - rejected
-  [[ $status == 2 && -p loose/pipe ]]
+  [[ $status == 2 && -p loose/pipe ]] || false
 done
 
 # A new artifact follows the caller's creation mask and a replacement keeps its permissions.
@@ -102,16 +102,16 @@ for kind in plain mapped; do
   arguments=()
   if [[ $kind == mapped ]]; then arguments=(--source-map); fi
   (umask 027; "$query_dx" build "${arguments[@]}" loose/command.dx -o "loose/$kind.wasm" </dev/null)
-  [[ -z $(find "loose/$kind.wasm" ! -perm 640) ]]
+  [[ -z $(find "loose/$kind.wasm" ! -perm 640) ]] || false
 done
-[[ $(find loose/mapped.wasm.map -perm 640) == loose/mapped.wasm.map ]]
+[[ $(find loose/mapped.wasm.map -perm 640) == loose/mapped.wasm.map ]] || false
 chmod 604 loose/plain.wasm
 printf '(fn main [] unit/T (trap))\n' >loose/command.dx
 "$query_dx" build loose/command.dx -o loose/plain.wasm </dev/null
-[[ -z $(find loose/plain.wasm ! -perm 604) ]]
+[[ -z $(find loose/plain.wasm ! -perm 604) ]] || false
 
 # An old checkout publisher cannot forward drafts and must never receive the first request.
 printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == --supports-build-import ]] || touch old-host-called' 'exit 2' >lib/build-host
 chmod +x lib/build-host
 preview draft.wat --compiler "$compiler"
-[[ ! -e old-host-called ]]
+[[ ! -e old-host-called ]] || false

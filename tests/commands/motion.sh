@@ -19,7 +19,7 @@ wasm-tools validate "$component"
 # Instantiation without a registered host also verifies that the core has no imports.
 binary_module "$work/motion" >"$work/check.wast"
 ./dx run tests/fixtures/motion.dx >>"$work/check.wast"
-[[ $(grep -Fc '(assert_return ' "$work/check.wast") == 12100 ]]
+[[ $(grep -Fc '(assert_return ' "$work/check.wast") == 12100 ]] || false
 
 boundary() {
   local expected=$1 start=$2 velocity=$3 ticks=$4 limit=$5

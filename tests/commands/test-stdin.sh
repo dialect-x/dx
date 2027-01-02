@@ -29,7 +29,7 @@ printf '0 passed, 1 failed, 0 file errors\n' | cmp - out
 printf '%s\n' '<stdin>:2:22: FAIL probe (returned false)' '  (= seed -2)' \
   '  expected: -2' '    actual: 0' '  case 1 of 100, replay with --seed 0 --cases 1' | cmp - err
 run 1 $'\xff' -
-[[ ! -s out ]]
+[[ ! -s out ]] || false
 printf '<stdin>: invalid UTF-8\n' | cmp - err
 
 # Anonymous source includes the marked tests in the same order as a saved module.
@@ -52,7 +52,7 @@ printf '%s\n' 'ok <stdin> · ordinary' '1 passed, 0 failed, 0 file errors' | cmp
 
 usage() {
   run 2 "$source" "$@"
-  [[ ! -s out ]]
+  [[ ! -s out ]] || false
   grep -q '^Usage: dx test ' err
 }
 usage - -

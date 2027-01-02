@@ -28,15 +28,15 @@ grep -Fxq 'Usage: demo [OPTIONS] --limit <DURATION>' help
 grep -Fq -- '--limit <DURATION> (required) (units: ns, us, ms, s) (at least 0 ns)' help
 grep -Fq -- '--sample <DURATION> (repeatable) (units: ns, us, ms, s) (at most 1 s)' help
 grep -Fq -- '--delay <DURATION> (units: ns, us, ms, s) (default: 1.25 s)' help
-[[ $(wasmtime run options.wasm -l1.02s) == '1.02 s 1.25 s 0' ]]
-[[ $("$dx" run options.dx --limit='1 ms' -d-1ns --sample=1us -s1s) == '1 ms -1 ns 2' ]]
+[[ $(wasmtime run options.wasm -l1.02s) == '1.02 s 1.25 s 0' ]] || false
+[[ $("$dx" run options.dx --limit='1 ms' -d-1ns --sample=1us -s1s) == '1 ms -1 ns 2' ]] || false
 status=0
 wasmtime run options.wasm -l0.5ns -l1s >out 2>err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || false
 grep -Fxq "demo: invalid --limit '0.5ns', expected a duration in ns, us, ms or s" err
 status=0
 wasmtime run options.wasm -l0ns -s1s -s1001ms --sample=2ms >out 2>err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || false
 grep -Fxq "demo: invalid --sample '1001ms', expected at most 1 s" err
 
 set -C
@@ -65,13 +65,13 @@ set +C
 wasmtime run schedule.wasm -h > help
 grep -Fxq 'Usage: schedule [OPTIONS] <start> [step] [end] [extra...]' help
 grep -Fxq '      Step size. (units: ns, us, ms, s) (between 2 ms and 1.25 s inclusive) (default: 1.25 s)' help
-[[ $(wasmtime run schedule.wasm -- -1ns) == '-1 ns,1.25 s,0 ns,0' ]]
-[[ $("$dx" run positional.dx -- -1s 2ms 3us 4ns 5s) == '-1 s,2 ms,3 us,2' ]]
+[[ $(wasmtime run schedule.wasm -- -1ns) == '-1 ns,1.25 s,0 ns,0' ]] || false
+[[ $("$dx" run positional.dx -- -1s 2ms 3us 4ns 5s) == '-1 s,2 ms,3 us,2' ]] || false
 schedule_error() {
   local message=$1 status=0
   shift
   wasmtime run schedule.wasm "$@" >out 2>err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || false
   grep -Fxq "schedule: $message" err
 }
 schedule_error 'missing argument <start>'
@@ -82,5 +82,5 @@ schedule_error "invalid extra '4', expected a duration in ns, us, ms or s" 1s 2m
 if [[ ${1-} == --native ]]; then
   "$dx" build positional.dx --format native -o schedule
   env -i PATH=/nonexistent ./schedule --help | cmp - help
-  [[ $(env -i PATH=/nonexistent ./schedule -- -1ns) == '-1 ns,1.25 s,0 ns,0' ]]
+  [[ $(env -i PATH=/nonexistent ./schedule -- -1ns) == '-1 ns,1.25 s,0 ns,0' ]] || false
 fi

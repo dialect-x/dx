@@ -80,4 +80,4 @@ reject show-typo show --filtr
 reject global-typo --filtr list
 ./dx build verify/test-report.dx -o "$work/verify.wasm"
 wasmtime run --dir "$work/out::." "$work/verify.wasm"
-[[ ! -e $work/bin/calls ]]
+[[ ! -e $work/bin/calls ]] || false

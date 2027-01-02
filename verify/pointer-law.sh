@@ -26,7 +26,7 @@ reject_change() {
   sed "$2" "$work/original.wat" | wasm-tools parse - -o "$wasm"
   wasm-tools validate "$wasm"
   "${runtime[@]}" "$work/checker.wasm" < "$wasm" > "$wasm.out" 2> "$wasm.err" || status=$?
-  [[ $status == 1 && ! -s $wasm.out ]]
+  [[ $status == 1 && ! -s $wasm.out ]] || false
   cmp "$wasm.err" <(printf 'unsupported JSON Pointer writer\n')
   printf 'Rejected %s\n' "$1"
 }
@@ -92,7 +92,7 @@ mutate() {
   before=$(replay "$name" original "$unit")
   after=$(replay "$name" "$name" "$unit")
   printf '%s [%d] returned %s then %s\n' "$name" "$unit" "$before" "$after"
-  [[ $before == 1 && $after == "$expected" ]]
+  [[ $before == 1 && $after == "$expected" ]] || false
 }
 
 mutate packed-digit '(replace (inside (form fn escape) (atom 49)) 65585 :expect 1)' equivalent

@@ -27,7 +27,7 @@ for pair in 'base|leaf|base/leaf' '|leaf|leaf' 'base||base' '||' '/|leaf|/leaf';
   IFS='|' read -r base child joined <<< "$pair"
   "$repo/dx" run paths.dx "$base" "$child" > out
   IFS= read -r first < out
-  [[ $first == "$joined" ]]
+  [[ $first == "$joined" ]] || false
 done
 "$repo/dx" run "$repo/verify/path-law.dx" '' '.' '///' '/../../' 'a//./b/..' 'a/../..' \
   '../../a/../c' '/a/../../δ/🙂//' '.hidden/.../..' 'a\b/./c' 'x/../' > out

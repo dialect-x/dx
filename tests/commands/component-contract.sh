@@ -305,7 +305,7 @@ chmod +x blocked/git
   # The installed Linux launcher can certify the ordinary check.
   if [[ ${2-} == --installed && $OSTYPE == linux* ]] && type -P sha256sum >/dev/null; then
     records=("$DX_CACHE_DIR"/dx-library-check-v1/*)
-    [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+    [[ ${#records[@]} == 1 && -s ${records[0]} ]] || false
     link "${records[0]}" ordinary
     cp ordinary saved
     "$dx" check --candidate - client/overlap.dx <'candidate lock'

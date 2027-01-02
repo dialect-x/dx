@@ -18,7 +18,7 @@ full_suite() {
 
 # Match the host before deciding whether a named group can run without Node.
 native_scope() {
-  [[ $1 == native || ( $1 == linux-amd64 && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]
+  [[ $1 == native || ( $1 == linux-amd64 && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] || false
 }
 
 # Expand the same ordered groups as the mixed runner without loading a compiler.
@@ -121,7 +121,7 @@ select_consumer_changes() {
       fi
     fi
   done
-  (( next == ${#previous[@]} ))
+  (( next == ${#previous[@]} )) || false
 }
 
 # Keep new library boundaries and linked directories on the full integration path.
@@ -129,7 +129,7 @@ example_input() {
   local path=$1 dir
   [[ ! -L $repo/examples ]] || return 1
   if [[ $path =~ ^examples/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]]; then
-    [[ $path != examples/shared/* || ! -L $repo/examples/shared ]]
+    [[ $path != examples/shared/* || ! -L $repo/examples/shared ]] || false
     return
   fi
   [[ $path =~ ^examples/([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*(\.test)?\.dx|wit/[a-z0-9][a-z0-9-]*\.wit)$ ]] || return 1

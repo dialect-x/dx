@@ -117,7 +117,7 @@ check 0 check --workspace . --all --candidate "$proposal" a/app
 grep -Fxq '4 checked, 0 errors, 0 skipped' ../out
 check 0 check --all --workspace . --stdin-file a/app/new.dx --candidate "$proposal" a/app <<<"$edit"
 grep -Fxq '5 checked, 0 errors, 0 skipped' ../out
-[[ ! -e a/app/new.dx ]]
+[[ ! -e a/app/new.dx ]] || false
 for excluded in a/app/lib.dx a/app/child/entry.dx a/app/other/entry.dx a/app/_build/new.dx a/quote.dx; do
   check 1 check --workspace . --all --candidate "$proposal" --stdin-file "$excluded" a/app <<<"$edit"
   grep -Fq 'expected a source in the selected project' ../err
@@ -297,13 +297,13 @@ check 1 check --workspace . "${replacement[@]}" < "$draft"
 grep -Fq 'remove stale dx.lock' ../err
 check 1 build --workspace . --module --candidate "$proposal" a/app/total.dx -o ../invalid.wasm
 grep -Fq 'remove stale dx.lock' ../err
-[[ ! -e ../invalid.wasm ]]
+[[ ! -e ../invalid.wasm ]] || false
 cmp /dev/null ../out
 check 1 deps --workspace . --json --candidate "$proposal" a/app
 grep -Fq 'remove stale dx.lock' ../err
 cmp /dev/null ../out
 cmp a/app/lib.dx ../accepted
-[[ ! -e a/app/dx.lock ]]
+[[ ! -e a/app/dx.lock ]] || false
 
 # Applying only the new manifest must yield the identical graph.
 cp "$proposal/lib.dx" a/app/lib.dx

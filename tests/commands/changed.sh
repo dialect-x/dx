@@ -54,7 +54,7 @@ changed=(bash tests/changed.sh --compiler "${DX_COMPILER:-$PWD/lib/dx.wasm}")
 grep -Fxq 'All suites: no usable listing cache' "$work/cold-reason"
 grep -qx '2 passed, 0 failed, 0 file errors' "$work/cold"
 "${changed[@]}" --list >"$work/clean"
-[[ ! -s $work/clean ]]
+[[ ! -s $work/clean ]] || false
 cp example/flag.dx "$work/original"
 printf '\n' >>example/flag.dx
 "${changed[@]}" --explain --list >"$work/marked" 2>"$work/marked-reason"
@@ -79,13 +79,13 @@ if [[ $portable == yes ]]; then mv "$work/lookup.dx" compiler/lookup.dx; fi
 git add example/leaf.dx
 git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm edit
 "${changed[@]}" --list >"$work/accepted"
-[[ ! -s $work/accepted ]]
+[[ ! -s $work/accepted ]] || false
 if [[ $portable == yes ]]; then
   export DX_CACHE_DIR=$work/default-cache
   bash tests/changed.sh >"$work/default"
   grep -qx '2 passed, 0 failed, 0 file errors' "$work/default"
   bash tests/changed.sh --list >"$work/default-clean"
-  [[ ! -s $work/default-clean ]]
+  [[ ! -s $work/default-clean ]] || false
   echo >>example/leaf.dx
   bash tests/changed.sh --list >"$work/default-edit"
   echo example/first.test.dx | cmp - "$work/default-edit"
@@ -93,7 +93,7 @@ if [[ $portable == yes ]]; then
 fi
 echo '(export/fn value [] i32/T false)' >|example/leaf.dx
 if "${changed[@]}" >"$work/type" 2>&1; then exit 1; fi
-[[ $(grep -c 'function result expects i32/T, got bool/T' "$work/type") == 1 ]]
+[[ $(grep -c 'function result expects i32/T, got bool/T' "$work/type") == 1 ]] || false
 echo '(export/fn value [] i32/T 1)' >|example/leaf.dx
 if "${changed[@]}" >"$work/failing" 2>&1; then exit 1; fi
 grep -qx '0 passed, 1 failed, 0 file errors' "$work/failing"
@@ -138,5 +138,5 @@ chmod +x "$work/bin/wasmtime"
 if PATH="$work/bin:$PATH" "${changed[@]}" --jobs 2 --list >"$work/partial"; then exit 1
 else [[ $? == 17 && ! -s $work/partial ]]; fi
 if [[ $portable == yes ]]; then
-  [[ ! -e blocked/node-called && ! -e lib/test-files.wasm && ! -e lib/test-record.wasm ]]
+  [[ ! -e blocked/node-called && ! -e lib/test-files.wasm && ! -e lib/test-record.wasm ]] || false
 fi

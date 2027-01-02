@@ -35,7 +35,7 @@ select_answer() {
   cmp sample.dx "$2.out"
 }
 select_answer sample.dx quiet
-[[ ! -s quiet.err ]]
+[[ ! -s quiet.err ]] || false
 printf 'probe\n' | cmp - calls
 export DX_CACHE_TRACE=1
 select_answer - traced <sample.dx
@@ -51,9 +51,9 @@ printf 'probe\nartifact\n' | cmp - calls
 mv calls rejected-build
 export DX_TEST_VALIDATOR=accept
 select_answer sample.dx cold
-[[ ! -s cold.err ]]
+[[ ! -s cold.err ]] || false
 grep -Fxq artifact calls
 mv calls initial
 unset DX_TEST_VALIDATOR
 select_answer sample.dx warm
-[[ ! -s warm.err && ! -e calls ]]
+[[ ! -s warm.err && ! -e calls ]] || false

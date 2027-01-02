@@ -96,13 +96,13 @@ numbers=(wasmtime run -W gc=y,function-references=y,tail-call=y numbers.wasm)
 "${numbers[@]}" > out
 printf '\n' > expected-numbers
 cmp expected-numbers out
-[[ $("${numbers[@]}" 8 -3 8 0) == "8,-3,8,0" ]]
+[[ $("${numbers[@]}" 8 -3 8 0) == "8,-3,8,0" ]] || false
 check_first_error() {
   local expected_error=$1 status=0
   shift
   "${numbers[@]}" "$@" > out 2> err || status=$?
-  [[ $status == 1 && ! -s out ]]
-  [[ $(cat err) == "$expected_error" ]]
+  [[ $status == 1 && ! -s out ]] || false
+  [[ $(cat err) == "$expected_error" ]] || false
 }
 check_first_error first first bad
 check_first_error bad 10 bad worse

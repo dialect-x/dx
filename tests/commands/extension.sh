@@ -22,7 +22,7 @@ cat > access.dx <<'DX'
 DX
 status=0
 "$repo/dx" build --module access.dx -o denied.wasm >out 2>err || status=$?
-[[ $status == 1 && ! -s out && ! -e denied.wasm ]]
+[[ $status == 1 && ! -s out && ! -e denied.wasm ]] || false
 grep -Fq 'cannot verify :effects []: transform -> close -> wasi_snapshot_preview1.fd_close' err
 [[ ${1-} == --native ]] || exit 0
 
@@ -40,7 +40,7 @@ fi
 
 status=0
 "${runner[@]}" --stdio </dev/null >|out 2>|err || status=$?
-[[ $status == 1 && ! -s out ]]
+[[ $status == 1 && ! -s out ]] || false
 printf 'Usage: extension-host [--stdio] FILE.wasm\n' | cmp - err
 
 # Compare each independent run with a session that has no EOF between documents.
@@ -55,11 +55,11 @@ document() {
   cat input >>requests
   "${runner[@]}" edit.wasm <input >|out 2>|err || status=$?
   if (( $# )); then
-    [[ $status == 1 && ! -s out ]]
+    [[ $status == 1 && ! -s out ]] || false
     printf '%s\n' "$1" | cmp - err
     printf '%d error %s\n' "$number" "$1" >>responses
   else
-    [[ $status == 0 && ! -s err ]]
+    [[ $status == 0 && ! -s err ]] || false
     cmp expected out
     printf '%d ok %d\n' "$number" "$(wc -c <out)" >>responses
     cat out >>responses
@@ -95,7 +95,7 @@ printf 'a\n->\nb\n' >|input
 printf 'a\n→\nb\n' >|expected
 document
 "${runner[@]}" --stdio edit.wasm <requests >|out 2>|err
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 cmp responses out
 
 # Read a reply before closing stdin and split a UTF-8 scalar across writes.
@@ -112,7 +112,7 @@ stop_session
 broken() {
   local status=0
   printf "0\n$1" | "${runner[@]}" --stdio edit.wasm >|out 2>|err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || false
   printf '1 ok 0\n' | cmp - out
   printf 'Document 2: %s\n' "$2" | cmp - err
 }
@@ -125,13 +125,13 @@ broken '3\nab' 'incomplete frame'
 reject() {
   local status=0
   "${runner[@]}" fixture.wasm </dev/null >|out 2>|err || status=$?
-  [[ $status == 1 && ! -s out ]]
+  [[ $status == 1 && ! -s out ]] || false
   printf '%s\n' "$1" | cmp - err
   if [[ ${2-} == before-input ]]; then
     exec 7<requests
     status=0
     "${runner[@]}" --stdio fixture.wasm <&7 >|out 2>|err || status=$?
-    [[ $status == 1 && ! -s out ]]
+    [[ $status == 1 && ! -s out ]] || false
     printf '%s\n' "$1" | cmp - err
     cmp - requests <&7
     exec 7<&-
@@ -189,7 +189,7 @@ printf '1\nA1\nB1\n!1\nC1\n?1\nD1\n*1\nE1\n#1\nF' |
   printf '5 error Invalid output length\n6 ok 1\nD7 error Extension exhausted fuel\n8 ok 1\nE'
   printf '9 error Invalid UTF-8 output\n10 ok 1\nF'
 } | cmp - out
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 
 # One 20 MB allocation exceeds the GC budget even though the I/O page fits.
 fixture '(if (i32.eq (i32.load8_u (i32.const 0)) (i32.const 33))
@@ -197,15 +197,15 @@ fixture '(if (i32.eq (i32.load8_u (i32.const 0)) (i32.const 33))
   (i32.const 1)' '(type $numbers (array (mut i32))) (memory (export "memory") 1 1)'
 printf '1\na1\n!1\nb' | "${runner[@]}" --stdio fixture.wasm >|out 2>|err
 printf '1 ok 1\na2 error Extension runtime error\n3 ok 1\nb' | cmp - out
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 
 # Interrupt the second instantiation and the fourth transform at deterministic boundaries.
 compile_host "$repo/tests/fixtures/extension-interrupt.c" interrupt
 runner[${#runner[@]}-1]=./interrupt
 printf '1\na1\nb1\nc1\n*1\nd' | "${runner[@]}" --stdio state.wasm >|out 2>|err
 printf '1 ok 1\na2 error Extension cancelled\n3 ok 1\nc4 error Extension cancelled\n5 ok 1\nd' | cmp - out
-[[ ! -s err ]]
+[[ ! -s err ]] || false
 fixture 'i32.const 0' "$memory" "$signature" "$trap_start"
 printf '0\n0\n0\n' | "${runner[@]}" --stdio fixture.wasm >|out 2>|err
 printf '1 error Extension trapped\n2 error Extension cancelled\n3 error Extension trapped\n' | cmp - out
-[[ ! -s err ]]
+[[ ! -s err ]] || false

@@ -56,7 +56,7 @@ invalid() {
   local min=1
   if [[ $1 == --seed ]]; then min=-2147483648; fi
   request 2 "$@"
-  [[ ! -s ../out ]]
+  [[ ! -s ../out ]] || false
   printf '%s expects an integer in %s..2147483647\n' "$1" "$min" | cmp - ../err
 }
 invalid --seed 2147483648
@@ -97,7 +97,7 @@ printf '%s' '(import std/array)
     (equal/same (round-trip items) items)))' >|a.test.dx
 request 1 a.test.dx
 IFS= read -r -d '' diagnostic <../err || :
-[[ $diagnostic == *$'expected: "[256]"\n    actual: "[0]"'* ]]
+[[ $diagnostic == *$'expected: "[256]"\n    actual: "[0]"'* ]] || false
 replay 0
 
 printf '%s' '(import std/array)
@@ -123,5 +123,5 @@ printf '%s' '(import std/array)
     (equal/same failure (array/literal i32/T))))' >|a.test.dx
 request 1 --seed 37 a.test.dx
 IFS= read -r -d '' diagnostic <../err || :
-[[ $diagnostic == *$'expected: "[]"\n    actual: "[256 -1]"'* ]]
+[[ $diagnostic == *$'expected: "[]"\n    actual: "[256 -1]"'* ]] || false
 replay 37

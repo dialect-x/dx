@@ -2,7 +2,7 @@
 check_session_layout() (
   local compiler=$1 action=$2 pid input output reply driver
   for driver in check-session build-session standalone-session; do
-    [[ ! -e ${compiler%/*}/../tools/$driver.mjs ]]
+    [[ ! -e ${compiler%/*}/../tools/$driver.mjs ]] || false
   done
   local -a flags=() options=()
   mkdir "$work/session $action"
@@ -22,9 +22,9 @@ check_session_layout() (
     printf '%s\n' "$action" >&"$input"
     IFS= read -r -t 30 reply <&"$output"
     if [[ $1 == ok ]]; then
-      [[ $reply == '{"ok":true}' ]]
+      [[ $reply == '{"ok":true}' ]] || false
     else
-      [[ $reply == '{"ok":false,"diagnostic":'* ]]
+      [[ $reply == '{"ok":false,"diagnostic":'* ]] || false
       if [[ $action == build ]]; then cmp saved result.wat; fi
     fi
   }
@@ -51,9 +51,9 @@ exit 1
 SH
     chmod +x printer/wasm-tools
     request error
-    [[ $reply == *'failed \u0022print\u0022\u000asecond line'* ]]
+    [[ $reply == *'failed \u0022print\u0022\u000asecond line'* ]] || false
     if PATH="$PWD/printer:$PATH" dx build --workspace . --module project/main.dx --format wat -o - > partial 2> error; then exit 1; fi
-    [[ ! -s partial && $(<error) == $'failed "print"\nsecond line' ]]
+    [[ ! -s partial && $(<error) == $'failed "print"\nsecond line' ]] || false
     rm printer/wasm-tools
     request ok
   fi
@@ -101,9 +101,9 @@ SH
   pid=$Resident_PID input=${Resident[1]} output=${Resident[0]}
   printf 'build\n' >&"$input"
   IFS= read -r -t 30 reply <&"$output"
-  [[ $reply == '{"ok":true}' ]]
+  [[ $reply == '{"ok":true}' ]] || false
   local selected=$(<"$DX_RESIDENT_TRACE")
-  [[ $selected == "${digests[0]}" || $selected == "${digests[1]}" ]]
+  [[ $selected == "${digests[0]}" || $selected == "${digests[1]}" ]] || false
   if [[ ${DX_EXPECT_PAIRED_RESIDENT:-0} == 1 ]]; then [[ $selected == "${digests[1]}" ]]; fi
   # The original files change while the session is open and a library grant forces a restart.
   cp result.wasm saved.wasm
@@ -112,7 +112,7 @@ SH
   printf '%s\n' '(library "sample")' > lib.dx
   printf 'build\n' >&"$input"
   IFS= read -r -t 30 reply <&"$output"
-  [[ $reply == '{"ok":true}' && $(<"$DX_RESIDENT_TRACE") == "$selected" ]]
+  [[ $reply == '{"ok":true}' && $(<"$DX_RESIDENT_TRACE") == "$selected" ]] || false
   cmp result.wasm saved.wasm
   exec {input}>&-
   wait "$pid"
@@ -120,16 +120,16 @@ SH
   # Either changed file prevents selecting the companion in a fresh session.
   printf invalid > "$bundle/lib/resident-compiler.wasm"
   expect '{"ok":true}' dx check --stdio sample.dx <<<check
-  [[ $(<"$DX_RESIDENT_TRACE") == "${digests[0]}" ]]
+  [[ $(<"$DX_RESIDENT_TRACE") == "${digests[0]}" ]] || false
   cp companion.wasm "$bundle/lib/resident-compiler.wasm"
   printf '\000\002\001x' >>"$bundle/lib/dx.wasm"
   expect '{"ok":true}' dx check --stdio sample.dx <<<check
   local changed
   changed=$(sha256sum <"$bundle/lib/dx.wasm")
-  [[ $(<"$DX_RESIDENT_TRACE") == "${changed%% *}" ]]
+  [[ $(<"$DX_RESIDENT_TRACE") == "${changed%% *}" ]] || false
   cp general.wasm "$bundle/lib/dx.wasm"
   expect '{"ok":true}' dx check --compiler general.wasm --stdio sample.dx <<<check
-  [[ $(<"$DX_RESIDENT_TRACE") == "${digests[0]}" ]]
+  [[ $(<"$DX_RESIDENT_TRACE") == "${digests[0]}" ]] || false
   if [[ $selected == "${digests[1]}" ]]; then
     ln "$bundle/lib/resident-compiler.wasm" alias.wasm
     expect '{"ok":false,"diagnostic":"Invalid output path: alias.wasm"}' dx build --module --stdio sample.dx -o alias.wasm <<<build

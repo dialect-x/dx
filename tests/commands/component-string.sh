@@ -40,6 +40,6 @@ fixture=tests/fixtures/label
   cat "$fixture/page.wast"
 } | ./dx run "$fixture/check.dx" >"$work/check.wast"
 # An empty or truncated WAST script can still pass.
-[[ $(grep -Fc '(invoke $label ' "$work/check.wast") == 815 ]]
-[[ $(grep -Fc '(assert_trap ' "$work/check.wast") == 116 ]]
+[[ $(grep -Fc '(invoke $label ' "$work/check.wast") == 815 ]] || false
+[[ $(grep -Fc '(assert_trap ' "$work/check.wast") == 116 ]] || false
 wasmtime wast -W "$features" "$work/check.wast"
