@@ -362,6 +362,61 @@ A callback error becomes `Consumer` after restoration.
 If restoration fails, `Restore` carries the host error or `Cleanup` carries both the callback and host errors.
 A thrown exception leaves the scope before it propagates.
 
+### Capturing a whole callback
+
+Use `process/with-capture` to collect the dX command’s writes and the output of successive programs into one byte array.
+For example, save this as `rows.dx`.
+
+```dx
+(import std/array)
+(import std/cli)
+(import std/process)
+(import std/result)
+
+(fn report [] (result/T process/Status process/Error)
+  (do
+    (cli/print "rows ")
+    (process/run "/bin/cat" (array/literal text/T))))
+
+(fn main [] unit/T
+  (match (process/with-capture 64 report)
+    ((Ok {value (Exited 0) :stdout}) (cli/write-bytes stdout))
+    ((Err (Collect (OutputLimit))) (do (cli/eprintln "report exceeds 64 bytes") (cli/exit 2)))
+    (_ (cli/exit 1))))
+```
+
+This prints `rows 17`.
+The five bytes written by dX and the three bytes copied by `cat` count toward the same inclusive limit.
+
+```sh
+printf '17\n' | dx run --allow-run /bin/cat rows.dx
+```
+
+On success, `value` holds the callback’s result and `stdout` holds the exact bytes in write order.
+Use `process/pipeline-stages` inside the callback when the last stage should write directly into the collection.
+A nested capture has its own byte limit and returns its own bytes.
+No directory or program grant is needed for dX writes alone.
+
+To include diagnostics, enter [`process/with-streams`](#sharing-open-streams-with-a-callback) **inside** the capture and duplicate stdout onto stderr.
+A later `Write` on stdout sends only the subsequent stdout writes to the file.
+Reversing the two actions sends both streams there.
+A duplication performed outside the capture keeps its earlier destination.
+
+A failed setup returns `Setup` without calling the callback.
+A collection error such as `Collect OutputLimit` takes precedence over a callback error and discards all captured bytes.
+Otherwise, a failed callback returns `Consumer`.
+Restoration errors take precedence over both, with `Cleanup` retaining a callback error or `Restore` reporting the failure alone.
+A thrown exception still restores stdout before propagating.
+Side effects such as writing a separate file remain visible.
+
+Use this operation for synchronous batch work.
+The host starts direct programs and pipeline stages in private process groups and stops remaining members as each leader exits.
+Programs that leave these groups are outside that cleanup.
+Starting terminal jobs inside a capture returns `Setup Denied`, including for `capture-job`.
+Existing jobs keep their original streams.
+The byte limit cannot interrupt arbitrary dX code or a silent child.
+Use a [pipeline deadline](#giving-a-batch-pipeline-a-deadline) to bound a slow batch.
+
 ### Capturing a pipeline
 
 Use `process/capture-stages` to collect a small binary result with the same grants, directory and stage records as `process/pipeline-stages`.

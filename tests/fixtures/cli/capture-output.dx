@@ -1,0 +1,121 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/process)
+(import std/result)
+
+; Escapes a callback after a write.
+(export/tag abort [i32/T])
+
+(fn expect [(ok bool/T)] unit/T (if ok () (trap)))
+
+(fn report [] (result/T i32/T process/Error)
+  (let/* [
+    (first (new process/Stage {argv (array/literal _ "/bin/sh" "-c" "printf ch")
+      streams (array/literal _ (variant _ Duplicate (variant _ Stdout) (variant _ Stderr)))}))
+    (second (new process/Stage {argv (array/literal _ "/bin/sh" "-c" "printf ild >&2")}))]
+    (do
+      (cli/print "g")
+      (match (try/result (process/run "/bin/sh" (array/literal _ "-c" "printf uest")))
+        ((Exited 0) ())
+        (_ (trap)))
+      (match (process/pipeline-stages (array/literal _ first))
+        ((Ok (:array (Exited 0))) ())
+        (_ (trap)))
+      (match (process/pipeline-stages-with-timeout (array/literal _ second) 5000)
+        ((Ok (:array (Exited 0))) (variant _ Ok 42))
+        (_ (trap))))))
+
+(fn collect [(actions (array/T process/StreamAction)) (limit i32/T)] unit/T
+  (match (process/with-capture limit (lambda [] (process/with-streams actions report)))
+    ((Ok {value 42 :stdout})
+      (do (cli/print "<") (cli/write-bytes stdout) (cli/println ">")))
+    (_ (trap))))
+
+(fn order [] unit/T
+  (let/* [
+    (merge (variant process/StreamAction Duplicate (variant _ Stderr) (variant _ Stdout)))
+    (write (lambda [(name text/T)] (variant process/StreamAction Write (variant _ Stdout) name)))]
+    (do
+      (collect (array/literal _ merge) 10)
+      (collect (array/literal _ merge (write "guest")) 5)
+      (collect (array/literal _ (write "both") merge) 0))))
+
+(fn binary [] (result/T i32/T i32/T)
+  (do
+    (cli/write-bytes (byte-array/literal 0 255 195 169))
+    (cli/write-bytes (byte-array/repeat 42 262144))
+    (variant _ Ok 71)))
+
+(fn escape [] (result/T i32/T i32/T)
+  (do (cli/print "invisible") (throw abort 7)))
+
+(fn fail [] (result/T i32/T i32/T)
+  (do (cli/print "hidden") (raise 13)))
+
+(fn nested [] (result/T i32/T i32/T)
+  (do
+    (cli/print "A")
+    (match (process/with-capture 262148 binary)
+      ((Ok {value 71 :stdout}) (cli/write-bytes stdout))
+      (_ (trap)))
+    (match (process/with-capture 0 binary)
+      ((Err (Collect (OutputLimit))) ())
+      (_ (trap)))
+    (match (process/with-capture 6 fail)
+      ((Err (Consumer 13)) ())
+      (_ (trap)))
+    (expect (= (try (do (process/with-capture 32 escape) 0) (catch abort [n] n)) 7))
+    (cli/print "B")
+    (variant _ Ok 19)))
+
+; The two kinds of scope share a stack and reject mismatched releases without popping it.
+(fn handles [] unit/T
+  (let/* [
+    (outer (process/capture-operation 0 0))
+    (_ (memory/store-byte process/arguments 4 0))
+    (scope (process/stream-operation 0 5))
+    (inner (process/capture-operation 0 1))]
+    (do
+      (expect (and (> outer 0) (> scope outer) (> inner scope)))
+      (expect (= (process/stream-operation inner 0) -2))
+      (expect (= (process/capture-operation outer 0) -2))
+      (expect (= (process/capture-operation inner 0) -2))
+      (expect (= (process/capture-operation inner 1) 0))
+      (expect (= (process/capture-operation scope 0) -2))
+      (expect (= (process/stream-operation scope 0) 0))
+      (expect (= (process/capture-operation outer 0) 0))
+      (expect (= (process/capture-operation outer 0) -2))
+      (expect (= (process/capture-operation 0 -1) -2))
+      (expect (= (process/capture-operation 0 2147483647) -2)))))
+
+(fn repeat [(n i32/T)] unit/T
+  (if (= n 0) ()
+    (match (process/with-capture 5 fail)
+      ((Err (Collect (OutputLimit))) (repeat (- n 1)))
+      (_ (trap)))))
+
+; A failed restoration must never leave the caller writing to a pipe without a reader.
+(fn fault [] unit/T
+  (do
+    (match (process/with-capture 6 fail)
+      ((Err (Setup (Host _))) (cli/eprint "setup"))
+      ((Err (Cleanup 13 (Host 5))) (cli/eprint "cleanup"))
+      ((Err (Consumer 13)) (cli/eprint "consumer"))
+      (_ (trap)))
+    (cli/println "restored")))
+
+(fn main [] unit/T
+  (match (array/get (cli/args) 0)
+    ("order" (order))
+    ("fault" (fault))
+    ("guest" (do
+      (handles)
+      (match (process/with-capture -1 fail)
+        ((Err (Setup (InvalidArgument))) ())
+        (_ (trap)))
+      (repeat 96)
+      (match (process/with-capture 262150 nested)
+        ((Ok {value 19 :stdout}) (cli/write-bytes stdout))
+        (_ (trap)))))
+    (_ (trap))))

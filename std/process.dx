@@ -40,6 +40,9 @@
 ; Opens a stream scope with a packed request or restores the most recent scope by handle.
 (export/import/fn stream-operation "dx_process_v1" "streams" [i32/T i32/T] i32/T)
 
+; Begins stdout capture with an inclusive byte limit or releases a matching capture handle.
+(export/import/fn capture-operation "dx_process_v1" "capture-output" [i32/T i32/T] i32/T)
+
 ; Dispatches an operation with the scope, job or capture limit, request size and stage count.
 (export/import/fn job-operation "dx_process_v1" "job" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 
@@ -80,6 +83,13 @@
 ; Distinguishes stream setup and zero-based action failures from callback and restoration errors.
 ; Cleanup keeps both causes when a failed callback also fails to restore its streams.
 (export/enum (StreamError E) (Setup Error) (Action i32/T Error) (Consumer E) (Restore Error) (Cleanup E Error))
+
+; Pairs a callback’s result with the bytes written to its stdout.
+(export/struct (Capture A) [(value A) (stdout byte-array/T)])
+
+; Separates capture setup, callback, collection and restoration failures.
+; Cleanup retains the callback error when restoration also fails.
+(export/enum (CaptureError E) (Setup Error) (Consumer E) (Collect Error) (Restore Error) (Cleanup E Error))
 
 ; Describes an absolute executable and its arguments, with optional environment edits and ordered redirections.
 (export/struct Stage [(argv (array/T text/T))
@@ -586,6 +596,32 @@
 (fn prepare [(limit i32/T)] (result/T unit/T Error)
   (if (or (< limit 0) (> limit 2147483643)) (raise (variant Error InvalidArgument))
     (reserve (+ limit 4))))
+
+; Captures raw stdout across a callback and the synchronous programs it starts.
+; Restores the enclosing stdout on return or throw and never returns partial output.
+; A collection failure takes precedence over the callback result.
+; Use this for batch work because the host stops remaining group members when each program exits.
+; Starting terminal jobs inside a capture is denied.
+; @param limit Maximum number of captured bytes, inclusive.
+(export/fn (with-capture A E) [(limit i32/T) (callback (-> (result/T A E)))]
+  (result/T (Capture A) (CaptureError E))
+  (let/* [
+    (_ (try/result (prepare limit) :map-error (lambda [why] (variant (CaptureError E) Setup why))))
+    (id (try/result (checked (capture-operation 0 limit))
+      :map-error (lambda [why] (variant (CaptureError E) Setup why))))]
+    (if (= id 0) (raise (variant (CaptureError E) Setup (variant Error InvalidArgument)))
+      (let/* [
+        (outcome (try (callback)
+          (catch/all [caught] (do (capture-operation id limit) (rethrow caught)))))
+        (_ (try/result (checked (capture-operation id limit)) :map-error (lambda [why]
+          (match outcome
+            ((Ok _) (variant (CaptureError E) Restore why))
+            ((Err cause) (variant (CaptureError E) Cleanup cause why))))))
+        (size (try/result (checked (memory/load-i32 arguments 0))
+          :map-error (lambda [why] (variant (CaptureError E) Collect why))))
+        (_ (if (> size limit) (raise (variant (CaptureError E) Collect (variant Error OutputLimit))) ()))
+        (value (try/result outcome :map-error (lambda [cause] (variant (CaptureError E) Consumer cause))))]
+        (variant _ Ok (new (Capture A) value (read-output 4 (byte-array/repeat 0 size) 0)))))))
 
 (fn output [(code i32/T) (limit i32/T)] (result/T Output Error)
   (let/* [

@@ -184,7 +184,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   tcp_close(&server);
 #endif
 #ifdef DX_PROCESS
-  while (grants.depth) stream_restore(&grants.streams[--grants.depth]);
+  while (grants.depth) stream_leave(&grants, NULL);
   if (grants.directory >= 0) close(grants.directory);
 #endif
   wasmtime_module_delete(module);

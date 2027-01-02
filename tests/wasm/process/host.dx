@@ -1,5 +1,5 @@
 ; Lets the checker observe the provider's memory after both instances have linked.
-(export/table calls funcref 12)
+(export/table calls funcref 13)
 ; Exposes the dispatch table to the checker.
 (export "calls" (table calls))
 
@@ -46,6 +46,10 @@
 ; Forwards stream entry and restoration through one operation.
 (export/fn streams [(id i32/T) (size i32/T)] i32/T
   (table/call calls 10 [i32/T i32/T] i32/T id size))
+
+; Forwards the capture handle and byte budget.
+(export/fn capture-output [(id i32/T) (limit i32/T)] i32/T
+  (table/call calls 12 [i32/T i32/T] i32/T id limit))
 
 ; Forwards job operations without exposing native process IDs to the guest.
 (export/fn job [(op i32/T) (scope i32/T) (id i32/T) (size i32/T) (count i32/T)] i32/T

@@ -9,13 +9,20 @@ import sys
 def stage(name):
     signal.alarm(25)
     assert os.getpgrp() == os.getpid()
-    if name in ("writer", "leader"):
+    if name == "flood":
+        os.write(2, b"ready\n")
+        while True:
+            os.write(1, bytes(16384))
+    if name == "drain":
+        os.write(2, b"abcd")
+        signal.pause()
+    if name in ("writer", "leader", "late"):
         ready, notify = os.pipe()
         if not os.fork():
             # Keep stderr until the group is killed or the harness releases stdin.
             signal.alarm(25)
             os.close(ready)
-            if name == "leader":
+            if name in ("leader", "late"):
                 os.close(1)
             os.write(notify, b"+")
             os.close(notify)
@@ -23,7 +30,9 @@ def stage(name):
             os._exit(0)
         os.close(notify)
         assert os.read(ready, 1) == b"+"
-        if name == "writer":
+        if name == "late":
+            os.write(1, b"ok")
+        if name in ("writer", "late"):
             os.write(2, b"ready\n")
         os._exit(0)
 
@@ -47,7 +56,8 @@ def check(command, mode):
         assert select.select([child.stderr], [], [], 2)[0], (mode, "surviving descendant")
         assert child.stderr.read(1) == b"", mode
         assert select.select([child.stdout], [], [], 2)[0], mode
-        assert child.stdout.read(64) == (b"overflow\n" if mode == "overflow" else b"timeout\n"), mode
+        expected = b"overflow\n" if mode in ("overflow", "scope", "drain", "flood") else b"timeout\n"
+        assert child.stdout.read(64) == (b"ok" if mode in ("late", "pipe", "inner") else expected), mode
         print("Verified pipeline cleanup for", mode)
     finally:
         child.stdin.close()

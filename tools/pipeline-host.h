@@ -1,6 +1,7 @@
 // A foreground pipeline keeps only the preceding reader and the next pipe between stages.
 #include <sys/stat.h>
 enum { PIPELINE_LIMIT = 32, PIPELINE_ARGUMENTS = 4096 };
+_Static_assert(PIPELINE_LIMIT <= 32, "Each captured stage needs one bit in the completion mask");
 
 // Keep private descriptors clear of any standard stream the caller closed.
 static int pipeline_descriptor(int *fd) {
@@ -199,7 +200,7 @@ struct pipeline_launch {
 };
 
 static int pipeline_spawn(const posix_spawnattr_t *attributes, pid_t *child, char **argv, char **env,
-    int directory, const int *streams, bool timed) {
+    int directory, const int *streams, bool grouped) {
   posix_spawn_file_actions_t actions;
   int error = posix_spawn_file_actions_init(&actions);
   if (!error) {
@@ -214,7 +215,7 @@ static int pipeline_spawn(const posix_spawnattr_t *attributes, pid_t *child, cha
       error = redirect_stream(&actions, streams[i], i);
     if (!error) {
       if (attributes) error = posix_spawn(child, argv[0], &actions, attributes, argv, env);
-      else error = spawn_command(child, &actions, argv, env, NULL, PIPELINE_STAGE | (timed ? TIMED_GROUP : 0));
+      else error = spawn_command(child, &actions, argv, env, NULL, PIPELINE_STAGE | (grouped ? PRIVATE_GROUP : 0));
     }
     posix_spawn_file_actions_destroy(&actions);
   }
@@ -238,7 +239,7 @@ static int32_t pipeline_stage(struct pipeline_launch *launch, const struct pipel
     for (int i = 0; i < 3; i++) selected[i] = streams[i] < 0 ? pipes[i] : streams[i];
     pid_t *child = &launch->children[launch->started];
     int error = launch->spawn ? launch->spawn(launch->context, child, item->argv, env, directory, selected)
-                              : pipeline_spawn(NULL, child, item->argv, env, directory, selected, launch->deadline != 0);
+                              : pipeline_spawn(NULL, child, item->argv, env, directory, selected, launch->deadline || grants->capture);
     if (error) failure = -256 - error;
   }
   if (env != grants->env) free(env);
@@ -289,20 +290,19 @@ static int32_t pipeline_start(struct pipeline_launch *launch, char *buffer, uint
     failure = pipeline_actions(&stages[i], root, grants->writable, NULL, NULL, where);
     if (failure) break;
   }
+  if (!failure && (launch->timeout || grants->capture)) {
+    where->command = -1;
+    failure = process_group_check();
+  }
   if (!failure && launch->timeout) {
     struct timespec start;
-    struct sigaction action;
-    where->command = -1;
-    // Retain every group leader until the full pipeline can no longer time out.
-    if (sigaction(SIGCHLD, NULL, &action) < 0) failure = -256 - errno;
-    else if (action.sa_handler == SIG_IGN || (action.sa_flags & SA_NOCLDWAIT)) failure = -256 - ECHILD;
-    else if (clock_gettime(CLOCK_MONOTONIC, &start) < 0) failure = -256 - errno;
+    if (clock_gettime(CLOCK_MONOTONIC, &start) < 0) failure = -256 - errno;
     else launch->deadline = process_deadline(start, launch->timeout);
   }
   int input = -1;
   while (!failure && launch->started < count) {
-    if (launch->deadline) {
-      int ms = process_remaining(launch->deadline);
+    if (launch->deadline || grants->capture) {
+      int ms = process_wait_ms(launch->deadline, grants->capture);
       if (ms < 0) { failure = ms; break; }
     }
     where->command = (int32_t)launch->started;
@@ -331,29 +331,32 @@ static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
     const struct process_grants *grants, bool extended, int32_t limit, int32_t timeout,
     struct pipeline_location *where) {
   struct pipeline_launch launch = {.timeout = timeout};
+  const struct output_scope *scope = grants->capture;
   int output = -1;
   int32_t failure = pipeline_start(&launch, buffer, size, count, grants, extended,
                                    limit < 0 ? NULL : &output, where);
+  struct capture_watch watch = {.scope = scope, .leaders = launch.children, .count = launch.started};
   if (output >= 0) {
-    failure = drain_output(output, -1, buffer + 4 * count, (uint32_t)limit, -1, launch.deadline);
+    failure = drain_output(output, -1, buffer + 4 * count, (uint32_t)limit, -1, launch.deadline, &watch);
     close(output);
   }
-  if (launch.deadline) {
+  if (launch.deadline || scope) {
     for (uint32_t i = 0; !failure && i < launch.started; i++) {
-      failure = process_wait_exit(launch.children[i], launch.deadline);
+      failure = process_wait_exit(launch.children[i], launch.deadline, &watch);
       if (failure) where->command = (int32_t)i;
     }
     if (failure == -5) where->command = -1;
   }
+  // Close the lifetime of every private group before releasing any of its leaders.
   if (failure) {
     for (uint32_t i = 0; i < launch.started; i++) {
-      if (launch.deadline) kill(-launch.children[i], SIGKILL);
+      if (launch.deadline || scope) kill(-launch.children[i], SIGKILL);
       kill(launch.children[i], SIGKILL);
     }
   }
   for (uint32_t i = 0; i < launch.started; i++) {
     int status;
-    int32_t code = finish_process(launch.children[i], &status, NULL, 0, 0);
+    int32_t code = finish_process(launch.children[i], &status, NULL, 0, 0, NULL);
     if (!code) code = process_status(status);
     if (!failure && code < 0) {
       where->command = (int32_t)i;

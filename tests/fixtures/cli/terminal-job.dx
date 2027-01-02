@@ -109,8 +109,12 @@
     (consume scope)
     (expect (! (value (process/take-interrupt scope))))))
 
-(fn interruptible [] (result/T unit/T process/Error)
+(fn interruptible [(scope process/Jobs)] (result/T unit/T process/Error)
   (do
+    (match (process/start-job scope (array/literal _ (stage "marker")) :foreground false)
+      ((Err (Setup (Denied))) ())
+      (_ (trap)))
+    (cli/print "hidden")
     (cli/eprintln "reading")
     (try/result (process/read-record 10 64))
     (trap)))
@@ -123,8 +127,9 @@
         (match (process/with-streams
           (array/literal _
             (variant _ Duplicate (variant _ Stdin) (variant _ Stdin))
-            (variant _ Duplicate (variant _ Stderr) (variant _ Stdout))) interruptible)
-          ((Err (Consumer (Interrupted))) ())
+            (variant _ Duplicate (variant _ Stderr) (variant _ Stdout)))
+          (lambda [] (process/with-capture 6 (lambda [] (interruptible scope)))))
+          ((Err (Consumer (Consumer (Interrupted)))) ())
           (_ (trap))))
       (do
         (cli/println "reading")

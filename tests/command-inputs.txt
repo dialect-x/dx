@@ -256,6 +256,7 @@ tests/completion.fish completion
 tests/completion.zsh completion
 tests/dx-test.mjs dx-test
 tests/fixtures/bound-method.dx lint packed-view
+tests/fixtures/cli/capture-output.dx stream-scope
 tests/fixtures/cli/capture.dx process-host
 tests/fixtures/cli/copy.dx files process-host
 tests/fixtures/cli/csv-row.dx formats
@@ -272,6 +273,7 @@ tests/fixtures/cli/pipeline.dx process-host
 tests/fixtures/cli/read-integers.dx lines
 tests/fixtures/cli/repeat.dx integer-options decimal-options
 tests/fixtures/cli/shell.dx process-host
+tests/fixtures/cli/stream-fault.h stream-scope
 tests/fixtures/cli/stream-scope.dx stream-scope
 tests/fixtures/cli/terminal-input.py terminal-input
 tests/fixtures/cli/terminal-job.dx job-control

@@ -4,7 +4,7 @@
 
 (test "only supported operations request embedded hosts"
   (and
-    (array/all (array/literal _ "run" "capture" "capture-streams" "capture-with-timeout" "measure-streams" "pipeline" "pipeline-stages" "capture-stages" "pipeline-with-timeout" "read-record" "streams" "job" "child" "terminal")
+    (array/all (array/literal _ "run" "capture" "capture-streams" "capture-with-timeout" "measure-streams" "pipeline" "pipeline-stages" "capture-stages" "pipeline-with-timeout" "read-record" "streams" "capture-output" "job" "child" "terminal")
       (lambda [name]
         (and (command-host/process-import "dx_process_v1" name)
           (! (command-host/process-import "other" name)))))

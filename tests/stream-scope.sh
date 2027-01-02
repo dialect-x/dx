@@ -6,7 +6,6 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-stream-scope.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
-fixture=$repo/tests/fixtures/cli/stream-scope.dx
 
 invoke() {
   local mode=$1
@@ -20,6 +19,7 @@ invoke() {
 }
 
 for runner in source native; do
+  fixture=$repo/tests/fixtures/cli/stream-scope.dx
   mkdir -p "$work/$runner/grant/a b"
   cd "$work/$runner"
   printf 'one\ntwo\n' >"grant/a b/records"
@@ -62,4 +62,37 @@ for runner in source native; do
   invoke denied >denied-out 2>denied-err
   printf 'outer' | cmp - denied-err
   printf 'read <solo>\n' | cmp - denied-out
+
+  fixture=$repo/tests/fixtures/cli/capture-output.dx
+  invoke order --write-dir grant --allow-run /bin/sh >order-out 2>order-err
+  printf '<guestchild>\n<child>\n<>\n' | cmp - order-out
+  printf guest | cmp - grant/guest
+  printf guestchild | cmp - grant/both
+  [[ ! -s order-err ]] || exit 1
+  invoke guest >guest-out 2>guest-err
+  { printf 'A\000\377\303\251'; head -c 262144 /dev/zero | tr '\000' '*'; printf B; } | cmp - guest-out
+  [[ ! -s guest-err ]] || exit 1
 done
+
+# Exercise rollback, interruption and a failed restore without affecting the normal build.
+export REAL_CC=${CC:-cc} FAULTS=$repo/tests/fixtures/cli/stream-fault.h
+cat > build <<'END'
+#!/usr/bin/env bash
+exec "$REAL_CC" -include "$FAULTS" "$@"
+END
+chmod +x build
+CC="$PWD/build" "$repo/dx" build "$fixture" --format native -o inject
+for step in 1 2; do
+  FAIL_DUP=$step RETRY_DUP=1 ./inject fault >retry-$step 2>retry-err-$step
+  printf 'restored\n' | cmp - retry-$step
+  printf consumer | cmp - retry-err-$step
+done
+FAIL_THREAD=1 ./inject fault >thread 2>thread-err
+FAIL_DUP=1 ./inject fault >setup 2>setup-err
+for mode in thread setup; do
+  printf 'restored\n' | cmp - "$mode"
+  printf setup | cmp - "$mode-err"
+done
+FAIL_DUP=2 ./inject fault >restore 2>restore-err
+printf 'restored\n' | cmp - restore
+printf cleanup | cmp - restore-err

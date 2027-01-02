@@ -55,6 +55,11 @@
     (process/with-streams actions (lambda [] (result/T i32/T i32/T)
       (if fail (raise 42) (variant _ Ok 71))) :base "logs")))
 
+; Returns a value or a callback failure after collecting stdout.
+(export/fn collect-output [(limit i32/T) (fail bool/T)] (result/T (process/Capture i32/T) (process/CaptureError i32/T))
+  (process/with-capture limit (lambda [] (result/T i32/T i32/T)
+    (if fail (raise 42) (variant _ Ok 71)))))
+
 ; Returns an interrupted snapshot after resuming, completing and forgetting the same job.
 (export/fn supervise [(plan (array/T process/Stage))] (result/T process/JobState process/Error)
   (process/with-jobs (lambda [(scope process/Jobs)] (result/T process/JobState process/Error)

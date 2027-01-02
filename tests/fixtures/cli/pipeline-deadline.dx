@@ -2,6 +2,7 @@
 (import std/byte-array)
 (import std/cli)
 (import std/process)
+(import std/result)
 
 (fn command [(s text/T)] process/Stage
   (new {argv (array/literal _ "/bin/sh" "-c" s)}))
@@ -51,9 +52,39 @@
       (if (and (= (process/timed-plan 24 1 -2 1000) -2) (= (process/timed-plan 24 1 -1 0) -2))
         () (trap)))))
 
+(fn (overflow A E) [(outcome (result/T (process/Capture A) (process/CaptureError E)))] unit/T
+  (match outcome ((Err (Collect (OutputLimit))) (cli/println "overflow")) (_ (trap))))
+
+; Keep a separate capture waiting for stdout while the outer one overflows through stderr.
+(fn drain [] unit/T
+  (let merge (variant process/StreamAction Duplicate (variant _ Stderr) (variant _ Stdout))
+    (do
+      (cli/eprintln "ready")
+      (overflow (process/with-capture 3 (lambda []
+        (process/with-streams (array/literal _ merge) (lambda []
+          (process/capture-stages (array/literal _ (stage "drain")) 10)))))))))
+
 (fn main [] unit/T
   (match (array/get (cli/args) 0)
     ("reports" (do (invalid) (reports)))
+    ("scope" (overflow (process/with-capture 3 (lambda []
+      (process/pipeline-stages (array/literal _ (stage "leader") (stage "overflow")))))))
+    ("drain" (drain))
+    ("flood" (let args (cli/args)
+      (overflow (process/with-capture 65536 (lambda []
+        (process/run (array/get args 1) (array/literal _ "-IS" (array/get args 2) "--stage" "flood")))))))
+    ; A descendant holding the first writer must not prevent the last stage from seeing EOF.
+    ("pipe" (match (process/with-capture 0 (lambda []
+      (process/pipeline-stages-with-timeout (array/literal _ (stage "writer") (command "cat")) 2000)))
+      ((Ok {value (:array (Exited 0) (Exited 0))}) (cli/print "ok"))
+      (_ (trap))))
+    ("inner" (match (process/with-capture 0 (lambda []
+      (process/capture-stages-with-timeout (array/literal _ (stage "writer")) 0 2000)))
+      ((Ok {value {statuses (:array (Exited 0))}}) (cli/print "ok"))
+      (_ (trap))))
+    ("late" (match (process/with-capture 3 (lambda [] (process/pipeline-stages (array/literal _ (stage "late")))))
+      ((Ok {value (:array (Exited 0)) :stdout}) (cli/write-bytes stdout))
+      (_ (trap))))
     ("stream" (match (process/pipeline-stages-with-timeout (array/literal _ (stage "leader") (stage "wait")) 1000)
       ((Err (Setup (TimeLimit))) (cli/println "timeout")) (_ (trap))))
     ("overflow" (match (process/capture-stages-with-timeout (array/literal _ (stage "leader") (stage "overflow")) 3 5000)

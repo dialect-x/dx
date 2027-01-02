@@ -2,6 +2,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <signal.h>
 #include <spawn.h>
 #include <time.h>
@@ -31,6 +33,74 @@ static int process_remaining(int64_t deadline) {
   return left <= 0 ? -5 : (int)((left + 999999) / 1000000);
 }
 
+// Only the reader thread touches the output buffer until the scope has joined it.
+// Each enclosing reader can fail independently when stderr aliases its output.
+struct output_scope {
+  struct output_scope *outer;
+  pthread_t thread;
+  atomic_int failure;
+  atomic_bool closing;
+  int input;
+  int32_t limit, used;
+  char bytes[];
+};
+
+static int32_t capture_failure(const struct output_scope *scope) {
+  for (; scope; scope = scope->outer) {
+    int32_t failure = atomic_load(&scope->failure);
+    if (failure) return failure;
+  }
+  return 0;
+}
+
+// Keep waiting interruptibly while a scope can exhaust its budget on another descriptor.
+static int process_wait_ms(int64_t deadline, const struct output_scope *scope) {
+  int32_t failure = capture_failure(scope);
+  if (failure) return failure;
+  int ms = deadline ? process_remaining(deadline) : -1;
+  return scope && (!deadline || ms > 8) ? 8 : ms;
+}
+
+// Private groups require a waitable leader until the last use of the group number.
+static int32_t process_group_check(void) {
+  struct sigaction action;
+  if (sigaction(SIGCHLD, NULL, &action) < 0) return -256 - errno;
+  return action.sa_handler == SIG_IGN || (action.sa_flags & SA_NOCLDWAIT) ? -256 - ECHILD : 0;
+}
+
+// A descendant can retain either end of an intermediate pipe after its own leader exits.
+// Observe every group while draining or waiting, even if the first stage is still blocked.
+struct capture_watch {
+  const struct output_scope *scope;
+  const pid_t *leaders;
+  uint32_t count, finished;
+};
+
+static int32_t process_exited(pid_t child) {
+  siginfo_t state = {0};
+  if (waitid(P_PID, (id_t)child, &state, WEXITED | WNOHANG | WNOWAIT) < 0)
+    return errno == EINTR ? 0 : -256 - errno;
+  return state.si_pid == child;
+}
+
+static int32_t capture_progress(struct capture_watch *watch, pid_t waiting) {
+  int32_t ready = 0;
+  for (uint32_t i = 0; i < watch->count; i++) {
+    uint32_t bit = UINT32_C(1) << i;
+    pid_t child = watch->leaders[i];
+    if (!(watch->finished & bit)) {
+      int32_t exited = process_exited(child);
+      if (exited < 0) return exited;
+      if (!exited) continue;
+      // Keep the leader waitable until all signalling is complete.
+      kill(-child, SIGKILL);
+      watch->finished |= bit;
+    }
+    if (child == waiting) ready = 1;
+  }
+  return ready;
+}
+
 // Returns one to keep reading, zero on EOF or a negative error.
 // Probe one byte past a full frame to distinguish exact fits from overflow.
 static int32_t process_read_chunk(int fd, char *frame, uint32_t limit, uint32_t *used) {
@@ -50,17 +120,22 @@ static int32_t process_read_chunk(int fd, char *frame, uint32_t limit, uint32_t 
 // Each captured stream has a length word followed by its reserved payload.
 // Read one chunk per ready stream so a busy writer cannot starve the other pipe.
 static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int32_t err_limit,
-                            int64_t deadline) {
+                            int64_t deadline, struct capture_watch *watch) {
+  const struct output_scope *scope = watch->scope;
   struct pollfd pipes[2] = {{out, POLLIN, 0}, {err, POLLIN, 0}};
   char *frames[2] = {buffer, err < 0 ? NULL : buffer + 4 + limit};
   uint32_t limits[2] = {limit, (uint32_t)err_limit}, used[2] = {0, 0};
   int count = err < 0 ? 1 : 2;
   while (count) {
     // An EOF in this pass cannot make a sibling pipe readable.
-    bool polling = deadline || count == 2;
+    bool polling = deadline || scope || count == 2;
     if (polling) {
-      int ms = deadline ? process_remaining(deadline) : -1;
-      if (deadline && ms < 0) return ms;
+      int ms = process_wait_ms(deadline, scope);
+      if ((deadline || scope) && ms < 0) return ms;
+      if (scope) {
+        int32_t code = capture_progress(watch, 0);
+        if (code < 0) return code;
+      }
       int ready = poll(pipes, 2, ms);
       if (!ready || (ready < 0 && errno == EINTR)) continue;
       if (ready < 0) return -256 - errno;
@@ -83,6 +158,7 @@ enum { STREAM_DEPTH = 16 };
 struct stream_scope {
   int32_t id;
   int saved[3], flags[3];
+  struct output_scope *capture;
 };
 
 struct process_grants {
@@ -91,6 +167,7 @@ struct process_grants {
   int directory;
   bool writable, terminal;
   struct stream_scope streams[STREAM_DEPTH];
+  struct output_scope *capture;
   unsigned depth;
   int32_t stream_generation;
 };
@@ -175,12 +252,12 @@ static int redirect_stream(posix_spawn_file_actions_t *actions, int source, int 
   return error;
 }
 
-enum launch_mode { INHERIT_GROUP = 0, TIMED_GROUP = 1, PIPELINE_STAGE = 2 };
+enum launch_mode { INHERIT_GROUP = 0, PRIVATE_GROUP = 1, PIPELINE_STAGE = 2 };
 
 static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
                          char **argv, char **env, struct timespec *start, unsigned mode) {
   posix_spawnattr_t attr, *attributes = NULL;
-  short flags = mode & TIMED_GROUP ? POSIX_SPAWN_SETPGROUP : 0;
+  short flags = mode & PRIVATE_GROUP ? POSIX_SPAWN_SETPGROUP : 0;
   if (mode & PIPELINE_STAGE) flags |= POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
   int error = 0;
 #ifdef __APPLE__
@@ -192,7 +269,7 @@ static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
     error = posix_spawnattr_init(&attr);
     if (error) return error;
     attributes = &attr;
-    if (mode & TIMED_GROUP) error = posix_spawnattr_setpgroup(attributes, 0);
+    if (mode & PRIVATE_GROUP) error = posix_spawnattr_setpgroup(attributes, 0);
     if (!error && (mode & PIPELINE_STAGE)) {
       // A reader that exits early must break the writer even if the caller ignores SIGPIPE.
       sigset_t signals;
@@ -229,23 +306,21 @@ static int process_exit_event(pid_t child) {
 }
 
 // Observe completion without releasing the group leader while another stage can still fail.
-static int32_t process_wait_exit(pid_t child, int64_t deadline) {
+static int32_t process_wait_exit(pid_t child, int64_t deadline, struct capture_watch *watch) {
   int32_t failure = 0;
   struct pollfd event = {process_exit_event(child), POLLIN, 0};
   int delay = 1;
   for (;;) {
-    int ms = process_remaining(deadline);
+    int ms = process_wait_ms(deadline, watch->scope);
     if (ms < 0) {
       failure = ms;
       break;
     }
-    siginfo_t state = {0};
-    if (waitid(P_PID, (id_t)child, &state, WEXITED | WNOHANG | WNOWAIT) < 0) {
-      if (errno == EINTR) continue;
-      failure = -256 - errno;
+    int32_t exited = watch->scope ? capture_progress(watch, child) : process_exited(child);
+    if (exited) {
+      if (exited < 0) failure = exited;
       break;
     }
-    if (state.si_pid == child) break;
     // Fall back to bounded waits when the host cannot register an exit event.
     if (event.fd < 0 && ms > delay) ms = delay;
     if (delay < 8) delay *= 2;
@@ -266,16 +341,14 @@ static int32_t process_wait_exit(pid_t child, int64_t deadline) {
 
 // Both pipes can close while the child is still running.
 static int32_t finish_process(pid_t child, int *status, struct rusage *usage,
-                              int64_t deadline, int32_t failure) {
-  if (deadline && !failure) {
-    failure = process_wait_exit(child, deadline);
+                              int64_t deadline, int32_t failure, struct capture_watch *watch) {
+  bool grouped = deadline || (watch && watch->scope);
+  if (grouped && !failure) {
+    failure = process_wait_exit(child, deadline, watch);
     if (failure == -256 - ECHILD) return failure;
   }
-  if (failure) {
-    // Keep the leader unreaped until descendants holding an output pipe have been signalled.
-    if (deadline) kill(-child, SIGKILL);
-    kill(child, SIGKILL);
-  }
+  if (failure && grouped) kill(-child, SIGKILL);
+  if (failure) kill(child, SIGKILL);
   while ((usage ? wait4(child, status, 0, usage) : waitpid(child, status, 0)) < 0) {
     if (errno != EINTR) return -256 - errno;
   }
@@ -290,6 +363,12 @@ static int32_t process_status(int status) {
 
 static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char *input, size_t length,
                       const struct process_grants *grants, char *metrics, int32_t timeout) {
+  const struct output_scope *scope = grants->capture;
+  if (scope || timeout) {
+    int32_t code = process_group_check();
+    if (!code) code = capture_failure(scope);
+    if (code) return code;
+  }
   int error = 0, source = -1;
   if (input) error = stage_input(&source, input, length);
   int output[2] = {-1, -1}, diagnostic[2] = {-1, -1};
@@ -309,7 +388,7 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
       if (!error) error = redirect_stream(&actions, diagnostic[1], STDERR_FILENO);
       if (!error) error = spawn_command(&child, &actions, argv, grants->env,
                                        metrics || timeout ? &start : NULL,
-                                       timeout ? TIMED_GROUP : INHERIT_GROUP);
+                                       (timeout || scope) ? PRIVATE_GROUP : INHERIT_GROUP);
       posix_spawn_file_actions_destroy(&actions);
     }
   }
@@ -321,16 +400,17 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
     if (diagnostic[0] >= 0) close(diagnostic[0]);
     return -256 - error;
   }
+  struct capture_watch watch = {.scope = scope, .leaders = &child, .count = 1};
   int64_t deadline = timeout ? process_deadline(start, timeout) : 0;
   int32_t failure = 0;
   if (limit >= 0) {
-    failure = drain_output(output[0], diagnostic[0], argv[0], limit, err_limit, deadline);
+    failure = drain_output(output[0], diagnostic[0], argv[0], limit, err_limit, deadline, &watch);
     if (diagnostic[0] >= 0) close(diagnostic[0]);
     close(output[0]);
   }
   int status;
   struct rusage usage;
-  failure = finish_process(child, &status, metrics ? &usage : NULL, deadline, failure);
+  failure = finish_process(child, &status, metrics ? &usage : NULL, deadline, failure, &watch);
   if (failure) return failure;
   if (metrics) {
     struct timespec end;
@@ -504,6 +584,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
     type, record_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "streams", 7,
     type, stream_callback, grants, NULL), NULL);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-output", 14,
+    type, capture_output_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline", 8,
     type, pipeline_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline-stages", 15,

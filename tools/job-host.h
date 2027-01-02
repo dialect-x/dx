@@ -545,8 +545,9 @@ static int32_t job_request(const struct process_grants *grants, wasmtime_caller_
   if (op == JOB_START || op == JOB_START_FOREGROUND || op == JOB_CAPTURE) {
     char *buffer = process_buffer(caller, size);
     struct pipeline_location where = {-1, -1, -1};
-    int32_t code = grants->terminal ? -2 : -1;
-    if (grants->terminal && scope && scope == jobs.id && (op == JOB_CAPTURE || !id)) {
+    // A terminal job can stop or continue in the background past the lifetime of a capture.
+    int32_t code = grants->terminal && !grants->capture ? -2 : -1;
+    if (grants->terminal && !grants->capture && scope && scope == jobs.id && (op == JOB_CAPTURE || !id)) {
       // A capture has no retained handle and uses its operand for the byte limit.
       struct job_capture capture = {.fd = -1, .limit = (uint32_t)id};
       code = op == JOB_CAPTURE ? pipeline_capacity(caller, count, id) : 0;

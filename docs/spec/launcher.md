@@ -536,7 +536,7 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.pipeline-with-timeout`, `dx_process_v1.read-record`, `dx_process_v1.streams`, `dx_process_v1.job`, `dx_process_v1.child` and `dx_process_v1.terminal`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.pipeline-with-timeout`, `dx_process_v1.read-record`, `dx_process_v1.streams`, `dx_process_v1.capture-output`, `dx_process_v1.job`, `dx_process_v1.child` and `dx_process_v1.terminal`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
 
@@ -693,6 +693,35 @@ A closed stream remains unavailable for duplication or ordinary I/O and its rese
 The dX wrapper also attempts restoration when an exception propagates.
 
 Run `tests/commands.sh --native stream-scope job-control` for [shared offsets](../../tests/stream-scope.sh) and [interrupted reads](../../tests/job-control.sh).
+
+### Callback output capture
+
+[`process/with-capture`](../../.claude/skills/dx/references/commands/processes.md#capturing-a-whole-callback) calls `dx_process_v1.capture-output(handle, limit)` with two i32 arguments and one i32 result.
+Reserve `4 + limit` bytes of `dx_process_memory`.
+Return −2 for a negative limit, a frame larger than 2147483647 bytes or insufficient memory.
+
+Use handle zero to replace stdout with a pipe and start draining it into a private buffer.
+Share the [stream stack](#scoped-stream-protocol), nesting limit and positive handle sequence with ordinary redirections.
+Only the newest live capture handle with the original limit can finish a capture.
+Reject a stale handle, a different limit or a release through the wrong operation with −2 without popping the scope.
+
+Restore stdout before joining the reader and look up the guest memory again after the callback.
+Return zero on successful restoration and write the signed little-endian byte count followed by the raw bytes.
+A negative count is a collection error with no payload.
+Use −4 for the first byte beyond the inclusive limit.
+A restoration failure returns its negative code directly.
+If replacing the descriptor fails, the host closes the redirection and tries to recover the saved stream in the free slot.
+The caller still receives the original error.
+
+Continue draining after overflow while the callback runs so guest writes cannot block on a full pipe or raise SIGPIPE.
+While launching, draining or waiting for synchronous children, check every enclosing capture for a failure.
+Use waitable private groups as for [batch deadlines](#batch-pipeline-deadlines).
+Observe the exit of each leader without reaping it and stop the rest of that group even on success.
+Otherwise a surviving writer can keep the next stage or a nested capture waiting for EOF.
+Reject terminal job launches with −1 during a capture.
+An escaped writer that keeps the pipe open after restoration can cause a collection error with `EBUSY`.
+
+Run `tests/commands.sh --native stream-scope pipeline-deadline job-control` for [ordered writes](../../tests/fixtures/cli/capture-output.dx), [descendant cleanup](../../tests/fixtures/cli/pipeline-deadline.py) and [interrupts](../../tests/fixtures/cli/terminal-job.dx).
 
 ### Pipeline output capture
 
