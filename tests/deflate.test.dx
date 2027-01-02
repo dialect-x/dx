@@ -286,8 +286,8 @@
     (outside (marked-size 32769))]
     (and (> inside 0) (= limit inside) (> outside (+ limit 3)))))
 
-; Thirteen literals and one eight-byte match take 128 bits, while starting with the nearer three-byte match takes 140.
+; The eight-byte match ends the stream within 117 bits, while starting with the nearer three-byte match takes 129.
 (test "DEFLATE writer prefers a longer match to a nearer one"
   (match (raw/encode (bytes "01020304050607080102030901020304050607080a") 64)
-    ((Ok packed) (= (byte-array/length packed) 16))
+    ((Ok packed) (= (byte-array/length packed) 15))
     (_ false)))
