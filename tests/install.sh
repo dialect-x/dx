@@ -10,6 +10,7 @@ if [[ ${1-} == --previous ]]; then
   shift 2
 fi
 export RELEASE=$(cd -- "$1" && pwd)
+project_mode=${2-}
 sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 unset WASMTIME_C_API
 source "$repo/tools/scratch.sh"
@@ -383,6 +384,7 @@ check_project_prefix() (
     input=$previous
   fi
   local -a args=(--release "$pinned" --sha256 "$hash" --archive "$input")
+  "$bin" example tasks "${prefix%/.local}"
   mkdir -p "${standalone%/*}"
   echo other > "$standalone"
   if bash "$repo/install.sh" --prefix "$prefix" "${args[@]}" 2> collision; then exit 1; fi
@@ -415,6 +417,11 @@ check_project_prefix() (
   grep -Fxq "PATH        $standalone" doctor.out
   [[ ! -s doctor.err && ! -e $HOME/.local && ! -e downloads ]] || exit 1
   [[ $(readlink "$bin") == "$current" ]] || exit 1
+  (
+    cd "${prefix%/.local}"
+    WASMTIME_C_API="$sdk" bash "$repo/tests/project-tasks.sh" "$standalone" "$project_mode"
+  )
+  [[ $(readlink "$bin") == "$current" && ! -e $HOME/.local && ! -e downloads ]] || exit 1
   echo 'Verified the project launcher and its pinned archive independently of the home installation'
 )
 

@@ -747,6 +747,7 @@ describe example 'Copy an installed example into a new directory.' \
 Try dx example extension edit to copy the guest, its tests and the C host into edit.
 Use dx example greet demo for a first command with typed arguments and tests.
 In demo, run dx test and dx run . -l Ada.
+Use dx example tasks demo to copy a project that runs sort and uniq in a pipeline.
 Use dx example catalog demo to copy the greeting service.
 In demo, run dx test . and dx cli greet.dx greet --name Ada offline.
 Use dx example service relay to copy a local change feed, its clients and tests.

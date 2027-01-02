@@ -1,0 +1,19 @@
+(import task)
+(import std/cli)
+(import std/process)
+(import std/text)
+
+; Reports a launch error separately from a task failure.
+(fn fail [(message text/T)] unit/T
+  (do
+    (cli/eprintln (text/format "tasks: " message))
+    (cli/exit 2)))
+
+; Runs the requested report in the project's data directory.
+(fn main [] unit/T
+  (let report (cli/parse-as "tasks" "Report names from data/names.txt." (task/arguments))
+    (match (process/pipeline (task/stages report) :cwd "data")
+      ((Ok statuses) (cli/exit (task/exit-code statuses)))
+      ((Err (Denied)) (fail "grant --read-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq"))
+      ((Err (Host code)) (fail (text/format "cannot start pipeline, system error " code)))
+      ((Err _) (fail "invalid pipeline")))))

@@ -69,6 +69,7 @@ For a [specific release](#install-a-specific-release), put `--prefix "$PWD/.loca
 You can also [install an archive offline](#install-from-a-saved-archive).
 A [version check](#check-for-a-different-release) accepts the same prefix with `bash install.sh --prefix "$PWD/.local" --check`.
 A plain upgrade still selects the latest release.
+To try a project with two reports and an offline repeat, [run project tasks](scripts.md#run-project-tasks).
 
 ## Keep another dx command
 

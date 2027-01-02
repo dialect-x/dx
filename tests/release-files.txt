@@ -130,6 +130,11 @@ examples/shipping/other.wat
 examples/shipping/wasm.dx
 examples/shipping/wit-type.dx
 examples/shipping/wit/lib.wit
+examples/tasks/data/names.txt
+examples/tasks/lib.dx
+examples/tasks/main.dx
+examples/tasks/task.dx
+examples/tasks/task.test.dx
 examples/viewer/adapter.dx
 examples/viewer/incoming.dx
 examples/viewer/lib.dx

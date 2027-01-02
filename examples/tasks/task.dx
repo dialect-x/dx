@@ -1,0 +1,29 @@
+(import std/array)
+(import std/command)
+(import std/process)
+
+; Names the reports the project can generate.
+(export/enum T (List) (Duplicates))
+
+; Accepts one task name and rejects other input before launching either program.
+(export/fn arguments [] (command/Parser T)
+  (command/required-choice "task"
+    (array/literal T (variant _ List) (variant _ Duplicates))
+    (lambda [task] (match task ((List) "list") ((Duplicates) "duplicates")))
+    "List all names or only names that appear more than once."))
+
+; Sorts the input before selecting one line from each matching group.
+(export/fn stages [(task T)] (array/T (array/T text/T))
+  (array/literal _
+    (array/literal text/T "/usr/bin/sort" "names.txt")
+    (match task
+      ((List) (array/literal text/T "/usr/bin/uniq"))
+      ((Duplicates) (array/literal text/T "/usr/bin/uniq" "-d")))))
+
+; Returns the rightmost failure like a shell pipeline with pipefail enabled.
+(export/fn exit-code [(statuses (array/T process/Status))] i32/T
+  (array/fold statuses 0 (lambda [previous status]
+    (match status
+      ((Exited 0) previous)
+      ((Exited code) code)
+      ((Signaled signal) (+ 128 signal))))))

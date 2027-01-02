@@ -243,8 +243,8 @@ In [dialect-X 0.12.0](plugins/vscode/README.md#add-a-missing-import), complete `
 Choose the module by its path and follow the call to its definition before saving.
 The CLI and the editor also find exposed modules in the project and its direct dependencies using the nicknames in `lib.dx`.
 
-The [v0.53.0 milestone](docs/spec/milestones.md#v0530-release-milestone) will bring a pinned toolchain, streaming pipelines and native exit statuses together in a project task runner.
-Check the project installation separately from the home installation and compare repeated tasks after changing a compiler or a source file.
+On this checkout, `./dx example tasks demo` copies a [project task runner](docs/guide/scripts.md#run-project-tasks) for the [v0.53.0 milestone](docs/spec/milestones.md#v0530-release-milestone).
+Repeat a task after changing the input or its grants and [reuse verified commands](docs/spec/launcher.md#library-commands) with a selected compiler.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

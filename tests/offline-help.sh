@@ -130,7 +130,7 @@ check_plain_help() (
   PATH=$index/bin DX_COMPILER=missing "$index/dx" run --list-examples > "$work/examples"
   printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - "$work/examples"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" example --list > "$work/projects"
-  printf '%s\n' catalog csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping | cmp - "$work/projects"
+  printf '%s\n' catalog csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping tasks | cmp - "$work/projects"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" help example > "$work/example-help"
   grep -Fq 'dx example greet demo' "$work/example-help"
   grep -Fq 'dx example catalog demo' "$work/example-help"

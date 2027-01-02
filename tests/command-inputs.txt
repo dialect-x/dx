@@ -152,6 +152,11 @@ examples/shipping/other.wat component-choices packaging
 examples/shipping/wasm.dx component-choices packaging
 examples/shipping/wit-type.dx component-choices packaging
 examples/shipping/wit/lib.wit component-choices packaging
+examples/tasks/data/names.txt packaging
+examples/tasks/lib.dx packaging
+examples/tasks/main.dx packaging
+examples/tasks/task.dx packaging
+examples/tasks/task.test.dx packaging
 examples/viewer/adapter.dx component-contract packaging
 examples/viewer/incoming.dx component-contract packaging
 examples/viewer/lib.dx component-contract packaging offline-help completion
@@ -403,6 +408,7 @@ tests/fixtures/type-reports.dx type-reports
 tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
+tests/project-tasks.sh packaging
 tests/release-loop.sh checkout-portable guide-examples guide-queries lint packed-view
 tests/select.mjs select
 tests/settings.test.dx lint

@@ -1,0 +1,3 @@
+; Declares the project task runner.
+(library "tasks"
+  (target tasks (command "main.dx")))

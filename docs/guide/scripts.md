@@ -58,6 +58,62 @@ The self-hosted compiler emits Wasm directly.
 The [command size benchmark](../../bench/size.md#command-size) compares an empty command with a fixed greeting.
 It verifies that adding unused JSON and WebSocket imports leaves the greeting byte for byte unchanged.
 
+## Run project tasks
+
+The [tasks example](../../examples/tasks/main.dx) runs two reports over a list of names.
+One lists distinct names and the other lists duplicates.
+Both sort the input and stream it to `uniq`.
+No shell parses the arguments.
+
+Use the current checkout for this example until v0.53.0 ships.
+To run child processes, [set up the native build tools](#native-build-tools) or use a launcher with the embedded runners already installed.
+The example expects `/usr/bin/sort` and `/usr/bin/uniq`.
+If your system uses other locations, change the paths in [task.dx](../../examples/tasks/task.dx) and the matching grants.
+
+From the checkout root, copy the project and inspect the tasks.
+
+```sh
+project_dx="$PWD/dx"
+"$project_dx" example tasks 'name reports'
+cd 'name reports'
+"$project_dx" test .
+"$project_dx" run . --help
+```
+
+For a [project installation](installation.md#install-dx-for-one-project), set `project_dx="$PWD/.local/bin/dx"` inside the copied project.
+Pin its release and [keep the archive with its checksum](installation.md#install-from-a-saved-archive) to reproduce it offline.
+An ordinary `upgrade` selects the latest release.
+
+Grant the two programs and select the directory that contains `data`.
+Each stage starts in `data`, as requested by the [pipeline](../../.claude/skills/dx/references/commands/processes.md#streaming-a-pipeline).
+Only grant executables you trust.
+They run with your operating system permissions and can access files outside the granted directory.
+
+```sh
+run_report() {
+  "$project_dx" run --read-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq . "$@"
+}
+run_report list
+run_report duplicates
+```
+
+The first report prints `Ada`, `Lin` and `Sam` on separate lines.
+The second prints just `Ada` and `Lin`.
+Edit `data/names.txt` and run either report again.
+The launcher can [reuse the compiled command](../spec/launcher.md#library-commands) while the programs read the new data and the launcher checks the current grants.
+
+To see an upstream failure, run the same task with an empty data directory.
+
+```sh
+mkdir -p empty/data
+"$project_dx" run --read-dir empty --allow-run /usr/bin/sort --allow-run /usr/bin/uniq . list
+```
+
+Here `sort` reports a missing file while `uniq` sees an empty stream and succeeds.
+The task returns the rightmost nonzero status, like a shell with `pipefail` enabled.
+It reports a signal as 128 plus the signal number.
+The [tests](../../examples/tasks/task.test.dx) cover these rules without launching any executables.
+
 ## Reuse builds and inspect failures
 
 For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running.

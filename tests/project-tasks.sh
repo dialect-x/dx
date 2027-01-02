@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Checks a copy of the tasks example with the selected project launcher.
+set -euCo pipefail
+unset CDPATH
+dx=$1
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export DX_CACHE_DIR="$work/cache"
+"$dx" test . > "$work/tests"
+grep -Fxq '3 passed, 0 failed, 0 file errors' "$work/tests"
+"$dx" build . -o "$work/tasks.wasm"
+[[ ${2-} == --native ]] || exit 0
+
+# Use the same command with different task names and grants.
+task() {
+  "$dx" run --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --read-dir "$1" . "$2"
+}
+task . list | cmp - <(printf 'Ada\nLin\nSam\n')
+task . duplicates | cmp - <(printf 'Ada\nLin\n')
+status=0
+"$dx" run --allow-run /usr/bin/sort --read-dir . . list > "$work/output" 2> "$work/error" || status=$?
+[[ $status == 2 && ! -s $work/output ]]
+grep -Fq -- '--allow-run /usr/bin/uniq' "$work/error"
+
+# A missing input fails the first stage even though uniq successfully reads zero lines.
+mkdir "$work/data"
+failure=0
+/usr/bin/sort "$work/data/names.txt" 2>/dev/null || failure=$?
+status=0
+task "$work" list > "$work/empty" 2> "$work/missing" || status=$?
+[[ $failure != 0 && $status == "$failure" && ! -s $work/empty ]]
+grep -Fq names.txt "$work/missing"
+
+# Stream more than a pipe buffer from sort to uniq, then repeat the original task offline.
+awk 'BEGIN { for (i = 0; i < 131072; i++) print "Lin\nAda\nLin\nAda" }' > "$work/data/names.txt"
+task "$work" duplicates | cmp - <(printf 'Ada\nLin\n')
+task . list | cmp - <(printf 'Ada\nLin\nSam\n')
+"$dx" build . -o "$work/repeated.wasm"
+cmp "$work/tasks.wasm" "$work/repeated.wasm"
+echo 'Verified the task pipeline, a missing input and a repeated offline run'

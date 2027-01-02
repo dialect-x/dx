@@ -66,7 +66,7 @@ cmp portable.wasm roundtrip.wasm
 # Resolve each packaged name at the toolchain root while keeping output in this project.
 "$repo/dx" run --list-examples > examples
 printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - examples
-"$repo/dx" example --list | cmp - <(printf '%s\n' catalog csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping)
+"$repo/dx" example --list | cmp - <(printf '%s\n' catalog csv-columns csv-json dusk extension frame greet json-csv json-patch limits market service shapes shipping tasks)
 while IFS= read -r name; do
   "$repo/dx" build --example "$name" -o "example $name.wasm"
   "$repo/dx" example "$name" "source $name"
@@ -95,6 +95,11 @@ done
   "$repo/dx" build . -o greet.wasm
   wasmtime run greet.wasm --dx-complete --lo | cmp - <(printf '%s\0' --loud)
 )
+"$repo/dx" example tasks 'task project'
+for file in data/names.txt lib.dx main.dx task.dx task.test.dx; do
+  cmp "$repo/examples/tasks/$file" "task project/$file"
+done
+(cd 'task project' && bash "$repo/tests/project-tasks.sh" "$repo/dx" "${1-}")
 "$repo/dx" example service 'local service'
 for source in change change-feed check-change http http-server jsonrpc request serve; do
   "$repo/dx" build "local service/$source.dx" -o "service $source.wasm"

@@ -1,0 +1,45 @@
+(import task)
+(import std/command)
+(import std/process)
+
+(test "selects typed tasks"
+  (and
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "list"))
+      ((Ok (Run (List))) true)
+      (_ false))
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "duplicates"))
+      ((Ok (Run (Duplicates))) true)
+      (_ false))))
+
+(test "rejects missing and unknown tasks"
+  (and
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T))
+      ((Err _) true)
+      (_ false))
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "unknown"))
+      ((Err _) true)
+      (_ false))))
+
+(test "returns the rightmost failing stage"
+  (and
+    (= (task/exit-code (array/literal process/Status
+      (variant _ Exited 0)
+      (variant _ Exited 0))) 0)
+    (= (task/exit-code (array/literal process/Status
+      (variant _ Exited 0)
+      (variant _ Exited 37))) 37)
+    (= (task/exit-code (array/literal process/Status
+      (variant _ Exited 7)
+      (variant _ Exited 0))) 7)
+    (= (task/exit-code (array/literal process/Status
+      (variant _ Exited 3)
+      (variant _ Exited 255)
+      (variant _ Exited 0))) 255)
+    (= (task/exit-code (array/literal process/Status
+      (variant _ Exited 4)
+      (variant _ Signaled 15)
+      (variant _ Exited 0))) 143)
+    (= (task/exit-code (array/literal process/Status
+      (variant _ Signaled 9)
+      (variant _ Exited 200)
+      (variant _ Exited 0))) 200)))
