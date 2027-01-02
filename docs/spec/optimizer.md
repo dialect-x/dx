@@ -48,6 +48,8 @@ The [emitter](../../compiler/emit.dx) writes the UTF-16 code units of shared tes
 The [binary writer](../../compiler/binary.dx) writes ordinary literals directly into one passive data segment.
 At eight or more literal globals the initializer calls a private helper for each array.
 The helper returns the next byte offset by advancing twice the number of 16-bit units in the array.
+Above 512 literal globals, private functions each fill at most 512 arrays and pass the byte offset to the next group.
+This bounds the call chain the runtime compiles in each function. The initializer still drops the segment once before user startup.
 [Raw byte checks](../../compiler/binary.test.dx) and [command tests](../../tests/dx-test.mjs) cover empty text, non-ASCII values and surrogate pairs.
 
 The [binary writer](../../compiler/binary.dx) shortens nominal type markers when the types stay private.

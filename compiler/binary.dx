@@ -1081,16 +1081,35 @@
       (array/for-each (array/literal i32/T 32 0 32 1 251 15 65 1 116 106) (lambda [b] (vector/push body b)))
       (finish-body code body))))
 
+; A single chain of thousands of fill-text calls is costly for the runtime to compile.
+(fn fill-limit [] i32/T 512)
+
+(fn fill-calls [(body (vector/T i32/T)) (literals (array/T Segment)) (helper i32/T)
+  (start i32/T) (end i32/T)] unit/T
+  (iter/for-each (iter/range start end) (lambda [i]
+    (do (vector/push body 35) (unsigned body (get (array/get literals i) slot))
+      (vector/push body 16) (unsigned body helper)))))
+
+; Pass the running byte offset through each block, including a partial final block.
+(fn fill-block [(code (vector/T byte-array/T)) (literals (array/T Segment)) (helper i32/T) (i i32/T)] unit/T
+  (let/* [
+    (body ((vector/create i32/T)))
+    (start (* i (fill-limit)))
+    (n (array/length literals))]
+    (do (vector/push body 0) (vector/push body 32) (vector/push body 0)
+      (fill-calls body literals helper start (if (< (- n start) (fill-limit)) n (+ start (fill-limit))))
+      (finish-body code body))))
+
 (fn initializer [(code (vector/T byte-array/T)) (literals (array/T Segment))
-  (text-index i32/T) (startup Startup) (hosts (array/T i32/T)) (data-index i32/T) (helper i32/T)] unit/T
+  (text-index i32/T) (startup Startup) (hosts (array/T i32/T)) (data-index i32/T) (helper i32/T) (blocks i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
       ; Fill each allocated array before user startup so every alias sees its contents.
       (if (>= helper 0)
         (do (vector/push body 65) (signed body 0)
-          (array/for-each literals (lambda [literal]
-            (do (vector/push body 35) (unsigned body (get literal slot))
-              (vector/push body 16) (unsigned body helper))))
+          (if (= blocks 0) (fill-calls body literals helper 0 (array/length literals))
+            (iter/for-each (iter/range 0 blocks) (lambda [i]
+              (do (vector/push body 16) (unsigned body (+ (+ helper 1) i))))))
           (vector/push body 26))
         (do (array/fold literals 0 (lambda [offset literal]
           (do
@@ -1216,7 +1235,7 @@
 ; The function name map uses absolute indices in the same order as imports and code.
 (fn debug-section [(out (vector/T i32/T)) (module-name (option/T text/T))
   (functions (option/T (array/T text/T))) (heap Heap) (hosts (array/T i32/T)) (bodies i32/T)
-  (initialize bool/T) (command bool/T) (shared bool/T)] unit/T
+  (initialize bool/T) (command bool/T) (shared bool/T) (blocks i32/T)] unit/T
   (let custom ((vector/create i32/T))
     (do (label custom "name")
       (match module-name
@@ -1241,7 +1260,7 @@
             (helper (+ wrapper (if command 1 0)))
             (add (lambda [(index i32/T) (name text/T)] (do (unsigned payload index) (label payload name))))]
             (do
-              (unsigned payload (+ helper (if shared 1 0)))
+              (unsigned payload (+ helper (if shared (+ 1 blocks) 0)))
               (iter/for-each (iter/range 0 base) (lambda [i]
                 (let item (array/get imports (array/get ordered i))
                   (apply add i (text/format (get item owner) "/" (get item name))))))
@@ -1251,6 +1270,8 @@
               (if initialize (apply add init "initialize") ())
               (if command (apply add wrapper "_start") ())
               (if shared (apply add helper "fill-text") ())
+              (iter/for-each (iter/range 0 blocks) (lambda [i]
+                (apply add (+ (+ helper 1) i) (text/format "fill-text/" i))))
               (section custom 1 payload)))))
       (section out 0 custom))))
 
@@ -1543,7 +1564,9 @@
     (helper (if command (+ wrapper 1) wrapper))
     ; Eight initializations cover the cost of the private helper body and its signature.
     (shared (>= (array/length literals) 8))
-    (total (if shared (+ helper 1) helper))]
+    (blocks (if (> (array/length literals) (fill-limit))
+      (+ 1 (i32// (- (array/length literals) 1) (fill-limit))) 0))
+    (total (if shared (+ helper (+ 1 blocks)) helper))]
     (do
       (if (or (and command (< last 0))
         (if (= (array/length indices-by-name) 0) (> (array/length names) first-reader)
@@ -1583,6 +1606,12 @@
       (if shared
         (unsigned functions (type-index indices entries
           (function-type (array/literal _ (variant _ I32) (variant _ Ref text-index)) (array/literal _ (variant _ I32)))))
+        ())
+      (if (> blocks 0)
+        (let/* [
+          (offset (array/literal Value (variant _ I32)))
+          (signature (type-index indices entries (function-type offset offset)))]
+          (iter/for-each (iter/range 0 blocks) (lambda [_] (unsigned functions signature))))
         ())
       ; Each complete private group replaces 32 entries with one without renumbering any subtype.
       (let/* [
@@ -1640,7 +1669,7 @@
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
       (vector/for-each snapshots (lambda [item] (snapshot-reader code item hosts hints)))
       (if initialize
-        (initializer code literals text-index startup hosts (array/length data) (if shared (+ base helper) -1))
+        (initializer code literals text-index startup hosts (array/length data) (if shared (+ base helper) -1) blocks)
         ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.
@@ -1650,11 +1679,12 @@
             (vector/push body 26)
             (finish-body code body))) ())
       (if shared (fill-text code text-index (array/length data)) ())
+      (iter/for-each (iter/range 0 blocks) (lambda [i] (fill-block code literals (+ base helper) i)))
       (hint-section out "metadata.code.branch_hint" (get hints branches))
       (hint-section out "metadata.code.instr_freq" (get hints frequencies))
       (hint-section out "metadata.code.call_targets" (get hints targets))
       (priority-section out heap base)
       (match module-name
         ((None) :when (match function-names ((None) true) (_ false)) ())
-        (_ (debug-section suffix module-name function-names heap hosts first-reader initialize command shared)))
+        (_ (debug-section suffix module-name function-names heap hosts first-reader initialize command shared blocks)))
       (assemble types out code suffix data-count data literals))))
