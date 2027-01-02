@@ -82,6 +82,8 @@ On Linux amd64 with Bash 5 and procfs or Apple Silicon macOS with the system Bas
 On macOS the launcher opens two private pipes, unlinks their names and compares directory device and inode numbers between requests.
 When a check, build or test worker retires on macOS, the launcher closes the request pipe and gives the worker time to exit before stopping a stuck reader.
 This limit applies only to shutdown after the exchange ends.
+A macOS reader can miss the last writer closing a named pipe and stay blocked.
+`dx eval` therefore opens and closes its request pipe again until the evaluator exits, which keeps its final diagnostics and status.
 A Linux amd64 installation under Bash 3.2 or 4 uses the same pipes for check, build and test sessions.
 The Linux launcher with Bash 5 and procfs uses a coprocess and compares each directory with its open descriptor.
 Both launchers keep the selected compiler image for the lifetime of the session.

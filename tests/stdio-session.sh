@@ -33,7 +33,18 @@ start_timed_session() {
 # Send EOF and require successful termination with no extra bytes.
 stop_session() {
   exec 3>&-
-  cat <&4 >|"$work/session-extra"
+  if [[ $OSTYPE == darwin* ]]; then
+    # A macOS reader can miss the last writer closing a named pipe.
+    # Opening the pipe for both directions and closing it again wakes that reader.
+    cat <&4 >|"$work/session-extra" &
+    local drain=$!
+    while kill -0 "$drain" 2>/dev/null; do
+      sleep 0.02
+      : 5<>"$work/session-in"
+    done
+    wait "$drain"
+  else cat <&4 >|"$work/session-extra"
+  fi
   exec 4<&-
   local status=0
   wait "$pid" || status=$?
