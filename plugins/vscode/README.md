@@ -353,6 +353,8 @@ Open the whole checkout to check all the examples because Dusk also imports `sup
 
 The first error per entry appears at its source, so callers that share a broken import produce one report for that error.
 The summary counts unreadable or oversized entries as skipped and includes an error for each in **Problems**.
+It treats a file with a colon, backslash or control character in its name the same way because dX cannot import it.
+A project rename names such a file and stops, since the file could contain a caller.
 Cancel a long check from the notification.
 An edit during the scan also stops it before it can publish partial results.
 

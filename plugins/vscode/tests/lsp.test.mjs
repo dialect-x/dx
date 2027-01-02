@@ -1113,6 +1113,41 @@ test('an entry over the input limit leaves the other workspace diagnostics avail
   assert.match(await issue('invalid.dx'), /got bool\/T/)
 })
 
+test('a file name that dX cannot import leaves the rest of the folder usable', {timeout: 15000}, async t => {
+  const odd = 'a:b.dx'
+  const {at, events, id, notify, open, request, uri} = await server(t, {
+    'lib.dx': '(library "shop")',
+    'price.dx': '(export/fn value [] i32/T 1)',
+    'use.dx': '(import price)\n(fn total [] i32/T (price/value))',
+    'use.test.dx': '(import price)\n(test "value" (= (price/value) 1))',
+    'x:y/lib.dx': '(library "other")',
+    [odd]: '(import price)\n(fn other [] i32/T (price/value))'
+  }, {workspace: {workspaceEdit: {documentChanges: true}}})
+  // The server escapes the colon that a file URI can leave as it is.
+  const escaped = uri(odd).replace('a:b', 'a%3Ab')
+  const summary = () => request('workspace/executeCommand', {command: 'dx.checkWorkspace'})
+  const names = async query => (await request('workspace/symbol', {query})).map(s => s.name)
+  const callers = async () => (await request('textDocument/references',
+    {...at('price.dx', 0, 12), context: {includeDeclaration: false}})).map(r => r.uri)
+  await open('price.dx')
+  assert.deepEqual(await summary(), {checked: 3, errors: 2, skipped: 2})
+  assert.match(events.find(e => e.uri === escaped).diagnostics[0].message, /^Rename this file to check it/)
+  assert.deepEqual(await names('total'), ['total'])
+  assert.deepEqual(await callers(), [uri('use.dx'), uri('use.test.dx')])
+  const {suites} = await request('dx/affectedTests', {uri: uri('price.dx'), version: 1})
+  assert.deepEqual(suites.map(s => s.uri), [uri('use.test.dx')])
+  const packages = await request('workspace/executeCommand', {command: 'dx.listPackages'})
+  assert.deepEqual(packages.map(p => p.name), ['shop'])
+  // A rename must account for every source and names the one it cannot check.
+  const rename = () => request('textDocument/rename', {...at('price.dx', 0, 12), newName: 'cost'})
+  await assert.rejects(rename(), /Cannot check a:b\.dx because its name/)
+  // An open buffer under such a name cannot stop the folder check either.
+  await open(odd)
+  assert.deepEqual(await summary(), {checked: 3, errors: 2, skipped: 2})
+  assert.deepEqual(await callers(), [uri('use.dx'), uri('use.test.dx')])
+  await notify('textDocument/didClose', {textDocument: id(odd)})
+})
+
 test('explicit checks compare disk contents when a client sends no file notifications', {timeout: 15000}, async t => {
   const files = {
     'price.dx': '(export/fn cost [] i32/T 1)',

@@ -25,13 +25,21 @@ export function bridge<T>(bytes: Uint8Array<ArrayBuffer>) {
   return {api, page, view, text}
 }
 
+// The compiler prefixes a project file under std/ to tell it from a bundled module.
+function unprefixed(file: string) {
+  return file.startsWith('./std/') ? file.slice(2) : file
+}
+
+/** Recognizes names that can identify a project input, which excludes some valid file names. */
+export function isProjectPath(file: string) {
+  const path = unprefixed(file)
+  return !/[\\:\u0000-\u001f]/.test(path) && path.split('/').every(p => p && p !== '.' && p !== '..')
+}
+
 /** Validates a workspace path before either host resolves it against a directory grant. */
 export function projectPath(file: string): string {
-  const path = file.startsWith('./std/') ? file.slice(2) : file
-  if (/[\\:\u0000-\u001f]/.test(path) || path.split('/').some(p => !p || p === '.' || p === '..')) {
-    throw new Error('Expected a relative dX project path')
-  }
-  return path
+  if (!isProjectPath(file)) throw new Error('Expected a relative dX project path')
+  return unprefixed(file)
 }
 
 /** Rejects oversized streams before buffering the entire response or archive. */
