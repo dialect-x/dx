@@ -73,8 +73,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.54.0 | [Bring a complete dX toolchain to an offline project](https://github.com/dialect-x/dx/milestone/63) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.54.0) |
 | v0.55.0 | [Find and try a package from a pinned Git registry](https://github.com/dialect-x/dx/milestone/64) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.55.0) |
 | v0.56.0 | [Trace a dependency and review its removal offline](https://github.com/dialect-x/dx/milestone/65) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.56.0) |
-| v0.57.0 | [Run a pipeline from an editable prompt](https://github.com/dialect-x/dx/milestone/66) | [Next release](#v0570-release-milestone) |
-| v0.58.0 | [Launch a project command and manage its jobs](https://github.com/dialect-x/dx/milestone/67) | [Planned](#v0580-release-milestone) |
+| v0.57.0 | [Run a pipeline from an editable prompt](https://github.com/dialect-x/dx/milestone/66) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.57.0) |
+| v0.58.0 | [Launch a project command and manage its jobs](https://github.com/dialect-x/dx/milestone/67) | [Next release](#v0580-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1188,6 +1188,8 @@ Run a selected command from another project while keeping control of the current
 
 - Let a caller select the project and command target explicitly.
   Preserve the invoking directory, stdin, program and directory grants, arguments and exit status even inside a different project.
+- Read a bounded record from stdin and let the next stage consume the remaining bytes.
+  Check a pipe with the writer still open and a file larger than the runtime’s input buffer.
 - Start a pipeline as a job in an invocation-local scope.
   Hand the terminal to a foreground group, observe stops and per-stage outcomes and resume a job in the foreground or background.
 - Preserve terminal settings across stops, collect children during input waits and clean up failed launches and unfinished jobs on scope exit.

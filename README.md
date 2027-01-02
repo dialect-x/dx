@@ -118,7 +118,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The latest release is [v0.56.0](https://github.com/dialect-x/dx/releases/latest).
+The latest release is [v0.57.0](https://github.com/dialect-x/dx/releases/latest).
+[Run the same report from a pipe or an editable prompt](releases/v0.57.0.md) and build a native command.
 [Trace a dependency and try removing it offline](releases/v0.56.0.md) before changing a project.
 [Find a package and try an import](releases/v0.55.0.md) before accepting a dependency.
 [Set up an offline project](releases/v0.54.0.md) and [use the same compiler in VS Code](plugins/vscode/README.md#install-a-compiler-offline).
