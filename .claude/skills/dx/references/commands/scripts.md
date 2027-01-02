@@ -101,7 +101,7 @@ This path supports Wasm, WAT and native builds.
 For a command that imports a sibling library, run `dx run --workspace . app/main.dx` from the workspace root.
 On Linux amd64 with the native hosts installed, library builds and runs can share a verified command under `dx-library-build-v1`.
 This path supports WASI Preview 1 functions, the [monotonic clock](grants.md#monotonic-clock) and [child processes](processes.md#child-processes).
-For a portable library command with only WASI Preview 1 imports, the [library cache](../../../../../docs/spec/launcher.md#library-commands) can share plain Wasm builds and runs even with `--compiler` or `DX_COMPILER`.
+For a portable library command using WASI Preview 1, the clock, processes or loopback TCP, the [library cache](../../../../../docs/spec/launcher.md#library-commands) can share plain Wasm builds and runs even with `--compiler` or `DX_COMPILER`.
 Use a fresh absolute `DX_CACHE_DIR` when comparing against an independent compilation.
 The general runner shares unmapped builds and runs in `_build/dx-standalone-v2/`.
 The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.

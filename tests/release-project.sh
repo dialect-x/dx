@@ -41,7 +41,7 @@ if [[ $part != cache ]]; then
   if "$portable"; then bash "$tests/portable-check.sh" "$bundle"; fi
 fi
 if "$portable" && [[ $part != project ]]; then
-  bash "$tests/portable-cache.sh" "$bundle"
+  bash "$tests/portable-cache.sh" "$bundle" "${@:2}"
   bash "$tests/portable-suite.sh" "$bundle"
   bash "$tests/commands/lint-changed.sh" --package "$bundle"
   bash "$tests/commands/test-changed.sh" --package "$bundle"

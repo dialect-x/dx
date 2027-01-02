@@ -599,6 +599,15 @@ script_features() {
   case -$1- in *-tcp-*) tcp=true ;; esac
   command_imports="$clock $process $tcp"
 }
+# Reject unexpected output before selecting a runner for a fresh or restored command.
+script_marker() {
+  local kind
+  if [[ $1 == dx-run-v1 ]]; then script_features ""; return 0; fi
+  for kind in "${script_kinds[@]:1}"; do
+    if [[ $1 == dx-$kind-v1 ]]; then script_features "$kind"; return 0; fi
+  done
+  return 1
+}
 # The portable checkout tools can also use the checksum program supplied by macOS.
 proof_sum=(sha256sum)
 # Verify the same ordered inputs used by saveProof before skipping Node.
@@ -4930,7 +4939,7 @@ native_destination() {
 # Bind portable library runs to the compiler bytes, entry and both directory grants.
 library_run_key() {
   local script_reader=$repo/lib/test-record.wasm key
-  local domain=${1:-dx-library-run-v1} grant=${2:-$dir} label=${3:-$entry}
+  local domain=${1:-dx-library-run-v2} grant=${2:-$dir} label=${3:-$entry}
   local -a sum=(portable_digest)
   [[ $cache == /* && $cache != */../* && ! -L $cache && ! -L $repo/std &&
      -f $entry && ! -L $entry && ! -L ${entry%/*}/lib.dx ]] || return 1
@@ -4966,8 +4975,9 @@ restore_library_run() {
   [[ -f $record && ! -L $record ]] || return 1
   if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_record_reader "$compiler" || return 1; fi
   "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" ${extra[@]+"${extra[@]}"} "$reader" \
-    "${1:---load-run}" "${source[1]}" "$run_key" <"$record" >"$run_module" &&
-    core_binary <"$run_module"
+    "${1:---load-run}" "${source[1]}" "$run_key" <"$record" >"$run_module" 2>"$work/run-tag" &&
+    core_binary <"$run_module" &&
+    { [[ ${1-} == --load-generated ]] || script_marker "$(<"$work/run-tag")"; }
 }
 # Publish the proof, input report and validated command as a single record.
 save_library_run() (
@@ -4980,8 +4990,8 @@ save_library_run() (
 run_record= run_report=
 # Only execution and native packaging require the launcher's own host imports.
 compile_source() {
-  local compiler=$standalone label=$entry dir heap status=0 tag kind host=$repo/lib/build-host protocol=--native
-  local query=build cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-run-v1 run_key= snapshot=
+  local compiler=$standalone label=$entry dir heap status=0 tag host=$repo/lib/build-host protocol=--native
+  local query=build cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-run-v2 run_key= snapshot=
   local -a source=() input=() relay=()
   [[ ! -L $repo/tools ]] || return 1
   if native_build_host; then
@@ -5009,7 +5019,7 @@ compile_source() {
     fi
     if [[ ${#source[@]} == 3 && ${source[2]} == --library ]] && plain_library_command &&
        library_run_key </dev/null 2>/dev/null; then
-      if restore_library_run 2>/dev/null; then script_features ""; return 0; fi
+      if restore_library_run 2>/dev/null; then return 0; fi
       input=(--env "DX_RUN_KEY=$run_key")
     fi
     # A Wasm or WAT file can import functions supplied later by a different host.
@@ -5030,17 +5040,14 @@ compile_source() {
     return 1
   fi
   tag=$(< "$work/error")
-  if [[ -n $run_key && $tag == 'dx-run-v1 '* ]]; then
+  if [[ -n $run_key && $tag == *' '* ]]; then
+    script_marker "${tag%% *}" || return 1
     run_record=$cache/$run_key
     run_report=${tag#* }
-    tag=dx-run-v1
+    return 0
   fi
   if [[ $protocol == --buffer && -z $tag ]]; then script_features ""; return 0; fi
-  if [[ $tag == dx-run-v1 ]]; then script_features ""; return 0; fi
-  for kind in "${script_kinds[@]:1}"; do
-    if [[ $tag == dx-$kind-v1 ]]; then script_features "$kind"; return 0; fi
-  done
-  return 1
+  script_marker "$tag"
 }
 # A host build can publish a proof when the printer sees the same loose source directory.
 host_wat_proof() {

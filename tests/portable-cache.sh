@@ -3,7 +3,9 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 root=$(cd -P -- "$1" && pwd)
-source "$(dirname -- "$0")/../tools/scratch.sh"
+tests=$(cd -P -- "$(dirname -- "$0")" && pwd)
+host_path=$PATH
+source "$tests/../tools/scratch.sh"
 work=$(scratch_directory portable-cache)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -148,6 +150,32 @@ check_services() (
   cp nested/api.dx '../one file.dx'
   check_reply "$changed" Howdy Jo '../one file.dx'
 )
+# A cached command still needs the current clock and process grants.
+check_project_hosts() (
+  export PATH="$work/bin:$host_path" DX_COMPILER="$root/lib/dx.wasm" DX_CACHE_DIR="$work/timed results"
+  mkdir "$work/timed task"
+  cd "$work/timed task"
+  cp "$tests/fixtures/cli/time.dx" task.dx
+  printf '%s\n' '(library "tasks" (target timed (command "task.dx")))' > lib.dx
+  task() {
+    local trace=$1 expected=$2 output=$3 status=0
+    shift 3
+    : >| "$DX_CACHE_CALLS"
+    "$root/dx" "$@" >| out 2>| err || status=$?
+    [[ $status == "$expected" && $(cat out) == "$output" && $(cat "$DX_CACHE_CALLS") == "$trace" ]] ||
+      { cat err out "$DX_CACHE_CALLS" >&2; exit 1; }
+  }
+  task compiler 0 '' build task.dx -o first.wasm
+  task reader 0 launched run --allow-clock --allow-run /bin/sh task.dx -- /bin/sh -c 'echo launched'
+  task reader 2 '' run --allow-clock task.dx -- /bin/sh -c 'echo unexpected'
+  grep -Fxq 'requires --allow-run /bin/sh' err
+  task reader 1 '' run --allow-run /bin/sh task.dx -- /bin/sh -c 'echo unexpected'
+  grep -Fxq 'Monotonic clock access requires --allow-clock' err
+  task reader 192 changed run --allow-clock --allow-run /bin/sh task.dx -- /bin/sh -c 'echo changed; exit 192'
+  task reader 0 '' build task.dx -o final.wasm
+  cmp first.wasm final.wasm
+)
+if [[ ${2-} == --native ]]; then check_project_hosts; fi
 check_services
 change 41
 invoke run 41 compiler
@@ -257,7 +285,7 @@ change 43
 build_command 44 "$changed" main.dx
 invoke run 44 reader
 # A damaged package record or a same-size source edit must trigger compilation.
-printf 'corrupt' >| "$DX_CACHE_DIR"/dx-library-run-v1/*
+printf 'corrupt' >| "$DX_CACHE_DIR"/dx-library-run-v2/*
 invoke run 44 "$changed" compare
 invoke run 44 reader
 change 47

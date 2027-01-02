@@ -23,7 +23,7 @@ mkdir -p "$out/$skill"
 cp -- "$repo/$skill/SKILL.md" "$out/$skill/"
 cp -- "$1" "$out/lib/dx.wasm"
 cp -- "$repo"/{dx,install.sh,LICENSE,unicode-license.txt,AUTHORS.md} "$out/"
-cp -- "$repo"/compiler/{cache-record,test-import,test-input,test-output,test-record}.dx "$out/compiler/"
+cp -- "$repo"/compiler/{cache-record,command-host,test-import,test-input,test-output,test-record}.dx "$out/compiler/"
 standard=()
 for file in "$repo"/std/*.dx; do
   [[ $file == *.test.dx || ! -f $file || -L $file ]] || standard+=("$file")

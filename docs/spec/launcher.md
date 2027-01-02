@@ -388,16 +388,19 @@ The publisher checks the marker on fresh and saved modules before staging the gu
 Other imports redirect the request to the general runner before execution.
 The launcher keeps guest stdin separate from compiler input and applies the current environment and directory grants for each invocation.
 
-With the portable launcher, installed `dx run` and plain Wasm `dx build` commands [share a verified library command](../../bench/launch.md#building-and-running-outline) that imports only WASI Preview 1 functions.
+With the portable launcher, `dx run` and plain Wasm `dx build` can [share a verified library command](../../bench/launch.md#building-and-running-outline).
+The command can import WASI Preview 1 functions, the monotonic clock, child processes and the loopback TCP host.
 A direct file, a named target and `.` can share a command in the manifest directory under the same workspace grant.
-The launcher saves the validated module and input report together under `dx-library-run-v1`.
+The launcher saves the validated module and input report together under `dx-library-run-v2`.
 With [`--compiler` or `DX_COMPILER`](../../bench/launch.md#selecting-a-project-compiler), it hashes the same private copy it uses for compilation.
 Replacing the compiler changes the key even if the file size and modification time stay the same.
-Module builds, source maps, unsaved buffers and commands with additional host imports stay separate.
+Module builds, source maps, unsaved buffers and commands with other host imports stay separate.
 The [reader](../../compiler/test-record.dx) checks the compiler identity, directory grants, entry, module bytes and every recorded input before returning a private copy.
 This includes the lockfile or its absence and files verified as part of a Git snapshot.
 A miss compiles the command again.
-The launcher validates the module and applies the current arguments, stdin and grants even on a hit.
+On a hit the reader [identifies the required hosts](../../compiler/command-host.dx) from the imports of the verified module.
+The launcher validates the module and applies the current arguments, stdin and grants on every run.
+Saving a command never saves permission to launch a program, use the clock or open a socket.
 
 For [service files](../guide/service.md), `dx cli`, `dx mcp` and `dx jsonrpc` over standard input can [reuse a compiled command](../../bench/launch.md#starting-a-service-again) under `dx-service-run-v1`.
 Each transport has a separate entry keyed by the compiler, source location, module and generated entry path.

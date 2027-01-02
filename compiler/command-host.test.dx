@@ -1,0 +1,34 @@
+(import command-host)
+(import std/array)
+(import std/text)
+
+(test "only supported operations request embedded hosts"
+  (and
+    (array/all (array/literal _ "run" "capture" "capture-streams" "capture-with-timeout" "measure-streams" "pipeline" "child")
+      (lambda [name]
+        (and (command-host/process-import "dx_process_v1" name)
+          (! (command-host/process-import "other" name)))))
+    (array/all (array/literal _ "exchange" "listen" "accept" "read" "reply" "close")
+      (lambda [name]
+        (and (command-host/tcp-import "dx_tcp_v1" name)
+          (! (command-host/tcp-import "other" name)))))
+    (! (command-host/process-import "dx_process_v1" "listen"))
+    (! (command-host/tcp-import "dx_tcp_v1" "pipeline"))))
+
+(test "the portable launcher receives one marker for each combination of host requirements"
+  (let tag (lambda [(clock bool/T) (process bool/T) (tcp bool/T)] text/T
+    (command-host/run-tag (new command-host/T clock process tcp)))
+    (and
+      (text/= (apply tag false false false) "dx-run-v1")
+      (text/= (apply tag true false false) "dx-clock-v1")
+      (text/= (apply tag false true false) "dx-process-v1")
+      (text/= (apply tag true true false) "dx-clock-process-v1")
+      (text/= (apply tag false false true) "dx-tcp-v1")
+      (text/= (apply tag true false true) "dx-clock-tcp-v1")
+      (text/= (apply tag false true true) "dx-process-tcp-v1")
+      (text/= (apply tag true true true) "dx-clock-process-tcp-v1"))))
+
+(test "unmapped WASI scripts keep the original untagged checksum sequence"
+  (let wasi (new command-host/T false false false)
+    (and (text/= (command-host/script-tag wasi) "")
+      (text/= (command-host/script-tag wasi true) "dx-trace-v1"))))

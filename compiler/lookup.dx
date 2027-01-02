@@ -1,6 +1,7 @@
 (import body)
 (import emit)
 (import compile-host)
+(import command-host)
 (import std/iter)
 (import session-request)
 (import binary)
@@ -486,28 +487,22 @@
   (vector/all hosts (lambda [host] (text/= (get host module) "wasi_snapshot_preview1"))))
 
 (fn clock-host [(host emit/HostFunction)] bool/T
-  (session-request/clock-import (get host module) (get host name)))
+  (command-host/clock-import (get host module) (get host name)))
 
 (fn process-host [(host emit/HostFunction)] bool/T
-  (session-request/process-import (get host module) (get host name)))
+  (command-host/process-import (get host module) (get host name)))
 
 (fn tcp-host [(host emit/HostFunction)] bool/T
-  (session-request/tcp-import (get host module) (get host name)))
+  (command-host/tcp-import (get host module) (get host name)))
 
 (fn script-hosts [(hosts (vector/T emit/HostFunction))] bool/T
   (vector/all hosts (lambda [host]
     (or (text/= (get host module) "wasi_snapshot_preview1")
       (or (clock-host host) (or (process-host host) (tcp-host host)))))))
 
-; Plain WASI commands retain their original untagged checksum sequence.
-(fn script-tag [(hosts (vector/T emit/HostFunction)) (mapped bool/T)] text/T
-  (let/* [
-    (clock (vector/any hosts clock-host))
-    (process (vector/any hosts process-host))
-    (tcp (vector/any hosts tcp-host))]
-    (if (or (or mapped tcp) (or clock process))
-      (text/format "dx-" (if clock "clock-" "") (if process "process-" "") (if tcp "tcp-" "") (if mapped "trace-" "") "v1")
-      "")))
+; Uses the same host selection for loose scripts and portable library commands.
+(fn script-requirements [(hosts (vector/T emit/HostFunction))] command-host/T
+  (new command-host/T (vector/any hosts clock-host) (vector/any hosts process-host) (vector/any hosts tcp-host)))
 
 (enum RenameFormat (QuotedSource) (RawSource) (EditList))
 
@@ -820,7 +815,7 @@
           (data (try/result (mapped-data bytes mapping)))]
           (variant _ Ok (match proof
             ((Some stamp) :when (script-hosts hosts)
-              (variant _ WithProof data (try/result (input-proof query stamp original files :module data :tag (script-tag hosts true)))))
+              (variant _ WithProof data (try/result (input-proof query stamp original files :module data :tag (command-host/script-tag (script-requirements hosts) true)))))
             ; A custom host permits a mapped build without a reusable run record.
             ((Some _) (variant _ WithProof data "dx-mapped-v1"))
             ((None) (variant _ Bytes data))))))
@@ -849,19 +844,22 @@
           (variant _ Ok (match proof
             ((Some stamp)
               (variant _ WithProof bytes (if (script-hosts hosts)
-                (try/result (input-proof query stamp original files :module bytes :tag (script-tag hosts false)))
+                (try/result (input-proof query stamp original files :module bytes :tag (command-host/script-tag (script-requirements hosts))))
                 (text/format "dx-build-v1 " (sha256/hex bytes)))))
             ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
         (let bytes (try/result (match command-hosts
           ((Some hosts) (build/command input index :hosts hosts))
           (_ (build/command input index))))
-          ; Only a plain WASI command can be replayed without a separate host feature record.
-          (match run-key
-            ((Some key) :when (match command-hosts ((Some hosts) (standard-hosts hosts)) (_ false))
-              (let report (try/result (source-inputs original files))
+          ; The reader recovers the host requirements from the verified command on every hit.
+          (match command-hosts
+            ((Some hosts) :when (and (option/is-some run-key) (script-hosts hosts))
+              (let/* [
+                (key (option/value-or run-key ""))
+                (report (try/result (source-inputs original files)))
+                (tag (command-host/run-tag (script-requirements hosts)))]
                 (variant _ Ok (variant _ WithProof bytes
-                  (text/format "dx-run-v1 " (cache-record/build-proof key report bytes) report)))))
+                  (text/format tag " " (cache-record/build-proof key report bytes) report)))))
             (_ (variant _ Ok (variant _ Bytes bytes))))))
       ((Emit)
         (variant _ Ok (variant _ Bytes (try/result (build/selected input index start names)))))
@@ -2528,8 +2526,7 @@
       (binary-reply entry locate (match reply
         ((Ok (Bytes bytes))
           (if (script-hosts hosts)
-            (let tag (script-tag hosts false)
-              (variant _ Ok (variant _ WithProof bytes (if (text/= tag "") "dx-run-v1" tag))))
+            (variant _ Ok (variant _ WithProof bytes (command-host/run-tag (script-requirements hosts))))
             (variant _ Err "Unsupported native command imports")))
         (_ reply)))
       (if (! (standard-hosts hosts)) (cli/exit 2)
@@ -2847,7 +2844,7 @@
         ; A direct run must identify custom hosts even when no cache proof is available.
         (_ (if (text/= (array/get names 0) "--trace")
           (if (script-hosts hosts)
-            (let tag (script-tag hosts true)
+            (let tag (command-host/script-tag (script-requirements hosts) true)
               (match reply
                 ((Ok (WithProof _ record)) :when (text/starts-with record (text/format tag " ")) ())
                 ((Ok _) (cli/eprintln tag))
