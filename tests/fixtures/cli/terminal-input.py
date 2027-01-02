@@ -11,19 +11,14 @@ import termios
 import time
 
 
-def until(fd, suffix, timeout=5, echo=None):
+def until(fd, suffix, timeout=5):
     """Waits for the actual echo or prompt before sending the next key."""
     data = bytearray()
     deadline = time.monotonic() + timeout
     while not data.endswith(suffix):
         wait = max(0, deadline - time.monotonic())
-        ready = select.select([fd] if echo is None else [fd, echo[0]], [], [], wait)[0]
-        if len(data) > 262144 or not ready:
+        if len(data) > 262144 or not select.select([fd], [], [], wait)[0]:
             raise AssertionError((suffix, bytes(data[-160:])))
-        # An unread display can fill a small terminal buffer and stop the command.
-        if fd not in ready:
-            echo[1].extend(os.read(echo[0], 16384))
-            continue
         block = os.read(fd, 16384)
         if not block:
             raise AssertionError(("unexpected EOF", data[-160:]))
@@ -34,7 +29,8 @@ def until(fd, suffix, timeout=5, echo=None):
 def modes(fd):
     """Reads terminal settings without the flag that macOS sets until the next line is read."""
     settings = termios.tcgetattr(fd)
-    settings[3] &= ~getattr(termios, "PENDIN", 0)
+    if sys.platform == "darwin":
+        settings[3] &= ~getattr(termios, "PENDIN", 0)
     return settings
 
 
@@ -73,12 +69,27 @@ def interact(master, child, case):
     output = child.stdout.fileno()
 
     def submit(keys, expected):
-        send(master, keys)
+        # Drain the display while pasting and keep any part of the next prompt read before stdout.
+        pending = memoryview(keys)
         display = bytearray()
-        reply = until(output, b"\n", echo=(master, display))
+        reply = bytearray()
+        deadline = time.monotonic() + 10
+        while pending or not reply.endswith(b"\n") or not display.endswith(prompt):
+            wait = deadline - time.monotonic()
+            if wait <= 0 or max(len(reply), len(display)) > 262144:
+                raise AssertionError((len(pending), reply[-80:], display[-80:]))
+            reads, writes, _ = select.select([master, output], [master] if pending else [], [], wait)
+            for fd in reads:
+                block = os.read(fd, 16384)
+                if not block:
+                    raise AssertionError(("unexpected EOF", reply[-80:], display[-80:]))
+                if fd == master:
+                    display.extend(block)
+                else:
+                    reply.extend(block)
+            if writes:
+                pending = pending[os.write(master, pending[:512]):]
         assert reply == expected + b"\n", (reply[:100], len(reply), len(expected))
-        if not display.endswith(prompt):
-            until(master, prompt)
 
     if case == "cancel":
         submit(b"keep\r", b"line keep")
