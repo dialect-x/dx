@@ -114,6 +114,21 @@ The [configured stages](../../.claude/skills/dx/references/commands/processes.md
 The host opens `names.txt` as its stdin and `report.txt` as stdout for `uniq`.
 Both paths are relative to the selected `data` directory.
 
+Use the same reports in a batch or at an [editable prompt](../../.claude/skills/dx/references/commands/streams.md#editing-terminal-input).
+
+```sh
+printf 'list\nduplicates\n' | run_report batch
+"$project_dx" run --allow-terminal --write-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq . prompt
+```
+
+At `tasks> `, type `duplicates` and press Enter.
+Press Up and Enter to repeat the report, then type half a command and press Ctrl-C.
+Use `save` to write the report and `quit` or Ctrl-D on an empty line to leave.
+Only recognized report names enter the in-memory history.
+The prompt reads the controlling terminal independently of stdin.
+Batch mode reads one report name per line from stdin and needs no terminal grant.
+It skips blank lines, stops on an invalid task or launch error and returns the last nonzero report status.
+
 To see an upstream failure, run the same task with an empty data directory.
 
 ```sh

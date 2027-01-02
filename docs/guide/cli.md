@@ -552,6 +552,14 @@ To require a named option, declare `(argument/option "output" "o" "FILE" :requir
 Generated usage includes `--output <FILE>`.
 After parsing, `(argument/expect-value opts "output")` reads the supplied value.
 
+## Read an editable line
+
+Run `dx run --allow-terminal FILE.dx` to grant access to the foreground controlling terminal.
+[Edit a line](../../.claude/skills/dx/references/commands/streams.md#editing-terminal-input) with `terminal/read-line` while keeping stdin and stdout available for piped data.
+For an executable, include `--allow-terminal` when building with `--format native`.
+Grant child programs separately with `--allow-run`.
+Try both modes in the [tasks example](scripts.md#run-project-tasks).
+
 ## Run a child process
 
 Use the [native build tools](scripts.md#native-build-tools) on Linux x86-64, Linux ARM64 or Apple Silicon macOS.

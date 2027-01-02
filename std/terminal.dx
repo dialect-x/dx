@@ -1,0 +1,340 @@
+(import std/array)
+(import std/byte-array)
+(import std/grapheme)
+(import std/iter)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/text-change)
+(import std/utf16)
+(import std/utf8)
+
+; Requests one terminal operation from the process host using the scoped handle.
+(export/import/fn operation "dx_process_v1" "terminal" [i32/T i32/T i32/T] i32/T)
+
+; Transfers bounded chunks of input and display bytes.
+(export/memory buffer 1 1)
+; Shares the transfer page with the terminal host.
+(export "dx_terminal_memory" (memory buffer))
+
+; Distinguishes permission, lifetime, input and operating system failures.
+; Host carries the positive error number from the operating system.
+(export/enum Error (Denied) (InvalidArgument) (Unavailable) (Background) (Busy) (Closed)
+  (LineLimit) (InvalidText) (Host i32/T))
+
+; Distinguishes a submitted line, a keyboard interrupt and end of input.
+(export/enum Line (Text text/T) (Cancelled) (Eof))
+
+; Holds the controlling terminal and any remembered entries for one callback.
+(export/struct/opaque Input [(id i32/T) (limit i32/T) (entries (array/T text/T))
+  (mut next i32/T) (mut count i32/T) (mut closed bool/T)
+  (mut pending byte-array/T) (mut offset i32/T) (mut after-cr bool/T)])
+
+(fn checked [(code i32/T)] (result/T i32/T Error)
+  (match code
+    (-1 (raise (variant Error Denied)))
+    (-2 (raise (variant Error InvalidArgument)))
+    (-3 (raise (variant Error Unavailable)))
+    (-4 (raise (variant Error Background)))
+    (-5 (raise (variant Error Busy)))
+    (-6 (raise (variant Error Closed)))
+    (_ :when (< code -256) (raise (variant Error Host (- -256 code))))
+    (_ :when (< code 0) (raise (variant Error InvalidArgument)))
+    (_ (variant _ Ok code))))
+
+(fn release [(input Input)] (result/T i32/T Error)
+  (do
+    (set input closed true)
+    (array/fill (get input entries) 0 "" (array/length (get input entries)))
+    (set input pending (byte-array/repeat 0 0))
+    (checked (operation 5 (get input id) 0))))
+
+; Opens the foreground controlling terminal independently of stdin and closes it when the callback returns.
+; Requires --allow-terminal and refuses a nested scope.
+; @param limit Maximum UTF-16 units per submitted line or remembered entry from 1 through 65,536.
+; @param history Number of entries to keep in memory from 0 through 256.
+(export/fn (with-input A) [(callback (-> Input (result/T A Error)))
+  (limit i32/T :default 65536) (history i32/T :default 64)] (result/T A Error)
+  (if (or (< limit 1) (> limit 65536) (< history 0) (> history 256))
+    (raise (variant Error InvalidArgument))
+    (let/* [
+      (id (try/result (checked (operation 0 0 0))))
+      (input (new Input id limit (array/repeat "" history) 0 0 false (byte-array/repeat 0 0) 0 false))
+      (outcome (try (callback input)
+        (catch/all [caught] (do (release input) (rethrow caught)))))
+      (closed (release input))]
+      (match outcome
+        ((Err why) (raise why))
+        ((Ok value) (do (try/result closed) (variant _ Ok value)))))))
+
+; Only the renderer may emit terminal control sequences.
+(fn printable [(s text/T) (i i32/T) (multiline bool/T)] bool/T
+  (or (= i (text/code-unit-length s))
+    (let unit (text/code-unit-at s i)
+      (and (or (and (>= unit 32) (or (< unit 127) (>= unit 160)))
+        (and multiline (or (= unit 9) (= unit 10))))
+        (printable s (+ i 1) multiline)))))
+
+; Remembers a complete command as one entry, including any LF continuation lines.
+; A full history drops the oldest entry and a zero capacity stores nothing.
+(export/fn remember [(input Input) (entry text/T)] (result/T unit/T Error)
+  (let/* [
+    (_ (if (get input closed) (raise (variant Error Closed)) ()))
+    (_ (if (> (text/code-unit-length entry) (get input limit)) (raise (variant Error LineLimit)) ()))
+    (_ (if (and (utf16/is-well-formed entry) (printable entry 0 true)) () (raise (variant Error InvalidText))))
+    (items (get input entries))
+    (cap (array/length items))]
+    (do
+      (if (> cap 0)
+        (do
+          (array/set items (get input next) entry)
+          (set input next (i32/% (+ (get input next) 1) cap))
+          (if (< (get input count) cap) (set input count (+ 1 (get input count))) ())) ())
+      (variant _ Ok ()))))
+
+; A recalled entry is edited separately from the history and the previous unfinished draft.
+(struct Draft [(mut value text/T) (mut cursor i32/T)
+  (mut distance i32/T) (mut saved text/T) (mut position i32/T)
+  (mut escape i32/T) (decoder utf8/Decoder)])
+
+(fn recall [(input Input) (draft Draft) (step i32/T)] unit/T
+  (let distance (+ (get draft distance) step)
+    (if (or (< distance 0) (> distance (get input count))) ()
+      (do
+        (if (= (get draft distance) 0)
+          (do
+            (set draft saved (get draft value))
+            (set draft position (get draft cursor))) ())
+        (set draft distance distance)
+        (if (= distance 0)
+          (do
+            (set draft value (get draft saved))
+            (set draft cursor (get draft position)))
+          (let/* [
+            (items (get input entries))
+            (cap (array/length items))
+            (entry (array/get items (i32/% (- (+ (get input next) cap) distance) cap)))]
+            (do (set draft value entry) (set draft cursor (text/code-unit-length entry)))))))))
+
+(fn left [(draft Draft)] i32/T
+  (iter/fold (grapheme/boundaries (get draft value)) 0
+    (lambda [prev i] (if (< i (get draft cursor)) i prev))))
+
+(fn right [(draft Draft)] i32/T
+  (option/value-or (grapheme/cluster-end (get draft value) (get draft cursor)) (get draft cursor)))
+
+; A replacement can join two clusters across the old cursor.
+(fn replace [(draft Draft) (start i32/T) (end i32/T) (value text/T)] unit/T
+  (let/* [
+    (updated (match (text-change/replace-at (get draft value) start end value)
+      ((Some s) s) (_ (trap))))
+    (at (+ start (text/code-unit-length value)))
+    (size (text/code-unit-length updated))
+    (cursor (if (= at size) size
+      (option/value-or (iter/find (grapheme/boundaries updated) (lambda [i] (>= i at))) size)))]
+    (do (set draft value updated) (set draft cursor cursor))))
+
+; Maps cursor keys and their control-key equivalents to the same actions.
+(fn key [(input Input) (draft Draft) (code i32/T)] unit/T
+  (let/* [
+    (cursor (get draft cursor))
+    (size (text/code-unit-length (get draft value)))]
+    (match code
+      (1 (set draft cursor 0))
+      (2 (set draft cursor (left draft)))
+      (4 (replace draft cursor (right draft) ""))
+      (5 (set draft cursor size))
+      (6 (set draft cursor (right draft)))
+      ((:or 8 127) (replace draft (left draft) cursor ""))
+      (11 (replace draft cursor size ""))
+      (14 (recall input draft -1))
+      (16 (recall input draft 1))
+      (21 (replace draft 0 cursor ""))
+      (_ ()))))
+
+; Keeps only the active prefix when a cursor key spans several reads.
+(fn escape [(input Input) (draft Draft) (code i32/T)] unit/T
+  (let prefix (get draft escape)
+    (do
+      (set draft escape 0)
+      (match prefix
+        (1 (if (or (= code 91) (= code 79)) (set draft escape 2) ()))
+        (2 (match code
+          (65 (key input draft 16))
+          (66 (key input draft 14))
+          (67 (key input draft 6))
+          (68 (key input draft 2))
+          (70 (key input draft 5))
+          (72 (key input draft 1))
+          ((:or 49 51 52) (set draft escape code))
+          (_ (if (< code 64) (set draft escape 3) ()))))
+        (_ (if (= code 126)
+          (match prefix
+            (49 (key input draft 1))
+            (51 (key input draft 4))
+            (52 (key input draft 5))
+            (_ ()))
+          (if (< code 64) (set draft escape 3) ())))))))
+
+(fn control [(code i32/T)] bool/T (or (< code 32) (= code 127)))
+
+(fn run-end [(bytes byte-array/T) (at i32/T)] i32/T
+  (if (or (= at (byte-array/length bytes)) (control (byte-array/get bytes at))) at
+    (run-end bytes (+ at 1))))
+
+; Decodes a pasted run at once, keeping any incomplete scalar for the next host read.
+(fn insert [(input Input) (draft Draft) (start i32/T)] (result/T unit/T Error)
+  (let/* [
+    (bytes (get input pending))
+    (end (run-end bytes start))
+    (chunk (if (and (= start 0) (= end (byte-array/length bytes))) bytes
+      (match (byte-array/slice bytes start end) ((Some part) part) (_ (trap)))))
+    (s (try/result (utf8/decode-chunk (get draft decoder) chunk)
+      :map-error (lambda [_] (variant Error InvalidText))))
+    (_ (if (printable s 0 false) () (raise (variant Error InvalidText))))
+    (_ (if (> (text/code-unit-length s) (- (get input limit) (text/code-unit-length (get draft value))))
+      (raise (variant Error LineLimit)) ()))
+    (at (get draft cursor))]
+    (do
+      (if (!= (text/code-unit-length s) 0) (replace draft at at s) ())
+      (set input offset end)
+      (variant _ Ok ()))))
+
+; Retains bytes following a submitted line for the next prompt in this scope.
+(fn consume [(input Input) (draft Draft)] (result/T (option/T Line) Error)
+  (let/* [
+    (at (get input offset))
+    (bytes (get input pending))
+    (_ (if (= at (byte-array/length bytes)) (return (variant _ Ok (variant _ None))) ()))
+    (code (byte-array/get bytes at))
+    (skip (and (get input after-cr) (= code 10)))]
+    (do
+      (set input after-cr false)
+      (set input offset (+ at 1))
+      (if (! skip)
+        (do
+          (if (= code 3) (return (variant _ Ok (variant _ Some (variant _ Cancelled)))) ())
+          (if (control code)
+            (do
+              (try/result (utf8/finish (get draft decoder)) :map-error (lambda [_] (variant Error InvalidText)))
+              (set draft escape 0)
+              (match code
+                ((:or 10 13)
+                  (do
+                    (set input after-cr (= code 13))
+                    (return (variant _ Ok (variant _ Some (variant _ Text (get draft value)))))))
+                (4 :when (= (text/code-unit-length (get draft value)) 0)
+                  (return (variant _ Ok (variant _ Some (variant _ Eof)))))
+                (27 (set draft escape 1))
+                (_ (key input draft code))))
+            (if (= (get draft escape) 0) (try/result (insert input draft at)) (escape input draft code)))) ())
+      (consume input draft))))
+
+; Fits one row conservatively, reserving two cells for each non-ASCII scalar.
+; Moves over both units of a supplementary character together.
+(fn edge [(s text/T) (at i32/T) (room i32/T) (step i32/T)] i32/T
+  (let i (if (< step 0) (- at 1) at)
+    (if (or (<= room 0) (< i 0) (>= i (text/code-unit-length s))) at
+      (let/* [
+        (unit (text/code-unit-at s i))
+        (cost (if (and (>= unit 32) (< unit 127)) 1 2))
+        (pair (and (>= unit 55296) (< unit 57344)))]
+        (if (> cost room) at (edge s (+ at (if pair (* step 2) step)) (- room cost) step))))))
+
+(fn width [(s text/T) (at i32/T) (used i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) used
+    (let unit (text/code-unit-at s at)
+      (width s (+ at (if (and (>= unit 55296) (< unit 56320)) 2 1))
+        (+ used (if (and (>= unit 32) (< unit 127)) 1 2))))))
+
+(fn visible [(s text/T) (a i32/T) (b i32/T)] text/T
+  (text/replace (text/replace (text/slice-code-units s a b) "\n" "↵") "\t" "⇥"))
+
+; Keeps the cursor at the insertion point while displaying the remaining text.
+(fn row [(draft Draft) (prompt text/T) (columns i32/T)] text/T
+  (let/* [
+    (space (- (if (> columns 1024) 1024 columns) 1))
+    (label (text/slice-code-units prompt 0 (edge prompt 0 (i32// space 2) 1)))
+    (room (- space (width label 0 0)))
+    (s (get draft value))
+    (at (get draft cursor))
+    (size (text/code-unit-length s))
+    (before (if (= at size) room (i32// room 2)))
+    (left-edge (edge s at before -1))
+    (right-edge (edge s at (- room before) 1))]
+    (text/format label (visible s left-edge at)
+      (if (= at right-edge) ""
+        (text/format "\u001b7" (visible s at right-edge) "\u001b8")))))
+
+(fn store [(data byte-array/T) (i i32/T)] unit/T
+  (if (< i (byte-array/length data))
+    (do (memory/store-byte buffer i (byte-array/get data i)) (store data (+ i 1))) ()))
+
+(fn load [(data byte-array/T) (i i32/T)] byte-array/T
+  (if (= i (byte-array/length data)) data
+    (do (byte-array/set data i (memory/load-byte buffer i)) (load data (+ i 1)))))
+
+(fn write [(input Input) (message text/T)] (result/T unit/T Error)
+  (let bytes (try/result (utf8/encode message) :map-error (lambda [_] (variant Error InvalidText)))
+    (do
+      (if (> (byte-array/length bytes) 0)
+        (do
+          (store bytes 0)
+          (try/result (checked (operation 2 (get input id) (byte-array/length bytes))))
+          ()) ())
+      (variant _ Ok ()))))
+
+(fn paint [(input Input) (before text/T) (after text/T)] (result/T unit/T Error)
+  (if (text/starts-with after before)
+    (write input (text/slice-code-units after (text/code-unit-length before) (text/code-unit-length after)))
+    (write input (text/format "\r\u001b[2K" after))))
+
+(fn read [(input Input) (draft Draft) (prompt text/T) (columns i32/T) (previous text/T)]
+  (result/T Line Error)
+  (let/* [
+    (next (try/result (consume input draft)))
+    (display (row draft prompt columns))
+    (_ (try/result (paint input previous display)))]
+    (match next
+      ((Some line) (variant _ Ok line))
+      ((None)
+        (let/* [
+          (n (try/result (checked (operation 3 (get input id) 16384))))
+          (_ (if (> n 16384) (raise (variant Error InvalidArgument)) ()))]
+          (if (= n 0)
+            (do
+              (try/result (utf8/finish (get draft decoder)) :map-error (lambda [_] (variant Error InvalidText)))
+              (variant _ Ok (variant _ Eof)))
+            (do
+              (set input pending (load (byte-array/repeat 0 n) 0))
+              (set input offset 0)
+              (read input draft prompt columns display))))))))
+
+(fn prompt-line [(input Input) (prompt text/T) (columns i32/T)] (result/T Line Error)
+  (let draft (new Draft "" 0 0 "" 0 0 (utf8/decoder))
+    (match (read input draft prompt columns "")
+      ((Ok line)
+        (do
+          (try/result (write input (match line ((Cancelled) "^C\r\n") (_ "\r\n"))))
+          (variant _ Ok line)))
+      ((Err why)
+        (do
+          (set input offset (byte-array/length (get input pending)))
+          (write input "\r\n")
+          (raise why))))))
+
+; Reads one editable line and restores terminal modes before returning.
+; Ctrl-C cancels the draft and Ctrl-D on an empty line returns Eof.
+; History changes only when the caller uses remember.
+; @param prompt Plain text without control characters, up to 512 UTF-16 units.
+(export/fn read-line [(input Input) (prompt text/T)] (result/T Line Error)
+  (let/* [
+    (_ (if (get input closed) (raise (variant Error Closed)) ()))
+    (_ (if (> (text/code-unit-length prompt) 512) (raise (variant Error InvalidArgument)) ()))
+    (_ (if (and (utf16/is-well-formed prompt) (printable prompt 0 false)) () (raise (variant Error InvalidText))))
+    (id (get input id))
+    (columns (try/result (checked (operation 1 id 0))))
+    (outcome (try (prompt-line input prompt columns)
+      (catch/all [caught] (do (operation 4 id 0) (rethrow caught)))))
+    (_ (try/result (checked (operation 4 id 0))))]
+    outcome))

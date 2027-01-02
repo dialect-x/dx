@@ -73,7 +73,7 @@ struct process_grants {
   const char *paths;
   char **env;
   int directory;
-  bool writable;
+  bool writable, terminal;
 };
 
 // Stage stdin before spawning so a child can fill stdout before reading any input.
@@ -327,10 +327,9 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
   return process_status(status);
 }
 
-static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
+static char *command_buffer(wasmtime_caller_t *caller, const char *name, size_t capacity) {
   wasmtime_extern_t item;
-  const char name[] = "dx_process_memory";
-  if (!wasmtime_caller_export_get(caller, name, sizeof name - 1, &item)) return NULL;
+  if (!wasmtime_caller_export_get(caller, name, strlen(name), &item)) return NULL;
   wasmtime_context_t *context = wasmtime_caller_context(caller);
   char *buffer = NULL;
   if (item.kind == WASMTIME_EXTERN_MEMORY &&
@@ -339,6 +338,10 @@ static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
   }
   wasmtime_extern_delete(&item);
   return buffer;
+}
+
+static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
+  return command_buffer(caller, "dx_process_memory", capacity);
 }
 
 // Return the number of arguments so a pipeline can share one bounded vector.
@@ -367,6 +370,7 @@ static int32_t process_args(char *buffer, uint32_t size, char **argv,
 }
 
 #include "pipeline-host.h"
+#include "terminal-host.h"
 
 #ifdef __APPLE__
 // Scoped child sessions rely on Linux process descriptors and lifetime tracking.
@@ -444,6 +448,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
   type = process_signature(3);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "terminal", 8,
+    type, terminal_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture", 7,
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);

@@ -381,8 +381,8 @@ A library build also protects its manifest and lockfile path while the publisher
 
 On Linux amd64 with the native build host, `dx run` and `dx build` share the verified command record for a local or workspace library.
 The compiler selects the plain runner for commands that import only WASI Preview 1 functions.
-The record identifies commands that additionally import the monotonic clock, child processes or both.
-The launcher checks `--allow-clock` before starting a command that reads the clock and passes the current `--allow-run` list to the process runner.
+The record identifies commands that additionally import the monotonic clock, process host operations or both.
+The launcher checks `--allow-clock` before starting a command that reads the clock and passes the current `--allow-run` list and independent `--allow-terminal` grant to the process runner.
 Unused declarations do not affect this decision.
 The publisher checks the marker on fresh and saved modules before staging the guest.
 Other imports redirect the request to the general runner before execution.
@@ -536,9 +536,35 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages` and `dx_process_v1.child`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.child` and `dx_process_v1.terminal`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
+
+### Terminal input protocol
+
+The [line editor](../../.claude/skills/dx/references/commands/streams.md#editing-terminal-input) calls `dx_process_v1.terminal(operation, handle, size)` with three i32 arguments and one i32 result.
+The [host](../../tools/terminal-host.h) requires `--allow-terminal` for every operation.
+It opens `/dev/tty` separately from stdin, checks the foreground group and leaves that group unchanged.
+Each successful open gets a fresh positive handle for this invocation.
+Only one handle may be live.
+
+| Operation | Request | Success |
+|---|---|---|
+| 0 | Open with handle zero | New handle |
+| 1 | Begin a read with echo, canonical mode and signal keys disabled | Column count or 80 when unknown |
+| 2 | Display `size` bytes | Zero |
+| 3 | Read up to `size` bytes | Byte count or zero at EOF |
+| 4 | Restore the settings saved by operation 1 | Zero |
+| 5 | Restore if needed and close | Zero |
+
+Operations 2 and 3 require an active read and transfer 1 through 16,384 bytes at offset zero of the exported `dx_terminal_memory`.
+All other operations take size zero.
+The guest decodes UTF-8 across reads and treats Ctrl-C as cancellation even if it arrives immediately after echo.
+It owns prompt text, history, editing and continuation policy.
+
+Failures return −1 for denial, −2 for an invalid request, −3 for no terminal, −4 for a background group, −5 for a busy session or −6 for a closed handle.
+An operating system failure returns `-256 - errno`.
+The host also restores active modes at process exit and before repeating a terminating HUP, INT, QUIT or TERM signal with its default action.
 
 ### Process pipeline protocol
 
@@ -694,7 +720,10 @@ These encode the connect port, listen port and remaining non-TCP import selectio
 Each port is a canonical decimal integer from 0 through 65535 and zero denies the corresponding operation.
 The executable list contains only exact absolute paths and must be empty when the command does not import process calls.
 An empty executable list denies every child request.
-An optional second list contains only the names requested with `--env`.
+When the process host has terminal access, the NUL-terminated marker `--allow-terminal` follows the end of the executable list.
+It precedes the environment list and cannot be an environment name.
+The environment list contains only the names requested with `--env`.
+It is optional unless the terminal marker is present.
 Each entry ends in NUL and an empty entry terminates each list.
 The host reads the current values once and supplies the same environment to the guest and every child.
 It skips absent names and preserves empty values.

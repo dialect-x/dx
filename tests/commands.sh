@@ -66,14 +66,14 @@ select_script() {
   return 1
 }
 
-# Let a fixture select a native Bash group and a mapped host or example select its browser test.
+# Let a fixture or example select a native Bash group and a mapped host or example select its browser test.
 # Other mixed groups still need a mapping for their own entry point.
 select_entry() {
   local scope name kind script rest
   [[ ! -L $repo/$1 ]] || return 1
   while read -r scope name kind script rest; do
     [[ $name == "$2" ]] || continue
-    if [[ $scope == native && $kind == bash && -z $rest && $1 == tests/fixtures/* ]]; then
+    if [[ $scope == native && $kind == bash && -z $rest && ( $1 == tests/fixtures/* || $1 == examples/* ) ]]; then
       [[ -f $repo/$script && ! -L $repo/$script ]] || return 1
       if "$native"; then
         select_script "$name" --named

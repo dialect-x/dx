@@ -202,6 +202,7 @@ native component-host node tests/component-host.mjs
 native tcp node tests/tcp.mjs
 native listener node tests/listener.mjs
 native process-host bash tests/process-host.sh
+native terminal-input bash tests/terminal-input.sh
 linux-amd64 capabilities bash tests/capabilities.sh
 all packaging script tests/commands/packaging.sh --native
 all proposals script tests/commands/proposals.sh --native

@@ -44,6 +44,7 @@
 - [Typed choices and subcommands](commands/choices.md)
 - [Shell completion](commands/completion.md)
 - [Arguments, streams and file access](commands/streams.md)
+- [Editing terminal input and recalling history](commands/streams.md#editing-terminal-input)
 - [Creating, listing and walking directories](commands/directories.md)
 - [Removing entries and creating symbolic links](commands/directories.md#removing-entries-and-creating-symbolic-links)
 - [One service for CLI, JSON-RPC, MCP, HTTP and WebSocket](../../../../docs/guide/service.md)

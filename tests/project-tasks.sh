@@ -8,7 +8,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx-project-tasks.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
 "$dx" test . > "$work/tests"
-grep -Fxq '3 passed, 0 failed, 0 file errors' "$work/tests"
+grep -Fxq '4 passed, 0 failed, 0 file errors' "$work/tests"
 "$dx" build . -o "$work/tasks.wasm"
 [[ ${2-} == --native ]] || exit 0
 
@@ -18,6 +18,11 @@ task() {
 }
 task . list | cmp - <(printf 'Ada\nLin\nSam\n')
 task . duplicates | cmp - <(printf 'Ada\nLin\n')
+printf 'list\n\n duplicates\r\n' | task . batch | cmp - <(printf 'Ada\nLin\nSam\nAda\nLin\n')
+status=0
+task . prompt > "$work/denied" 2> "$work/grant" || status=$?
+[[ $status == 2 && ! -s $work/denied ]]
+grep -Fq -- '--allow-terminal' "$work/grant"
 status=0
 "$dx" run --allow-run /usr/bin/sort --read-dir . . list > "$work/output" 2> "$work/error" || status=$?
 [[ $status == 2 && ! -s $work/output ]] ||

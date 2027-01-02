@@ -58,7 +58,7 @@ try {
   const native = run(...selected, '--native', '--list').stdout.trim().split('\n')
   const linuxAmd64 = process.platform === 'linux' && process.arch === 'x64'
   const linuxGroups = ['checkout-commands', 'eval-terminal', 'check-session', 'test-host', 'capabilities']
-  for (const group of ['component-host', 'process-host', 'tcp', 'listener', ...linuxGroups]) {
+  for (const group of ['component-host', 'process-host', 'terminal-input', 'tcp', 'listener', ...linuxGroups]) {
     assert.ok(!available.includes(group), group)
     assert.equal(native.includes(group), linuxAmd64 || !linuxGroups.includes(group), group)
   }

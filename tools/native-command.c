@@ -89,6 +89,11 @@ int main(void) {
   const char *allowed = (const char *)dx_env_names;
 #ifdef DX_PROCESS
   const char *paths = (const char *)dx_paths;
+#ifdef DX_TERMINAL
+  const bool terminal = true;
+#else
+  const bool terminal = false;
+#endif
 #else
   const char *paths = NULL;
 #endif
@@ -103,7 +108,7 @@ int main(void) {
 #else
 // The launcher supplies the grant names afresh for this invocation.
 int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
-                     const char *allowed, const uint16_t *ports) {
+                     const char *allowed, const uint16_t *ports, bool terminal) {
 #endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
@@ -124,7 +129,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   link_command_exit(linker);
 
 #ifdef DX_PROCESS
-  struct process_grants grants = {paths, env, -1, writable};
+  struct process_grants grants = {paths, env, -1, writable, terminal};
   if (paths && *paths && directory && *directory) {
     grants.directory = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (grants.directory < 0 || pipeline_descriptor(&grants.directory)) {

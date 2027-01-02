@@ -4,8 +4,8 @@
 
 Use [`tests/changed.sh`](tests.md#native-test-discovery) for regular dX tests, including transitive library changes.
 Run `tests/commands.sh --list` for the [ordered command inventory](../../tests/command-groups.txt) or add `--native` to include host checks.
-The native list adds the component, process, TCP and listener checks on all supported platforms.
-Only Linux amd64 includes the resident checker, terminal, checkout host, test host and restricted linker groups.
+The native list adds the component, process, terminal input, TCP and listener checks on all supported platforms.
+Only Linux amd64 includes the resident checker, evaluator terminal, checkout host, test host and restricted linker groups.
 Both listings and full change previews run without Node or a compiler seed.
 
 Use [Native command checks](../../.github/workflows/command-checks.yml) for a focused run on a Linux ARM64 or Apple Silicon host.
@@ -74,8 +74,10 @@ A new library or a linked directory still needs integration.
 For example, when extracting a shared JSON reader, include the groups that run every application importing it.
 You can insert consumers into an existing mapping for any of these inputs.
 If the file itself changes, the runner selects all its consumers.
-For a fixture that needs a native host, run `tests/commands.sh --native --list --changed` to include the corresponding Bash group.
-For example, changing either pipeline fixture selects `process-host` with `--native` and prints a reminder when the native checks are disabled.
+For an example or fixture that needs a native host, run `tests/commands.sh --native --list --changed` to include the corresponding Bash group.
+Changing the [tasks example](../guide/scripts.md#run-project-tasks) selects both `packaging` and `terminal-input` with `--native`.
+The [terminal tests](../../tests/terminal-input.sh) exercise live editing, 500 immediate interrupts, restoration of modes and foreground group, independent stdin and grant changes between cached runs.
+Changing either pipeline fixture selects `process-host` with `--native` and prints a reminder when the native checks are disabled.
 For example, adding a group to the `binary.sh` mapping selects that group and `script-runner`.
 Editing `binary.sh` also selects every existing group that embeds Wasm in a WAST script.
 You can add groups and mappings together and the runner schedules each affected group once.

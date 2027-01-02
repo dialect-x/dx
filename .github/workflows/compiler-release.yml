@@ -67,7 +67,7 @@ jobs:
         run: |
           tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings \
             files environment dependency-graph packaging run-map clock \
-            component-string component-host extension process-host proposals
+            component-string component-host extension process-host terminal-input proposals
       - name: Check client and listener grants, framing, deadlines and disconnects
         run: |
           bash tools/build-host.sh
@@ -162,7 +162,7 @@ jobs:
         run: |
           export PATH="/bin:$PATH"
           /bin/bash tools/build-host.sh
-          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener service clock process-host
+          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings tcp listener service clock process-host terminal-input
       - name: Compare installed test workers on Apple Silicon
         if: github.event_name == 'workflow_dispatch'
         run: PATH="/bin:$PATH" /bin/bash bench/portable-tests.sh release

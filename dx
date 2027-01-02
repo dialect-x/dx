@@ -3808,6 +3808,7 @@ if [[ $mode == inspect || $prebuilt == 1 ]]; then
   exit
 fi
 allow_clock=0
+allow_terminal=0
 tcp_port=0
 listen_port=0
 grants=()
@@ -3816,10 +3817,16 @@ wasmtime_env=()
 grant_dir=
 dir_writable=0
 map_flags=()
-while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-} == --allow-clock || ${1-} == --allow-connect || ${1-} == --allow-listen || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-} == --allow-clock || ${1-} == --allow-terminal || ${1-} == --allow-connect || ${1-} == --allow-listen || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
   if [[ $1 == --source-map ]]; then
     [[ $# -ge 2 ]] || { usage; exit 2; }
     map_flags=(--source-map)
+    shift
+    continue
+  fi
+  if [[ $1 == --allow-terminal ]]; then
+    [[ ( $mode == run || $mode == build ) && $# -ge 2 ]] || { usage; exit 2; }
+    allow_terminal=1
     shift
     continue
   fi
@@ -4618,7 +4625,7 @@ case $mode in
       echo 'Module builds support wasm and wat output.' >&2
       exit 2
     fi
-    if [[ ( $allow_clock == 1 || $tcp_port != 0 || $listen_port != 0 || ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
+    if [[ ( $allow_clock == 1 || $allow_terminal == 1 || $tcp_port != 0 || $listen_port != 0 || ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
       echo 'Configure grants on the Wasm host, or use --format native.' >&2
       exit 2
     fi
@@ -5025,7 +5032,10 @@ set_host_flags() {
     needs_clock=1
     if (( allow_clock )) && ! preload_clock; then host_flags+=(-DDX_CLOCK); fi
   fi
-  if [[ $2 == true ]]; then host_flags+=(-DDX_PROCESS); fi
+  if [[ $2 == true ]]; then
+    host_flags+=(-DDX_PROCESS)
+    if (( allow_terminal )); then host_flags+=(-DDX_TERMINAL); fi
+  fi
   if [[ $3 == true ]]; then host_flags+=("-DDX_TCP_PORT=$tcp_port" "-DDX_LISTEN_PORT=$listen_port"); fi
 }
 run_module=$work/command.wasm
@@ -5427,7 +5437,9 @@ else
           if [[ $process == true ]]; then write_grants ${programs[@]+"${programs[@]}"}
           else write_grants
           fi
-          if (( ${#grants[@]} )); then write_grants "${grants[@]}"; fi
+          if [[ $process == true && $allow_terminal == 1 ]]; then
+            write_grants --allow-terminal ${grants[@]+"${grants[@]}"}
+          elif (( ${#grants[@]} )); then write_grants "${grants[@]}"; fi
         } > "$work/script-grants"
         run_embedded "$script_host" "$@" 5< "$work/script-grants"
       fi

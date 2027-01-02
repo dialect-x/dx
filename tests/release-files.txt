@@ -270,6 +270,7 @@ tools/skill.sh
 tools/source-batch.dx
 tools/stream.sh
 tools/tcp-host.h
+tools/terminal-host.h
 tools/test-capture.wat
 tools/test-case.wat
 tools/test-command.sh

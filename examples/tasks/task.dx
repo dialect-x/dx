@@ -1,16 +1,36 @@
 (import std/array)
 (import std/command)
+(import std/option)
 (import std/process)
 
 ; Names the reports the project can generate.
 (export/enum T (List) (Duplicates) (Save))
 
-; Accepts one task name and rejects other input before launching either program.
-(export/fn arguments [] (command/Parser T)
+; Selects a report directly or reads report names from a stream or prompt.
+(export/enum Request (Report T) (Batch) (Prompt))
+
+; Lists the commands accepted at startup.
+(export/fn arguments [] (command/Parser Request)
   (command/required-choice "task"
-    (array/literal T (variant _ List) (variant _ Duplicates) (variant _ Save))
-    (lambda [task] (match task ((List) "list") ((Duplicates) "duplicates") ((Save) "save")))
-    "List distinct names, show duplicates or save distinct names to data/report.txt."))
+    (array/literal Request
+      (variant _ Report (variant _ List))
+      (variant _ Report (variant _ Duplicates))
+      (variant _ Report (variant _ Save))
+      (variant _ Batch)
+      (variant _ Prompt))
+    (lambda [request] (match request
+      ((Report (List)) "list")
+      ((Report (Duplicates)) "duplicates")
+      ((Report (Save)) "save")
+      ((Batch) "batch")
+      ((Prompt) "prompt")))
+    "List names, show duplicates, save data/report.txt or read report names from stdin or the terminal."))
+
+; Accepts only a single report name within a batch or an interactive session.
+(export/fn report [(line text/T)] (option/T T)
+  (match (command/parse "tasks" "" (arguments) (array/literal _ line))
+    ((Ok (Run (Report value))) (variant _ Some value))
+    (_ (variant _ None))))
 
 ; Builds the sorting and deduplication stages for a report.
 ; Save redirects the input and output through files in the granted working directory.

@@ -1,0 +1,104 @@
+(import std/array)
+(import std/cli)
+(import std/result)
+(import std/terminal)
+(import std/text)
+
+; The application chooses the continuation prompt and which commands to remember.
+(fn chat [(input terminal/Input) (prefix text/T)] (result/T unit/T terminal/Error)
+  (let/* [
+    (first (= (text/code-unit-length prefix) 0))
+    (line (try/result (terminal/read-line input (if first "go> " "..> "))))]
+    (match line
+      ((Eof) (variant _ Ok ()))
+      ((Cancelled) (do (cli/println "cancel") (chat input "")))
+      ((Text "") :when first (do (cli/println "blank") (chat input "")))
+      ((Text "fail") (raise (variant terminal/Error InvalidArgument)))
+      ((Text s) :when (and first (text/starts-with s "\"") (! (text/contains s "\n")))
+        (chat input (text/format s "\n")))
+      ((Text s)
+        (let command (text/format prefix s)
+          (do
+            (try/result (terminal/remember input command))
+            (cli/println (text/format "line " (text/replace command "\n" "\\n")))
+            (chat input "")))))))
+
+(fn lifetime [(input terminal/Input)] (result/T terminal/Input terminal/Error)
+  (do
+    (match (terminal/with-input (lambda [other] (terminal/remember other "nested")))
+      ((Err (Busy)) ())
+      (_ (trap)))
+    (match (terminal/remember input "bad\u001b[2J")
+      ((Err (InvalidText)) ())
+      (_ (trap)))
+    (match (terminal/read-line input "\n")
+      ((Err (InvalidText)) ())
+      (_ (trap)))
+    (match (terminal/remember input (text/repeat "a" 65537))
+      ((Err (LineLimit)) ())
+      (_ (trap)))
+    (variant _ Ok input)))
+
+(fn require [(condition bool/T)] unit/T
+  (if condition () (trap)))
+
+; Check host bounds and stale handles independently of the typed wrapper.
+(fn wire [(quit bool/T)] unit/T
+  (let id (terminal/operation 0 0 0)
+    (do
+      (require (> id 0))
+      (require (= (terminal/operation 0 0 0) -5))
+      (require (= (terminal/operation 0 id 0) -2))
+      (require (= (terminal/operation 3 id 1) -2))
+      (require (> (terminal/operation 1 id 0) 0))
+      (if quit (cli/exit 42) ())
+      (require (= (terminal/operation 1 id 0) -5))
+      (require (= (terminal/operation 2 id 0) -2))
+      (require (= (terminal/operation 3 id 16385) -2))
+      (require (= (terminal/operation 2 id -1) -2))
+      (require (= (terminal/operation 6 id 0) -2))
+      (require (= (terminal/operation 5 id 0) 0))
+      (require (= (terminal/operation 5 id 0) -6))
+      (let fresh (terminal/operation 0 0 0)
+        (do
+          (require (> fresh id))
+          (require (= (terminal/operation 1 id 0) -6))
+          (require (= (terminal/operation 5 fresh 0) 0)))))))
+
+(fn scopes [] unit/T
+  (let old (match (terminal/with-input lifetime)
+    ((Ok value) value) (_ (trap)))
+    (do
+      (match (terminal/remember old "gone") ((Err (Closed)) ()) (_ (trap)))
+      (match (terminal/read-line old "?") ((Err (Closed)) ()) (_ (trap)))
+      (match (terminal/with-input lifetime) ((Ok _) ()) (_ (trap)))
+      (wire false)
+      (cli/println "closed"))))
+
+(fn outcome [(value (result/T unit/T terminal/Error))] text/T
+  (match value
+    ((Ok _) "eof")
+    ((Err (Denied)) "denied")
+    ((Err (Unavailable)) "unavailable")
+    ((Err (Background)) "background")
+    ((Err (InvalidText)) "invalid")
+    ((Err (LineLimit)) "long")
+    ((Err (InvalidArgument)) "failure")
+    ((Err (Host code)) (text/format "host " code))
+    (_ (trap))))
+
+; Keeps stdin for batch data even with an interactive terminal.
+(fn main [] unit/T
+  (let mode (array/get (cli/args) 0)
+    (match mode
+      ("scopes" (scopes))
+      ("exit" (wire true))
+      (_ (let/* [
+        (limit (if (text/= mode "short") 6 65536))
+        (cap (if (text/= mode "disabled") 0 2))
+        (status (terminal/with-input (lambda [input] (chat input "")) :limit limit :history cap))]
+        (do
+          (cli/println (outcome status))
+          (match (cli/read-stdin-text)
+            ((Ok data) (cli/println (text/format "pipe " data)))
+            (_ (trap)))))))))

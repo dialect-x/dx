@@ -52,7 +52,7 @@ for path in "$repo"/std/*.dx; do
   name=${name%.dx}
   all+=("$name")
   case $name in
-    cli|clock|process|tcp) ;;
+    cli|clock|process|tcp|terminal) ;;
     *) pure+=("$name") ;;
   esac
 done

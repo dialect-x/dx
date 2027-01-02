@@ -41,6 +41,74 @@ File reads use the directory grant and close the descriptor before returning.
 A failed close replaces a successful read.
 An earlier read or decoding error takes precedence.
 
+## Editing terminal input
+
+Use [`std/terminal`](../../../../../std/terminal.dx) for a command that needs an editable prompt while keeping stdin available for data.
+Grant the controlling terminal explicitly with `dx run --allow-terminal greet.dx` or `dx build --allow-terminal greet.dx --format native -o greet`.
+This lets the command read keys and write to the terminal even if stdin and stdout point elsewhere.
+Only give that access to a command you trust.
+See [native build tools](../../../../../docs/guide/scripts.md#native-build-tools) for host requirements.
+
+Save this command as `greet.dx`.
+
+```dx
+(import std/cli)
+(import std/result)
+(import std/terminal)
+(import std/text)
+
+(fn greet [(input terminal/Input)] (result/T unit/T terminal/Error)
+  (match (try/result (terminal/read-line input "Name> "))
+    ((Eof) (variant _ Ok ()))
+    ((Cancelled) (greet input))
+    ((Text "") (greet input))
+    ((Text name)
+      (do
+        (try/result (terminal/remember input name))
+        (cli/println (text/format "Hello, " name "!"))
+        (greet input)))))
+
+(fn main [] unit/T
+  (match (terminal/with-input greet :limit 256 :history 8)
+    ((Ok _) ())
+    ((Err (Denied)) (cli/eprintln "Pass --allow-terminal."))
+    ((Err (Unavailable)) (cli/eprintln "No controlling terminal."))
+    ((Err _) (cli/eprintln "Cannot read the terminal."))))
+```
+
+Enter a name and press Up to recall it.
+Press Ctrl-C partway through a new name to discard the draft.
+Up still recalls the first name.
+Ctrl-D on an empty line ends the session.
+
+`terminal/with-input` opens the foreground controlling terminal for one callback.
+It closes the handle and discards pending input and history when the callback returns, including an error return.
+A nested session reports `Busy`, a stale handle reports `Closed` and a background process gets `Background`.
+An operating system failure carries its error number as `(Host code)`.
+
+`terminal/read-line` restores the original terminal modes before returning `(Text line)`, `Cancelled`, `Eof` or an error.
+The single-row display uses ANSI cursor controls and clips long lines without shortening the value.
+It estimates two cells per non-ASCII character.
+The arrow keys move by grapheme or browse history.
+Backspace removes the preceding grapheme and Delete or Ctrl-D removes the following one.
+Home and End jump to either edge.
+Ctrl-U deletes to the start and Ctrl-K deletes to the end.
+Returning past the newest history entry restores the unfinished draft.
+
+The application chooses when to call `terminal/remember`.
+To collect a multiline command, change the prompt on each continuation and join the lines with LF before remembering the complete text.
+Up retrieves that text as one entry.
+The display shows line feeds as `↵` and tabs as `⇥` while retaining the original characters.
+The [interactive fixture](../../../../../tests/fixtures/cli/terminal.dx) demonstrates continuation and cancellation.
+
+The default limit is 65,536 UTF-16 code units per line or remembered entry.
+Set `:limit` from 1 through 65,536 and `:history` from 0 through 256.
+History defaults to the last 64 entries and zero disables storage.
+A prompt takes at most 512 UTF-16 units of plain text.
+Invalid settings return `InvalidArgument` and exceeding the line limit returns `LineLimit`.
+Invalid UTF-8 input, malformed UTF-16 in a supplied string and disallowed control characters in a prompt or remembered entry return `InvalidText`.
+A failed read discards the draft and any remaining bytes of that input chunk.
+
 ## Read a file or stdin
 
 Use `(cli/fold-input path initial step)` to process binary chunks with a typed consumer error.

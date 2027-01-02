@@ -17,7 +17,7 @@ static bool read_source(int fd, char *bytes, size_t size) {
 
 // Runs a script with the grants selected by its installed entry point.
 int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
-                     const char *allowed, const uint16_t *ports);
+                     const char *allowed, const uint16_t *ports, bool terminal);
 
 // Each TCP port is a canonical decimal number, with zero denying that operation.
 static bool port_grant(const char *field, uint16_t *port) {
@@ -66,10 +66,16 @@ static int run_script(const char *host, const char *data, size_t size) {
   }
   if (at >= size || data[at]) return 2;
   if (at < size - 1) at++;
+  // A terminal grant precedes the optional environment names and cannot itself be a name.
+  const bool terminal = process && !strcmp(data + at, "--allow-terminal");
+  if (terminal) {
+    at += sizeof "--allow-terminal";
+    if (at >= size) return 2;
+  }
   const char *names = data + at;
   while (at < size && environment_name(data + at, strlen(data + at))) at += strlen(data + at) + 1;
   if (at != size - 1) return 2;
-  return installed_script(directory, writable, paths, clock, names, tcp ? ports : NULL);
+  return installed_script(directory, writable, paths, clock, names, tcp ? ports : NULL, terminal);
 }
 
 // Read the private descriptor once and close it before starting the guest.
