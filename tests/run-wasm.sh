@@ -665,10 +665,12 @@ $switches (assert_return (invoke "multiple") (i32.const 42))
 $switches (assert_return (invoke "escaping") (i32.const 42))
 $replies (assert_return (invoke "run") (i32.const 42))
 WAST
-wasmtime wast -W stack-switching=y "$work/continuations.wast"
+run_continuations "$work/continuations.wast"
 # Keep the imported worker on the CLI path and check the process status as well as its result.
-answer=$(wasmtime run -W stack-switching=y --preload "worker=$work/worker.wasm" --invoke run "$work/client.wasm")
-[[ $answer == 42 ]] || { echo "Expected the continuation client to return 42, got $answer" >&2; exit 1; }
+if [[ $MACHTYPE != arm64-* && $MACHTYPE != aarch64-* ]]; then
+  answer=$(wasmtime run -W stack-switching=y --preload "worker=$work/worker.wasm" --invoke run "$work/client.wasm")
+  [[ $answer == 42 ]] || { echo "Expected the continuation client to return 42, got $answer" >&2; exit 1; }
+fi
 if [[ $mode == modules ]]; then
   echo 'Wasm module fixtures passed'
   exit 0

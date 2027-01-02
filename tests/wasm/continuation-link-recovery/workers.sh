@@ -74,5 +74,5 @@ check_workers() {
       done
     done
   } >"$work/workers.wast"
-  wasmtime wast -W stack-switching=y "$work/workers.wast"
+  run_continuations "$work/workers.wast"
 }

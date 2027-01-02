@@ -162,14 +162,22 @@ verify_suite() {
   local suite=$1
   shift
   driver "$suite" script "$@" > "$work/$suite.wast"
-  wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y,stack-switching=y "$work/$suite.wast"
+  local features=gc=y,function-references=y,tail-call=y,exceptions=y
+  # Only the continuation script needs stack switching, which Wasmtime 48 rejects on ARM64.
+  if [[ $suite == continuation ]]; then
+    case $MACHTYPE in
+      arm64-*|aarch64-*) echo 'Skipped callback continuations because Wasmtime cannot run them on ARM64'; return ;;
+      *) features+=,stack-switching=y ;;
+    esac
+  fi
+  wasmtime wast -W "$features" "$work/$suite.wast"
 }
 jobs=()
 for suite in "${suites[@]}"; do
   verify_suite "$suite" "$@" &
   jobs+=("$!")
   if [[ $suite == callbacks ]]; then
-    for group in signature-i32 signature-bool signature-unit shape closure; do
+    for group in signature-i32 signature-bool signature-unit shape closure continuation; do
       verify_suite "$group" "$@" &
       jobs+=("$!")
     done

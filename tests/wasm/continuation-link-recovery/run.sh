@@ -77,7 +77,7 @@ for ((i = 0; i < ${#pairs[@]}; i += 2)); do
       } >>"$work/$name.wast"
     done
   done
-  wasmtime wast -W stack-switching=y "$work/$name.wast"
+  run_continuations "$work/$name.wast"
 done
 
 # A callback of the same arity with a different parameter width cannot satisfy either client.
@@ -95,4 +95,4 @@ WAST
     echo '"incompatible import type")'
   done
 } >"$work/wrong-width.wast"
-wasmtime wast -W stack-switching=y "$work/wrong-width.wast"
+run_continuations "$work/wrong-width.wast"
