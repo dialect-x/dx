@@ -46,7 +46,7 @@ async function read({root, path}: {root: string, path: string}): Promise<Source>
   }
 }
 
-async function list({root, directory}: {root: string, directory?: string}) {
+async function list({root, directory, manifests}: {root: string, directory?: string, manifests?: boolean}) {
   const selected = folder(root)
   if (!selected) return []
   if (directory !== undefined) {
@@ -62,9 +62,12 @@ async function list({root, directory}: {root: string, directory?: string}) {
     if (names.length > searchLimit) throw new Error('Open a smaller workspace to search dX callers')
     return names.map(([name]) => name).sort()
   }
-  const include = new vscode.RelativePattern(selected, '**/*.dx')
-  const paths = await vscode.workspace.findFiles(include, '**/{' + skipped.join(',') + ',' + stagePrefix + '*}/**', searchLimit + 1)
-  if (paths.length > searchLimit) throw new Error('Open a smaller workspace to search dX callers')
+  const include = new vscode.RelativePattern(selected, manifests ? '**/lib.dx' : '**/*.dx')
+  const exclude = manifests ? '**/{.*,node_modules,_build}/**' : '**/{' + skipped.join(',') + ',' + stagePrefix + '*}/**'
+  const paths = await vscode.workspace.findFiles(include, exclude, searchLimit + 1)
+  if (paths.length > searchLimit) {
+    throw new Error(manifests ? 'Open a smaller folder to find dX packages' : 'Open a smaller workspace to search dX callers')
+  }
   const length = selected.uri.path.replace(/\/$/, '').length + 1
   return paths.map(uri => uri.path.slice(length)).sort()
 }

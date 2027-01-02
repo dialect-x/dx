@@ -30,6 +30,11 @@ To try `labels` in `hello`, run `dx fetch --workspace . --prepare-update review 
 Inspect `dx fetch --workspace . --plan --summary --candidate review hello` before resolving the proposal.
 Use `--candidate review` for checks against the resolved inputs and keep acceptance separate from testing.
 
+When the installed command supports `--exposes`, use `dx deps --registry --exposes MODULE DIR` to find packages in an ordinary checkout.
+For a trusted repository and full commit ID, `dx fetch --registry REPOSITORY COMMIT --exposes MODULE --json` searches committed declarations.
+Check the package directory when several libraries expose the same module.
+On a resolved proposal, use `dx fix --suggest-import --candidate review FILE.dx` and pipe the `--import` preview to `dx test --candidate review --stdin-file FILE.dx` before changing a saved test.
+
 ## Start with a test
 
 Save this block in `score.test.dx` and run `dx test score.test.dx`.

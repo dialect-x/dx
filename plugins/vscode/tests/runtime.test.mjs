@@ -1410,6 +1410,68 @@ test('a workspace symbol index refreshes just the changed declaration source', {
   assert.deepEqual(reads, ['a.dx', 'b.dx', 'a.dx'])
 })
 
+test('package discovery reads only reachable manifests and cancels between batches', {timeout: 8000}, async t => {
+  const paths = Array.from({length: 90}, (_, i) => 'package' + i + '/lib.dx')
+  const reads = []
+  const blocked = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  let hold = false
+  const rpc = await client(t, {read: async ({path}) => {
+    reads.push(path)
+    if (hold) {
+      blocked.resolve()
+      await resume.promise
+    }
+    return {content: '(library "api" (expose one))'}
+  }})
+  rpc.onRequest('dx/list', ({manifests, directory}) => {
+    assert.equal(manifests, true)
+    assert.equal(directory, undefined)
+    return [...paths, 'package0/data/lib.dx', '.other/lib.dx', '_build/lib.dx', 'source.dx']
+  })
+  const query = {command: 'dx.listPackages'}
+  const rows = await rpc.sendRequest('workspace/executeCommand', query)
+  assert.equal(rows.length, paths.length)
+  assert.deepEqual(reads.sort(), paths.sort())
+  reads.length = 0
+  hold = true
+  const cancel = new CancellationTokenSource()
+  const pending = rpc.sendRequest('workspace/executeCommand', query, cancel.token)
+  await blocked.promise
+  cancel.cancel()
+  resume.resolve()
+  await assert.rejects(pending, {code: -32800})
+  assert.ok(reads.length > 0 && reads.length < paths.length)
+  cancel.dispose()
+})
+
+test('package discovery stops when the workspace changes and rejects oversized lists before reading', {timeout: 8000}, async t => {
+  let reads = 0
+  const blocked = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const rpc = await client(t, {read: () => {
+    reads++
+    return {content: '(library "api")'}
+  }})
+  let overflow = false
+  rpc.onRequest('dx/list', () => {
+    if (overflow) return Array.from({length: 8193}, (_, i) => i + '/lib.dx')
+    blocked.resolve()
+    return resume.promise
+  })
+  const list = () => rpc.sendRequest('workspace/executeCommand', {command: 'dx.listPackages'})
+  const pending = list()
+  await blocked.promise
+  await rpc.sendNotification('workspace/didChangeWatchedFiles', {
+    changes: [{uri: 'file:///project/api/lib.dx', type: 2}]
+  })
+  resume.resolve(['api/lib.dx'])
+  await assert.rejects(pending, {code: -32801})
+  overflow = true
+  await assert.rejects(list(), /smaller folder/)
+  assert.equal(reads, 0)
+})
+
 test('editing a closed caller during discovery reports a modified workspace', {timeout: 8000}, async t => {
   const blocked = Promise.withResolvers()
   const resume = Promise.withResolvers()
@@ -1450,6 +1512,7 @@ test('a restricted workspace uses only the active buffer and bundled sources', {
     position: {line: 1, character: 17}})
   assert.equal(await query(), null)
   assert.deepEqual(await rpc.sendRequest('workspace/symbol', {query: 'cost'}), [])
+  await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'dx.listPackages'}), /trusted folder/)
   for (const method of ['dx/testModule', 'dx/verify', 'dx/build']) {
     await assert.rejects(rpc.sendRequest(method, {
       uri: main, documentVersion: 1, version: 'v1.2.3', archive: new Uint8Array()

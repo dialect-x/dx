@@ -88,10 +88,15 @@ Compare the final unsaved text with the CLI preview and test delayed change deli
 When the web host returns no actions for a visible warning, wait for the provider within the same document version.
 Reject a different range or replacement before applying the edit.
 
+For a VS Code picker, exercise duplicate labels on desktop and web in isolated test profiles.
+Fill the visible filter input, check the remaining row and verify the URI after accepting it.
+The editor's `type` command can leave the picker unfiltered and accept the first result.
+
 For [standalone LSP changes](../../../../plugins/vscode/tests/lsp.test.mjs), open the extracted server with [a second client](../../../../plugins/vscode/README.md#connect-neovim) outside VS Code.
 Jump from a project call into the bundled standard library and find the original caller from there.
 Use `iter/range` to exercise the cycle between `std/iter` and `std/array`.
 Compare references at both ends with a same-named project module present.
+Sort by URI and range first because the caller and declaration can return the same locations in different orders.
 When changing how the editor identifies an entry, run the [sweep of all bundled modules](../../../../plugins/vscode/tests/runtime.test.mjs) as well.
 Check the exact word and line in the opened file because a protocol test can resolve a virtual URI that the client cannot display.
 Wait for the client to send an unsaved change before checking the refreshed workspace symbols.

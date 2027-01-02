@@ -4,9 +4,9 @@ import {
 } from 'vscode-languageserver'
 import type {Buffer, Report} from './document'
 import {InputLimitError, type Language, type Prepared} from './engine'
-import type {AffectedTests, Edge, Files, Hit, Source} from './protocol'
+import type {AffectedTests, Edge, Files, Hit, Source, WorkspacePackage} from './protocol'
 import {projectPath, type Ref} from './bridge'
-import {skipped} from './worker'
+import {searchLimit, skipped} from './worker'
 
 const maxSource = 2 * 1024 * 1024
 const budget = 8 * 1024 * 1024
@@ -752,6 +752,50 @@ export class Project {
       this.outlineUnits += units
     }
     return items
+  }
+
+  /** Discovers packages from reachable manifests and open overlays without reading package sources. */
+  async packages(token: CancellationToken) {
+    if (!this.trusted || !this.roots.size) throw new Error('Open a trusted folder to find dX packages')
+    const check = this.checkpoint(token)
+    const found: WorkspacePackage[] = []
+    let remaining = budget
+    for (const root of this.roots.values()) {
+      check()
+      const dirs = new Set<string>()
+      const add = (path: string) => {
+        if (path !== 'lib.dx' && !path.endsWith('/lib.dx')) return
+        const file = projectPath(path)
+        if (this.root(Utils.joinPath(root, file).toString()) !== root) return
+        dirs.add(file === 'lib.dx' ? '.' : file.slice(0, -'/lib.dx'.length))
+        if (dirs.size > searchLimit) throw new Error('Open a smaller folder to find dX packages')
+      }
+      const files = await this.files.list(root.toString(), undefined, true)
+      check()
+      for (const path of files) add(path)
+      for (const uri of this.open.keys()) {
+        if (this.root(uri) === root && URI.parse(uri).path.endsWith('/lib.dx')) add(entry(URI.parse(uri), root))
+      }
+      check()
+      const packages = await this.engine.packages([...dirs].sort(), batchSize, async path => {
+        check()
+        const source = await this.read(root, path)
+        check()
+        if ('error' in source) {
+          if (source.error === 'cannot read a symbolic link') return ''
+          throw new Error(path + ': ' + source.error)
+        }
+        remaining -= path.length + source.content.length
+        if (remaining < 0) throw new Error('Package declarations exceed the editor size limit')
+        return source.content
+      })
+      check()
+      for (const item of packages) {
+        const uri = Utils.joinPath(root, item.directory, 'lib.dx').toString()
+        found.push({...item, uri})
+      }
+    }
+    return found
   }
 
   /** Lists top-level declarations in trusted workspace folders, including unopened modules. */

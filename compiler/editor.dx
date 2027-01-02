@@ -10,6 +10,7 @@
 (import project-rename)
 (import pipeline)
 (import position)
+(import registry)
 (import rename :as edit)
 (import signature)
 (import source)
@@ -445,6 +446,22 @@
   (match (adapter/check input)
     ((Ok _) "")
     ((Err message) (describe-problem revision message))))
+
+; Starts a workspace package search from NUL-separated directories containing lib.dx.
+(export/fn package-search [(directories text/T)] registry/Scan
+  (registry/begin (if (text/= directories "") (array/literal _) (text/split directories "\u0000"))))
+
+; Returns a reachable manifest path or empty text at the end of the current batch.
+(export/fn package-file [(scan registry/Scan) (offset i32/T)] text/T
+  (registry/pending scan offset))
+
+; Supplies one manifest in request order and reports any declaration error at its path.
+(export/fn package-supply [(scan registry/Scan) (content text/T)] (result/T text/T text/T)
+  (do (try/result (registry/advance scan (lambda [_] (variant _ Ok content)))) (variant _ Ok "")))
+
+; Returns the registry JSON report after all reachable declarations have been supplied.
+(export/fn packages [(scan registry/Scan)] (result/T text/T text/T)
+  (registry/finish scan (variant _ Json) (variant _ All)))
 
 ; Starts an independent body cache for one workspace folder and one check request.
 (export/fn check-begin [] caller/Cache (caller/cache))

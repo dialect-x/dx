@@ -2,7 +2,7 @@ import type {TextEdit} from 'vscode-languageserver'
 import {exchange, projectPath, type Ref} from './bridge'
 import {unpack} from './kit'
 import {protocol, type Buffer, type Report} from './document'
-import type {Assets, BufferInput, Details, ExpressionReply, Hit, Installed, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
+import type {Assets, BufferInput, Details, ExpressionReply, Hit, Installed, PackageInfo, Problem, Source, SymbolInfo, Target, TestCase} from './protocol'
 
 type ImportChoice = {target: string, alias: string, member: string, at: number, text: string}
 type ParameterHint = {start: number, label: string, insert: string}
@@ -20,6 +20,10 @@ interface Editor {
   calls(input: Ref): Ref
   problem(revision: Ref, input: Ref): Ref
   'lint-report'(revision: Ref, input: Ref, calls: boolean): Ref
+  'package-search'(directories: Ref): Ref
+  'package-file'(scan: Ref, offset: number): Ref
+  'package-supply'(scan: Ref, content: Ref): Ref
+  packages(scan: Ref): Ref
   'check-begin'(): Ref
   'check-problem'(scan: Ref, revision: Ref, input: Ref): Ref
   'check-lint'(scan: Ref, revision: Ref, input: Ref, calls: boolean): Ref
@@ -240,6 +244,22 @@ export function language(assets: Assets | Installed) {
       const content = pack(source)
       const site = api['call-at'](content, at)
       return site && {site, suffix: text(api['call-suffix'](site))}
+    },
+    /** Drives the same incremental manifest reader as a pinned Git search. */
+    async packages(dirs: string[], batchSize: number, read: (path: string) => Promise<string>): Promise<PackageInfo[]> {
+      const scan = api['package-search'](pack(dirs.join('\0')))
+      for (;;) {
+        const paths: string[] = []
+        while (paths.length < batchSize) {
+          const path = text(api['package-file'](scan, paths.length))
+          if (!path) break
+          paths.push(path)
+        }
+        if (!paths.length) return JSON.parse(answer(api.packages(scan))).packages
+        for (const content of await Promise.all(paths.map(read))) {
+          answer(api['package-supply'](scan, pack(content)))
+        }
+      }
     },
     /** Starts a fresh compiler cache for a single folder check. */
     beginCheck: () => api['check-begin'](),

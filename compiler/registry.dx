@@ -314,27 +314,15 @@
     (let outer (path/parent dir)
       (if (map/contains groups outer) outer (parent groups outer)))))
 
-; Batch independent directories together and only descend through ordinary source modules.
-(fn scan-group [(dirs (array/T text/T)) (groups Groups) (prepare (-> (array/T text/T) (result/T unit/T text/T)))
-  (load source/Loader) (items (vector/T Package))] (result/T unit/T text/T)
-  (if (= (array/length dirs) 0) (variant _ Ok ())
-    (let next ((vector/create text/T))
-      (do
-        (try/result (apply prepare dirs))
-        (try/result (array/try-for-each dirs (lambda [(dir text/T)] (result/T unit/T text/T)
-          (match (try/result (inspect dir "." load (variant _ None)))
-            ((Some package) (variant _ Ok (vector/push items package)))
-            (_ (variant _ Ok (vector/append next (map/get-or groups dir (vector/create)))))))))
-        (scan-group (array/of-vector next) groups prepare load items)))))
+; Tracks reachable manifest directories in the order their contents should be supplied.
+(export/struct/opaque Scan [(groups Groups) (queue (vector/T text/T)) (mut at i32/T) (items (vector/T Package))])
 
-; Scans the directories of regular lib.dx files in a checked tree without reading below a package.
-; Calls `prepare` once per batch of reachable manifests before loading their relative file names.
-(export/fn catalog [(dirs (array/T text/T)) (prepare (-> (array/T text/T) (result/T unit/T text/T)))
-  (load source/Loader) (style Format) (filter Filter)] (result/T text/T text/T)
+; Starts a scan from the distinct directories of regular lib.dx files relative to the registry root.
+; Only an ordinary source module permits discovery below its directory.
+(export/fn begin [(dirs (array/T text/T))] Scan
   (let/* [
     (groups ((map/create text/T (vector/T text/T))))
     (roots ((vector/create text/T)))
-    (items ((vector/create Package)))
     (visible-dirs (array/filter dirs (lambda [dir]
       (or (text/= dir ".") (array/all (text/split dir "/") visible)))))]
     (do
@@ -344,9 +332,51 @@
         (match (map/get groups (parent groups dir))
           ((Some group) (vector/push group dir))
           (_ (trap)))))
-      (try/result (scan-group (array/of-vector roots) groups prepare load items))
-      (let sorted (array/sorted-by (array/of-vector items) (lambda [package] (get package directory)))
-        (match filter
-          ((All) (render sorted style))
-          ((Search keep) (render (array/filter sorted keep) style))
-          (_ (raise "Expected a registry search")))))))
+      (new Scan groups roots 0 (vector/create)))))
+
+(fn remaining [(scan Scan)] i32/T
+  (- (vector/length (get scan queue)) (get scan at)))
+
+(fn directory-at [(scan Scan) (offset i32/T)] text/T
+  (vector/get (get scan queue) (+ (get scan at) offset)))
+
+; Returns the requested relative path or empty text past the end of the available batch.
+(export/fn pending [(scan Scan) (offset i32/T)] text/T
+  (if (and (>= offset 0) (< offset (remaining scan))) (child (directory-at scan offset) "lib.dx") ""))
+
+; Reads the first pending file and queues its children only when it is an ordinary module.
+(export/fn advance [(scan Scan) (load source/Loader)] (result/T unit/T text/T)
+  (if (= (remaining scan) 0) (raise "No pending registry declaration")
+    (let dir (directory-at scan 0)
+      (do
+        (match (try/result (inspect dir "." load (variant _ None)))
+          ((Some package) (vector/push (get scan items) package))
+          (_ (vector/append (get scan queue) (map/get-or (get scan groups) dir (vector/create)))))
+        (set scan at (+ (get scan at) 1))
+        (variant _ Ok ())))))
+
+; Lists a completed scan in directory order with the same selection rules as a checkout.
+(export/fn finish [(scan Scan) (style Format) (filter Filter)] (result/T text/T text/T)
+  (if (> (remaining scan) 0) (raise "Incomplete registry scan")
+    (let sorted (array/sorted-by (array/of-vector (get scan items)) (lambda [package] (get package directory)))
+      (match filter
+        ((All) (render sorted style))
+        ((Search keep) (render (array/filter sorted keep) style))
+        (_ (raise "Expected a registry search"))))))
+
+; Read the current batch before requesting any newly reachable children.
+(fn scan-group [(scan Scan) (prepare (-> (array/T text/T) (result/T unit/T text/T)))
+  (load source/Loader)] (result/T unit/T text/T)
+  (if (= (remaining scan) 0) (variant _ Ok ())
+    (let dirs (array/init (remaining scan) (lambda [i] (directory-at scan i)))
+      (do
+        (try/result (apply prepare dirs))
+        (try/result (array/try-for-each dirs (lambda [_] (advance scan load))))
+        (scan-group scan prepare load)))))
+
+; Scans the directories of regular lib.dx files in a checked tree without reading below a package.
+; Calls `prepare` once per batch of reachable manifests before loading their relative file names.
+(export/fn catalog [(dirs (array/T text/T)) (prepare (-> (array/T text/T) (result/T unit/T text/T)))
+  (load source/Loader) (style Format) (filter Filter)] (result/T text/T text/T)
+  (let scan (begin dirs)
+    (do (try/result (scan-group scan prepare load)) (finish scan style filter))))

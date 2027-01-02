@@ -9,6 +9,36 @@
 (import std/text)
 (import std/result)
 
+(test "workspace packages request only reachable manifests in batches and sort the result"
+  (let scan (editor/package-search "a b/fixture\u0000_build/cache\u0000β\u0000.\u0000a b")
+    (and
+      (text/= (editor/package-file scan 0) "lib.dx")
+      (text/= (editor/package-file scan 1) "")
+      (result/is-err (editor/packages scan))
+      (result/is-ok (editor/package-supply scan "(fn ordinary [] bool/T true)"))
+      (text/= (editor/package-file scan 0) "β/lib.dx")
+      (text/= (editor/package-file scan 1) "a b/lib.dx")
+      (result/is-ok (editor/package-supply scan "(library \"same\")"))
+      (result/is-ok (editor/package-supply scan "(library \"same\" (expose render))"))
+      (text/= (editor/package-file scan 0) "")
+      (result/is-err (editor/package-supply scan "(library \"ignored\")"))
+      (match (editor/packages scan)
+        ((Ok report) (text/= report (text/format "{\"format\":\"dx-registry-v1\",\"packages\":["
+          "{\"name\":\"same\",\"directory\":\"a b\",\"source\":\".\",\"expose\":[\"render\"],\"targets\":[]},"
+          "{\"name\":\"same\",\"directory\":\"β\",\"source\":\".\",\"expose\":[],\"targets\":[]}]}")))
+        (_ false)))))
+
+(test "workspace packages reject a malformed reachable manifest without a partial result"
+  (let scan (editor/package-search "app")
+    (and
+      (match (editor/package-supply scan "(library")
+        ((Err message) (text/contains message "app/lib.dx"))
+        (_ false))
+      (result/is-err (editor/packages scan))
+      (match (editor/packages (editor/package-search ""))
+        ((Ok "{\"format\":\"dx-registry-v1\",\"packages\":[]}") true)
+        (_ false)))))
+
 (fn loose [(session editor/Session) (content text/T)] editor/Revision
   (let revision (editor/begin session "main.dx" content)
     (do

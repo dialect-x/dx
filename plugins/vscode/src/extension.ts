@@ -9,7 +9,7 @@ import {buildCommands} from './install'
 import {newProjectCommand} from './starter'
 import {testCommands} from './testing'
 import type {ProgramWorker} from './test-run'
-import type {WorkspaceSummary} from './protocol'
+import type {WorkspacePackage, WorkspaceSummary} from './protocol'
 
 type Launch = (dist: vscode.Uri, options: LanguageClientOptions) => BaseLanguageClient
 
@@ -43,6 +43,50 @@ function checkWorkspace(client: BaseLanguageClient, command: string) {
       listener.dispose()
     }
   })
+}
+
+async function findPackage(client: BaseLanguageClient) {
+  if (!vscode.workspace.isTrusted || !vscode.workspace.workspaceFolders?.length) {
+    throw new Error('Open a trusted folder to find dX packages')
+  }
+  const packages = await vscode.window.withProgress({
+    location: vscode.ProgressLocation.Notification, title: 'Finding dX packages', cancellable: true
+  }, async (_, token) => {
+    try {
+      const rows = await client.sendRequest<WorkspacePackage[]>('workspace/executeCommand', {command: 'dx.listPackages'}, token)
+      if (!token.isCancellationRequested) return rows
+    } catch (error) {
+      if (token.isCancellationRequested || error instanceof vscode.CancellationError) return
+      if (error instanceof ResponseError && error.code === LSPErrorCodes.ContentModified) {
+        vscode.window.setStatusBarMessage('The workspace changed during the package search', 6000)
+        return
+      }
+      throw error
+    }
+  })
+  if (!packages) return
+  if (!packages.length) {
+    vscode.window.showInformationMessage('No dX package declarations found in this workspace.')
+    return
+  }
+  if (packages.length === 1) {
+    await vscode.window.showTextDocument(vscode.Uri.parse(packages[0].uri))
+    return
+  }
+  const choices = packages.map(item => {
+    const uri = vscode.Uri.parse(item.uri)
+    const details = []
+    if (item.expose.length) details.push('Modules ' + item.expose.join(', '))
+    if (item.subjects?.length) details.push('Subjects ' + item.subjects.join(', '))
+    if (item.targets.length) details.push('Targets ' + item.targets.join(', '))
+    return {label: item.name, description: vscode.workspace.asRelativePath(uri, true),
+      detail: details.join(' · ') || undefined, uri}
+  })
+  const choice = await vscode.window.showQuickPick(choices, {
+    placeHolder: 'Find a dX package by name, module, subject, target or path',
+    matchOnDescription: true, matchOnDetail: true
+  })
+  if (choice) await vscode.window.showTextDocument(choice.uri)
 }
 
 /** Starts the same worker-based LSP client on desktop and in the browser. */
@@ -79,6 +123,7 @@ export async function connect(context: vscode.ExtensionContext, launch: Launch,
   })
   const runtime = buildCommands(context, client)
   context.subscriptions.push(watch, delivered, client, newProjectCommand(load),
+    vscode.commands.registerCommand('dx.findPackage', () => findPackage(client)),
     ...workspaceAccess(client), ...runtime.commands)
   await client.start()
   const start = () => worker(dist)

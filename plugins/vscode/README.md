@@ -52,6 +52,22 @@ In either project, open `greeting.test.dx` and [run the test](#run-tests) or use
 The first Test Explorer run offers a separate compiler download.
 For the next step, [try a local library and a Git package](https://github.com/dialect-x/dx/blob/main/docs/guide/first-package.md) from the parent folder.
 
+## Find a workspace package
+
+Open the folder containing your packages and run **dX: Find Workspace Package...** from the Command Palette in dialect-X 0.15.0 or later.
+Type a library name, exposed module, subject, target or part of its path.
+For example, type `view` to find packages exposing that module and compare their folders before choosing one.
+The command opens the selected `lib.dx` or goes straight to it when there is only one package.
+
+The search uses saved and unsaved manifests in trusted workspace folders on desktop and web.
+It follows the [registry directory rules](https://github.com/dialect-x/dx/blob/main/docs/spec/dependencies.md#discovering-packages).
+An ordinary source file named `lib.dx` permits discovery below it, while a library declaration hides any fixtures inside that package.
+A malformed reachable declaration stops the search and identifies the file.
+No package code runs and the search never contacts Git.
+
+The editor accepts up to 8,192 manifest paths per folder and 8,388,608 UTF-16 code units across requested paths and declarations.
+For a larger collection, open a subfolder or run `dx deps --registry --exposes view .` with dX v0.55.0 or later.
+
 ## Run a command
 
 Open `hello/main.dx` from [Start a project](#start-a-project) and choose **dX: Run Active File...**.
@@ -114,7 +130,7 @@ Save the caller in `order.dx`.
   A quick fix can insert missing delimiters when the dX reader accepts the repair.
 
 References and call hierarchies consider checkable `.dx` files, including unopened callers.
-Workspace searches skip `.git`, `.local`, `node_modules`, `_build` and `target` during file discovery.
+Caller and symbol searches skip `.git`, `.local`, `node_modules`, `_build` and `target` during file discovery.
 A reference search also checks the defining module itself, including sources from `dx fetch` and the bundled standard library.
 Open a smaller folder if a search exceeds 8,192 files.
 A file with unresolved imports or type errors can be missing from results.
@@ -592,6 +608,11 @@ Folder names can contain characters such as `@` and parentheses.
 Replies for open files keep the URI spelling from `textDocument/didOpen` even if a file watcher escapes those characters differently.
 The server uses UTF-16 positions and supports full and incremental document changes.
 Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
+
+If the server advertises `dx.listPackages`, send `workspace/executeCommand` with `{"command":"dx.listPackages"}` to [discover libraries](#find-a-workspace-package).
+The result is an array of packages in directory order within each workspace folder.
+Each includes its manifest `uri`, `name`, `directory`, `source`, `expose`, `targets` and any explicit `subjects`.
+Use the URI to distinguish packages with the same name.
 
 If the server advertises `dx.checkWorkspace`, send `workspace/executeCommand` with `{"command":"dx.checkWorkspace"}` and an optional `workDoneToken`.
 The server checks saved inputs again even if a file notification was missed.

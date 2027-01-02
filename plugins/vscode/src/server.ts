@@ -105,7 +105,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     const assets: Assets | Installed = local?.assets ?? params.initializationOptions?.assets
     if ('kit' in assets) kit = assets.kit
     const files: Files = local?.files ?? {
-      list: (root, directory) => connection.sendRequest('dx/list', {root, directory}),
+      list: (root, directory, manifests) => connection.sendRequest('dx/list', {root, directory, manifests}),
       read: (root, path) => connection.sendRequest('dx/read', {root, path})
     }
     project = new Project(language(assets), files, !!local || params.initializationOptions?.trusted === true, local?.root)
@@ -122,7 +122,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
         hoverProvider: true, definitionProvider: true, referencesProvider: true, callHierarchyProvider: true,
         documentSymbolProvider: true, workspaceSymbolProvider: true, inlayHintProvider: true,
         signatureHelpProvider: {triggerCharacters: [' ', ',']},
-        executeCommandProvider: {commands: ['dx.checkWorkspace'], workDoneProgress: true},
+        executeCommandProvider: {commands: ['dx.checkWorkspace', 'dx.listPackages'], workDoneProgress: true},
         documentFormattingProvider: true, renameProvider: {prepareProvider: true, workDoneProgress: true},
         completionProvider: {triggerCharacters: ['/', ':']},
         codeActionProvider: {codeActionKinds: [CodeActionKind.QuickFix, fixAll, labelArguments]},
@@ -223,6 +223,7 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
   }
 
   connection.onExecuteCommand(async ({command}, token, progress) => {
+    if (command === 'dx.listPackages') return project.packages(token)
     if (command !== 'dx.checkWorkspace') throw new ResponseError(ErrorCodes.InvalidParams, 'Unknown dX command')
     progress.begin('Checking dX workspace', undefined, undefined, true)
     try {

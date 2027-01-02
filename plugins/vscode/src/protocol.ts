@@ -114,9 +114,22 @@ export interface Edge {
   at: number
 }
 
+/** Describes a discovered library using the compiler's registry report fields. */
+export interface PackageInfo {
+  name: string
+  directory: string
+  source: string
+  expose: string[]
+  targets: string[]
+  subjects?: string[]
+}
+
+/** Associates a package with its manifest in one of the granted workspace folders. */
+export type WorkspacePackage = PackageInfo & {uri: string}
+
 /** Connects the protocol server to a trusted workspace or an editor's virtual filesystem. */
 export interface Files {
-  /** Lists workspace paths recursively or just the .dx filenames in one relative directory. */
-  list(root: string, directory?: string): Promise<string[]>
+  /** Lists sources or just manifests recursively, or returns names in one caller directory. */
+  list(root: string, directory?: string, manifests?: boolean): Promise<string[]>
   read(root: string, path: string): Promise<Source>
 }

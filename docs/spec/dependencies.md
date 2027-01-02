@@ -68,6 +68,9 @@ The [package management study](package-policy.md) discusses publication times, r
 
 Run `./dx test compiler/registry.test.dx compiler/git-tree.test.dx compiler/fetch.test.dx` and `tests/commands.sh deps git-libraries` to check declaration boundaries, repeated names, workspace limits and diagnostics.
 
+In VS Code, [find a workspace package](../../plugins/vscode/README.md#find-a-workspace-package) to inspect the same declarations with unsaved changes.
+The language server uses the same scanner as a committed tree, with file access supplied by the editor.
+
 ### Searching a registry at a Git commit
 
 Use `dx fetch --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH] [--with-lock]] [DIR]` before adding a dependency.

@@ -33,15 +33,18 @@ const files: Files = {
       return {error: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'cannot read source'}
     }
   },
-  async list(root, parent) {
+  async list(root, parent, manifests) {
     const names: string[] = []
     const visit = async (folder: string, prefix: string) => {
       for (const item of await fs.readdir(folder, {withFileTypes: true})) {
-        if (parent === undefined && item.isDirectory() && !skipped.includes(item.name)) {
+        const omit = manifests ? item.name.startsWith('.') || item.name === '_build' || item.name === 'node_modules' : skipped.includes(item.name)
+        if (parent === undefined && item.isDirectory() && !omit) {
           await visit(join(folder, item.name), prefix + item.name + '/')
-        } else if (item.isFile() && item.name.endsWith('.dx')) {
+        } else if (item.isFile() && (manifests ? item.name === 'lib.dx' : item.name.endsWith('.dx'))) {
           names.push(prefix + item.name)
-          if (names.length > searchLimit) throw new Error('Open a smaller workspace to search dX callers')
+          if (names.length > searchLimit) {
+            throw new Error(manifests ? 'Open a smaller folder to find dX packages' : 'Open a smaller workspace to search dX callers')
+          }
         }
       }
     }

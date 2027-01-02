@@ -139,7 +139,8 @@ export async function run() {
   const unopened = () => vscode.languages.getDiagnostics(order).filter(d => d.source === 'dX')
   const scan = () => execute<{checked: number, errors: number, warnings?: number, skipped: number}>('dx.checkWorkspace')
   const broken = await scan()
-  const fileCount = 19
+  // The workspace check validates the library declaration without counting it as a source module.
+  const fileCount = 20
   check(broken?.checked === fileCount && broken.errors === 2 && broken.skipped === 0,
     'Incorrect check summary ' + JSON.stringify(broken))
   await until(() => unopened().some(d => d.message.includes('bool/T')), 'Missing unopened caller diagnostic')
@@ -511,5 +512,12 @@ export async function run() {
   await until(() => !missing(), 'The missing import diagnostic did not clear')
   check(main.isDirty && await fixture('main.dx') === saved, 'The import edit wrote to disk')
   console.log('dX matched both import previews and resolved the completed call without saving')
+  const [pkg] = await execute<{name: string, uri: string, expose: string[], subjects?: string[]}[]>('dx.listPackages')
+  const manifest = uri('stable/tax plans/lib.dx').toString()
+  check(pkg?.name === 'rates' && pkg.uri === manifest && pkg.expose[0] === 'amount' && pkg.subjects?.[0] === 'billing',
+    'Missing package in the workspace search ' + JSON.stringify(pkg))
+  await vscode.commands.executeCommand('dx.findPackage')
+  check(vscode.window.activeTextEditor?.document.uri.toString() === manifest, 'The package command opened the wrong manifest')
+  console.log('dX found the workspace package and opened its declaration')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

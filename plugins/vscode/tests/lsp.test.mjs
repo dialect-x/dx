@@ -246,6 +246,38 @@ test('a standalone export navigates to its declaration and keeps its own referen
   assert.deepEqual((await request('textDocument/definition', at(price, 0, 9))).range.start, {line: 1, character: 4})
 })
 
+test('stdio lists packages by reachable manifests and uses unsaved library headers', async t => {
+  const inputs = {
+    'lib.dx': '(fn ordinary [] unit/T ())',
+    'stable/ui/lib.dx': '; @module\n; @subject web\n\n(library "paint" (source "src") (expose color))',
+    'stable/ui/data/lib.dx': '(library',
+    'stable/ui/src/color.dx': 'unrelated bad source (',
+    'other colors/lib.dx': '(library "paint" (expose other))',
+    'target/lib.dx': '(library "app" (target demo (command "main.dx")))',
+    '.hidden/lib.dx': '(',
+    'node_modules/lib.dx': '(',
+    '_build/lib.dx': '('
+  }
+  const {request, open, change, notify, uri, id, capabilities} = await server(t, inputs)
+  assert.ok(capabilities.executeCommandProvider.commands.includes('dx.listPackages'))
+  const list = () => request('workspace/executeCommand', {command: 'dx.listPackages'})
+  const saved = await list()
+  assert.deepEqual(saved, [
+    {name: 'paint', directory: 'other colors', source: '.', expose: ['other'], targets: [], uri: uri('other colors/lib.dx')},
+    {name: 'paint', directory: 'stable/ui', source: 'src', expose: ['color'], targets: [], subjects: ['web'],
+      uri: uri('stable/ui/lib.dx')},
+    {name: 'app', directory: 'target', source: '.', expose: [], targets: ['demo'], uri: uri('target/lib.dx')}
+  ])
+  await open('lib.dx', '(library "outer")')
+  assert.deepEqual(await list(), [{name: 'outer', directory: '.', source: '.', expose: [], targets: [], uri: uri('lib.dx')}])
+  await change('lib.dx', 2, {text: '(library'})
+  await assert.rejects(list(), /lib\.dx/)
+  await notify('textDocument/didClose', {textDocument: id('lib.dx')})
+  assert.deepEqual(await list(), saved)
+  await open('new/lib.dx', '(library "added")')
+  assert.deepEqual((await list()).map(p => p.name), ['added', 'paint', 'paint', 'app'])
+})
+
 test('workspace symbols use declaration ranges and follow unsaved edits and closes', {timeout: 15000}, async t => {
   const a = 'a.dx'
   const b = 'nested/b.dx'

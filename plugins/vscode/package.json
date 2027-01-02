@@ -2,7 +2,7 @@
   "name": "dialect-x",
   "displayName": "dialect-X",
   "publisher": "dialect-x",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "icon": "media/icon-dark-256.png",
   "homepage": "https://dialect-x.com/",
   "galleryBanner": {
@@ -117,6 +117,12 @@
         "command": "dx.newProject",
         "category": "dX",
         "title": "New Project...",
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      },
+      {
+        "command": "dx.findPackage",
+        "category": "dX",
+        "title": "Find Workspace Package...",
         "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
       },
       {
