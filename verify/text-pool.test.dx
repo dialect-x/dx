@@ -64,3 +64,31 @@
     (! (text-pool/verified (shared :shift 0)))
     (! (text-pool/verified (shared :shift 2)))
     (! (text-pool/verified (shared :advance 107)))))
+
+; Two blocks share the helper and pass the byte offset between them.
+(fn split [(opcode i32/T :default 32) (left i32/T :default 0) (right i32/T :default 1)
+  (next i32/T :default 3) (target i32/T :default 1)] byte-array/T
+  (byte-array/of-array (array/literal _
+    0 97 115 109 1 0 0 0
+    1 19 4 94 119 1 96 0 0 96 2 127 100 0 1 127 96 1 127 1 127
+    3 5 4 1 2 3 3
+    6 19 2 100 0 0 65 1 251 7 0 11 100 0 0 65 1 251 7 0 11
+    8 1 0
+    12 1 1
+    10 59 4
+    12 0 65 0 16 2 16 next 26 252 9 0 11
+    26 0 32 1 65 0 32 0 32 1 251 15 251 18 0 0
+    32 0 32 1 251 15 65 1 116 106 11
+    8 0 32 0 35 left 16 1 11
+    8 0 opcode 0 35 right 16 target 11
+    11 7 1 1 4 0 216 255 255)))
+
+(test "blocks copy every global once and hand on the running byte offset"
+  (and (text-pool/verified (split))
+    (! (text-pool/verified (split :opcode 65)))
+    (! (text-pool/verified (split :left 1 :right 0)))
+    (! (text-pool/verified (split :right 0)))
+    (! (text-pool/verified (split :next 2)))
+    (! (text-pool/verified (split :next 9)))
+    (! (text-pool/verified (split :target 3)))
+    (! (text-pool/verified (split) 2))))

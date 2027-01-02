@@ -45,7 +45,9 @@ DX
 
 client inline ''
 client shared '"f"'
-printf 'Verified inline and shared startup before the user entry\n'
+# Above 512 literals the writer splits the copies among private blocks.
+client split "$(printf '"item %d" ' {1..520})"
+printf 'Verified inline, shared and split startup before the user entry\n'
 
 reject_pool() {
   local file="$work/$2.wasm" status=0
@@ -62,6 +64,17 @@ reject_pool inline wrong-offset 's/^    i32.const 6$/    i32.const 5/'
 reject_pool shared wrong-drop 's/^    data.drop 2$/    data.drop 1/'
 reject_pool inline extra-drop '/^    data.drop 2$/p'
 reject_pool shared missing-drop '/^    data.drop 2$/d'
+# The initializer calls blocks 6 and 7 in turn.
+reject_pool split restarted-block 's/^    call 7$/    drop\
+    i32.const 0\
+    call 7/'
+reject_pool split repeated-block 's/^    call 7$/    call 6/'
+reject_pool split missing-block '/^    call 7$/d'
+reject_pool split empty-block '/^    call 7$/i\
+    call $empty
+/^)$/i\
+  (func $empty (param i32) (result i32) local.get 0)
+'
 
 # Match the live writer even on hosts without a solver.
 if $check; then
