@@ -60,6 +60,7 @@ Each block carries its one-based opening line relative to that input.
 Inline content is an array of `Plain` and `Code` spans.
 Use `markdown/inline-text` to join their text without the code delimiters.
 Backtick runs of the same length delimit a code span, so a longer run can quote a shorter one.
+A backslash before an opening run escapes its first backtick, while a backslash inside a code span is literal.
 Unmatched runs remain plain text.
 A span with a space at both ends loses one space at each end unless all its contents are spaces.
 Escape both text and code when generating HTML.

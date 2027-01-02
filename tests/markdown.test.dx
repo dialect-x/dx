@@ -64,6 +64,15 @@
       (Paragraph 5 (:array (Plain "p") (Code "a") (Plain "b") (Code "c")))) true)
     (_ false)))
 
+(test "an escaped backtick cannot open inline code but a backslash inside code stays literal"
+  (match (markdown/blocks "\\` and `a`\n\n\\```b``\n\n\\\\`c\\`\n\n\\\\``d`\n\n`e\\")
+    ((:array (Paragraph 1 (:array (Plain "\\` and ") (Code "a")))
+      (Paragraph 3 (:array (Plain "\\`") (Code "b")))
+      (Paragraph 5 (:array (Plain "\\\\") (Code "c\\")))
+      (Paragraph 7 (:array (Plain "\\\\``d`")))
+      (Paragraph 9 (:array (Plain "`e\\")))) true)
+    (_ false)))
+
 (test "inline code keeps all-space contents and trims only one paired padding space"
   (match (markdown/blocks "`  ` `  a  ` ` b`\n`x\ry`")
     ((:array (Paragraph 1 (:array (Code "  ") (Plain " ") (Code " a ") (Plain " ")
