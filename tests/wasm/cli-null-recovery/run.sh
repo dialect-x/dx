@@ -72,6 +72,16 @@ grep -Fq 'Nullable any/T' "$work/any-rebuilt.dx"
   exchange any
   reject_null_argument nonNull any
 } >>"$work/check.wast"
+
+# Every access through a null-only receiver must still trap after recovery.
+rebuild receivers
+for module in receivers receivers-rebuilt; do
+  binary_module "$module"
+  for name in length get packed set fill copy data elements field update \
+      checked-length checked-get checked-packed checked-field; do
+    echo "(assert_trap (invoke \"$name\" (ref.null none)) \"null\")"
+  done
+done >>"$work/check.wast"
 source "$fixtures/branches.sh"
 source "$fixtures/tables.sh"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/check.wast"

@@ -788,7 +788,9 @@
       (match (signature/underlying type)
         ({head (Builtin) name (:or "funcref" "non-null-funcref" "contref/T" "structref" "arrayref" "Nullable" ":wasm/exact")} true)
         (_ false))
-      (match (signature/underlying (get value type)) ({head (Builtin) name ":wasm/exact"} true) (_ false)))
+      ; A null-only operand has no elements, fields or signature of its own.
+      (match (signature/underlying (get value type))
+        ({head (Builtin) name (:or ":wasm/exact" "none/T" "nofunc/T" "nocont/T")} true) (_ false)))
       (! (signature/same type (get value type))))
       (new Expr (get value form) type (variant Op Primitive "ref/widen" (array/literal Expr value)))
       value)))
