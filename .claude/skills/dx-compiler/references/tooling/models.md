@@ -145,6 +145,10 @@ Group rejections by their full message and read an example of each before callin
 A sweep of random generic types once filed a finite type under expanding recursion because the two messages looked alike.
 Where an exact rule is short, such as a cycle that wraps a type parameter, have the generator predict each rejection.
 Break the model on purpose and check that the comparison fails.
+Break the code under test as well, with a separate build for each shortcut or check the sweep should cover.
+If such a build still passes, put `(trap)` on the shortcut to see whether the generated programs reach it.
+A sweep of edits in one editor session once matched on 200,000 answers without ever reusing a check.
+Every generated file had an `impl`, and changing such a file requires a full check.
 Look for these causes before reporting a defect:
 
 - The sampled values miss a case.
