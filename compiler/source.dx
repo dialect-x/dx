@@ -125,20 +125,13 @@
 (fn new-state [(standard bool/T) (resolver (option/T Resolver)) (revision (option/T Revision))] State
   (new State resolver standard (map/create) (vector/create) revision))
 
-; Recognizes a data-only library declaration while allowing ordinary modules named lib.dx.
-(export/fn declaration [(file text/T) (doc reader/Document)] bool/T
-  (and (or (text/= file "lib.dx") (text/ends-with file "/lib.dx"))
-    (match (get doc roots)
-      ((:array {value (Group 40 (:array {value (Symbol "library")} :rest))} :rest) true)
-      (_ false))))
-
 (fn collect [(resolver (option/T Resolver)) (owner text/T) (source Source) (doc reader/Document)
   (snapshot (option/T reader/Snapshot)) (rebound (option/T Registered) :optional)]
   (result/T Registered Error)
   (let/* [
     (path (get source path))
     ; Retain the written forms for tooling without treating metadata as executable code.
-    (roots (if (declaration path doc)
+    (roots (if (manifest/declaration path doc)
       (do
         (try/result (manifest/from-document (get source text) doc :directory (path/parent path))
           :map-error (lambda [why] (variant Error Manifest (manifest/diagnostic path why))))
@@ -318,7 +311,7 @@
               :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why)))))))
           (loaded (try/result (register state input target :shared saved)))]
           (do
-            (if (declaration file (get loaded document))
+            (if (manifest/declaration file (get loaded document))
               (raise (variant Error Import source (get (get binding form) start) file "cannot import a library declaration")) ())
             (match shared
               ((Some items) :when (option/is-none saved) (map/put items file loaded))

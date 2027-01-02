@@ -34,6 +34,11 @@ expect_failure() {
 }
 "$dx" check --all | grep -Fx '4 checked, 0 errors, 0 skipped'
 "$dx" check "${project[@]}" 'my shop/src' | grep -Fx '3 checked, 0 errors, 0 skipped'
+# A source module named lib.dx must leave the neighboring suite visible in a proposed project.
+mkdir -p .local/review
+cp 'my shop/lib.dx' .local/review/lib.dx
+"$dx" test --workspace . --candidate .local/review --filter one 'my shop' |
+  grep -Fx 'ok my shop/src/order.test.dx · one'
 # Report failed writes both for the project summary and a compiler inspection.
 if [[ -c /dev/full ]]; then
   for kind in project bindings; do

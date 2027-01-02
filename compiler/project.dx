@@ -15,7 +15,7 @@
 
 (fn declaration-at [(entry text/T) (content text/T)] (result/T bool/T text/T)
   (match (reader/read content)
-    ((Ok doc) (variant _ Ok (source/declaration entry doc)))
+    ((Ok doc) (variant _ Ok (manifest/declaration entry doc)))
     ((Err why) (raise (manifest/diagnostic entry (reader/format-error "manifest" content why))))))
 
 ; Distinguishes manifests from ordinary modules named lib.dx, including malformed manifest inputs.

@@ -5,6 +5,7 @@
 (import std/reader)
 (import std/array)
 (import std/ascii)
+(import std/directory)
 (import std/option)
 (import std/pair)
 (import std/path)
@@ -283,6 +284,33 @@
   (if (text/starts-with message "lib.dx:")
     (text/format file (text/slice message (text/code-unit-length "lib.dx") (text/code-unit-length message)))
     (text/format file ": " message)))
+
+; Recognizes a data-only library declaration while allowing ordinary modules named lib.dx.
+(export/fn declaration [(file text/T) (doc reader/Document)] bool/T
+  (and (or (text/= file "lib.dx") (text/ends-with file "/lib.dx"))
+    (match (get doc roots)
+      ((:array {value (Group 40 (:array {value (Symbol "library")} :rest))} :rest) true)
+      (_ false))))
+
+(fn boundary [(file text/T) (content text/T)] bool/T
+  (match (reader/read content)
+    ((Ok doc) (declaration file doc))
+    (_ false)))
+
+; Lists entries from one project without descending into nested libraries.
+; An ordinary module named `lib.dx` stays visible, including a source that needs a diagnostic.
+; A linked manifest always stops discovery without reading the link.
+(export/fn (project-reader E) [(root text/T) (list directory/Reader) (read (-> text/T (result/T text/T E)))] directory/Reader
+  (lambda [dir]
+    (let/* [
+      (entries (try/result (apply list dir)))
+      (nested (and (! (text/= dir root)) (match (array/find entries (lambda [item] (text/= (get item name) "lib.dx")))
+        ((Some {kind (File)}) (match (apply read (path/resolve dir "lib.dx"))
+          ((Ok input) (boundary "lib.dx" input))
+          (_ false)))
+        ((Some {kind (Symlink)}) true)
+        (_ false))))]
+      (variant _ Ok (if nested (array/literal directory/Entry) entries)))))
 
 ; Reads one `lib.dx` without accessing the filesystem.
 ; @param directory The declaring library directory used to recognize equivalent WIT paths.

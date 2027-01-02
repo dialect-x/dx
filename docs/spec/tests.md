@@ -479,7 +479,8 @@ Use `--as-module` only for dX files.
 
 When `dx test --help` lists `--candidate LOCK PROJECT`, pass one project directory to discover its `*.test.dx` suites.
 Use a directory containing `lib.dx`.
-The search stops at nested libraries and ignores the usual [excluded directories](#native-test-discovery).
+The search stops at nested library declarations and linked manifests and ignores the usual [excluded directories](#native-test-discovery).
+A source module such as `src/lib.dx` can sit beside a suite without hiding it.
 Use `--workspace` for sibling libraries.
 
 ```sh

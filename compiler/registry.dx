@@ -148,7 +148,7 @@
     (file (child dir "lib.dx"))
     (input (try/result (apply load file) :map-error (lambda [why] (text/format file ": " why))))
     (doc (try/result (reader/read input) :map-error (lambda [why] (reader/format-error file input why))))]
-    (if (source/declaration file doc)
+    (if (manifest/declaration file doc)
       (let data (try/result (manifest/from-document input doc :directory (path/resolve workspace dir))
         :map-error (lambda [why] (manifest/diagnostic file why)))
         (do

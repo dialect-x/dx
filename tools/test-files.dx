@@ -7,6 +7,7 @@
 (import std/directory)
 (import std/iter)
 (import std/json)
+(import std/manifest)
 (import std/map)
 (import std/markdown)
 (import std/option)
@@ -53,14 +54,6 @@
     ((Inline) (array/literal text/T ".dx"))
     ((Suites) (array/literal text/T ".test.dx"))))
 
-; Lists the selected project without descending into a nested library, even through a linked manifest.
-(export/fn project-reader [(read directory/Reader)] directory/Reader
-  (lambda [name]
-    (let entries (try/result (apply read name))
-      (if (and (! (text/= name ".")) (array/any entries (lambda [item] (text/= (get item name) "lib.dx"))))
-        (variant _ Ok (array/literal directory/Entry))
-        (variant _ Ok entries)))))
-
 ; A trailing slash marks a directory and consumes exactly one preopen.
 (fn collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (mode Discovery) (project bool/T)] unit/T
   (if (= i (array/length arguments)) ()
@@ -68,7 +61,9 @@
       (if (text/ends-with label "/")
         (let/* [
           (read (lambda [(name text/T)] (cli/read-directory-at directory name)))
-          (steps (repository-path/files "." (if project (project-reader read) read) :suffixes (suffixes mode)))]
+          (list (if project (manifest/project-reader "." read (lambda [file]
+            (cli/read-file-text-at directory file :follow false))) read))
+          (steps (repository-path/files "." list :suffixes (suffixes mode)))]
           (do
             (iter/for-each steps (lambda [step]
               (match step

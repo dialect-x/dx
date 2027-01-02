@@ -86,7 +86,7 @@
 ; Checks whether the supplied file text declares a library.
 (export/fn declaration [(file text/T) (input text/T)] bool/T
   (match (reader/read input)
-    ((Ok doc) (source/declaration file doc))
+    ((Ok doc) (manifest/declaration file doc))
     (_ false)))
 
 ; Finds the closest library declaration without reading above the workspace preopen.
@@ -105,7 +105,7 @@
         ((Some input)
           (let doc (try/result (reader/read input) :map-error
             (lambda [err] (manifest/diagnostic file (reader/format-error "manifest" input err))))
-            (if (source/declaration file doc)
+            (if (manifest/declaration file doc)
               (return (load dir "." record :manifest content :candidate candidate)) ())))
         (_ ()))
       (apply record file content)
@@ -139,7 +139,7 @@
     (file (path/resolve dir "lib.dx"))
     (input (try/result (read-local file) :map-error (lambda [why] (text/format file ": " why))))
     (doc (try/result (reader/read input) :map-error (lambda [err] (reader/format-error file input err))))]
-    (if (source/declaration file doc)
+    (if (manifest/declaration file doc)
       (let data (try/result (manifest/from-document input doc :directory (path/resolve workspace dir)))
         (if (> (array/length (get data wit-dependencies)) 0)
           (let graph (try/result (report-graph dir workspace read-local))

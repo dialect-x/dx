@@ -1,8 +1,34 @@
+(import std/array)
+(import std/directory)
 (import std/manifest)
 (import std/option)
 (import std/reader)
 (import std/result)
 (import std/text)
+
+(test "project discovery keeps ordinary modules and listing errors, stopping at linked or declared nested libraries"
+  (let/* [
+    (file (new directory/Entry "lib.dx" (variant _ File)))
+    (list (lambda [(dir text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (match dir
+        ("broken" (variant _ Err (variant _ Io 44)))
+        ("linked" (variant _ Ok (array/literal _ (with file {kind (variant _ Symlink)}))))
+        (_ (variant _ Ok (array/literal _ file))))))
+    (load (lambda [(name text/T)] (result/T text/T text/T)
+      (match name
+        ("src/lib.dx" (variant _ Ok "(export/fn read [] i32/T 1)"))
+        ("draft/lib.dx" (variant _ Ok "(fn unfinished"))
+        ("child/lib.dx" (variant _ Ok "; Nested package.\n(library \"shop\")"))
+        ("unreadable/lib.dx" (variant _ Err "cannot read"))
+        (_ (trap)))))
+    (read (manifest/project-reader "home" list load))]
+    (and (match (apply read "home") ((Ok (:array _)) true) (_ false))
+      (match (apply read "src") ((Ok (:array _)) true) (_ false))
+      (match (apply read "draft") ((Ok (:array _)) true) (_ false))
+      (match (apply read "unreadable") ((Ok (:array _)) true) (_ false))
+      (match (apply read "linked") ((Ok (:array)) true) (_ false))
+      (match (apply read "child") ((Ok (:array)) true) (_ false))
+      (match (apply read "broken") ((Err (Io 44)) true) (_ false)))))
 
 (fn project [] text/T
   (text/format "(library \"catalog\" (source \"src\")"

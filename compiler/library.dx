@@ -219,7 +219,7 @@
 (export/fn discover-root [(directory text/T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)]
   (result/T (option/T Graph) text/T)
   (let item (try/result (candidate load (path/normalize directory)))
-    (if (source/declaration (get item file) (get item doc))
+    (if (manifest/declaration (get item file) (get item doc))
       (let root (try/result (read item (list/empty) workspace))
         (variant _ Ok (variant _ Some (try/result (graph-of root load locked workspace load)))))
       (variant _ Ok (variant _ None)))))
