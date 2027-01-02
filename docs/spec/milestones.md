@@ -68,7 +68,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.49.0 | [Explore project APIs in a running prompt](https://github.com/dialect-x/dx/milestone/58) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.49.0) |
 | v0.50.0 | [Start a project and try its first packages before accepting them](https://github.com/dialect-x/dx/milestone/59) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.50.0) |
 | v0.51.0 | [Inspect and refactor function arguments across a project](https://github.com/dialect-x/dx/milestone/60) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.51.0) |
-| v0.52.0 | [Find an exported function and add its import](https://github.com/dialect-x/dx/milestone/61) | [Next release](#v0520-release-milestone) |
+| v0.52.0 | [Find an exported function and add its import](https://github.com/dialect-x/dx/milestone/61) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.52.0) |
+| v0.53.0 | [Build and run project tasks with a pinned toolchain](https://github.com/dialect-x/dx/milestone/62) | [Next release](#v0530-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1076,6 +1077,25 @@ Start with a qualified call, find a module that provides it and check the import
   Check unsaved revisions and refuse conflicting names, stale edits and duplicate imports.
 - Exercise a small project from an installed toolchain.
   Follow the imported call to its definition and run it without fetching a dependency or changing a manifest.
+
+The [second candidate](https://github.com/dialect-x/dx/actions/runs/53218998849) passed on Linux amd64, Linux ARM64 and Apple Silicon.
+The [final tag](https://github.com/dialect-x/dx/actions/runs/53222007135) reproduced all eight files and the versioned and latest downloads matched the local build.
+[Compare two providers](../../releases/v0.52.0.md) in the terminal or [add a missing import](../../plugins/vscode/README.md#add-a-missing-import) in the editor.
+
+## v0.53.0 release milestone
+
+[Build and run project tasks with a pinned toolchain](https://github.com/dialect-x/dx/milestone/62).
+Run a task in a project with its own copy of dX and pass data between the programs it starts.
+
+- Install and upgrade a pinned release in a project directory, including one with spaces.
+  Check the selected copy from outside the project and leave the user's home installation untouched.
+- Connect granted executables with operating system pipes and pass the chosen working directory and environment to each stage.
+  Report exits and signals in stage order, handle an early reader exit and clean up after a failed launch.
+- Return the full Unix status byte from a native command and document the portable runtime's limit.
+- Reuse verified work when a project supplies its own compiler.
+  Compare repeated runs with a fresh build and change the compiler and project inputs separately to check invalidation.
+- Exercise the workflow with a small task runner on the installed toolchain.
+  Stream more than a pipe buffer, check a failed task and repeat a successful task offline.
 
 ## v0.5.1 release milestone
 

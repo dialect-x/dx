@@ -113,8 +113,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The latest release is [v0.51.0](https://github.com/dialect-x/dx/releases/latest).
-[Rename a parameter across a project](releases/v0.51.0.md) from the terminal or [add argument labels](plugins/vscode/README.md#insert-an-argument-label) in VS Code.
+The latest release is [v0.52.0](https://github.com/dialect-x/dx/releases/latest).
+[Find a missing import](releases/v0.52.0.md) in the terminal or [add it with Quick Fix](plugins/vscode/README.md#add-a-missing-import) in VS Code.
 [Find unread names in a draft](releases/v0.47.0.md) and preview a fix in the terminal or your editor.
 [Explore a function at the prompt](releases/v0.46.0.md) and complete its arguments in the editor.
 [Find a command or project target](releases/v0.45.0.md), complete arguments with Tab and check your installation.

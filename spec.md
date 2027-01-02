@@ -232,26 +232,21 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.51.0](releases/v0.51.0.md), follow a call label to its parameter and [rename it across a project](docs/guide/inspection.md#rename-a-named-parameter).
-Review declarations, calls, checked examples and parameter documentation with `dx rename --review`.
+With [v0.52.0](releases/v0.52.0.md), [find a missing import](docs/guide/inspection.md#find-a-missing-import) with `dx fix --suggest-import main.dx`.
+[Preview the checked source](.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `dx fix --import std/cli main.dx`.
 Run `dx upgrade` or `dx update` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
 When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
-In dialect-X 0.11.0, [insert a label](plugins/vscode/README.md#insert-an-argument-label) at a positional input or use **Add argument labels** for a whole call.
-[Rename a named parameter](plugins/vscode/README.md#rename-a-named-parameter) from the declaration, a body read or a call label.
-Review the edits before applying them.
-The caller's values, positional arguments and explicit host names stay unchanged.
+In [dialect-X 0.12.0](plugins/vscode/README.md#add-a-missing-import), complete `cli/pri` or open **Quick Fix** on `cli/println`.
+Choose the module by its path and follow the call to its definition before saving.
+The CLI and the editor also find exposed modules in the project and its direct dependencies using the nicknames in `lib.dx`.
+
+The [v0.53.0 milestone](docs/spec/milestones.md#v0530-release-milestone) will bring a pinned toolchain, streaming pipelines and native exit statuses together in a project task runner.
+Check the project installation separately from the home installation and compare repeated tasks after changing a compiler or a source file.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.
 [Try a proposed dependency](.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) before [accepting the change](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together).
-
-The [v0.52.0 milestone](docs/spec/milestones.md#v0520-release-milestone) covers finding a public function and adding its import.
-With [v0.52.0](releases/v0.52.0.md), [find a missing import](docs/guide/inspection.md#find-a-missing-import) with `dx fix --suggest-import main.dx`.
-[Preview the checked source](.claude/skills/dx/references/commands/patch.md#add-a-checked-import) with `dx fix --import std/cli main.dx`.
-In [dialect-X 0.12.0](plugins/vscode/README.md#add-a-missing-import), complete `cli/pri` or open **Quick Fix** on `cli/println`.
-Choose the module by its path and follow the call to its definition before saving.
-The CLI and the editor also find exposed modules in the project and its direct dependencies using the nicknames in `lib.dx`.
 
 Use [the interactive prompt](releases/v0.46.0.md) to explore standard functions with `:search`, `:help`, `:type` and `:take`.
 Type `:` in an unfinished call to complete a label or use [signature help](docs/spec/editor-reuse.md#signature-help-in-unfinished-calls) with an external language client.
