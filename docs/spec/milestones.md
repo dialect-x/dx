@@ -1158,6 +1158,10 @@ Explain how a package reaches a project and check what would break before removi
   Skip nested libraries during test discovery and prove that stale inputs or damaged snapshots leave the installation untouched.
 - Let the test and dependency review commands accept common option orders.
   Keep command help and completion in step and preserve the boundary between options and user data.
+- Check all sources against a proposed manifest or lock, including an in-memory revision.
+  Keep generated files and nested libraries out of the check.
+- Follow a local dependency nickname or path to its provider and find the direct consumers of a package in VS Code and the standalone language server.
+  Distinguish duplicate names by path, honor unsaved buffers and stop when the workspace changes.
 
 ## v0.5.1 release milestone
 

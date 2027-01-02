@@ -68,6 +68,23 @@ No package code runs and the search never contacts Git.
 The editor accepts up to 8,192 manifest paths per folder and 8,388,608 UTF-16 code units across requested paths and declarations.
 For a larger collection, open a subfolder or run `dx deps --registry --exposes view .` with dX v0.55.0 or later.
 
+### Follow a local dependency
+
+In dialect-X 0.16.0 or later, open a trusted folder containing both packages.
+In `shop/lib.dx`, place the cursor on `prices` or inside the quoted path in this declaration.
+
+```dx
+(library "shop" (depend prices (path "../rates")))
+```
+
+Press **F12** to select the library name in `rates/lib.dx`.
+Use **Find All References** on that name or either part of the dependency to see each direct consumer at its nickname.
+The language server follows saved and unsaved paths within one workspace folder.
+It distinguishes packages by directory even if both declare the same name.
+
+References use the discovery limits above and skip broken declarations and their subtrees.
+For indirect consumers or Git pins, use `dx deps --why NAME PROJECT` in dX v0.56.0 or later.
+
 ## Run a command
 
 Open `hello/main.dx` from [Start a project](#start-a-project) and choose **dX: Run Active File...**.

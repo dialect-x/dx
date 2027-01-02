@@ -89,7 +89,8 @@ DX
     "$cli" lint --workspace . --preview-fix --stdin-file shop/sub/total.dx < loose.txt > loose-preview.txt
     grep -Fxq '(export/fn total [] i32/T (let _ (units/one) 2))' loose-preview.txt
   )
-  mkdir -p "$job/workspace/stable/tax plans"
+  mkdir -p "$job/workspace/stable/tax plans" "$job/workspace/orders"
+  printf '%s\n' '(fn pending [] i32/T 1)' >"$job/workspace/orders/lib.dx"
   printf '%s\n' '; @module' '; @subject billing' '' '(library "rates" (expose amount))' >"$job/workspace/stable/tax plans/lib.dx"
   printf '%s\n' '; Returns the fixed amount.' '(export/fn cents [] i32/T 10)' >"$job/workspace/stable/tax plans/amount.dx"
   cp ../../tests/fixtures/tcp-interim.dx "$job/workspace/reply.dx"

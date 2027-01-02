@@ -9,6 +9,33 @@
 (import std/text)
 (import std/result)
 
+(test "package references cross ordinary modules and skip broken subtrees without rereading declarations"
+  (let scan (editor/package-search "bad\u0000bad/fixture\u0000good\u0000good/shop\u0000good/shop/fixture")
+    (and
+      (text/= (editor/package-file scan 0) "bad/lib.dx")
+      (result/is-ok (editor/package-references scan "(library" "fees/lib.dx"))
+      (result/is-ok (editor/package-references scan "(fn ordinary [] i32/T 0)" "fees/lib.dx"))
+      (text/= (editor/package-file scan 0) "good/shop/lib.dx")
+      (match (editor/package-references scan "(library \"shop\" (depend price (path \"../../fees\")))" "fees/lib.dx")
+        ((Ok text) (text/= text "[{\"start\":24,\"end\":29}]"))
+        (_ false))
+      (text/= (editor/package-file scan 0) "")
+      (result/is-err (editor/package-references scan "" "fees/lib.dx")))))
+
+(test "package navigation retains UTF-16 spans for local nicknames and paths in the same workspace"
+  (let input (text/format
+    "; 🌍\r\n(library \"client\" (depend fees (path \"../price books/./\")) "
+    "(depend out (path \"../../outside\")) (depend cached (path \"../_build/copy\")) "
+    "(depend ignored (path \"../.scratch\")) (depend foreign (git \"../price books\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
+    (and
+      (text/= (editor/package-sites "app/lib.dx" input)
+        "{\"name\":{\"start\":15,\"end\":23},\"uses\":[{\"target\":\"price books/lib.dx\",\"nickname\":{\"start\":32,\"end\":36},\"path\":{\"start\":43,\"end\":62}}]}")
+      (text/= (editor/package-sites "_build/app/lib.dx" input) "null")
+      (text/= (editor/package-sites "app/declaration.dx" input) "null")
+      (text/= (editor/package-sites "lib.dx" "(fn ordinary [] i32/T 1)") "null")
+      (text/= (editor/package-sites "lib.dx" "(library \"invalid\" (depend wrong (path \"/root\")))") "null")
+      (text/= (editor/package-sites "lib.dx" "(library \"broken\"") "null"))))
+
 (test "workspace packages request only reachable manifests in batches and sort the result"
   (let scan (editor/package-search "a b/fixture\u0000_build/cache\u0000β\u0000.\u0000a b")
     (and

@@ -258,6 +258,11 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
     }
   }))
   connection.onDefinition(({textDocument, position}, token) => revision(textDocument.uri, token, async file => {
+    const sites = await project.packageLocations(file, project.engine.documents.offset(file, position), 'definition', token)
+    if (sites) {
+      const site = sites[0]
+      return site ? {uri: site.file.uri, range: range(site.file, site.hit.start, site.hit.end)} : null
+    }
     try {
       const at = cursor(file, position)
       const {target, symbol} = (await project.prepareAt(file, at)).details(at)
@@ -266,8 +271,12 @@ export function serve(connection: Connection, local?: {assets: Installed, files:
       return null
     }
   }))
-  connection.onReferences(({textDocument, position, context}, token) => revision(textDocument.uri, token, file =>
-    references(project, file, cursor(file, position), context.includeDeclaration, token)))
+  connection.onReferences(({textDocument, position, context}, token) => revision(textDocument.uri, token, async file => {
+    const sites = await project.packageLocations(file, project.engine.documents.offset(file, position),
+      context.includeDeclaration ? 'all' : 'references', token)
+    if (sites) return sites.map(({file, hit}) => ({uri: file.uri, range: range(file, hit.start, hit.end)}))
+    return references(project, file, cursor(file, position), context.includeDeclaration, token)
+  }))
   connection.languages.callHierarchy.onPrepare(({textDocument, position}, token) =>
     revision(textDocument.uri, token, async file => {
       const at = cursor(file, position)

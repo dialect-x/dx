@@ -33,6 +33,9 @@ Use `--candidate review` for checks against the resolved inputs and keep accepta
 When the installed command supports `--exposes`, use `dx deps --registry --exposes MODULE DIR` to find packages in an ordinary checkout.
 For a trusted repository and full commit ID, `dx fetch --registry REPOSITORY COMMIT --exposes MODULE --json` searches committed declarations.
 Check the package directory when several libraries expose the same module.
+In dialect-X 0.16.0 or later, use Go to Definition on a local dependency nickname or path and Find All References on the library name to see direct consumers.
+When `dx deps --help` lists `--why`, trace a dependency with `dx deps --why NAME PROJECT` before proposing a removal.
+Run `dx check --all --candidate review PROJECT` and `dx test --candidate review PROJECT` on the resolved proposal.
 On a resolved proposal, use `dx fix --suggest-import --candidate review FILE.dx` and pipe the `--import` preview to `dx test --candidate review --stdin-file FILE.dx` before changing a saved test.
 
 ## Start with a test

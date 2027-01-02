@@ -7,6 +7,9 @@ import type {Assets, BufferInput, Details, ExpressionReply, Hit, Installed, Pack
 type ImportChoice = {target: string, alias: string, member: string, at: number, text: string}
 type ParameterHint = {start: number, label: string, insert: string}
 
+/** Collects direct dependency nicknames for a resolved workspace manifest. */
+export type PackageQuery = {target: string, visit(path: string, text: string, hits: Hit[]): void}
+
 interface Editor {
   session(): Ref
   standard(session: Ref, path: Ref, source: Ref): void
@@ -20,9 +23,11 @@ interface Editor {
   calls(input: Ref): Ref
   problem(revision: Ref, input: Ref): Ref
   'lint-report'(revision: Ref, input: Ref, calls: boolean): Ref
+  'package-sites'(file: Ref, content: Ref): Ref
   'package-search'(directories: Ref): Ref
   'package-file'(scan: Ref, offset: number): Ref
   'package-supply'(scan: Ref, content: Ref): Ref
+  'package-references'(scan: Ref, content: Ref, target: Ref): Ref
   packages(scan: Ref): Ref
   'check-begin'(): Ref
   'check-problem'(scan: Ref, revision: Ref, input: Ref): Ref
@@ -245,8 +250,14 @@ export function language(assets: Assets | Installed) {
       const site = api['call-at'](content, at)
       return site && {site, suffix: text(api['call-suffix'](site))}
     },
+    /** Reads the name, nickname and path spans of a local library declaration. */
+    packageSites(file: string, content: string): {name: Hit, uses: {target: string, nickname: Hit, path: Hit}[]} | null {
+      return JSON.parse(text(api['package-sites'](pack(file), pack(content))))
+    },
     /** Drives the same incremental manifest reader as a pinned Git search. */
-    async packages(dirs: string[], batchSize: number, read: (path: string) => Promise<string>): Promise<PackageInfo[]> {
+    async packages(dirs: string[], batchSize: number, read: (path: string) => Promise<string>,
+      query?: PackageQuery): Promise<PackageInfo[]> {
+      const target = query && pack(query.target)
       const scan = api['package-search'](pack(dirs.join('\0')))
       for (;;) {
         const paths: string[] = []
@@ -255,9 +266,15 @@ export function language(assets: Assets | Installed) {
           if (!path) break
           paths.push(path)
         }
-        if (!paths.length) return JSON.parse(answer(api.packages(scan))).packages
-        for (const content of await Promise.all(paths.map(read))) {
-          answer(api['package-supply'](scan, pack(content)))
+        if (!paths.length) return query ? [] : JSON.parse(answer(api.packages(scan))).packages
+        const contents = await Promise.all(paths.map(read))
+        for (const [i, content] of contents.entries()) {
+          if (query && target) {
+            const hits = answer(api['package-references'](scan, pack(content), target))
+            if (hits) query.visit(paths[i], content, JSON.parse(hits))
+          } else {
+            answer(api['package-supply'](scan, pack(content)))
+          }
         }
       }
     },

@@ -246,6 +246,58 @@ test('a standalone export navigates to its declaration and keeps its own referen
   assert.deepEqual((await request('textDocument/definition', at(price, 0, 9))).range.start, {line: 1, character: 4})
 })
 
+test('stdio follows editable package nicknames and paths and finds direct consumers by folder', async t => {
+  const owner = 'price books/lib.dx'
+  const client = 'clients/shop/lib.dx'
+  const other = 'other/lib.dx'
+  const user = 'web/lib.dx'
+  const via = 'clients/ship/lib.dx'
+  const library = '(library "rates")'
+  const inputs = {
+    [owner]: '; rates 🌐\r\n' + library,
+    [other]: library,
+    [client]: '(library "shop🌐" (depend fees (path "../../price books/./")))',
+    [user]: '(library "web" (depend table (path "../price books")))',
+    [via]: '(library "ship" (depend fees (path "../shop")))',
+    'broken/lib.dx': '(library',
+    'broken/fixture/lib.dx': '(library "hidden" (depend fees (path "../../price books")))',
+    'web/nested/lib.dx': '(library "fixture" (depend table (path "../../price books")))',
+    'different/lib.dx': '(library "different" (depend fees (path "../other")))',
+    'pinned/lib.dx': '(library "pinned" (depend gitFees (git "../price books" "' + 'f'.repeat(40) + '")))',
+  }
+  const {request, open, change, uri, at} = await server(t, inputs)
+  const hit = (path, line, text, part) => {
+    const character = text.indexOf(part)
+    assert.ok(character >= 0)
+    return {uri: uri(path), range: {start: {line, character}, end: {line, character: character + part.length}}}
+  }
+  const name = hit(owner, 1, library, '"rates"')
+  const alias = hit(client, 0, inputs[client], 'fees')
+  const use = hit(user, 0, inputs[user], 'table')
+  const definition = pos => request('textDocument/definition', pos)
+  const refs = (pos, includeDeclaration) => request('textDocument/references', {...pos, context: {includeDeclaration}})
+  await open(client)
+  const nickname = at(client, 0, inputs[client].indexOf('fees') + 1)
+  const literal = at(client, 0, inputs[client].indexOf('books') + 2)
+  assert.deepEqual(await definition(nickname), name)
+  assert.deepEqual(await definition(literal), name)
+  assert.deepEqual(await refs(nickname, false), [alias, use])
+  await open(owner)
+  const provider = at(owner, 1, library.indexOf('rates'))
+  assert.deepEqual(await refs(provider, true), [name, alias, use])
+  const moved = inputs[client].replace('price books/./', 'other')
+  await change(client, 2, {text: moved})
+  assert.deepEqual(await refs(provider, false), [use])
+  assert.deepEqual(await definition(nickname), hit(other, 0, library, '"rates"'))
+  await open(other, '(library "new rates")')
+  assert.deepEqual(await definition(nickname), hit(other, 0, '(library "new rates")', '"new rates"'))
+  await change(client, 3, {text: moved.replace('../../other', '../../../outside')})
+  assert.equal(await definition(nickname), null)
+  assert.deepEqual(await refs(nickname, true), [])
+  await open('pinned/lib.dx')
+  assert.equal(await definition(at('pinned/lib.dx', 0, inputs['pinned/lib.dx'].indexOf('gitFees'))), null)
+})
+
 test('stdio lists packages by reachable manifests and uses unsaved library headers', async t => {
   const inputs = {
     'lib.dx': '(fn ordinary [] unit/T ())',

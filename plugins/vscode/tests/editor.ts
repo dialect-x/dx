@@ -140,7 +140,7 @@ export async function run() {
   const scan = () => execute<{checked: number, errors: number, warnings?: number, skipped: number}>('dx.checkWorkspace')
   const broken = await scan()
   // The workspace check validates the library declaration without counting it as a source module.
-  const fileCount = 20
+  const fileCount = 21
   check(broken?.checked === fileCount && broken.errors === 2 && broken.skipped === 0,
     'Incorrect check summary ' + JSON.stringify(broken))
   await until(() => unopened().some(d => d.message.includes('bool/T')), 'Missing unopened caller diagnostic')
@@ -522,5 +522,23 @@ export async function run() {
   await vscode.commands.executeCommand('dx.findPackage')
   check(vscode.window.activeTextEditor?.document.uri.toString() === manifest, 'The package command opened the wrong manifest')
   console.log('dX found the workspace package and opened its declaration')
+  const rates = vscode.window.activeTextEditor!.document
+  const orders = await vscode.workspace.openTextDocument(uri('orders/lib.dx'))
+  await vscode.window.showTextDocument(orders)
+  const savedOrders = orders.getText()
+  const dependency = '(library "orders" (depend prices (path "../stable/tax plans")))'
+  const proposal = new vscode.WorkspaceEdit()
+  proposal.replace(orders.uri, new vscode.Range(orders.positionAt(0), orders.positionAt(savedOrders.length)), dependency)
+  check(await vscode.workspace.applyEdit(proposal), 'Could not propose an editable dependency')
+  const definitions = await execute<vscode.Location[]>('vscode.executeDefinitionProvider', orders.uri,
+    orders.positionAt(dependency.indexOf('prices')))
+  check(definitions.length === 1 && definitions[0].uri.toString() === manifest &&
+    rates.getText(definitions[0].range) === '"rates"', 'The dependency did not lead to its library name')
+  const consumers = await execute<vscode.Location[]>('vscode.executeReferenceProvider', rates.uri,
+    rates.positionAt(rates.getText().indexOf('rates')))
+  const direct = consumers.filter(ref => ref.uri.toString() === orders.uri.toString())
+  check(direct.length === 1 && orders.getText(direct[0].range) === 'prices', 'Expected one direct dependency nickname')
+  check(orders.isDirty && await fixture('orders/lib.dx') === savedOrders, 'Package navigation wrote to disk')
+  console.log('dX followed an unsaved dependency to its provider and back')
   console.log('dX editor navigation, calls, completion, outline, rename, formatting and overlays passed')
 }

@@ -1410,6 +1410,40 @@ test('a workspace symbol index refreshes just the changed declaration source', {
   assert.deepEqual(reads, ['a.dx', 'b.dx', 'a.dx'])
 })
 
+test('package definitions avoid discovery and an edit supersedes a pending reference search', {timeout: 8000}, async t => {
+  const reads = []
+  const blocked = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const rpc = await client(t, {read: ({path}) => {
+    reads.push(path)
+    return path === 'rates/lib.dx' ? {content: '(library "prices")'} : {error: 'not found'}
+  }})
+  let lists = 0
+  rpc.onRequest('dx/list', ({manifests}) => {
+    if (!manifests) return []
+    lists++
+    blocked.resolve()
+    return resume.promise
+  })
+  const uri = 'file:///project/app/lib.dx'
+  const text = '(library "client" (depend fees (path "../rates")))'
+  const pos = {textDocument: {uri}, position: {line: 0, character: text.indexOf('fees')}}
+  await rpc.sendNotification('textDocument/didOpen', {textDocument: {uri, text, version: 1, languageId: 'dx'}})
+  const target = await rpc.sendRequest('textDocument/definition', pos)
+  assert.equal(target.uri, 'file:///project/rates/lib.dx')
+  assert.equal(lists, 0)
+  assert.deepEqual(reads, ['rates/lib.dx'])
+  const pending = rpc.sendRequest('textDocument/references', {...pos, context: {includeDeclaration: false}})
+  await blocked.promise
+  await rpc.sendNotification('textDocument/didChange', {
+    textDocument: {uri, version: 2}, contentChanges: [{text: text.replace('rates', 'other')}]
+  })
+  resume.resolve(['app/lib.dx', 'rates/lib.dx', 'other/lib.dx'])
+  await assert.rejects(pending, {code: -32801})
+  assert.equal(await rpc.sendRequest('textDocument/definition', pos), null)
+  assert.equal(lists, 1)
+})
+
 test('package discovery reads only reachable manifests and cancels between batches', {timeout: 8000}, async t => {
   const paths = Array.from({length: 90}, (_, i) => 'package' + i + '/lib.dx')
   const reads = []
@@ -1513,6 +1547,12 @@ test('a restricted workspace uses only the active buffer and bundled sources', {
   assert.equal(await query(), null)
   assert.deepEqual(await rpc.sendRequest('workspace/symbol', {query: 'cost'}), [])
   await assert.rejects(rpc.sendRequest('workspace/executeCommand', {command: 'dx.listPackages'}), /trusted folder/)
+  const user = 'file:///project/shop/lib.dx'
+  const declaration = '(library "shop" (depend fees (path "../rates")))'
+  await open(user, declaration)
+  const at = {textDocument: {uri: user}, position: {line: 0, character: declaration.indexOf('fees')}}
+  assert.equal(await rpc.sendRequest('textDocument/definition', at), null)
+  assert.deepEqual(await rpc.sendRequest('textDocument/references', {...at, context: {includeDeclaration: true}}), [])
   for (const method of ['dx/testModule', 'dx/verify', 'dx/build']) {
     await assert.rejects(rpc.sendRequest(method, {
       uri: main, documentVersion: 1, version: 'v1.2.3', archive: new Uint8Array()

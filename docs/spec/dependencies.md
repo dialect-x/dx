@@ -71,6 +71,17 @@ Run `./dx test compiler/registry.test.dx compiler/git-tree.test.dx compiler/fetc
 In VS Code, [find a workspace package](../../plugins/vscode/README.md#find-a-workspace-package) to inspect the same declarations with unsaved changes.
 The language server uses the same scanner as a committed tree, with file access supplied by the editor.
 
+### Following editable dependencies in an editor
+
+The [language server](../../plugins/vscode/README.md#follow-a-local-dependency) resolves a local `depend` nickname or `path` literal relative to the declaring package.
+Go to Definition reads the target `lib.dx` directly and selects its quoted library name.
+Find All References on the name, nickname or path lists one nickname for each direct dependency on that file.
+Both requests prefer open buffers in the same trusted workspace folder and never fetch Git pins.
+
+The reference search follows the registry discovery rules above.
+A malformed manifest makes its subtree unavailable while other packages remain searchable.
+Use [`dx deps --why NAME`](#explaining-a-dependency) for a project's transitive graph, including Git pins.
+
 ### Searching a registry at a Git commit
 
 Use `dx fetch --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH] [--with-lock]] [DIR]` before adding a dependency.

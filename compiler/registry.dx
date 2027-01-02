@@ -223,6 +223,52 @@
 (fn visible [(name text/T)] bool/T
   (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules"))))
 
+; A visible project path must stay inside the same registry and outside generated or hidden directories.
+(fn visible-directory [(dir text/T)] bool/T
+  (or (text/= dir ".") (array/all (text/split dir "/") visible)))
+
+(struct Span [(start i32/T) (end i32/T)] :derive [json/Encode])
+(struct Use [(target text/T) (nickname Span) (path Span)] :derive [json/Encode])
+(struct Sites [(name Span) (uses (array/T Use))] :derive [json/Encode])
+
+(fn span [(form reader/Form)] Span
+  (new Span (get form start) (get form end)))
+
+; The manifest reader validates the declaration before we collect the direct path literals.
+(fn path-use [(dir text/T) (form reader/Form)] (option/T Use)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "depend")} nickname
+      {value (Group 40 (:array {value (Symbol "path")} (:as {value (Text raw)} literal)))}))
+      (let target (path/resolve dir raw)
+        (if (and (or (text/= target ".") (path/is-module target)) (visible-directory target))
+          (variant _ Some (new Use (child target "lib.dx") (span nickname) (span literal)))
+          (variant _ None))))
+    (_ (variant _ None))))
+
+(enum Navigation (Ordinary) (Broken) (Library Sites))
+
+; Only a complete ordinary module allows a search to descend past its lib.dx.
+(fn navigation [(file text/T) (input text/T)] Navigation
+  (let dir (path/parent file)
+    (if (and (visible-directory dir) (text/= (child dir "lib.dx") file))
+      (match (reader/read input)
+        ((Ok doc) :when (! (manifest/declaration file doc)) (variant _ Ordinary))
+        ((Ok doc) :when (result/is-ok (manifest/from-document input doc :directory dir))
+          (match (get doc roots)
+            ((:array {value (Group 40 (:array _ name :rest items))})
+              (let links (array/filter-map items (lambda [item] (path-use dir item)))
+                (variant _ Library (new Sites (span name) links))))
+            (_ (variant _ Broken))))
+        (_ (variant _ Broken)))
+      (variant _ Broken))))
+
+; Reports the name and direct editable dependencies of a workspace manifest in UTF-16 offsets.
+; Ordinary modules and invalid declarations have no package navigation targets.
+(export/fn sites [(file text/T) (input text/T)] text/T
+  (match (navigation file input)
+    ((Library info) (match (json/write info) ((Ok text) text) (_ "null")))
+    (_ "null")))
+
 (fn children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
   (let dirs (array/filter entries (lambda [entry]
     (match entry
@@ -323,8 +369,7 @@
   (let/* [
     (groups ((map/create text/T (vector/T text/T))))
     (roots ((vector/create text/T)))
-    (visible-dirs (array/filter dirs (lambda [dir]
-      (or (text/= dir ".") (array/all (text/split dir "/") visible)))))]
+    (visible-dirs (array/filter dirs visible-directory))]
     (do
       (map/put groups "" roots)
       (array/for-each visible-dirs (lambda [dir] (map/put groups dir (vector/create))))
@@ -344,16 +389,36 @@
 (export/fn pending [(scan Scan) (offset i32/T)] text/T
   (if (and (>= offset 0) (< offset (remaining scan))) (child (directory-at scan offset) "lib.dx") ""))
 
+(fn consume [(scan Scan) (ordinary bool/T)] unit/T
+  (do
+    (if ordinary
+      (vector/append (get scan queue) (map/get-or (get scan groups) (directory-at scan 0) (vector/create))) ())
+    (set scan at (+ (get scan at) 1))))
+
 ; Reads the first pending file and queues its children only when it is an ordinary module.
 (export/fn advance [(scan Scan) (load source/Loader)] (result/T unit/T text/T)
   (if (= (remaining scan) 0) (raise "No pending registry declaration")
-    (let dir (directory-at scan 0)
+    (let item (try/result (inspect (directory-at scan 0) "." load (variant _ None)))
       (do
-        (match (try/result (inspect dir "." load (variant _ None)))
-          ((Some package) (vector/push (get scan items) package))
-          (_ (vector/append (get scan queue) (map/get-or (get scan groups) dir (vector/create)))))
-        (set scan at (+ (get scan at) 1))
+        (match item
+          ((Some package) (do (vector/push (get scan items) package) (consume scan false)))
+          (_ (consume scan true)))
         (variant _ Ok ())))))
+
+; Consumes one file in a reference search and returns only nickname spans for the requested manifest.
+; A broken declaration hides its subtree without suppressing results from independent packages.
+(export/fn references [(scan Scan) (input text/T) (target text/T)] (result/T text/T text/T)
+  (if (= (remaining scan) 0) (raise "No pending registry declaration")
+    (let info (navigation (pending scan 0) input)
+      (do
+        (consume scan (match info ((Ordinary) true) (_ false)))
+        (match info
+          ((Library sites)
+            (let hits (array/filter-map (get sites uses) (lambda [use]
+              (if (text/= (get use target) target) (variant _ Some (get use nickname)) (variant _ None))))
+              (if (= (array/length hits) 0) (variant _ Ok "")
+                (result/map-error (json/write hits) (lambda [_] "Cannot encode reference spans")))))
+          (_ (variant _ Ok "")))))))
 
 ; Lists a completed scan in directory order with the same selection rules as a checkout.
 (export/fn finish [(scan Scan) (style Format) (filter Filter)] (result/T text/T text/T)

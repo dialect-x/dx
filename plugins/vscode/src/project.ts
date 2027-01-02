@@ -3,7 +3,7 @@ import {
   LSPErrorCodes, ResponseError, type CancellationToken, type Range, type TextDocumentItem, type WorkDoneProgressReporter
 } from 'vscode-languageserver'
 import type {Buffer, Report} from './document'
-import {InputLimitError, type Language, type Prepared} from './engine'
+import {InputLimitError, type Language, type PackageQuery, type Prepared} from './engine'
 import type {AffectedTests, Edge, Files, Hit, Source, WorkspacePackage} from './protocol'
 import {projectPath, type Ref} from './bridge'
 import {searchLimit, skipped} from './worker'
@@ -754,48 +754,89 @@ export class Project {
     return items
   }
 
+  private async scanPackages(root: URI, check: () => void, limit: {units: number},
+    query?: PackageQuery) {
+    check()
+    const dirs = new Set<string>()
+    const add = (path: string) => {
+      if (path !== 'lib.dx' && !path.endsWith('/lib.dx')) return
+      const file = projectPath(path)
+      if (this.root(Utils.joinPath(root, file).toString()) !== root) return
+      dirs.add(file === 'lib.dx' ? '.' : file.slice(0, -'/lib.dx'.length))
+      if (dirs.size > searchLimit) throw new Error('Open a smaller folder to find dX packages')
+    }
+    const files = await this.files.list(root.toString(), undefined, true)
+    check()
+    for (const path of files) add(path)
+    for (const uri of this.open.keys()) {
+      if (this.root(uri) === root && URI.parse(uri).path.endsWith('/lib.dx')) add(entry(URI.parse(uri), root))
+    }
+    check()
+    const packages = await this.engine.packages([...dirs].sort(), batchSize, async path => {
+      check()
+      const source = await this.read(root, path)
+      check()
+      if ('error' in source) {
+        if (source.error === 'cannot read a symbolic link') return ''
+        throw new Error(path + ': ' + source.error)
+      }
+      limit.units -= path.length + source.content.length
+      if (limit.units < 0) throw new Error('Package declarations exceed the editor size limit')
+      return source.content
+    }, query)
+    check()
+    return packages
+  }
+
   /** Discovers packages from reachable manifests and open overlays without reading package sources. */
   async packages(token: CancellationToken) {
     if (!this.trusted || !this.roots.size) throw new Error('Open a trusted folder to find dX packages')
     const check = this.checkpoint(token)
     const found: WorkspacePackage[] = []
-    let remaining = budget
+    const limit = {units: budget}
     for (const root of this.roots.values()) {
-      check()
-      const dirs = new Set<string>()
-      const add = (path: string) => {
-        if (path !== 'lib.dx' && !path.endsWith('/lib.dx')) return
-        const file = projectPath(path)
-        if (this.root(Utils.joinPath(root, file).toString()) !== root) return
-        dirs.add(file === 'lib.dx' ? '.' : file.slice(0, -'/lib.dx'.length))
-        if (dirs.size > searchLimit) throw new Error('Open a smaller folder to find dX packages')
-      }
-      const files = await this.files.list(root.toString(), undefined, true)
-      check()
-      for (const path of files) add(path)
-      for (const uri of this.open.keys()) {
-        if (this.root(uri) === root && URI.parse(uri).path.endsWith('/lib.dx')) add(entry(URI.parse(uri), root))
-      }
-      check()
-      const packages = await this.engine.packages([...dirs].sort(), batchSize, async path => {
-        check()
-        const source = await this.read(root, path)
-        check()
-        if ('error' in source) {
-          if (source.error === 'cannot read a symbolic link') return ''
-          throw new Error(path + ': ' + source.error)
-        }
-        remaining -= path.length + source.content.length
-        if (remaining < 0) throw new Error('Package declarations exceed the editor size limit')
-        return source.content
-      })
-      check()
+      const packages = await this.scanPackages(root, check, limit)
       for (const item of packages) {
         const uri = Utils.joinPath(root, item.directory, 'lib.dx').toString()
         found.push({...item, uri})
       }
     }
     return found
+  }
+
+  /** Looks up a local dependency by its owning folder and resolved manifest path. */
+  async packageLocations(file: Buffer, at: number, mode: 'definition' | 'references' | 'all', token: CancellationToken) {
+    if (!file.uri.endsWith('/lib.dx') || !this.trusted) return
+    const root = this.root(file.uri)
+    if (!root) return
+    const path = entry(URI.parse(file.uri), root)
+    const sites = this.engine.packageSites(path, file.getText())
+    if (!sites) return
+    const hit = (span: Hit) => span.start <= at && at < span.end
+    const target = hit(sites.name) ? path : sites.uses.find(use => hit(use.nickname) || hit(use.path))?.target
+    if (!target) return []
+    const uri = Utils.joinPath(root, projectPath(target)).toString()
+    if (this.root(uri) !== root) return []
+    const check = this.checkpoint(token)
+    const provider = target === path ? file : await this.file(uri)
+    check()
+    if (!provider) return []
+    const declaration = target === path ? sites : this.engine.packageSites(target, provider.getText())
+    if (!declaration) return []
+    const results: {file: Buffer, hit: Hit}[] = []
+    if (mode !== 'references') results.push({file: provider, hit: declaration.name})
+    if (mode === 'definition') return results
+    const clients = new Map<string, {text: string, hits: Hit[]}>()
+    await this.scanPackages(root, check, {units: budget}, {
+      target, visit: (name, text, hits) => clients.set(name, {text, hits})
+    })
+    for (const name of [...clients.keys()].sort()) {
+      const client = clients.get(name)!
+      const uri = Utils.joinPath(root, name).toString()
+      const source = this.open.get(uri) ?? this.buffer({uri, languageId: 'dx', version: 0, text: client.text})
+      for (const hit of client.hits) results.push({file: source, hit})
+    }
+    return results
   }
 
   /** Lists top-level declarations in trusted workspace folders, including unopened modules. */
