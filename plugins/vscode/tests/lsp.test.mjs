@@ -1659,6 +1659,35 @@ test('half of a surrogate pair leaves a buffer usable', {timeout: 15000}, async 
   assert.match(problem.message, /invalid declaration name/)
 })
 
+test('formatting and delimiter repair leave an incomplete character alone', {timeout: 15000}, async t => {
+  const file = 'partial.dx'
+  const {open, change, request, diagnostics, id} = await server(t, {[file]: ''})
+  const head = '; \ud83d\r\n'
+  const body = '(fn one [] i32/T\n  1'
+  await open(file, head + body + ')')
+  await change(file, 2, {text: head + body.replace('  1', '1)')})
+  await diagnostics(file, e => e.version === 2 && !e.diagnostics.length)
+  assert.deepEqual(await request('textDocument/formatting',
+    {textDocument: id(file), options: {tabSize: 2, insertSpaces: true}}), [])
+  await change(file, 3, {text: head + body})
+  const result = await diagnostics(file, e => e.version === 3 && e.diagnostics.length === 1)
+  assert.deepEqual(await request('textDocument/codeAction', {
+    textDocument: id(file), range: result.diagnostics[0].range, context: {diagnostics: result.diagnostics}
+  }), [])
+})
+
+test('one batch cannot insert between two halves it just joined', {timeout: 15000}, async t => {
+  const file = 'joined.dx'
+  const {open, change, request, diagnostics, id} = await server(t, {[file]: '(fn before [] i32/T 1)\n'})
+  await open(file)
+  await diagnostics(file, e => e.version === 1 && !e.diagnostics.length)
+  const caret = {line: 0, character: 3}
+  const range = {start: caret, end: caret}
+  await change(file, 2, {text: '; \ud83d\n(fn after [] i32/T 1)\n'}, {range, text: '\ude00'}, {range, text: '!'})
+  const symbols = await request('textDocument/documentSymbol', {textDocument: id(file)})
+  assert.deepEqual(symbols.map(item => item.name), ['before'])
+})
+
 test('separate edits can insert the halves of a surrogate pair', {timeout: 15000}, async t => {
   const file = 'typed.dx'
   const body = '\n(fn one [] i32/T 1)\n'

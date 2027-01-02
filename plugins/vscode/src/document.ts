@@ -8,7 +8,9 @@ import type {Edge, Problem, SymbolInfo} from './protocol'
 
 interface Protocol {
   open(uri: Ref, language: Ref, version: number, content: Ref): Ref
-  change(file: Ref, message: Ref): Ref
+  'edit-texts'(count: number): Ref
+  'set-edit-text'(texts: Ref, index: number, value: Ref): void
+  change(file: Ref, message: Ref, texts: Ref): Ref
   failure(reply: Ref): Ref
   updated(reply: Ref): Ref
   content(file: Ref): Ref
@@ -79,17 +81,15 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
   function change(before: Buffer, event: DidChangeTextDocumentParams) {
     const {uri, languageId} = before
     const {contentChanges, textDocument: {version}} = event
-    const paired = contentChanges.every(edit => edit.text.isWellFormed())
-    // The adapter's JSON reader requires paired surrogates, so check the edit with U+FFFD in place of each half.
-    const message = paired ? event : {...event, contentChanges: contentChanges.map(edit => ({...edit, text: edit.text.toWellFormed()}))}
-    const reply = api.change(before.snapshot, pack(JSON.stringify(message)))
+    // Send raw UTF-16 separately so the JSON reader only sees the ranges and version.
+    const texts = api['edit-texts'](contentChanges.length)
+    const ranges = contentChanges.map((edit, i) => {
+      api['set-edit-text'](texts, i, pack(edit.text))
+      return {...edit, text: ''}
+    })
+    const reply = api.change(before.snapshot, pack(JSON.stringify({...event, contentChanges: ranges})), texts)
     const error = text(api.failure(reply))
     if (error) throw new Error(error)
-    if (!paired) {
-      // Keep the original halves so that another edit can join them.
-      const draft = TextDocument.create(uri, languageId, before.version, before.getText())
-      return open({uri, languageId, version, text: TextDocument.update(draft, contentChanges, version).getText()})
-    }
     const next = api.updated(reply)
     return buffer(uri, languageId, version, text(api.content(next)), next)
   }

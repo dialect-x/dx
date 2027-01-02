@@ -82,8 +82,6 @@ export function language(assets: Assets | Installed) {
   // An open buffer can hold half of a surrogate pair, which the compiler rejects with a trap.
   // Send U+FFFD in its place, as saving the file would, because it keeps every UTF-16 offset.
   const pack = (value: string) => transfer(value.toWellFormed())
-  // That substitution alone must not look like a change to the buffer.
-  const revised = (before: string, after: string) => after === before.toWellFormed() ? before : after
   const decoder = new TextDecoder('utf-8', {fatal: true})
   const standard = new Map<string, string>()
   const sources = 'kit' in assets ? unpack(assets.kit, assets.standard, false) : assets.standard
@@ -107,7 +105,7 @@ export function language(assets: Assets | Installed) {
     if (!source.includes('@example')) return
     const input = pack(source)
     const expanded = text(at === undefined ? api['test-source'](input) : api['test-source-at'](input, at))
-    return revised(source, expanded) === source ? undefined : expanded
+    return expanded === source.toWellFormed() ? undefined : expanded
   }
 
   function tests(listing: string): TestCase[] {
@@ -299,8 +297,9 @@ export function language(assets: Assets | Installed) {
     },
     mentions: (source: string, name: string, qualified: boolean) =>
       Boolean(api['may-reference'](pack(source), pack(name), qualified)),
-    format: (entry: string, content: string) => revised(content, answer(api.format(pack(entry), pack(content)))),
-    repair: (source: string) => revised(source, text(api.repair(pack(source))))
+    // A whole-file edit would commit replacement characters while the user is still typing.
+    format: (entry: string, content: string) => content.isWellFormed() ? answer(api.format(pack(entry), pack(content))) : content,
+    repair: (source: string) => source.isWellFormed() ? text(api.repair(pack(source))) : source
   }
 }
 

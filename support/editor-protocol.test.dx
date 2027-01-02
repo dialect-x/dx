@@ -207,8 +207,10 @@
     (file (protocol/open "untitled:price" "dx" 1 "😀x"))
     (message (text/format "{\"textDocument\":{\"uri\":\"untitled:price\",\"version\":2},"
       "\"contentChanges\":[{\"range\":{\"start\":{\"line\":0,\"character\":2},"
-      "\"end\":{\"line\":0,\"character\":3}},\"text\":\"cost\"}]}"))
-    (reply (protocol/change file message))]
+      "\"end\":{\"line\":0,\"character\":3}},\"text\":\"\"}]}"))
+    (edits (protocol/edit-texts 1))
+    (_ (protocol/set-edit-text edits 0 "cost"))
+    (reply (protocol/change file message edits))]
     (and
       (text/= (protocol/failure reply) "")
       (= (protocol/offset file 0 1) -1)
@@ -216,7 +218,30 @@
         (and
           (text/= (protocol/content file) "😀x")
           (text/= (protocol/content next) "😀cost")
-          (text/= (protocol/failure (protocol/change next message)) "stale LSP version"))))))
+          (text/= (protocol/failure (protocol/change next message edits)) "stale LSP version"))))))
+
+(test "validate each range against raw UTF-16 from earlier edits in the same notification"
+  (let/* [
+    (before (protocol/open "draft" "dx" 1 ""))
+    (caret (text/format "{\"range\":{\"start\":{\"line\":0,\"character\":1},"
+      "\"end\":{\"line\":0,\"character\":1}},\"text\":\"\"}"))
+    (head "{\"textDocument\":{\"uri\":\"draft\",\"version\":2},\"contentChanges\":[{\"text\":\"\"},")
+    (ok (text/format head caret "]}"))
+    (bad (text/format head caret "," caret "]}"))
+    (pair (protocol/edit-texts 2))
+    (split (protocol/edit-texts 3))
+    (high (text/slice-code-units "🌱" 0 1))
+    (low (text/slice-code-units "🌱" 1 2))
+    (_ (protocol/set-edit-text pair 0 high))
+    (_ (protocol/set-edit-text pair 1 low))
+    (_ (protocol/set-edit-text split 0 high))
+    (_ (protocol/set-edit-text split 1 low))
+    (_ (protocol/set-edit-text split 2 "!"))]
+    (and
+      (text/= (protocol/failure (protocol/change before bad pair)) "missing edit text")
+      (text/= (protocol/failure (protocol/change before bad split)) "invalid LSP edit at index 2")
+      (text/= (protocol/content before) "")
+      (text/= (protocol/content (protocol/updated (protocol/change before ok pair))) "🌱"))))
 
 (test "a replacement uses the open version and the original UTF-16 positions on both lines"
   (let/* [

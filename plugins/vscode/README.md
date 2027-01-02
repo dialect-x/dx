@@ -624,6 +624,10 @@ Supply a workspace folder or root URI for project navigation.
 Folder names can contain characters such as `@` and parentheses.
 Replies for open files keep the URI spelling from `textDocument/didOpen` even if a file watcher escapes those characters differently.
 The server uses UTF-16 positions and supports full and incremental document changes.
+An edit can leave an unpaired surrogate in an open document while you type.
+The server retains the original code units and checks each subsequent range against the preceding edit, including earlier edits in the same notification.
+Compiler queries use a replacement character at the same offset until the pair is complete.
+Formatting and delimiter repair wait for complete characters before replacing the document.
 Send `workspace/didChangeWatchedFiles` when a dependency changes outside the editor.
 
 If the server advertises `dx.listPackages`, send `workspace/executeCommand` with `{"command":"dx.listPackages"}` to [discover libraries](#find-a-workspace-package).
