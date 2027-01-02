@@ -3913,7 +3913,7 @@
 
 ; Checks the physical width independently of the i32 value used to access a packed slot.
 (fn check-packed [(scope Scope) (written text/T) (i i32/T) (expected signature/Type)
-  (arg Expr) (read bool/T)] (result/T unit/T signature/Error)
+  (arg Expr) (read bool/T)] (result/T Expr signature/Error)
   (let/* [
     (actual (signature/ordinary-reference (get arg type)))
     (limit (array-type/packed-limit (get expected name)))]
@@ -3922,11 +3922,17 @@
         (let slot (array/get (try/result (record/layout-fields (get scope context) (get scope owner)
           actual (get scope source) (get arg form))) 0)
           (if (and (= limit (record/limit slot)) (or read (get slot mutable)))
-            (variant _ Ok ())
+            (variant _ Ok arg)
             (raise (error scope (get arg form) "packed array width or mutability mismatch")))))
       ({head (Builtin) name kind} :when (and read (!= limit 0) (= limit (array-type/packed-limit kind)))
-        (variant _ Ok ()))
-      (_ (check-argument scope written i expected arg)))))
+        (variant _ Ok arg))
+      (_
+        (do
+          (try/result (check-argument scope written i expected arg))
+          ; The bottom type has no array layout, so access it through the array type of the operation.
+          (variant _ Ok (match actual
+            ({head (Builtin) name "none/T"} :when (!= limit 0) (with arg {type expected}))
+            (_ arg))))))))
 
 (fn init-array [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -3943,13 +3949,15 @@
       (_ (variant option/T None))))
     (target (try/result (infer scope token hint)))
     (type (get target type))
-    (_ (if (signature/exits type) ()
+    (receiver (if (signature/exits type) target
       (match name
         ((:or "array/init-data" "array/init-elements")
-          (try/result (check-segment scope source token written segment (try/result (operation-element scope target false)))))
+          (do
+            (try/result (check-segment scope source token written segment (try/result (operation-element scope target false))))
+            target))
         (_ (try/result (check-packed scope written 1 (builtin scope token (packed-type name)) target false))))))
     (indices (try/result (arguments scope items 3 written 3 (lambda [_] (builtin scope form "i32/T")) :offset 2)))
-    (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
+    (args (array/literal Expr receiver (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
     (variant _ Ok (strict-operation scope form (builtin scope form "unit/T") (variant Op ArraySegment segment false args) args))))
 
 (fn packed-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
@@ -3984,8 +3992,7 @@
           ("packed-array/copy" (= i 2))
           ((:or "packed-array/get" "packed-array/get-signed" "packed-array/length") (= i 0))
           (_ false)))]
-        (do (try/result (check-packed scope written i expected arg read))
-          (variant _ Ok arg)))))))]
+        (check-packed scope written i expected arg read))))))]
     (variant _ Ok (strict form (builtin scope form output) op args))))
 
 ; Text indexing and slicing check operands independently.
