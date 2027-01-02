@@ -29,10 +29,11 @@
 ; Requests the statuses and a bounded stdout frame for a packed pipeline of typed stages.
 (export/import/fn capture-plan "dx_process_v1" "capture-stages" [i32/T i32/T i32/T] i32/T)
 
-; Reads one record from inherited stdin without buffering bytes past the delimiter.
+; Runs a packed plan of typed stages under one deadline.
 ; Passes the packed stage plan, count, stdout limit or −1 and a positive timeout in milliseconds.
 (export/import/fn timed-plan "dx_process_v1" "pipeline-with-timeout" [i32/T i32/T i32/T i32/T] i32/T)
 
+; Reads one record from inherited stdin without buffering bytes past the delimiter.
 ; Passes a delimiter byte and the maximum payload length to the process host.
 (export/import/fn read-stdin "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
 

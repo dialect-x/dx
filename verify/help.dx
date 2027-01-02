@@ -258,8 +258,7 @@
         (require (text/ends-with line " :effects [])") line)))
       (require (text/= (read "division") "(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n") "built-in division"))))
 
-; Verifies offline command pages captured from a checkout or installed launcher.
-; Compares the searchable index with the overview and every unwrapped command page.
+; Checks the captured target listings in both forms and their error messages.
 (fn check-targets [] unit/T
   (let/* [
     (lines (text/format
@@ -315,6 +314,8 @@
       (array/for-each (array/literal text/T "command-empty" "command-extra") (lambda [name]
         (require (text/= (page name :error true) "Usage: dx help [--sexp] --commands [TERM]\n") name))))))
 
+; Verifies offline command pages captured from a checkout or installed launcher.
+; Compares the searchable index with the overview and every unwrapped command page.
 (fn main [] unit/T
   (let/* [
     (overview (page "overview"))
