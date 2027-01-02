@@ -292,6 +292,25 @@ The review reads the proposed graph afresh and leaves the project's ordinary che
 Builds follow the same output rules as [saved candidate builds](#building-a-caller-before-accepting-a-lock).
 Use `--module` before `--candidate` to inspect a revised library module instead.
 
+### Inspecting the proposed project
+
+Use `--candidate DIR` with `dx type`, `dx definition`, `dx references`, `dx bindings`, `dx calls` or `dx effects` to inspect a single named entry in a library.
+The directory supplies the [proposed manifest and its optional lock](dependencies.md#checking-the-proposal-offline).
+Put the option after any `--workspace DIR`, `--find-library` or `--as-module` and before output options such as `--with-definition`.
+
+```sh
+dx definition --workspace . --candidate review app/main.dx --select '(atom view/render)'
+dx type --workspace . --candidate review --with-definition --stdin-file app/main.dx --select '(atom view/render)' < next.dx
+```
+
+The first query inspects the saved file.
+The second inspects the proposed revision of the same file.
+Both follow the proposed imports through the verified snapshots in the project's cache.
+A changed or missing snapshot fails the query even when the accepted dependency still works.
+The command reads no source files from the proposal directory and makes no Git requests.
+Use `--stdin-file FILE.dx` for unsaved input because `-` has no library identity.
+Project-wide references with `--all` and rename operations use the accepted project.
+
 ### Building a caller before accepting a lock
 
 With dX v0.33.0 or later, compile a saved client with the same proposal you passed to [the checker](#checking-a-caller-before-accepting-a-lock).

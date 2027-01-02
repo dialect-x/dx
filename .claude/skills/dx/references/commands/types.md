@@ -20,6 +20,12 @@ Use `--stdin-file FILE.dx` in place of the filename to inspect an unsaved revisi
 For example, `dx type --as-module --with-definition --stdin-file app/src/items.dx --select '(atom price)' < draft.dx` reports types and definitions for the draft.
 The parent directory must exist but `items.dx` can be new.
 Use the resulting spans only with that revision.
+
+For a [proposed dependency](../../../../../docs/spec/commands.md#inspecting-the-proposed-project), add `--candidate DIR` before any output options and after any library selection.
+Use the same proposal for both sides of a pipeline.
+For example, run `dx fix --import page/view --candidate ../review main.dx | dx type --candidate ../review --with-definition --stdin-file main.dx --select '(atom view/render)'` to follow the proposed import without saving.
+This works for named sources with `type`, `definition`, `references`, `bindings`, `calls` and `effects`.
+Use the accepted project for `references --all` and `rename`.
 See [how to inspect an effect change before saving](../../../../../docs/guide/method-effects.md#inspect-a-call-and-its-permissions).
 
 For semantic queries on the current file, prefer `./dx type FILE --select QUERY` or `./dx definition FILE --select QUERY`.

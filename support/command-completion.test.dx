@@ -27,7 +27,7 @@
       "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\tdx deps [--json | --print0] --registry [[--name NAME] [--exposes NAMESPACE] [--subject NAME] | --affected PACKAGE | --pin-group PACKAGE] [DIR]\n"
       "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "fix\tDevelop\tRepair.\tdx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)\tdx fix [--compiler FILE.wasm] --import MODULE [--as NAME] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | - | --write FILE)\tdx fix [--compiler FILE.wasm] --suggest-import [--json] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | -)\n"
-      "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
+      "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--candidate DIR] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "eval\tDevelop\tTry.\tdx eval [--compiler FILE] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]\n"
       "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\tdx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH] [--with-lock]] [DIR]\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
@@ -183,6 +183,8 @@
     (text/= (choices (array/literal _ "lint" "--compiler" "tool" "--w")) "--workspace")
     (text/= (choices (array/literal _ "lint" "--workspace" "project" "--co")) "")
     (text/= (choices (array/literal _ "bindings" "--workspace" "project" "--as-module" "--o")) "--origins")
+    (text/= (choices (array/literal _ "bindings" "--as-module" "--ca")) "--candidate")
+    (text/= (choices (array/literal _ "bindings" "--candidate" "review" "--")) "--origins --stdin-file")
     (text/= (choices (array/literal _ "bindings" "--origins" "--")) "--stdin-file")
     (text/= (choices (array/literal _ "bindings" "--stdin-file" "a.dx" "--o")) "")))
 

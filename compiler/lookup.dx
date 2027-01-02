@@ -1813,7 +1813,7 @@
         (compile-host/source (get entry host)))))
         (new library-input/Candidate (variant _ None) (variant _ Some lock))))
       (variant _ Ok (with entry {candidate (variant _ Some review)})))
-    (raise "--candidate requires a named library source check, build or test")))
+    (raise "--candidate requires a named source file in a library")))
 
 ; Listings read the suite directly unless the stream carries a change to its dependencies.
 (fn display-tests [(request Input) (owner (option/T text/T)) (filter text/T) (change (option/T text/T))]
@@ -2025,6 +2025,10 @@
 ; The host prints usage on exit 2 and expands any unresolved source paths on exit 1.
 (fn inspection [(entry Input) (args (array/T text/T)) (buffer bool/T :default false)] unit/T
   (match args
+    ((:array "--proposal" :rest parts) :when (and (! buffer) (option/is-none (get entry candidate)))
+      (match (proposed-input entry (variant _ None) "--proposal")
+        ((Ok draft) (inspection draft parts))
+        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
     ((:array "--buffer" :rest parts) :when (and (! buffer) (option/is-some (get entry entry)))
       (inspection entry parts :buffer true))
     ; If the host could not open a directory, validate the syntax without any filesystem grants.

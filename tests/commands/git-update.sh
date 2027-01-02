@@ -122,6 +122,38 @@ printf '%s\n' '#!/bin/sh' 'touch "${0%/*}/called"' 'exit 83' >../blocked/git
 chmod +x ../blocked/git
 export PATH="$work/blocked:$PATH"
 
+# Compare saved and unsaved queries against the same library before and after accepting its pin.
+inspect_quote() {
+  local stage=$1
+  shift
+  local -a scope=(--workspace .. "$@")
+  check 0 definition "${scope[@]}" quote.dx --select '(atom price/value)'
+  grep -Fq '_build/dx-deps/' ../out
+  cp ../out "../$stage/definition"
+  check 0 type "${scope[@]}" --with-definition --stdin-file quote.dx --select '(atom price/value)' <../draft.dx
+  grep -Fq '_build/dx-deps/' ../out
+  cp ../out "../$stage/type"
+  check 0 references "${scope[@]}" --stdin-file quote.dx --select '(atom price/value)' <../draft.dx
+  cp ../out "../$stage/references"
+  check 0 bindings "${scope[@]}" --origins --stdin-file quote.dx <../draft.dx
+  cp ../out "../$stage/bindings"
+  check 0 calls "${scope[@]}" --bindings quote.dx
+  cp ../out "../$stage/calls"
+  check 0 effects "${scope[@]}" --stdin-file quote.dx amount <../draft.dx
+  cp ../out "../$stage/effects"
+  [[ ! -e ../blocked/called ]]
+}
+
+mkdir ../proposed ../installed
+printf '%s\n' '(import rates/price)' '(fn amount [] i32/T (let unit (price/value) (+ unit 1)))' > ../draft.dx
+inspect_quote proposed --candidate "$review"
+check 0 definition --workspace .. quote.dx --select '(atom price/value)'
+grep -Fq '/local/price.dx:' ../out
+check 2 type --candidate "$review" - --select '(atom price/value)' < ../draft.dx
+check 2 references --candidate "$review" --all quote.dx --select '(atom price/value)'
+check 2 rename --candidate "$review" quote.dx --select '(atom price/value)' cost
+original
+
 # Resolve relative to the live workspace and keep the old project usable through failures.
 check 0 build --workspace .. --module --candidate "$review" quote.dx -o ../preview.wasm
 check 0 build --workspace .. --module quote.dx -o ../before.wasm
@@ -152,6 +184,9 @@ original
 mv ../pins "$review/dx.lock"
 snapshot=$(find _build/dx-deps -name price.dx)
 mv "$snapshot" ../hidden
+check 1 definition --workspace .. --candidate "$review" quote.dx --select '(atom price/value)'
+grep -Fq price.dx ../err
+[[ ! -s ../out ]]
 project 1 --accept-update "$review"
 grep -Fq price.dx ../err
 mv ../hidden "$snapshot"
@@ -181,6 +216,8 @@ project 0 "${wait_for_pin[@]}" "$ready" --observations - <../seen
 installed
 check 0 build --workspace .. --module quote.dx -o ../after.wasm
 cmp ../preview.wasm ../after.wasm
+inspect_quote installed
+diff -r ../proposed ../installed
 project 1 --accept-update "$review"
 installed
 cmp ../original "$review/base/lib.dx"

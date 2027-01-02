@@ -171,6 +171,7 @@ publish_directory_export() {
 inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm] [--workspace DIR]" entry='(FILE | --stdin-file FILE.dx | -)'
   if [[ $1 != lint ]]; then head+=' [--find-library | --as-module]'; fi
+  if [[ $1 != lint && $1 != rename ]]; then head+=' [--candidate DIR]'; fi
   case $1 in
     calls) forms=("$head [--bindings] $entry") ;;
     lint) forms=("$head [--rule {unused-local|unit|encoding|flow|all}] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)"
@@ -1769,7 +1770,7 @@ inspection_layout() {
 }
 inspect_source() {
   local label=$2 entry dir compiler=$1 status heap root work= resolved problem=
-  local -a source=() parts=() inspect=(inspect --)
+  local -a source=() parts=() inspect=(inspect --) grants=()
   shift
   cd -P -- .
   lexical_source "$compiler"
@@ -1832,6 +1833,14 @@ inspect_source() {
     echo "$problem" >&2
     exit 1
   fi
+  grants=(--dir "$dir::." --dir "$repo/std::std")
+  if [[ -n $inspect_candidate ]]; then
+    [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
+    [[ -n $work ]] || stream_work || exit 1
+    mkdir "$work/proposal" && stage_proposal "$inspect_candidate" "$work/proposal" || exit 1
+    grants+=(--dir "$work/proposal::proposal")
+    inspect+=(--proposal)
+  fi
   if [[ $label == - ]]; then label='<stdin>'
   elif (( unsaved )); then inspect+=(--buffer)
   else exec </dev/null
@@ -1843,7 +1852,7 @@ inspect_source() {
   } 3>&1 < <(
     status=0
     "${plain_compiler[@]}" \
-      --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "${inspect[@]}" \
+      "${grants[@]}" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "${inspect[@]}" \
       "$dir" "$repo" "$label" "${query[@]}" "${@:2}" 2>&1 >&3 3>&- || status=$?
     printf '\0%d' "$status"
   )
@@ -2418,7 +2427,7 @@ if [[ $mode == lint ]]; then
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # Locate the source once for both routes and leave the query to the dX request validator.
-  selected= workspace= invalid= variant=0 find_library=0 unsaved=0
+  selected= workspace= invalid= variant=0 find_library=0 unsaved=0 inspect_candidate=
   query=("$mode")
   if [[ ${1-} == --compiler ]]; then
     [[ -n ${2-} ]] || inspection_usage 0
@@ -2435,12 +2444,17 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     enable_library_search "$1"
     shift
   fi
+  if [[ ${1-} == --candidate ]]; then
+    [[ $mode != rename && -n ${2-} && $2 != -* ]] || inspection_usage 0
+    inspect_candidate=$2
+    shift 2
+  fi
   if [[ $mode == rename && ( ${1-} == --review || ${1-} == --apply ) ]]; then
     [[ -z $invalid && $find_library == 0 && $# == 2 && -n $2 ]] || inspection_usage 2
     query=(rename-plan "$1")
     inspect_source "${local_seed:-$selected}" "$2"
   elif [[ ( $mode == references || $mode == rename ) && ${1-} == --all ]]; then
-    if (( find_library )); then inspection_usage 1; fi
+    if (( find_library )) || [[ -n $inspect_candidate ]]; then inspection_usage 1; fi
     query=(project-symbol)
     variant=1
     shift
@@ -2472,8 +2486,8 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     shift
   fi
   [[ -z $invalid && -n ${1-} ]] || inspection_usage "$variant"
-  case $1 in --find-library|--as-module|--stdin-file) inspection_usage "$variant" ;; esac
-  if (( find_library )) && [[ $1 == - ]]; then inspection_usage "$variant"; fi
+  case $1 in --find-library|--as-module|--stdin-file|--candidate) inspection_usage "$variant" ;; esac
+  if [[ $1 == - && ( $find_library == 1 || -n $inspect_candidate ) ]]; then inspection_usage "$variant"; fi
   if [[ $mode == type && ( ${2-} == --sexp || ${2-} == --with-definition ) ]]; then inspection_usage "$variant"; fi
   inspect_source "${local_seed:-$selected}" "$@"
 fi

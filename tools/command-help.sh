@@ -500,6 +500,8 @@ inspection_note="$source_note
 Use --stdin-file FILE.dx to inspect an unsaved revision with the imports and diagnostic path of FILE.dx.
 Use --find-library to resolve imports through the closest library inside the workspace.
 Use --as-module to inspect a named source under its import name in that library."
+query_note="$inspection_note
+Use --candidate DIR before output options to inspect a named file against a proposed manifest and lock."
 type_note='Use --sexp with --select to query written names, spans, types and function results.'
 references_note='Find same-spelling symbols in this file that resolve to the selected definition.
 Use --all to follow an exported function or a named parameter across the current project or --workspace DIR.
@@ -526,7 +528,9 @@ if [[ $1 == inspection ]]; then
       'Use --deny-warnings to exit with status 3 for warnings unless a file failed to check.'
     return
   fi
-  printf '%s\n' "$inspection_note"
+  if [[ $2 == rename ]]; then printf '%s\n' "$inspection_note"
+  else printf '%s\n' "$query_note"
+  fi
   case $2 in
     bindings|calls)
       facts='local bindings and reads'
@@ -884,17 +888,17 @@ Name the edited file itself with --test to run its tests and @example blocks bef
 Use --against-module FILE.dx or --test-module FILE.dx for a caller that needs its own library import name.
 Repeat caller checks and tests in the order you want them to run.
 Use QUERY --stdin-file FILE to preview an unsaved revision without writing to disk.'
-describe type 'Inspect the type at a source location.' "$inspection_note" \
+describe type 'Inspect the type at a source location.' "$query_note" \
 "Use --with-definition to get type and definition together for each offset or selected atom.
 $type_note"
-describe definition 'Locate a declaration.' "$inspection_note"
-describe references 'Find uses of a binding.' "$inspection_note
+describe definition 'Locate a declaration.' "$query_note"
+describe references 'Find uses of a binding.' "$query_note
 $references_note"
 describe rename 'Preview a rename, review the changed lines or apply the edits.' "$inspection_note
 $rename_note"
-describe bindings 'List bindings in a source file.' "$inspection_note"
-describe calls 'Inspect calls in a source file.' "$inspection_note"
-describe effects 'Explain host access for one or more functions.' "$inspection_note"
+describe bindings 'List bindings in a source file.' "$query_note"
+describe calls 'Inspect calls in a source file.' "$query_note"
+describe effects 'Explain host access for one or more functions.' "$query_note"
 
 heading 'Inspect WebAssembly'
 describe inspect 'Inspect a Wasm command and its requested permissions.'

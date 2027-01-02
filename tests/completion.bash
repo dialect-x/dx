@@ -155,6 +155,17 @@ check_launcher '--print0' lint --changed --explain --pr
 check_launcher '' lint --changed --print0 --explain --ex
 check_launcher '--sexp' lint --changed --s
 check_launcher '--origins' bindings --as-module --o
+check_launcher '--candidate' type --as-module --ca
+check_launcher '' type --with-definition --ca
+check_launcher '--offsets' type --candidate review --with-definition --stdin-file main.dx --off
+check_launcher '--select' definition --candidate review main.dx --se
+check_launcher '' type --candidate review main.dx --offset 2 --
+check_launcher '' references --candidate review --al
+check_launcher '' references --all --ca
+check_launcher '' rename --ca
+check_launcher '--candidate' calls --ca
+check_launcher '--bindings' calls --candidate review --b
+check_launcher '--candidate' effects --ca
 check_launcher '--stdin-file' bindings --origins --
 check_launcher 'show' skill sh
 check_launcher '--copilot' skill install --co

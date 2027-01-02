@@ -202,13 +202,42 @@
       ((:or "--find-library" "--as-module") (or suggest insert))
       (_ false))))
 
+(fn inspection [(name text/T)] bool/T
+  (match name
+    ((:or "type" "definition" "references" "bindings" "calls" "effects") true)
+    (_ false)))
+
+; A candidate selects one library before output options and the file precedes its locations.
+(fn inspection-flag [(key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
+  (let/* [
+    (entry (or (set/contains seen "entry") (set/contains seen "--stdin-file")))
+    (format (or (set/contains seen "--origins") (set/contains seen "--bindings")
+      (set/contains seen "--sexp") (set/contains seen "--with-definition")))
+    (library (or (set/contains seen "--find-library") (set/contains seen "--candidate")))]
+    (match key
+      (_ :when (or (set/contains seen "--offset") (set/contains seen "--offsets") (set/contains seen "--select")) false)
+      (_ :when entry
+        (match key
+          ("--select" true)
+          ("--offsets" (! (set/contains seen "--sexp")))
+          ("--offset" (! format))
+          (_ false)))
+      (_ :when (set/contains seen "--all") (text/= key "--stdin-file"))
+      ("--compiler" first)
+      ("--workspace" (or first (and (= (set/size seen) 1) (set/contains seen "--compiler"))))
+      ((:or "--find-library" "--as-module" "--all") (and (! library) (! format)))
+      ("--candidate" (! format))
+      ((:or "--stdin-file" "--origins" "--bindings" "--sexp" "--with-definition") true)
+      (_ false))))
+
 ; Keep the compiler and workspace ahead of the command-specific options.
 (fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
   (match name
+    (_ :when (inspection name) (inspection-flag key seen first))
     ("fix" (fix-flag key seen first))
     ("upgrade" (upgrade-flag key seen))
     ("deps" (dependency-flag key seen))
-    ((:or "lint" "bindings" "eval" "fetch")
+    ((:or "lint" "eval" "fetch")
       (match key
         ("--compiler" first)
         ("--workspace" (or first (and (= (set/size seen) 1) (set/contains seen "--compiler"))))
@@ -219,7 +248,6 @@
                 (! (set/contains seen "--import")) (! (set/contains seen "--type"))))
             (_ true)))
         (_ :when (text/= name "fetch") (fetch-flag key seen))
-        (_ :when (text/= name "bindings") (or (! (set/contains seen "--origins")) (text/= key "--stdin-file")))
         (_ :when (set/contains seen "--preview-fix") (match key ((:or "--rule" "--stdin-file") true) (_ false)))
         ("--base" (set/contains seen "--changed"))
         (_ :when (or (set/contains seen "--list") (set/contains seen "--print0")) (text/= key "--explain"))
@@ -287,7 +315,7 @@
                       (do (set/insert seen value) (arguments topic names keys words menu seen next))
                       (array/literal _))))
                 ("--stdio" :when (text/= name "eval") (array/literal _))
-                ("--stdin-file" :when (match name ((:or "lint" "bindings" "fix") true) (_ false)) (array/literal _))
+                ("--stdin-file" :when (match name ((:or "lint" "fix") true) (_ false)) (array/literal _))
                 ((:or "--commands" "--targets" "--search" "--list-examples") (array/literal _))
                 ("--list" :when (text/= name "example") (array/literal _))
                 ((:or "--example" "--target") :when (text/= name "run") (array/literal _))
@@ -295,7 +323,10 @@
         (match name
           ("help" :when (and (text/= word "std") (= (+ i 1) last))
             (matching (get menu names) prefix))
-          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings" "fetch" "fix" "upgrade") (array/literal _))
+          (_ :when (inspection name)
+            (if (or (set/contains seen "--stdin-file") (! (set/insert seen "entry"))) (array/literal _)
+              (arguments topic names keys words menu seen (+ i 1))))
+          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "fetch" "fix" "upgrade") (array/literal _))
           ("deps" :when (set/contains seen "--registry") (array/literal _))
           ("skill" :when (! (and (= i 1) (text/= word "install"))) (array/literal _))
           (_ (arguments topic names keys words menu seen (+ i 1))))))))

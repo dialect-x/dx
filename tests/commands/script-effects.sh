@@ -34,8 +34,8 @@ with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
     check('effects', 'transform.dx', 'missing', status=1, error='unknown function missing\n')
     check('effects', 'transform.dx', status=2,
           error='Usage: dx effects [--compiler FILE.wasm] [--workspace DIR] [--find-library |\n'
-                '    --as-module] (FILE | --stdin-file FILE.dx | -) {NAME [NAME ...] | --select\n'
-                '    QUERY}\n')
+                '    --as-module] [--candidate DIR] (FILE | --stdin-file FILE.dx | -) {NAME [NAME\n'
+                '    ...] | --select QUERY}\n')
 
     access = '''(import/fn read "env" "read" [] i32/T)
 (fn helper [] i32/T (read))
