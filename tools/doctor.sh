@@ -64,6 +64,10 @@ check_installation() {
   fi
   if [[ -f $repo/lib/managed/mode ]]; then
     printf 'Host tools  %s (private)\n' "$(<"$repo/lib/managed/mode")"
+    if ! bash "$repo/tools/host-inventory.sh" --check; then
+      echo 'Private host tools changed. Run dx upgrade to repair this installation.' >&2
+      return 1
+    fi
   fi
   printf 'Wasmtime    %s\n' "$engine"
   if ! version=$("$engine" --version </dev/null) || [[ -z $version ]]; then

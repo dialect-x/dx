@@ -633,10 +633,17 @@ It closes the writer before spawning and uses `POSIX_SPAWN_CLOEXEC_DEFAULT` to p
 
 ### Installed script grants
 
-On Apple Silicon and Linux ARM64, [the host build](../../tools/build-host.sh) links the static runtime once for `read-host`, `write-host`, `process-host` and `clock-process-host`.
-These four names share one executable under `lib/darwin-arm64` or `lib/linux-arm64`.
+On Apple Silicon and Linux ARM64, [the host build](../../tools/build-host.sh) links the static runtime once for `read-host`, `write-host`, `process-host`, `clock-process-host` and `tcp-host`.
+These five names share one executable under `lib/darwin-arm64` or `lib/linux-arm64`.
 The platform directory keeps a copied checkout from selecting a runner built for a different system.
 Clock-only scripts still use the Wasmtime CLI.
+
+An installation with [private tools](../guide/installation.md#choose-the-host-tools) uses its own Wasmtime and any bundled validator before searching the user's path.
+A script granted `PATH` receives the original value, including any directory the caller already selected.
+The [installed file check](../../tools/host-inventory.sh) hashes the common runner once and checks that the other entry points still name the same file.
+`dx doctor` checks the recorded hashes before invoking the private runtime.
+An upgrade checks them before reusing the current installation.
+Ordinary builds and runs skip this inventory.
 
 Each installed [script runner](../../tools/script-host.h) reads its grants from descriptor 5 and closes it before starting the guest.
 Directory runners first read the preopen path and import selection as two NUL-terminated strings.

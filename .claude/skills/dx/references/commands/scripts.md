@@ -76,6 +76,10 @@ After the digest, add [`--archive FILE`](../../../../../docs/guide/installation.
 The next plain `dx upgrade` uses the latest release.
 From v0.54.0, choose [private host tools](../../../../../docs/guide/installation.md#choose-the-host-tools) with `--tools runtime` or `--tools native` before `--release`.
 Plain upgrades preserve this choice.
+[Save the release and host downloads](../../../../../docs/guide/installation.md#save-dx-for-an-offline-machine) with `dx upgrade --save kit.tar`.
+For a different host, add `--target linux-amd64`, `--target linux-arm64` or `--target darwin-arm64`.
+Add `--tools native` for the SDK and validator.
+Check the printed digest before extracting the kit and run `bash dx-offline/install.sh` at the destination.
 Use `dx doctor` to check the selected Wasmtime and `--tools system` to return to the copy on your search path.
 Use `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives in a temporary home.
 On Linux amd64 this check blocks Node and simulates failure during the final launcher rename.

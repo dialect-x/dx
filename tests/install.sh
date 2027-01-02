@@ -226,6 +226,15 @@ check_selected_release() (
     grep -Fq 'Usage: bash install.sh' usage.log
   }
   bash "$repo/install.sh" --help | grep -F -- '--release'
+  invalid_option --save
+  invalid_option --save out --save other
+  invalid_option --save dir/
+  invalid_option --save kit.tar --tools system
+  invalid_option --save kit.tar --check
+  invalid_option --target linux-arm64
+  invalid_option --save kit.tar --target
+  invalid_option --save kit.tar --target macos
+  invalid_option --save kit.tar --target linux-amd64 --target linux-arm64
   invalid_option --tools
   invalid_option --tools unknown
   invalid_option --tools runtime --tools-from missing-directory

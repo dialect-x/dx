@@ -323,7 +323,12 @@ Alternate valid and invalid edits in an imported file to verify that the session
 Check that the next upgrade uses the latest release route.
 Run [the private tools check](../../tests/install-tools.sh) with the release directory and the [pinned host archives](../../tools/host-downloads.txt) for each native runner.
 Start with no Wasmtime on the search path, upgrade to native tools offline and check that a script sees only the caller's path.
+[Save an offline installer](../guide/installation.md#save-dx-for-an-offline-machine) without creating a home installation, check its digest and move the unpacked directory.
+Verify that a wrong platform and a changed host archive are rejected even when the installed dX version matches.
+Check that saving from a local archive can reuse the prefix cache without adding or replacing any files.
 Verify that a bad archive leaves the existing installation active, a second release shares identical binaries and missing tools can be restored.
+Replace one executable with a program that would leave a marker if invoked.
+Confirm that `dx doctor` reports the change and `dx upgrade` restores a working installation without invoking the replacement.
 The external project builds the [component example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on all three runners.
 Run the generated component with Wasmtime and check both nonempty and empty results.
 The [installed tools](../../tests/release-loop.sh) also build the [Wasm reader example](../../releases/v0.7.0.md) in a fresh installation and after an upgrade.

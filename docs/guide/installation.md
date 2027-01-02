@@ -67,7 +67,7 @@ Run `"$project_dx" upgrade` or `"$project_dx" update` to replace only this insta
 If another `dx` comes first on `PATH`, it stays in place.
 
 For a [specific release](#install-a-specific-release), put `--prefix "$PWD/.local"` before `--release` when running the installer.
-You can also [install an archive offline](#install-from-a-saved-archive).
+[Save dX with its host tools](#save-dx-for-an-offline-machine) for another machine or [install a dX archive offline](#install-from-a-saved-archive).
 A [version check](#check-for-a-different-release) accepts the same prefix with `bash install.sh --prefix "$PWD/.local" --check`.
 A plain upgrade still selects the latest release.
 To try a project with two reports and an offline repeat, [run project tasks](scripts.md#run-project-tasks).
@@ -87,7 +87,7 @@ You can choose the tools explicitly before `--release` when installing or upgrad
 | `--tools runtime` | A private Wasmtime executable for the launcher. |
 | `--tools native` | Private Wasmtime, wasm-tools and the matching C API SDK, plus locally built runners. |
 
-For example, switch an installed project to the native tools and run a task.
+For example, run these commands in the [tasks example](scripts.md#run-project-tasks) to switch a project installation to the native tools and run a task.
 
 ```sh
 .local/bin/dx upgrade --tools native
@@ -95,7 +95,6 @@ For example, switch an installed project to the native tools and run a task.
 .local/bin/dx run --read-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq . duplicates
 ```
 
-Run this in the [tasks example](scripts.md#run-project-tasks) with a project installation.
 Native setup needs a C compiler and `xxd`.
 It also builds [resident hosts on Linux amd64](#native-sessions-on-linux-amd64).
 The installer needs tar with xz support to extract Wasmtime.
@@ -104,8 +103,10 @@ Spaces are fine.
 
 The launcher keeps the tools inside this installation.
 Granting `--env PATH` to a script passes your original search path.
-Use `dx doctor` to see the selected runtime.
-Use `dx upgrade` to keep the choice or `dx upgrade --tools system` to switch back.
+Use `dx doctor` to check the private tools against the files recorded during installation before trying the runtime.
+This check detects accidental changes and uses a local record.
+Use the saved release checksum when accepting a new download.
+Use `dx upgrade` to keep the choice and repair damaged tools or `dx upgrade --tools system` to switch back.
 Use `dx upgrade --check` to compare the dX archive digest only.
 
 The installer checks each downloaded tool against the [SHA-256 pins](../../tools/host-downloads.txt) in the selected dX archive.
@@ -386,6 +387,49 @@ The selection applies only to this install.
 Run `dx upgrade` to return to the latest release.
 Earlier versions retain their original runtime requirements and known limitations on the [release roadmap](../spec/milestones.md#release-roadmap).
 Use [manual installation](#manual-installation) for the v0.1.0 archive, which predates managed upgrades.
+
+## Save dX for an offline machine
+
+With v0.54.0 or later, use `dx upgrade --save` on the connected machine.
+For example, prepare the native tools for Apple Silicon from a Linux installation.
+
+```sh
+dx upgrade --save dx-mac.tar --target darwin-arm64 --tools native
+```
+
+The command saves a new tar file and prints its SHA-256.
+It leaves the active installation and its cache alone.
+Use `linux-amd64`, `linux-arm64` or `darwin-arm64` to choose a destination.
+Omit `--target` for the same platform as the connected machine.
+The command verifies the host archives without running anything from them.
+Use the default `--tools runtime` for plain scripts or `--tools native` for the task below.
+Native setup builds the runners on the destination and needs a C compiler and `xxd` there.
+
+If the connected machine has no dX installation, use `bash install.sh --save dx-mac.tar --target darwin-arm64 --tools native` with the [installer](../../install.sh).
+Both commands use the latest release by default.
+Append `--release vX.Y.Z` to pick a version or [supply a verified local dX archive](#install-from-a-saved-archive) to stay offline.
+Local archives require matching host downloads in the installation cache or `--tools-from DIR` after the tool choice.
+
+Transfer the tar file and keep the printed digest separately.
+On the destination, run `shasum -a 256 dx-mac.tar` on macOS or `sha256sum` with the chosen file on Linux.
+Compare the result with the saved digest before extracting anything.
+Start in an empty project directory with the verified tar file.
+
+```sh
+tar -xf dx-mac.tar
+bash dx-offline/install.sh --prefix "$PWD/.local"
+.local/bin/dx doctor
+.local/bin/dx example tasks reports
+.local/bin/dx test reports
+.local/bin/dx run --read-dir reports --allow-run /usr/bin/sort --allow-run /usr/bin/uniq reports duplicates
+```
+
+The last command prints `Ada` and `Lin` on separate lines.
+The saved installer reads the release and host archives beside it without contacting GitHub.
+You can move the whole `dx-offline` directory and run the installer from another directory.
+Omit `--prefix` to install or upgrade in your home directory.
+Run the saved installer again to repeat an offline install.
+A plain `dx upgrade` checks the online release channel.
 
 ## Install from a saved archive
 

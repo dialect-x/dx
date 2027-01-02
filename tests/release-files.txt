@@ -207,6 +207,7 @@ tools/examples.txt
 tools/fetch.sh
 tools/host-downloads.txt
 tools/host-import.dx
+tools/host-inventory.sh
 tools/install-host.sh
 tools/locate.dx
 tools/migrate-exports.dx
@@ -244,6 +245,7 @@ tools/repair.dx
 tools/repository-path.dx
 tools/repository.dx
 tools/revision.dx
+tools/save-install.sh
 tools/scalar-bool.wat
 tools/scalar-exchange.sh
 tools/scalar-host.h

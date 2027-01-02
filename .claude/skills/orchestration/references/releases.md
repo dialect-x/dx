@@ -96,6 +96,11 @@ For [task pipelines](../../../../tests/project-tasks.sh) that pass through a sys
 Match the executable, arguments, working directory and granted environment.
 BSD and GNU tools can report the same failure with different text.
 
+When assigning a check of [installed runners](../../../../tools/compile-host.sh), send the final paths and verify the files in a fresh installation.
+On ARM64, the temporary `script-host` gives each runner a hard link before it disappears.
+For a [file inventory](../../../../tools/host-inventory.sh), force a listing or sort failure and verify that the check fails.
+A loop reading process substitution can otherwise accept an incomplete list.
+
 When the launcher supplies private tools, try a second [installation](../../../../install.sh) from a guest with `PATH` granted.
 Remove the system runtime and request system tools for the second installation.
 Check that it refuses to publish even if the parent can start Wasmtime.

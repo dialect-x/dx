@@ -7,17 +7,23 @@ install_dx() (
   set -euC -o pipefail
   unset CDPATH
   umask 022
-  local options='[--check | --tools {system|runtime|native} [--tools-from DIR]] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
+  local selection='[--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
+  local options="[--check | --tools {system|runtime|native} [--tools-from DIR]] $selection"
+  local save_options='--save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]]'
   local usage="Usage: bash install.sh [--prefix DIR] $options
-       dx upgrade $options"
+       dx upgrade $options
+       bash install.sh $save_options $selection
+       dx upgrade $save_options $selection"
   local release=https://github.com/dialect-x/dx/releases/latest/download
-  local version='' digest='' archive='' check=false prefix='' requested='' source_dir=''
+  local version='' digest='' archive='' check=false prefix='' requested='' source_dir='' save='' target=''
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
     printf '%s\n' "$usage"
     echo 'Use --prefix with an absolute directory for a separate installation under DIR/bin and DIR/share/dx.'
     echo 'Use --tools runtime for a private Wasmtime or --tools native to add wasm-tools, the C API and native runners.'
     echo 'Use --tools system to require Wasmtime on PATH. Upgrades remember the choice.'
     echo 'Use --tools-from DIR to read the pinned host archives locally. With --archive the entire install stays offline.'
+    echo 'Use --save FILE to create an offline tar file without installing. It includes a private runtime by default.'
+    echo 'Add --target to prepare the file for a different host without running its programs.'
     echo 'Select one release for this installation and optionally verify its archive against a saved SHA-256.'
     echo 'Add --archive FILE after the saved digest to install a local copy without downloading it.'
     echo 'Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).'
@@ -48,6 +54,16 @@ install_dx() (
         fi
         source_dir=$2
         shift 2 ;;
+      --save)
+        if [[ -n $save || -z ${2-} || $2 == */ || $2 == *[$'\r\n']* ]]; then printf '%s\n' "$usage" >&2; exit 2; fi
+        save=$2
+        if [[ $save != /* ]]; then save=$PWD/$save; fi
+        shift 2 ;;
+      --target)
+        case ${2-} in linux-amd64|linux-arm64|darwin-arm64) ;; *) printf '%s\n' "$usage" >&2; exit 2 ;; esac
+        if [[ -n $target ]]; then printf '%s\n' "$usage" >&2; exit 2; fi
+        target=$2
+        shift 2 ;;
       --check)
         if $check; then printf '%s\n' "$usage" >&2; exit 2; fi
         check=true
@@ -55,10 +71,16 @@ install_dx() (
       *) break ;;
     esac
   done
-  if { $check && [[ -n $requested$source_dir ]]; } ||
+  if { $check && [[ -n $requested$source_dir$save ]]; } ||
+     [[ -n $target && -z $save || -n $save && $requested == system ]] ||
      { [[ -n $source_dir ]] && [[ $requested != native && $requested != runtime ]]; }; then
     printf '%s\n' "$usage" >&2
     exit 2
+  fi
+  if [[ -n $save ]]; then
+    requested=${requested:-runtime}
+    if [[ -e $save || -L $save ]]; then echo "Output already exists: $save" >&2; exit 1; fi
+    if [[ ! -d ${save%/*}/ ]]; then echo "Missing output directory: ${save%/*}" >&2; exit 1; fi
   fi
   if (( $# )); then
     local tag='^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$'
@@ -73,7 +95,7 @@ install_dx() (
     archive=${6-}
     release=https://github.com/dialect-x/dx/releases/download/$version
   fi
-  [[ -n $prefix || ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
+  [[ -n $save$prefix || ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
   local system tool lock=flock native=false
   local -a verify
   system=$(uname -s)
@@ -111,7 +133,7 @@ install_dx() (
       command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
     fi
   fi
-  local destination=${prefix:-$HOME/.local}
+  local destination=${prefix:-${HOME-}/.local}
   local base=${destination%/}/share/dx/toolchains
   local previous='' checksum hash tools
   # Bash 3.2 can unwind function locals before the exit trap runs on failure.
@@ -119,17 +141,19 @@ install_dx() (
   unset work stage link bin
   bin=${destination%/}/bin/dx
   stage='' link=''
-  if $check; then
-    [[ -d $base && -L $bin ]] || { echo "No managed dX installation at $bin" >&2; exit 1; }
-  else
-    mkdir -p -- "$base" "${bin%/*}"
-  fi
-  exec 9< "$base"
-  if [[ $system == Darwin ]]; then
-    # The lock stays with the open directory descriptor in this shell.
-    perl -MFcntl=:flock -e 'open my $dir, "<&=9" or die $!; flock $dir, LOCK_EX or die $!'
-  else
-    flock -x 9
+  if [[ -z $save ]]; then
+    if $check; then
+      [[ -d $base && -L $bin ]] || { echo "No managed dX installation at $bin" >&2; exit 1; }
+    else
+      mkdir -p -- "$base" "${bin%/*}"
+    fi
+    exec 9< "$base"
+    if [[ $system == Darwin ]]; then
+      # The lock stays with the open directory descriptor in this shell.
+      perl -MFcntl=:flock -e 'open my $dir, "<&=9" or die $!; flock $dir, LOCK_EX or die $!'
+    else
+      flock -x 9
+    fi
   fi
   # Report a name collision without running or modifying the other program.
   dx_conflict() {
@@ -162,11 +186,11 @@ install_dx() (
     fi
     if [[ -z $previous ]]; then echo 'To update dX, run dx upgrade.'; fi
   }
-  if [[ -L $bin ]]; then
+  if [[ -z $save && -L $bin ]]; then
     previous=$(readlink -- "$bin")
     [[ $previous == "$base"/release.??????????/launch && -f ${previous%/*}/archive.sha256 ]] ||
       { echo "Refusing to replace unrelated link $bin" >&2; dx_conflict; exit 1; }
-  elif [[ -e $bin ]]; then
+  elif [[ -z $save && -e $bin ]]; then
     echo "Refusing to overwrite $bin" >&2
     dx_conflict
     exit 1
@@ -227,24 +251,18 @@ install_dx() (
     echo "Installed dX archive differs from ${version:-latest} (sha256:$hash)"
     exit 3
   fi
-  local prior=system mode host_ready=true prior_host='' sessions=false installed=false
+  local prior=system mode prior_host='' sessions=false installed=false
   if [[ -n $previous ]]; then
     prior_host=${previous%/*}/dx-tools/lib/managed
-    if [[ -f $prior_host/mode ]]; then
-      prior=$(<"$prior_host/mode")
-      case $prior in runtime|native) ;; *) echo 'Invalid installed host mode.' >&2; exit 1 ;; esac
-      if [[ ! -x $prior_host/bin/wasmtime ]]; then host_ready=false; fi
-      if [[ $prior == native ]]; then
-        local lib=${prior_host%/*}
-        if [[ ! -x $prior_host/bin/wasm-tools || ! -f $prior_host/sdk/lib/libwasmtime.a ||
-              ! -f $prior_host/sdk/include/wasmtime.h ]]; then
-          host_ready=false
-        elif [[ $system == Linux && $(uname -m) == x86_64 ]]; then
-          if [[ ! -x $lib/build-host || ! -x $lib/test-host ]]; then host_ready=false; fi
-        elif [[ ! -x $lib/${OSTYPE%%[-0-9]*}-arm64/script-host ]]; then
-          host_ready=false
-        fi
-      fi
+    if [[ -d $prior_host ]]; then
+      prior=''
+      if [[ -f $prior_host/mode ]]; then prior=$(<"$prior_host/mode"); fi
+      case $prior in
+        runtime|native) ;;
+        *)
+          [[ -n $requested ]] || { echo 'Invalid installed host mode. Select the tools again with --tools.' >&2; exit 1; }
+          prior='' ;;
+      esac
     fi
     if [[ -x ${previous%/*}/dx-tools/lib/build-host ]]; then installed=true; fi
   fi
@@ -260,8 +278,12 @@ install_dx() (
   fi
   if $native && [[ $mode == native || ( $mode == system && -n ${WASMTIME_C_API-} ) ]]; then sessions=true; fi
   if [[ -n $previous && -x $previous && $mode == "$prior" && $(<"${previous%/*}/archive.sha256") == "$hash" ]] &&
-    $host_ready && { ! $sessions || $installed || [[ ! -f ${previous%/*}/dx-tools/tools/compile-host.sh ]]; }; then
+    { ! $sessions || $installed || [[ ! -f ${previous%/*}/dx-tools/tools/compile-host.sh ]]; } &&
+    { [[ $mode == system ]] || bash "${previous%/*}/dx-tools/tools/host-inventory.sh" --check; }; then
     verify_version "${previous%/*}/dx-tools"
+    if [[ -n $source_dir ]]; then
+      bash "${previous%/*}/dx-tools/tools/install-host.sh" "$mode" "$work/checked" "$work/cache" --collect current --from "$source_dir" || exit 1
+    fi
     echo "dX is up to date at $bin"
     dx_path_hint
     exit 0
@@ -275,13 +297,28 @@ install_dx() (
     # Older Bash can continue after a failed subshell even with errexit enabled.
     (cd "$work" && "${verify[@]}" <<<"$checksum") || exit 1
   fi
-  stage=$(mktemp -d "$base/release.XXXXXXXXXX")
+  if [[ -n $save ]]; then
+    stage=$work/package
+    mkdir "$stage"
+  else
+    stage=$(mktemp -d "$base/release.XXXXXXXXXX")
+  fi
   tar --no-same-owner -xzf "$work/dx-tools.tar.gz" -C "$stage"
   tools=$stage/dx-tools
   verify_version "$tools"
   [[ -x $tools/dx && -s $tools/lib/dx.wasm && -f $tools/std/array.dx ]] ||
     { echo 'Incomplete dX toolchain.' >&2; exit 1; }
 
+  if [[ -n $save ]]; then
+    [[ -f $tools/tools/save-install.sh ]] || { echo 'This release cannot save an offline installation.' >&2; exit 1; }
+    local -a bundle=(bash "$tools/tools/save-install.sh" "$mode" "${target:-current}" "$save" "$work/dx-tools.tar.gz" "$hash"
+      "${destination%/}/share/dx/archives")
+    if [[ -n $source_dir ]]; then bundle+=(--from "$source_dir")
+    elif [[ -n $archive ]]; then bundle+=(--offline)
+    fi
+    "${bundle[@]}" </dev/null || exit 1
+    exit 0
+  fi
   local managed=$tools/lib/managed validator=wasm-tools
   if [[ $mode != system ]]; then
     if [[ ! -f $tools/tools/install-host.sh ]]; then
@@ -323,6 +360,9 @@ install_dx() (
           { echo 'Missing native session executable.' >&2; exit 1; }
       fi
     ) || exit 1
+  fi
+  if [[ $mode != system ]]; then
+    bash "$tools/tools/host-inventory.sh" > "$managed/files.sha256" || exit 1
   fi
   printf '%s\n' "$hash" > "$stage/archive.sha256"
   [[ -f $tools/install.sh ]] || { echo 'Missing dX updater.' >&2; exit 1; }

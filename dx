@@ -311,21 +311,6 @@ else
   repo=$(cd -P -- "$repo" && printf '%s/' "$PWD")
   repo=${repo%/}
 fi
-# Resolve private compiler tools without changing the PATH granted to a guest.
-caller_path=$PATH
-guest_engine=wasmtime
-if [[ -f $repo/lib/managed/mode ]]; then
-  private_bin=$repo/lib/managed/bin
-  guest_engine=$private_bin/wasmtime
-  if [[ $private_bin == *:* || ! -x $guest_engine ||
-        ( $(<"$repo/lib/managed/mode") == native && ! -x $private_bin/wasm-tools ) ]]; then
-    echo 'Private host tools are unavailable. Run dx upgrade to restore them.' >&2
-    exit 1
-  fi
-  # A helper can invoke this launcher again.
-  caller_path=${PATH#"$private_bin":}
-  PATH=$private_bin:$caller_path
-fi
 has_shebang() {
   local LC_ALL=C prefix
   # A NUL ends the two-byte probe so Bash cannot skip it.
@@ -414,6 +399,27 @@ if [[ ${1-} == upgrade || ${1-} == update ]]; then
   else
     echo 'dx upgrade requires a managed installation. Checkouts and unpacked archives are never overwritten.' >&2
     exit 2
+  fi
+fi
+# Resolve private compiler tools without changing the PATH granted to a guest.
+caller_path=$PATH
+guest_engine=wasmtime
+if [[ -d $repo/lib/managed ]]; then
+  private_mode=''
+  if [[ -f $repo/lib/managed/mode ]]; then private_mode=$(<"$repo/lib/managed/mode"); fi
+  private_bin=$repo/lib/managed/bin
+  guest_engine=$private_bin/wasmtime
+  if [[ $private_bin == *:* || ! -x $guest_engine ||
+        ( $private_mode != runtime && $private_mode != native ) ||
+        ( $private_mode == native && ! -x $private_bin/wasm-tools ) ]]; then
+    # Leave the upgrade instructions available when a private runtime needs repair.
+    case $1 in
+      help|-h|--help) ;;
+      *) echo 'Private host tools are unavailable. Run dx upgrade to restore them.' >&2; exit 1 ;;
+    esac
+  else
+    # Keep even an explicitly selected first entry when it names this same directory.
+    PATH=$private_bin:$caller_path
   fi
 fi
 # Wasmtime exits before running a module when it cannot create its default cache directory.

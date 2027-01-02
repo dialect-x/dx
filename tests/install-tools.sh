@@ -47,6 +47,37 @@ case $1 in
 esac
 SH
 chmod +x bin/curl
+# Save a kit before dX or Wasmtime exists on this machine.
+mkdir "trip kit"
+bash -s -- --save "trip kit/runtime.tar" < "$repo/install.sh" > saved
+[[ ! -e $HOME/.local && $(wc -l < "$HOME/fetches") -eq 3 ]] || exit 1
+check_saved() {
+  local digest
+  digest=$("${hasher[@]}" < "$1")
+  grep -Fxq "SHA-256  ${digest%% *}" "$2"
+}
+check_saved 'trip kit/runtime.tar' saved
+if bash "$repo/install.sh" --save "trip kit/runtime.tar" 2> err; then exit 1; fi
+grep -Fq 'Output already exists' err
+check_saved 'trip kit/runtime.tar' saved
+[[ $(wc -l < "$HOME/fetches") -eq 3 ]] || exit 1
+tar -xf "trip kit/runtime.tar" -C "trip kit"
+saved="$work/trip kit/dx-offline"
+cmp "$saved/dx-tools.tar.gz" v1.2.3.tar.gz
+[[ -f $saved/host/dx-target && ! -e $saved/host/bin ]] || exit 1
+platform=$(<"$saved/host/dx-target")
+case "$(uname -s) $(uname -m)" in
+  'Linux x86_64') expected=linux-amd64 ;;
+  'Linux aarch64'|'Linux arm64') expected=linux-arm64 ;;
+  'Darwin arm64') expected=darwin-arm64 ;;
+  *) exit 1 ;;
+esac
+[[ $platform == "$expected" ]] || exit 1
+set -- "$saved"/host/*.tar.*
+[[ $# == 1 && $1 == */wasmtime-*.tar.xz ]] || exit 1
+cmp "$1" "$archives/${1##*/}"
+: >| "$HOME/fetches"
+
 prefix="$work/Pat's project"
 cmd=$prefix/bin/dx
 bash -s -- --prefix "$prefix" < "$repo/install.sh"
@@ -54,6 +85,29 @@ bash -s -- --prefix "$prefix" < "$repo/install.sh"
 [[ $(wc -l < "$HOME/fetches") -eq 3 ]] || exit 1
 : > "$HOME/offline"
 : >| "$HOME/fetches"
+# Move the kit, install from another directory and check it again even on a matching release.
+mv "trip kit" "Pat's files"
+saved="$work/Pat's files/dx-offline"
+second_prefix="$work/second project"
+bash "$saved/install.sh" --prefix "$second_prefix"
+second_cmd=$second_prefix/bin/dx
+"$second_cmd" doctor | grep -Fx 'Host tools  runtime (private)'
+second_link=$(readlink "$second_cmd")
+reject_saved() {
+  if bash "$saved/install.sh" --prefix "$second_prefix" >| out 2>| err; then exit 1; fi
+  grep -Fq "$1" err || { cat err >&2; exit 1; }
+  [[ $(readlink "$second_cmd") == "$second_link" && ! -s $HOME/fetches ]] || exit 1
+}
+printf 'wrong\n' >| "$saved/host/dx-target"
+reject_saved 'Expected host archives for'
+printf '%s\n' "$platform" >| "$saved/host/dx-target"
+set -- "$saved"/host/*.tar.*
+echo truncated >| "$1"
+reject_saved 'Wrong SHA-256'
+"$second_cmd" --version | grep -F 'dX v1.2.3 '
+if bash "$saved/install.sh" --tools system >| out 2>| err; then exit 1; fi
+grep -Fq 'Usage: bash dx-offline/install.sh' err
+
 first=$(readlink "$cmd")
 private=${first%/*}/dx-tools/lib/managed
 [[ -x $private/bin/wasmtime && ! -e $private/bin/wasm-tools ]] || exit 1
@@ -67,6 +121,9 @@ cat > path.dx <<'DX'
 DX
 printf '%s\n' "$PATH" > expected
 "$cmd" run --env PATH path.dx | cmp - expected
+# Never strip a directory the caller put first, including the one the launcher also uses.
+with_private_first=$private/bin:$PATH
+PATH=$with_private_first "$cmd" run --env PATH path.dx | cmp - <(printf '%s\n' "$with_private_first")
 "$cmd" example tasks reports
 "$cmd" test reports | grep -Fx '3 passed, 0 failed, 0 file errors'
 
@@ -83,13 +140,41 @@ for file in "$archives"/wasm-tools-*.tar.gz; do printf 'wrong bytes' > "bad/${fi
 reject 'Wrong SHA-256' --tools native --tools-from bad
 "$cmd" run --env PATH path.dx | cmp - expected
 
+# Saving with a local dX archive can use the prefix cache offline.
+"$cmd" upgrade --save cached.tar "${pinned[@]}" > cached
+check_saved cached.tar cached
+mkdir cached-kit
+tar -xf cached.tar -C cached-kit
+set -- cached-kit/dx-offline/host/*.tar.*
+[[ $# == 1 && $1 == */wasmtime-*.tar.xz ]] || exit 1
+cmp "$1" "$archives/${1##*/}"
+reject 'for offline installation' --save incomplete.tar --tools native
+[[ ! -e incomplete.tar ]] || exit 1
+# Saving native tools must leave the original launcher and archives in place.
+reject 'Wrong SHA-256' --save bad.tar --tools native --tools-from bad
+[[ ! -e bad.tar ]] || exit 1
+"$cmd" upgrade --save native.tar --target "$platform" --tools native --tools-from "$archives" "${pinned[@]}" > result
+check_saved native.tar result
+set -- "$prefix/share/dx/archives/"*
+[[ $# == 1 && $1 == */wasmtime-*.tar.xz ]] || exit 1
+[[ $(readlink "$cmd") == "$first" && ! -s $HOME/fetches ]] || exit 1
+tar -xf native.tar
+set -- dx-offline/host/*.tar.*
+[[ $# == 3 && $(<dx-offline/host/dx-target) == "$platform" ]] || exit 1
+for file in "$@"; do cmp "$file" "$archives/${file##*/}"; done
+cmp dx-offline/dx-tools.tar.gz v1.2.3.tar.gz
+
 # Request new tools even though the compiler and kit digest are unchanged.
-"$cmd" update --tools native --tools-from "$archives" "${pinned[@]}"
+bash dx-offline/install.sh --prefix "$prefix"
 "$cmd" doctor | grep -Fx 'Host tools  native (private)'
 second=$(readlink "$cmd")
+"$cmd" update --tools native --tools-from dx-offline/host "${pinned[@]}"
+[[ $(readlink "$cmd") == "$second" ]] || exit 1
 host=${second%/*}/dx-tools/lib/managed
 [[ $first != "$second" && $private/bin/wasmtime -ef $host/bin/wasmtime ]] || exit 1
 "$cmd" run --env PATH --read-dir . path.dx | cmp - expected
+with_private_first=$host/bin:$PATH
+PATH=$with_private_first "$cmd" run --env PATH --read-dir . path.dx | cmp - <(printf '%s\n' "$with_private_first")
 cat > shell.dx <<'DX'
 (import std/cli)
 (import std/process)
@@ -125,15 +210,26 @@ done
 [[ $(readlink "$cmd") == "$third" && ! -s $HOME/fetches && ! -e $HOME/.local/bin/dx ]] || exit 1
 run_report
 
-# A matching dX archive alone cannot repair a missing runtime or SDK.
+# Even an executable can be damaged.
+# Check its contents before doctor can invoke it and keep the earlier installation intact.
+printf '%s\n' '#!/bin/sh' 'echo called >> "$HOME/changed-runtime"' 'exit 1' > replacement
+chmod +x replacement
+mv -f replacement "$fresh/bin/wasmtime"
+if "$cmd" doctor >| out 2>| err; then exit 1; fi
+grep -Fq 'Private host tools changed' err
+[[ ! -e $HOME/changed-runtime && $(readlink "$cmd") == "$third" ]] || exit 1
+cmp "$private/bin/wasmtime" "$host/bin/wasmtime"
 rm "$fresh/sdk/include/wasmtime.h"
 "$cmd" upgrade "${pinned[@]}"
 fourth=$(readlink "$cmd")
 repaired=${fourth%/*}/dx-tools/lib/managed
-[[ $fourth != "$third" && -s $repaired/sdk/include/wasmtime.h ]] || exit 1
+[[ $fourth != "$third" && -s $repaired/sdk/include/wasmtime.h && ! -e $HOME/changed-runtime ]] || exit 1
+cmp "$private/bin/wasmtime" "$repaired/bin/wasmtime"
+"$cmd" doctor | grep -Fx 'Host tools  native (private)'
 rm "$repaired/bin/wasmtime"
 if "$cmd" run path.dx >| out 2>| err; then exit 1; fi
 grep -Fq 'Run dx upgrade' err
+"$cmd" upgrade --help | grep -F -- '--tools runtime'
 "$cmd" upgrade --tools runtime "${pinned[@]}"
 "$cmd" doctor | grep -Fx 'Host tools  runtime (private)'
 "$cmd" run --env PATH path.dx | cmp - expected
