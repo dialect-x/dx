@@ -50,6 +50,11 @@
       (match (order/compare empty left) ((Less) true) (_ false))
       (match (order/compare left prefix) ((Greater) true) (_ false))
       (match (order/compare left larger) ((Less) true) (_ false))
+      (equal/same empty (queue/of-list (list/empty)))
+      (! (equal/same empty left))
+      (! (equal/same left empty))
+      (! (equal/same left prefix))
+      (! (equal/same prefix left))
       (! (equal/same right larger)))))
 
 (test "iterator state and queue items can have different types"

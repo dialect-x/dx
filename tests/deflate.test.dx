@@ -263,3 +263,31 @@
                   (_ false)))
               (_ false)))))
       (_ false))))
+
+(fn marked-size [(distance i32/T)] i32/T
+  (let/* [
+    (marker (byte-array/literal 1 2 3 4 5 6 7 8))
+    (data (byte-array/create (+ distance 8)))]
+    (do
+      (byte-array/copy data 0 marker 0 8)
+      (byte-array/copy data distance marker 0 8)
+      (match (raw/encode data :limit 65536)
+        ((Ok packed)
+          (match (raw/decode packed (byte-array/length data))
+            ((Ok output) :when (text/= (hex/encode output) (hex/encode data)) (byte-array/length packed))
+            (_ -1)))
+        (_ -1)))))
+
+; The marker costs one match inside the window and eight literals outside it.
+(test "DEFLATE writer matches bytes at the window limit but none beyond it"
+  (let/* [
+    (inside (marked-size 32767))
+    (limit (marked-size 32768))
+    (outside (marked-size 32769))]
+    (and (> inside 0) (= limit inside) (> outside (+ limit 3)))))
+
+; The eight-byte match ends the stream within 117 bits, while starting with the nearer three-byte match takes 129.
+(test "DEFLATE writer prefers a longer match to a nearer one"
+  (match (raw/encode (bytes "01020304050607080102030901020304050607080a") 64)
+    ((Ok packed) (= (byte-array/length packed) 15))
+    (_ false)))

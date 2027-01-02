@@ -1,4 +1,5 @@
 (import std/array)
+(import std/bool)
 (import std/equal)
 (import std/gen)
 (import std/iter)
@@ -137,6 +138,22 @@
       (equal/same (list/flat-map groups expand) expected)
       (= (list/length joined) count)
       (match (list/compare-length joined count) ((Equal) true) (_ false)))))
+
+(test "lists are equal only when every item and the length match"
+  (let/* [
+    (items (array/init 5 (lambda [n] (list/of-iter (iter/range 0 n)))))
+    (last (list/of-array (array/literal _ 0 1 2 4)))]
+    (and
+      (iter/all (iter/range 0 5) (lambda [i]
+        (iter/all (iter/range 0 5) (lambda [j]
+          (bool/= (equal/same (array/get items i) (array/get items j)) (= i j))))))
+      (! (equal/same (array/get items 4) last)))))
+
+(test "taking a prefix stops at the count or the end of the list"
+  (let items (list/of-iter (iter/range 0 4))
+    (iter/all (iter/range -1 7) (lambda [n]
+      (let size (if (< n 0) 0 (if (> n 4) 4 n))
+        (equal/same (list/take items n) (list/of-iter (iter/range 0 size))))))))
 
 (test "empty traversals skip callbacks"
   (let xs ((list/empty i32/T))

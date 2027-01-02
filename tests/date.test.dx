@@ -101,3 +101,21 @@
 
 (test "every day in the first 400-year Gregorian cycle survives an epoch round trip"
   (check-cycle 0))
+
+; Advances a civil date by one day at a time with a fixed table of month lengths.
+(fn check-calendar [(lengths (array/T i32/T)) (n i32/T) (y i32/T) (m i32/T) (d i32/T)] bool/T
+  (if (= y 10000) (= n 2932897)
+    (let/* [
+      (leap (and (= m 2) (= (i32/% y 4) 0) (or (!= (i32/% y 100) 0) (= (i32/% y 400) 0))))
+      (last (+ (array/get lengths (- m 1)) (if leap 1 0)))]
+      (match (date/maybe-of-epoch-day n)
+        ((Some value)
+          (if (and (= (date/year value) y) (= (date/month value) m) (= (date/day value) d) (= (date/epoch-day value) n))
+            (if (< d last) (check-calendar lengths (+ n 1) y m (+ d 1))
+              (if (< m 12) (check-calendar lengths (+ n 1) y (+ m 1) 1)
+                (check-calendar lengths (+ n 1) (+ y 1) 1 1)))
+            false))
+        (_ false)))))
+
+(test "epoch days follow the calendar from the first to the last supported date"
+  (check-calendar (array/literal i32/T 31 28 31 30 31 30 31 31 30 31 30 31) -719528 0 1 1))

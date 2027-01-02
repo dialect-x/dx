@@ -47,6 +47,12 @@
     (canonical "?k=two?again" "%3Fk=two%3Fagain")
     (canonical "%26%3d=%2b+%20&%26%3D=%25" "%26%3D=%2B++&%26%3D=%25")))
 
+(test "URL form fields can have an empty name"
+  (and
+    (canonical "=x" "=x")
+    (canonical "a=1&=x=y" "a=1&=x%3Dy")
+    (canonical "==" "=%3D")))
+
 (test "URL form fields split before decoding and distinguish plus from escaped plus"
   (match (uri/read-query "a%26b%3Dc=hello+%2B&z=x=y")
     ((Ok fields)
