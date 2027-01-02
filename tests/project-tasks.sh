@@ -3,7 +3,7 @@
 set -euCo pipefail
 unset CDPATH
 dx=$1
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-project-tasks.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
 "$dx" test . > "$work/tests"
