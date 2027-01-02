@@ -4,6 +4,12 @@
 #include <string.h>
 #include <wasmtime.h>
 
+// Accept the same environment names for launcher grants and stage-local edits.
+static inline bool environment_name(const char *name, size_t length) {
+  return length && (*name < '0' || *name > '9') &&
+    strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") == length;
+}
+
 static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   wasm_name_t message;
   if (error) {

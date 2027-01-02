@@ -3,22 +3,34 @@
 (import std/process)
 
 ; Names the reports the project can generate.
-(export/enum T (List) (Duplicates))
+(export/enum T (List) (Duplicates) (Save))
 
 ; Accepts one task name and rejects other input before launching either program.
 (export/fn arguments [] (command/Parser T)
   (command/required-choice "task"
-    (array/literal T (variant _ List) (variant _ Duplicates))
-    (lambda [task] (match task ((List) "list") ((Duplicates) "duplicates")))
-    "List all names or only names that appear more than once."))
+    (array/literal T (variant _ List) (variant _ Duplicates) (variant _ Save))
+    (lambda [task] (match task ((List) "list") ((Duplicates) "duplicates") ((Save) "save")))
+    "List distinct names, show duplicates or save distinct names to data/report.txt."))
 
-; Sorts the input before selecting one line from each matching group.
-(export/fn stages [(task T)] (array/T (array/T text/T))
-  (array/literal _
-    (array/literal text/T "/usr/bin/sort" "names.txt")
+; Builds the sorting and deduplication stages for a report.
+; Save redirects the input and output through files in the granted working directory.
+(export/fn stages [(task T)] (array/T process/Stage)
+  (let/* [
+    (sort (array/literal text/T "/usr/bin/sort"))
+    (uniq (array/literal text/T "/usr/bin/uniq"))]
     (match task
-      ((List) (array/literal text/T "/usr/bin/uniq"))
-      ((Duplicates) (array/literal text/T "/usr/bin/uniq" "-d")))))
+      ((Save)
+        (array/literal process/Stage
+          (new {argv sort
+            env (array/literal _ (variant _ Set "LC_ALL" "C"))
+            streams (array/literal _ (variant _ Read (variant _ Stdin) "names.txt"))})
+          (new {argv uniq streams (array/literal _ (variant _ Write (variant _ Stdout) "report.txt"))})))
+      (_
+        (array/literal process/Stage
+          (new {argv (array/literal _ "/usr/bin/sort" "names.txt")})
+          (new {argv (match task
+            ((Duplicates) (array/literal _ "/usr/bin/uniq" "-d"))
+            (_ uniq))}))))))
 
 ; Returns the rightmost failure like a shell pipeline with pipefail enabled.
 (export/fn exit-code [(statuses (array/T process/Status))] i32/T

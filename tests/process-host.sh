@@ -151,14 +151,59 @@ done
 cat >bounds.dx <<'DX'
 (import std/cli)
 (import/fn pipeline "dx_process_v1" "pipeline" [i32/T i32/T] i32/T)
+(import/fn stages "dx_process_v1" "pipeline-stages" [i32/T i32/T] i32/T)
 (import/fn feed "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
 (import/fn streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
 (import/fn timed "dx_process_v1" "capture-with-timeout" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 (import/fn measure "dx_process_v1" "measure-streams" [i32/T i32/T i32/T i32/T] i32/T)
 (memory arguments 1)
 (export "dx_process_memory" (memory arguments))
+; Points past an empty cwd and the eight bytes of /bin/sh with its terminator.
+(data arguments 13 [47 98 105 110 47 115 104 0])
+(fn reject [(env i32/T) (end i32/T) (code i32/T) (edit i32/T) (action i32/T)] bool/T
+  (do
+    (memory/store-i32 arguments 0 21)
+    (memory/store-i32 arguments 4 env)
+    (memory/store-i32 arguments 8 end)
+    (and (= (stages end 1) code)
+      (= (memory/load-i32 arguments 0) 0)
+      (= (memory/load-i32 arguments 4) edit)
+      (= (memory/load-i32 arguments 8) action))))
+
+(fn planned [] bool/T
+  (do
+    (memory/store-byte arguments 21 65)
+    (memory/store-byte arguments 23 49)
+    (if (and
+      (= (stages 0 0) -2)
+      (= (stages 12 33) -3)
+      (= (stages -1 1) -3)
+      (= (stages 65537 1) -2)
+      (= (stages 12 1) -2)
+      (reject 20 21 -2 -1 -1)
+      (reject 24 22 -2 -1 -1)
+      (reject 22 22 -2 0 -1)
+      (reject 25 25 -2 1 -1)) () (cli/exit 2))
+    (memory/store-byte arguments 21 4)
+    (memory/store-byte arguments 22 1)
+    (memory/store-byte arguments 23 2)
+    (memory/store-byte arguments 24 1)
+    (memory/store-byte arguments 26 97)
+    (if (and
+      (reject 21 23 -2 -1 0)
+      (reject 21 27 -2 -1 1)
+      (reject 21 28 -1 -1 1)) () (cli/exit 3))
+    (memory/store-byte arguments 23 3)
+    (if (reject 21 24 -2 -1 0) () (cli/exit 4))
+    (memory/store-byte arguments 22 255)
+    (memory/store-byte arguments 23 1)
+    (if (reject 21 24 -2 -1 0) () (cli/exit 5))
+    (memory/store-byte arguments 21 99)
+    (memory/store-byte arguments 22 0)
+    (reject 21 24 -2 -1 0)))
 (fn main [] unit/T
   (do
+    (if (planned) () (cli/exit 6))
     (memory/store-i32 arguments 0 12)
     (if (and
       (= (pipeline 0 0) -2)
@@ -185,7 +230,7 @@ cat >bounds.dx <<'DX'
       (= (measure 2 2147483639 0 1) -2))
       () (cli/exit 1))))
 DX
-"$repo/dx" run --allow-run /bin/sh bounds.dx
+"$repo/dx" run --allow-run /bin/sh bounds.dx </dev/null
 # Supply arbitrary bytes without inheriting the caller's stdin.
 cat >feed.dx <<'DX'
 (import std/cli)

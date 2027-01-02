@@ -1,0 +1,108 @@
+(import std/array)
+(import std/cli)
+(import std/process)
+(import std/text)
+
+(fn out [] process/Stream (variant _ Stdout))
+(fn err [] process/Stream (variant _ Stderr))
+(fn read [(path text/T)] process/StreamAction (variant _ Read (variant _ Stdin) path))
+(fn write [(path text/T)] process/StreamAction (variant _ Write (out) path))
+(fn merge [] process/StreamAction (variant _ Duplicate (err) (out)))
+
+(fn command [(script text/T) (streams (array/T process/StreamAction) :default (array/literal _))
+  (env (array/T process/EnvironmentEdit) :default (array/literal _))] process/Stage
+  (new process/Stage {argv (array/literal _ "/bin/sh" "-c" script) :env :streams}))
+
+(fn cat [(actions (array/T process/StreamAction) :default (array/literal _))] process/Stage
+  (new process/Stage {argv (array/literal _ "/bin/cat") streams actions}))
+
+(fn success [(stages (array/T process/Stage)) (cwd text/T)] unit/T
+  (match (process/pipeline-stages stages :cwd cwd)
+    ((Ok statuses) :when (and (= (array/length statuses) (array/length stages))
+      (array/all statuses (lambda [status] (match status ((Exited 0) true) (_ false))))) ())
+    (_ (trap))))
+
+(fn streams [(mode text/T) (cwd text/T) (path text/T)] unit/T
+  (let/* [
+    (actions (match mode
+      ("combined" (array/literal _ (write path) (merge)))
+      ("separate" (array/literal _ (merge) (write path)))
+      ("append" (array/literal _ (variant process/StreamAction Append (out) path) (merge)))
+      ("independent" (array/literal _ (write "discarded") (write path) (variant process/StreamAction Write (err) path)))
+      ("replace" (array/repeat (write path) 128))
+      (_ (trap))))
+    (emit (command "printf AB; printf x >&2" :streams actions))]
+    (success (array/literal _ emit (cat)) cwd)))
+
+(fn environment [(value text/T)] unit/T
+  (let/* [
+    (edits (array/literal process/EnvironmentEdit
+      (variant _ Set "PROFILE" value)
+      (variant _ Set "DX_SENT" "temporary")
+      (variant _ Unset "DX_SENT")
+      (variant _ Set "DX_SENT" "first=stage")
+      (variant _ Set "DX_EMPTY" "")
+      (variant _ Unset "DX_REMOVE")
+      (variant _ Unset "DX_MISSING")))
+    (show "printf '<%s><%s><%s><%s><%s>\\n' \"${PROFILE-unset}\" \"${DX_SENT-unset}\" \"${DX_EMPTY-unset}\" \"${DX_REMOVE-unset}\" \"${DX_HIDDEN-unset}\"")
+    (first (command show :env edits))
+    (last (command (text/format "/bin/cat; " show)))]
+    (do
+      (success (array/literal _ first last) "")
+      (match (cli/env "DX_SENT") ((Some "original") ()) (_ (trap)))
+      (match (cli/env "DX_REMOVE") ((Some "retained") ()) (_ (trap)))
+      (match (cli/env "PROFILE") ((None) ()) (_ (trap))))))
+
+; Every invalid plan has a visible first action if the host executes before completing preflight.
+(fn forbidden [(mode text/T) (cwd text/T) (path text/T)] unit/T
+  (let/* [
+    (first (command "printf started" :streams (array/literal _ (write "untouched"))))
+    (last (match mode
+      ("denied" (new process/Stage {argv (array/literal _ "/bin/../bin/cat")}))
+      ("read" (cat (array/literal _ (read path))))
+      (_ (cat (array/literal _ (merge) (write path))))))]
+    (match (process/pipeline-stages (array/literal _ first last) :cwd cwd)
+      ((Err (Command 1 (Denied))) :when (text/= mode "denied") ())
+      ((Err (Redirect 1 0 (Denied))) :when (text/= mode "read") ())
+      ((Err (Redirect 1 1 (Denied))) :when (text/= mode "write") ())
+      ((Err (Redirect 1 1 (InvalidArgument))) :when (text/= mode "invalid") ())
+      ((Err (Redirect 1 1 (Host _))) :when (text/= mode "parent") ())
+      (_ (trap)))))
+
+; A missing leaf is an open error after a producer has been launched.
+(fn repeat [(stages (array/T process/Stage)) (left i32/T)] unit/T
+  (if (> left 0)
+    (match (process/pipeline-stages stages)
+      ((Err (Redirect 1 1 (Host 2))) (repeat stages (- left 1)))
+      (_ (trap)))
+    (do
+      (success (array/literal _ (command "printf ready")) "")
+      (cli/read-bytes)
+      ())))
+
+; Exercises one launch case with a directory relative to the grant and one parameter.
+(export/fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (mode (array/get args 0))
+    (cwd (array/get args 1))
+    (path (array/get args 2))]
+    (match mode
+      ("environment" (environment path))
+      ("redirect" (success (array/literal _ (cat (array/literal _ (read "input bytes")))
+        (cat (array/literal _ (write path))) (cat)) cwd))
+      ("copy" (success (array/literal _ (cat (array/literal _ (read "input bytes"))) (cat)
+        (cat (array/literal _ (write path)))) cwd))
+      ("input" (success (array/literal _ (cat (array/literal _ (read path)))) cwd))
+      ("statuses" (match (process/pipeline-stages (array/literal _ (command "exit 27") (cat) (command "exit 255")))
+        ((Ok (:array (Exited 27) (Exited 0) (Exited 255))) ())
+        (_ (trap))))
+      ("no-grant" (match (process/pipeline-stages (array/literal _ (cat (array/literal _ (read path)))))
+        ((Err (Redirect 0 0 (Denied))) ()) (_ (trap))))
+      ("read-only" (match (process/pipeline-stages (array/literal _ (cat (array/literal _ (write path)))) :cwd cwd)
+        ((Err (Redirect 0 0 (Denied))) ()) (_ (trap))))
+      ((:or "read" "write" "invalid" "parent" "denied") (forbidden mode cwd path))
+      ("partial" (repeat (array/literal _
+        (new process/Stage {argv (array/literal _ path "30") streams (array/literal _ (write "started"))})
+        (cat (array/literal _ (merge) (read "missing file")))) 48))
+      (_ (streams mode cwd path)))))

@@ -23,6 +23,9 @@
 ; Runs packed argument vectors with a shared working directory and replaces their end offsets with statuses.
 (export/import/fn spawn-pipeline "dx_process_v1" "pipeline" [i32/T i32/T] i32/T)
 
+; Requests a pipeline with environment edits and stream actions for each stage.
+(export/import/fn spawn-stages "dx_process_v1" "pipeline-stages" [i32/T i32/T] i32/T)
+
 ; Dispatches an operation on a scoped child through the process buffer.
 (export/import/fn child-operation "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)
 
@@ -41,6 +44,26 @@
 ; Handles failure to run or capture a child.
 ; Distinguishes denied execution, invalid arguments, byte and time limits and host errors.
 (export/enum Error (Denied) (InvalidArgument) (TooLarge) (OutputLimit) (TimeLimit) (Host i32/T))
+
+; Changes one variable in a stage's private copy of the granted environment.
+; A Set retains empty values and an Unset removes the name even if it was inherited.
+(export/enum EnvironmentEdit (Set text/T text/T) (Unset text/T))
+
+; Identifies one of the three standard streams of a child.
+(export/enum Stream (Stdin) (Stdout) (Stderr))
+
+; Replaces the first stream with an open file or a copy of the second stream at this point in the list.
+; Write creates or truncates a file and Append creates or appends to it.
+(export/enum StreamAction (Read Stream text/T) (Write Stream text/T) (Append Stream text/T) (Duplicate Stream Stream))
+
+; Describes an absolute executable and its arguments, with optional environment edits and ordered redirections.
+(export/struct Stage [(argv (array/T text/T))
+  (env (array/T EnvironmentEdit) :default (array/literal _))
+  (streams (array/T StreamAction) :default (array/literal _))])
+
+; Locates a pipeline failure by zero-based command and, when available, environment edit or stream action.
+; Setup covers the shared working directory and the stage count.
+(export/enum PipelineError (Setup Error) (Command i32/T Error) (Environment i32/T i32/T Error) (Redirect i32/T i32/T Error))
 
 ; Identifies a child for the duration of its with-child callback.
 (export/struct/opaque Child [(id i32/T)])
@@ -131,23 +154,26 @@
 (export/fn run [(program text/T) (args (array/T text/T))] (result/T Status Error)
   (status (spawn (try/result (direct program args)) -1)))
 
+(fn pack-command [(args (array/T text/T)) (start i32/T) (room i32/T)] (result/T i32/T Error)
+  (match (array/length args)
+    (0 (raise (variant Error InvalidArgument)))
+    ((:as _ n) :when (> n room) (raise (variant Error TooLarge)))
+    (_ :when (! (absolute (array/get args 0))) (raise (variant Error InvalidArgument)))
+    (_ (pack start args 0))))
+
 (fn pack-stages [(stages (array/T (array/T text/T))) (at i32/T) (start i32/T) (room i32/T)]
   (result/T i32/T Error)
   (if (= at (array/length stages))
     (variant _ Ok start)
     (let/* [
       (args (array/get stages at))
-      (count (array/length args))]
-      (match count
-        (0 (raise (variant Error InvalidArgument)))
-        (_ :when (> count room) (raise (variant Error TooLarge)))
-        (_ :when (! (absolute (array/get args 0)))
-          (raise (variant Error InvalidArgument)))
-        (_
-          (let end (try/result (pack start args 0))
-            (do
-              (memory/store-i32 arguments (* 4 at) end)
-              (pack-stages stages (+ at 1) end (- room count)))))))))
+      (end (try/result (pack-command args start room)))]
+      (do
+        (memory/store-i32 arguments (* 4 at) end)
+        (pack-stages stages (+ at 1) end (- room (array/length args)))))))
+
+(fn statuses [(count i32/T)] (array/T Status)
+  (array/init count (lambda [i] (termination (memory/load-i32 arguments (* 4 i))))))
 
 ; Connects each stage's stdout to the next stage's stdin and returns statuses in stage order.
 ; Takes one to 32 argument vectors starting with absolute executable paths.
@@ -165,8 +191,110 @@
           (size (try/result (pack-stages stages 0 start 4096)))]
           (do
             (try/result (checked (spawn-pipeline size count)))
-            (variant _ Ok (array/init count (lambda [i]
-              (termination (memory/load-i32 arguments (* 4 i))))))))))))
+            (variant _ Ok (statuses count))))))))
+
+(fn valid-env-name [(name text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length name)) (> at 0)
+    (match (text/code-unit-at name at)
+      ((:or (:range 65 90) (:range 97 122) 95) (valid-env-name name (+ at 1)))
+      ((:range 48 57) :when (> at 0) (valid-env-name name (+ at 1)))
+      (_ false))))
+
+; A name alone removes a variable and a name followed by an equals sign sets its value.
+(fn push-edit [(edit EnvironmentEdit) (start i32/T)] (result/T i32/T Error)
+  (let name (match edit ((Set key _) key) ((Unset key) key))
+    (if (! (valid-env-name name 0)) (raise (variant Error InvalidArgument))
+      (let end (try/result (push start name))
+        (match edit
+          ((Unset _) (variant _ Ok end))
+          ((Set _ value)
+            (do (memory/store-byte arguments (- end 1) 61) (push end value))))))))
+
+(fn stream-number [(stream Stream)] i32/T
+  (match stream ((Stdin) 0) ((Stdout) 1) ((Stderr) 2)))
+
+(fn open-action [(start i32/T) (mode i32/T) (target Stream) (path text/T)] (result/T i32/T Error)
+  (if (or (= (text/code-unit-length path) 0) (absolute path)) (raise (variant Error InvalidArgument))
+    (do
+      (memory/store-byte arguments start mode)
+      (memory/store-byte arguments (+ start 1) (stream-number target))
+      (push (+ start 2) path))))
+
+(fn push-action [(action StreamAction) (start i32/T)] (result/T i32/T Error)
+  (if (> start (- 1048576 3)) (raise (variant Error TooLarge))
+    (do
+      (try/result (reserve (+ start 3)))
+      (match action
+        ((Read stream path) (open-action start 1 stream path))
+        ((Write stream path) (open-action start 2 stream path))
+        ((Append stream path) (open-action start 3 stream path))
+        ((Duplicate target source)
+          (do
+            (memory/store-byte arguments start 4)
+            (memory/store-byte arguments (+ start 1) (stream-number target))
+            (memory/store-byte arguments (+ start 2) (stream-number source))
+            (variant _ Ok (+ start 3))))))))
+
+(fn pack-edits [(edits (array/T EnvironmentEdit)) (stage i32/T) (at i32/T) (start i32/T)]
+  (result/T i32/T PipelineError)
+  (if (= at (array/length edits)) (variant _ Ok start)
+    (if (= at 128) (raise (variant PipelineError Environment stage at (variant Error TooLarge)))
+      (let end (try/result (push-edit (array/get edits at) start)
+        :map-error (lambda [why] (variant PipelineError Environment stage at why)))
+        (pack-edits edits stage (+ at 1) end)))))
+
+(fn pack-actions [(actions (array/T StreamAction)) (stage i32/T) (at i32/T) (start i32/T)]
+  (result/T i32/T PipelineError)
+  (if (= at (array/length actions)) (variant _ Ok start)
+    (if (= at 128) (raise (variant PipelineError Redirect stage at (variant Error TooLarge)))
+      (let end (try/result (push-action (array/get actions at) start)
+        :map-error (lambda [why] (variant PipelineError Redirect stage at why)))
+        (pack-actions actions stage (+ at 1) end)))))
+
+; Each stage has three end offsets for its argv, environment and stream actions.
+(fn pack-plan [(stages (array/T Stage)) (at i32/T) (start i32/T) (room i32/T)]
+  (result/T i32/T PipelineError)
+  (if (= at (array/length stages)) (variant _ Ok start)
+    (let/* [
+      (item (array/get stages at))
+      (args (get item argv))
+      (base (* at 12))
+      (argv (try/result (pack-command args start room) :map-error (lambda [why] (variant PipelineError Command at why))))
+      (env (try/result (pack-edits (get item env) at 0 argv)))
+      (end (try/result (pack-actions (get item streams) at 0 env)))]
+      (do
+        (memory/store-i32 arguments base argv)
+        (memory/store-i32 arguments (+ base 4) env)
+        (memory/store-i32 arguments (+ base 8) end)
+        (pack-plan stages (+ at 1) end (- room (array/length args)))))))
+
+(fn pipeline-error [(why Error)] PipelineError
+  (let/* [
+    (stage (memory/load-i32 arguments 0))
+    (edit (memory/load-i32 arguments 4))
+    (action (memory/load-i32 arguments 8))]
+    (if (< stage 0) (variant _ Setup why)
+      (if (>= edit 0) (variant _ Environment stage edit why)
+        (if (>= action 0) (variant _ Redirect stage action why)
+          (variant _ Command stage why))))))
+
+; Runs a foreground pipeline with independent environment edits and ordered stream actions for each stage.
+; Installs the pipes before applying each stage's actions and returns one status per stage in input order.
+; @param cwd Selects a working directory under the directory grant or inherits the current directory when empty.
+; Empty cwd resolves file actions from the grant itself.
+(export/fn pipeline-stages [(stages (array/T Stage)) (cwd text/T :default "")]
+  (result/T (array/T Status) PipelineError)
+  (let count (array/length stages)
+    (match count
+      (0 (raise (variant PipelineError Setup (variant Error InvalidArgument))))
+      (_ :when (> count 32) (raise (variant PipelineError Setup (variant Error TooLarge))))
+      (_
+        (let/* [
+          (start (try/result (push (* 12 count) cwd) :map-error (lambda [why] (variant PipelineError Setup why))))
+          (size (try/result (pack-plan stages 0 start 4096)))]
+          (do
+            (try/result (checked (spawn-stages size count)) :map-error pipeline-error)
+            (variant _ Ok (statuses count))))))))
 
 ; Runs a shell script with positional parameters.
 ; Invokes /bin/sh with the supplied script and passes arguments starting at $1.

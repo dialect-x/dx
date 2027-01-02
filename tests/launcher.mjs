@@ -1163,6 +1163,8 @@ function checkStandaloneProcessRouting() {
       '(fn main [] unit/T (do (child 0 0 0 0) ()))',
       '(export/import/fn pipeline "dx_process_v1" "pipeline" [i32/T i32/T] i32/T)\n' +
       '(fn main [] unit/T (do (pipeline 0 0) ()))',
+      '(export/import/fn stages "dx_process_v1" "pipeline-stages" [i32/T i32/T] i32/T)\n' +
+      '(fn main [] unit/T (do (stages 0 0) ()))',
     ]) {
       const output = join(dir, 'command.wasm')
       const flags = execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'),

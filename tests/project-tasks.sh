@@ -38,7 +38,18 @@ cmp "$work/expected" "$work/missing"
 # Stream more than a pipe buffer from sort to uniq, then repeat the original task offline.
 awk 'BEGIN { for (i = 0; i < 131072; i++) print "Lin\nAda\nLin\nAda" }' > "$work/data/names.txt"
 task "$work" duplicates | cmp - <(printf 'Ada\nLin\n')
+
+# Saving requires write access and replaces an older report without writing to stdout.
+printf 'previous report\n' > "$work/data/report.txt"
+status=0
+task "$work" save > "$work/preview" 2> "$work/read-only" || status=$?
+[[ $status == 2 && ! -s $work/preview ]]
+grep -Fq -- '--write-dir .' "$work/read-only"
+printf 'previous report\n' | cmp - "$work/data/report.txt"
+"$dx" run --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --write-dir "$work" . save > "$work/saved"
+[[ ! -s $work/saved ]]
+printf 'Ada\nLin\n' | cmp - "$work/data/report.txt"
 task . list | cmp - <(printf 'Ada\nLin\nSam\n')
 "$dx" build . -o "$work/repeated.wasm"
 cmp "$work/tasks.wasm" "$work/repeated.wasm"
-echo 'Verified the task pipeline, a missing input and a repeated offline run'
+echo 'Verified the task pipeline, a missing input, a saved report and a repeated offline run'

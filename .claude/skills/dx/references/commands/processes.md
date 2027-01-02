@@ -157,6 +157,70 @@ If a later launch fails, it stops and reaps all direct children already started 
 Earlier programs may already have written output or changed files.
 See the [pipeline protocol](../../../../../docs/spec/launcher.md#process-pipeline-protocol) for the wire layout and validation rules.
 
+### Configuring individual stages
+
+Use `process/pipeline-stages` to change a child’s environment or redirect a stream.
+Each `process/Stage` needs an `argv` array.
+The optional `env` and `streams` arrays default to empty.
+
+Save this as `sort.dx` to sort a file and send any diagnostics to the same open output file.
+
+```dx
+(import std/array)
+(import std/cli)
+(import std/process)
+
+(fn main [] unit/T
+  (let/* [
+    (input (variant process/Stream Stdin))
+    (output (variant process/Stream Stdout))
+    (errors (variant process/Stream Stderr))
+    (sort (new process/Stage {
+      argv (array/literal _ "/usr/bin/sort")
+      env (array/literal _ (variant _ Set "LC_ALL" "C"))
+      streams (array/literal _
+        (variant _ Read input "names.txt")
+        (variant _ Write output "sorted names.txt")
+        (variant _ Duplicate errors output))}))]
+    (match (process/pipeline-stages (array/literal _ sort) :cwd ".")
+      ((Ok (:array (Exited 0))) ())
+      (_ (cli/exit 1)))))
+```
+
+Run it in a fresh directory with a writable grant for the two files.
+
+```sh
+mkdir data
+printf 'Sam\nAda\n' > data/names.txt
+dx run --write-dir data --allow-run /usr/bin/sort sort.dx
+cat 'data/sorted names.txt'
+```
+
+Each stage starts with the variables selected by `--env`.
+Apply `(variant _ Set "KEY" "value")` or `(variant _ Unset "KEY")` in order.
+A set with an empty value keeps the name.
+An unset removes the name even if it came from the caller.
+Use ASCII letters or an underscore at the start of a name and allow digits after the first character.
+No edit grants access to another host variable or changes the next stage.
+
+The host connects the pipes first, then applies the stream actions in order.
+`Read` opens an existing file and `Write` creates or truncates a file.
+`Append` creates the file if necessary and writes at its end.
+`Duplicate` takes the **target first** and shares the current source descriptor’s file offset.
+Move the duplication before `Write` in this example and diagnostics go to the original stdout instead.
+Redirecting a middle stage’s stdout can leave the next stage reading an empty pipe.
+
+Use regular files below the granted directory.
+With `:cwd`, file names start there, and with an empty `:cwd` they start at the grant itself even though the child inherits the caller’s working directory.
+Only `--write-dir` permits `Write` and `Append`.
+Each stage accepts at most 128 environment edits and 128 stream actions within the shared 1 MiB limit.
+
+A launch failure identifies the stage with `Command`, the stage and edit with `Environment` or the stage and stream action with `Redirect`.
+Indices start at zero.
+`Setup` covers errors such as a missing working directory.
+A later failure leaves earlier file operations in place.
+See the [project tasks](../../../../../docs/guide/scripts.md#run-project-tasks) for a two-stage report and an exit policy.
+
 ## Capturing stdout
 
 Use `(process/capture program arguments limit)` or `(process/capture-shell script arguments limit)` with the same grants as above.

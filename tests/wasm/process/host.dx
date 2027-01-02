@@ -1,5 +1,5 @@
 ; Lets the checker observe the provider's memory after both instances have linked.
-(export/table calls funcref 6)
+(export/table calls funcref 7)
 ; Exposes the dispatch table to the checker.
 (export "calls" (table calls))
 
@@ -26,6 +26,10 @@
 ; Forwards pipeline requests to the checker.
 (export/fn pipeline [(size i32/T) (count i32/T)] i32/T
   (table/call calls 5 [i32/T i32/T] i32/T size count))
+
+; Forwards ordered stream actions to a distinct checker callback.
+(export/fn pipeline-stages [(size i32/T) (count i32/T)] i32/T
+  (table/call calls 6 [i32/T i32/T] i32/T size count))
 
 ; Satisfies the interactive child import in the provider module.
 (export/fn child [(_ i32/T) (_ i32/T) (_ i32/T) (_ i32/T)] i32/T

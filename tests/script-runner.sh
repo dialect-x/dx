@@ -9,6 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 # Check the real inventory before exercising selection in a disposable repository.
 entries=" "
 registered=" "
+native_scripts=" "
 browser=" "
 source_names=()
 source_scripts=()
@@ -20,6 +21,9 @@ while read -r scope name kind script flag; do
     [[ -f $repo/$flag && ! -L $repo/$flag ]] || exit 1
     browser+="$name "
     script=$flag
+  elif [[ $scope == native && $kind == bash && -z $flag ]]; then
+    [[ -f $repo/$script && ! -L $repo/$script ]] || exit 1
+    native_scripts+="$name "
   elif [[ $kind == script ]]; then
     [[ $scope == all && -f $repo/$script && ( -z $flag || $flag == --native || $flag == --exports || $flag == --check || $flag == --compiler ) ]] || {
       echo "Invalid script group $name" >&2
@@ -79,7 +83,8 @@ while read -r path consumers; do
   if [[ $path == examples/* || $path == tests/fixtures/cli/* || $path == tests/fixtures/component/* ]]; then check_consumers "$path" "$consumers"; fi
   read -r -a groups <<< "$consumers"
   for group in "${groups[@]}"; do
-    [[ $registered == *" $group "* || ( ( $path == examples/* || $path == host/* || $path == support/vendor/* ) && $browser == *" $group "* ) ||
+    [[ $registered == *" $group "* || ( $path == tests/fixtures/* && $native_scripts == *" $group "* ) ||
+       ( ( $path == examples/* || $path == host/* || $path == support/vendor/* ) && $browser == *" $group "* ) ||
        ( $path == tests/*.mjs && $entries == *" $path=$group "* ) ]] || { echo "Unknown command group $group for $path" >&2; exit 1; }
   done
 done < "$repo/tests/command-inputs.txt"
@@ -387,6 +392,8 @@ check_change_discovery() (
   printf '%s\n' 'plugins/vscode/README.md first' 'plugins/dx-language/skills/dx/SKILL.md second' >>tests/command-inputs.txt
   mkdir tests/fixtures
   : >tests/fixtures/existing.dx
+  : >tests/fixtures/command.dx
+  echo 'tests/fixtures/command.dx extra' >>tests/command-inputs.txt
   : >tests/fixtures/shared.dx
   echo 'tests/fixtures/shared.dx first second' >>tests/command-inputs.txt
   : >tests/fixtures/known.dx
@@ -423,6 +430,13 @@ check_change_discovery() (
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]] || exit 1
+  # Match a native-only fixture without dispatching unrelated portable groups.
+  echo change >>tests/fixtures/command.dx
+  bash "$runner" --list --changed 2> ../native-hint | cmp - ../empty
+  grep -Fq 'Use --native to include extra' ../native-hint
+  bash "$runner" --native --list --changed | cmp - <(printf 'extra\n')
+  bash "$runner" --native --compiler "$candidate" --changed | cmp - <(printf 'extra\ndX command checks passed\n')
+  git restore -- tests/fixtures/command.dx
   # The editor runs its own tests, but an explicitly mapped input still selects its consumers.
   : >plugins/vscode/src/editor.ts
   bash "$runner" --list --changed | cmp - ../empty

@@ -19,12 +19,6 @@ static bool read_source(int fd, char *bytes, size_t size) {
 int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
                      const char *allowed, const uint16_t *ports);
 
-// Accept only the environment name grammar understood by the launcher.
-static bool environment_name(const char *name) {
-  return *name && (*name < '0' || *name > '9') &&
-    !name[strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")];
-}
-
 // Each TCP port is a canonical decimal number, with zero denying that operation.
 static bool port_grant(const char *field, uint16_t *port) {
   if (!*field || (*field == '0' && field[1])) return false;
@@ -73,7 +67,7 @@ static int run_script(const char *host, const char *data, size_t size) {
   if (at >= size || data[at]) return 2;
   if (at < size - 1) at++;
   const char *names = data + at;
-  while (at < size && environment_name(data + at)) at += strlen(data + at) + 1;
+  while (at < size && environment_name(data + at, strlen(data + at))) at += strlen(data + at) + 1;
   if (at != size - 1) return 2;
   return installed_script(directory, writable, paths, clock, names, tcp ? ports : NULL);
 }

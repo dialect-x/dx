@@ -124,7 +124,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   link_command_exit(linker);
 
 #ifdef DX_PROCESS
-  struct process_grants grants = {paths, env, -1};
+  struct process_grants grants = {paths, env, -1, writable};
   if (paths && *paths && directory && *directory) {
     grants.directory = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (grants.directory < 0 || pipeline_descriptor(&grants.directory)) {

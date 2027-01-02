@@ -74,6 +74,8 @@ A new library or a linked directory still needs integration.
 For example, when extracting a shared JSON reader, include the groups that run every application importing it.
 You can insert consumers into an existing mapping for any of these inputs.
 If the file itself changes, the runner selects all its consumers.
+For a fixture that needs a native host, run `tests/commands.sh --native --list --changed` to include the corresponding Bash group.
+For example, changing either pipeline fixture selects `process-host` with `--native` and prints a reminder when the native checks are disabled.
 For example, adding a group to the `binary.sh` mapping selects that group and `script-runner`.
 Editing `binary.sh` also selects every existing group that embeds Wasm in a WAST script.
 You can add groups and mappings together and the runner schedules each affected group once.

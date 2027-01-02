@@ -1,4 +1,5 @@
 (import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/duration)
 (import std/iter)
@@ -12,11 +13,14 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 6)
+(export/import/table calls "dx_process_v1" "calls" funcref 7)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
 (export/import/fn feed "provider" "feed" [i32/T i32/T] i32/T)
+; Runs a typed pipeline with explicit environment edits and stream actions.
+(export/import/fn launch "provider" "launch" [(array/T process/Stage) text/T]
+  (result/T (array/T process/Status) process/PipelineError))
 ; Runs a pipeline and returns every status in launch order.
 (export/import/fn pipeline "provider" "pipeline" [(array/T (array/T text/T)) text/T]
   (result/T (array/T process/Status) process/Error))
@@ -63,6 +67,7 @@
         {module "dx_process_v1" name "capture-with-timeout" descriptor (Function _)}
         {module "dx_process_v1" name "measure-streams" descriptor (Function _)}
         {module "dx_process_v1" name "pipeline" descriptor (Function _)}
+        {module "dx_process_v1" name "pipeline-stages" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
 
@@ -157,8 +162,18 @@
       (memory/store-i32 buffer 4 255)
       (get r response))))
 
+(fn stage-callback [(size i32/T) (count i32/T)] i32/T
+  (let code (stages size count)
+    (do
+      (if (= code 0) ()
+        (do
+          (memory/store-i32 buffer 0 (match code (-3 -1) (-2 0) (_ 1)))
+          (memory/store-i32 buffer 4 (if (= code -2) 1 -1))
+          (memory/store-i32 buffer 8 (if (= code -258) 2 -1))))
+      code)))
+
 ; Installs all callbacks before the first provider call.
-(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages])
+(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -224,6 +239,61 @@
       (expect "pipeline grant" (match (pipeline pair "dir") ((Err (Denied)) true) (_ false)))
       (prepare bytes :limit 2 :response -258)
       (expect "pipeline launch" (match (pipeline pair "dir") ((Err (Host 2)) true) (_ false))))))
+
+(fn stage-plans [] unit/T
+  (let/* [
+    (a (array/literal text/T "/a" ""))
+    (b (array/literal text/T "/b" "x"))
+    (edits (array/literal process/EnvironmentEdit (variant _ Set "D" "one two") (variant _ Set "E" "") (variant _ Unset "F")))
+    (input (variant process/StreamAction Read (variant _ Stdin) "a b"))
+    (out (variant process/Stream Stdout))
+    (err (variant process/Stream Stderr))
+    (actions (array/literal process/StreamAction
+      (variant _ Write out "o") (variant _ Duplicate err out) (variant _ Append err "e")))
+    (plan (array/literal _ (new process/Stage {argv a env edits streams (array/literal _ input)})
+      (new process/Stage {argv b streams actions})))
+    (bad (lambda [(item process/Stage)] (launch (array/literal _ (new process/Stage {argv a}) item) "")))
+    ; Each stage records the exclusive ends of its arguments, environment and redirects.
+    (header (byte-array/literal
+      32 0 0 0 47 0 0 0 53 0 0 0
+      58 0 0 0 58 0 0 0 69 0 0 0))
+    (body (ascii (text/format
+      "dir\u0000/a\u0000\u0000D=one two\u0000E=\u0000F\u0000\u0001\u0000a b\u0000"
+      "/b\u0000x\u0000\u0002\u0001o\u0000\u0004\u0002\u0001\u0003\u0002e\u0000")))
+    (bytes (match (byte-array/concat (array/literal _ header body))
+      ((Some request) request)
+      (_ (trap))))]
+    (do
+      (expect "stage count" (match (launch (array/literal process/Stage) "")
+        ((Err (Setup (InvalidArgument))) true) (_ false)))
+      (expect "bad command" (match (bad (new process/Stage {argv (array/literal text/T "relative")}))
+        ((Err (Command 1 (InvalidArgument))) true) (_ false)))
+      (expect "unset name contains equals" (match (bad (new process/Stage {argv b env
+        (array/literal _ (variant _ Set "OK" "a=b") (variant _ Unset "A=B"))}))
+        ((Err (Environment 1 1 (InvalidArgument))) true) (_ false)))
+      (expect "variable name starts with digit" (match (bad (new process/Stage {argv b env
+        (array/literal _ (variant _ Set "1X" ""))}))
+        ((Err (Environment 1 0 (InvalidArgument))) true) (_ false)))
+      (expect "environment limit" (match (bad (new process/Stage {argv b env
+        (array/repeat (variant process/EnvironmentEdit Unset "A") 129)}))
+        ((Err (Environment 1 128 (TooLarge))) true) (_ false)))
+      (expect "action limit" (match (bad (new process/Stage {argv b streams (array/repeat input 129)}))
+        ((Err (Redirect 1 128 (TooLarge))) true) (_ false)))
+      (expect "NUL in second action" (match (bad (new process/Stage {argv b streams
+        (array/literal _ input (variant _ Write out "a\u0000b"))}))
+        ((Err (Redirect 1 1 (InvalidArgument))) true) (_ false)))
+      (prepare bytes :limit 2)
+      (expect "stage status order" (match (launch plan "dir")
+        ((Ok (:array (Signaled 13) (Exited 255))) true) (_ false)))
+      (prepare bytes :limit 2 :response -3)
+      (expect "pipeline setup" (match (launch plan "dir") ((Err (Setup (TooLarge))) true) (_ false)))
+      (prepare bytes :limit 2 :response -1)
+      (expect "stage grant" (match (launch plan "dir") ((Err (Command 1 (Denied))) true) (_ false)))
+      (prepare bytes :limit 2 :response -2)
+      (expect "environment location" (match (launch plan "dir")
+        ((Err (Environment 0 1 (InvalidArgument))) true) (_ false)))
+      (prepare bytes :limit 2 :response -258)
+      (expect "action location" (match (launch plan "dir") ((Err (Redirect 1 2 (Host 2))) true) (_ false))))))
 
 (fn arguments [] unit/T
   (let/* [
@@ -363,6 +433,7 @@
     (validate)
     (arguments)
     (pipelines)
+    (stage-plans)
     (status -1 -1)
     (status -258 -1002)
     (status 255 255)

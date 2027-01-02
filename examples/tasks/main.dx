@@ -12,8 +12,13 @@
 ; Runs the requested report in the project's data directory.
 (fn main [] unit/T
   (let report (cli/parse-as "tasks" "Report names from data/names.txt." (task/arguments))
-    (match (process/pipeline (task/stages report) :cwd "data")
+    (match (process/pipeline-stages (task/stages report) :cwd "data")
       ((Ok statuses) (cli/exit (task/exit-code statuses)))
-      ((Err (Denied)) (fail "grant --read-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq"))
-      ((Err (Host code)) (fail (text/format "cannot start pipeline, system error " code)))
+      ((Err (Command _ (Denied))) (fail "grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq"))
+      ((Err (Setup (Denied))) (fail "grant --read-dir . or --write-dir . for the data directory"))
+      ((Err (Redirect 1 0 (Denied))) (fail "save needs --write-dir . and a regular data/report.txt"))
+      ((Err (Redirect stage _ (Host code)))
+        (let file (if (= stage 0) "names.txt" "report.txt")
+          (fail (text/format "cannot open data/" file ", system error " code))))
+      ((Err (Command stage (Host code))) (fail (text/format "cannot start stage " stage ", system error " code)))
       ((Err _) (fail "invalid pipeline")))))

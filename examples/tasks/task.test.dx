@@ -7,6 +7,13 @@
     (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "list"))
       ((Ok (Run (List))) true)
       (_ false))
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "save"))
+      ((Ok (Run (Save))) (match (task/stages (variant _ Save))
+        ((:array
+          {env (:array (Set "LC_ALL" "C")) streams (:array (Read (Stdin) "names.txt"))}
+          {env (:array) streams (:array (Write (Stdout) "report.txt"))}) true)
+        (_ false)))
+      (_ false))
     (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "duplicates"))
       ((Ok (Run (Duplicates))) true)
       (_ false))))

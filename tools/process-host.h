@@ -73,6 +73,7 @@ struct process_grants {
   const char *paths;
   char **env;
   int directory;
+  bool writable;
 };
 
 // Stage stdin before spawning so a child can fill stdout before reading any input.
@@ -437,6 +438,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
   wasm_functype_t *type = process_signature(2);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline", 8,
     type, pipeline_callback, grants, NULL), NULL);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline-stages", 15,
+    type, stage_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "run", 3,
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);

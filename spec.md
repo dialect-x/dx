@@ -247,7 +247,9 @@ With [dX v0.56.0](releases/v0.56.0.md), [trace a shared library](docs/spec/depen
 [Propose a removal offline](releases/v0.56.0.md#remove-a-direct-dependency-offline) and [check the project before accepting](releases/v0.56.0.md#repair-the-caller-before-accepting).
 With dialect-X 0.16.0, [follow editable dependencies](docs/spec/dependencies.md#following-editable-dependencies-in-an-editor) in both directions.
 
-The [v0.57.0 milestone](docs/spec/milestones.md#v0570-release-milestone) brings editable terminal input and ordered pipeline redirection to ordinary dX commands.
+In the checkout, [configure each pipeline stage](.claude/skills/dx/references/commands/processes.md#configuring-individual-stages) with environment edits and ordered redirections.
+Run the [project tasks](docs/guide/scripts.md#run-project-tasks) example to save a sorted report without a shell.
+The [v0.57.0 milestone](docs/spec/milestones.md#v0570-release-milestone) adds editable input for commands that can also run in a pipeline.
 The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) adds project selection and control of foreground and background jobs.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.

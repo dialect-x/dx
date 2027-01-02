@@ -60,12 +60,12 @@ It verifies that adding unused JSON and WebSocket imports leaves the greeting by
 
 ## Run project tasks
 
-The [tasks example](../../examples/tasks/main.dx) runs two reports over a list of names.
-One lists distinct names and the other lists duplicates.
-Both sort the input and stream it to `uniq`.
+The [tasks example](../../examples/tasks/main.dx) lists distinct names, reports duplicates or saves the distinct names to a file.
+Each task sorts the input and streams it to `uniq`.
 No shell parses the arguments.
 
-Use dX v0.53.0 or a current checkout for this example.
+Use a current checkout for all three tasks.
+The [v0.53.0 walkthrough](../../releases/v0.53.0.md#install-a-project-toolchain) covers the two terminal reports on earlier releases.
 To run child processes, [set up the native build tools](#native-build-tools) or use a launcher with the embedded runners already installed.
 The example expects `/usr/bin/sort` and `/usr/bin/uniq`.
 If your system uses other locations, change the paths in [task.dx](../../examples/tasks/task.dx) and the matching grants.
@@ -101,6 +101,18 @@ The first report prints `Ada`, `Lin` and `Sam` on separate lines.
 The second prints just `Ada` and `Lin`.
 Edit `data/names.txt` and run either report again.
 The launcher can [reuse the compiled command](../spec/launcher.md#library-commands) while the programs read the new data and the launcher checks the current grants.
+
+To save the distinct names, grant write access to the project.
+This task replaces `data/report.txt` if it exists.
+
+```sh
+"$project_dx" run --write-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq . save
+cat data/report.txt
+```
+
+The [configured stages](../../.claude/skills/dx/references/commands/processes.md#configuring-individual-stages) set `LC_ALL=C` only for `sort`.
+The host opens `names.txt` as its stdin and `report.txt` as stdout for `uniq`.
+Both paths are relative to the selected `data` directory.
 
 To see an upstream failure, run the same task with an empty data directory.
 

@@ -113,3 +113,114 @@ exec 9>&-
 wait "$host"
 host=
 echo 'Verified pipeline streaming, grants, stage statuses and partial launch cleanup'
+
+# Check per-stage edits in both the launcher and an independently packaged native command.
+planned=$repo/tests/fixtures/cli/pipeline-stages.dx
+export DX_SENT=original DX_REMOVE=retained
+base='inner/project files'
+folder="$PWD/grant/$base"
+target="$folder/report file"
+printf old > "$work/preexisting"
+ln -s "$work/preexisting" "$folder/linked"
+ln -s "$work" "$folder/through"
+mkdir "$folder/output files"
+mkfifo "$folder/fifo"
+{
+  printf 'abc\000'
+  "$head_bin" -c 16777208 /dev/zero
+  printf '\377end'
+} > "$folder/input bytes"
+plans=(--write-dir "$PWD/grant" --env DX_SENT --env DX_REMOVE --allow-run /bin/sh --allow-run /bin/cat --allow-run "$sleep_bin")
+"$repo/dx" build "${plans[@]}" "$planned" --format native -o staged
+for format in run native; do
+  if [[ $format == run ]]; then
+    command=("$repo/dx" run "${plans[@]}" "$planned")
+  else
+    command=(./staged)
+  fi
+  # Each byte sent to the two streams has a distinct destination in the two orders.
+  printf stale > "$target"
+  run_pipeline combined "$base" 'report file'
+  [[ ! -s out && ! -s err ]]
+  printf ABx | cmp - "$target"
+  run_pipeline separate "$base" 'report file'
+  printf x | cmp - out
+  [[ ! -s err ]]
+  printf AB | cmp - "$target"
+  run_pipeline append "$base" 'report file'
+  [[ ! -s out && ! -s err ]]
+  printf ABABx | cmp - "$target"
+  run_pipeline append "$base" "output files/$format file"
+  [[ ! -s out && ! -s err ]]
+  printf ABx | cmp - "$folder/output files/$format file"
+
+  # Opening the same path twice gives independent offsets and each earlier truncate still happens.
+  printf keep > "$folder/discarded"
+  run_pipeline independent "$base" 'report file'
+  [[ ! -s out && ! -s err && -f "$folder/discarded" && ! -s "$folder/discarded" ]]
+  printf xB | cmp - "$target"
+
+  run_pipeline environment '' 'nightly build 🌱'
+  printf '%s\n' '<nightly build 🌱><first=stage><><unset><unset>' '<unset><original><unset><retained><unset>' | cmp - out
+  [[ ! -s err ]]
+  run_pipeline statuses '' unused
+  [[ ! -s out && ! -s err ]]
+
+  # A replacement in the middle must close the original writer so the last stage sees EOF.
+  for action in copy redirect; do
+    run_pipeline "$action" "$base" 'output files/binary result'
+    [[ ! -s out && ! -s err ]]
+    cmp "$folder/input bytes" "$folder/output files/binary result"
+  done
+  run_pipeline input '' "$base/report file"
+  printf xB | cmp - out
+  [[ ! -s err ]]
+
+  # A later denied command or invalid path must prevent the first stage from truncating anything.
+  printf safe > "$folder/untouched"
+  run_pipeline denied "$base" unused
+  [[ ! -s out && ! -s err ]]
+  for path in '..' '../other' 'output files/../bad' 'linked' 'output files' 'fifo'; do
+    run_pipeline write "$base" "$path"
+    [[ ! -s out && ! -s err ]]
+  done
+  for path in '/absolute' '' '.' 'output files/'; do
+    run_pipeline invalid "$base" "$path"
+    [[ ! -s out && ! -s err ]]
+  done
+  run_pipeline parent "$base" 'through/preexisting'
+  [[ ! -s out && ! -s err ]]
+  run_pipeline read "$base" 'linked'
+  [[ ! -s out && ! -s err ]]
+  printf safe | cmp - "$folder/untouched"
+  printf old | cmp - "$work/preexisting"
+done
+
+"$repo/dx" run --allow-run /bin/cat --read-dir "$PWD/grant" "$planned" input "$base" 'input bytes' >out
+cmp out "$folder/input bytes"
+"$repo/dx" run --allow-run /bin/cat --read-dir "$PWD/grant" "$planned" read-only "$base" 'report file'
+printf xB | cmp - "$target"
+"$repo/dx" run --allow-run /bin/cat "$planned" no-grant '' 'preexisting'
+
+# Repeated opens must fit with few descriptors available and with an inherited stream closed.
+(ulimit -n 48; "${timed[@]}" ./staged replace "$base" 'report file' <&-) >out 2>err
+[[ ! -s out ]]
+printf x | cmp - err
+printf AB | cmp - "$target"
+
+# Force an open error after the first launch and check cleanup and reuse in the same live host.
+mkfifo stage-gate
+exec 9<>stage-gate
+(ulimit -n 48; exec ./staged partial '' "$sleep_bin") <stage-gate 9>&- >stage-state 2>err &
+host=$!
+for ((i=0; i<500; i++)); do
+  if [[ -s stage-state ]] || ! kill -0 "$host" 2>/dev/null; then break; fi
+  sleep 0.02
+done
+printf ready | cmp - stage-state
+[[ -f grant/started && ! -s err ]]
+ps -A -o ppid= | awk -v host="$host" '$1 == host { found=1 } END { exit found }'
+exec 9>&-
+wait "$host"
+host=
+echo 'Verified stage environments, ordered stream actions, file grants and open failure cleanup'

@@ -536,7 +536,7 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline` and `dx_process_v1.child`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages` and `dx_process_v1.child`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
 
@@ -569,6 +569,45 @@ This does not undo side effects or stop descendants that a program launched itse
 
 Run `tests/run-wasm.sh process` for the shared memory layout.
 Run `tests/commands.sh --native process-host` for [streaming, grant and cleanup checks](../../tests/pipeline.sh).
+
+### Configured pipeline stages
+
+The [stage form](../../.claude/skills/dx/references/commands/processes.md#configuring-individual-stages) uses `dx_process_v1.pipeline-stages(size, count)` with the same memory, counts and status codes.
+Reserve three consecutive little-endian i32 offsets per stage.
+They mark the exclusive ends of that stage’s arguments, environment edits and stream actions.
+The shared NUL-terminated working directory follows the complete table.
+Stage zero starts after the directory and every subsequent stage starts at the preceding stage’s final offset.
+An empty environment or action list repeats the preceding offset.
+The final offset must equal `size`.
+
+Each argument vector has the same encoding as in `pipeline`.
+Follow it with up to 128 NUL-terminated UTF-8 environment edits.
+A bare name removes that variable and the first equals sign separates a name from its value when setting it.
+A name matches `[A-Za-z_][A-Za-z0-9_]*`.
+Apply the edits in order to a private copy of the granted environment for this stage.
+
+Encode up to 128 stream actions with one byte for the operation and one byte for the target.
+Stream numbers 0, 1 and 2 select stdin, stdout and stderr.
+
+| Operation | Remaining bytes | Effect |
+| --- | --- | --- |
+| 1 | NUL-terminated UTF-8 path | Open for reading. |
+| 2 | NUL-terminated UTF-8 path | Create or truncate for writing. |
+| 3 | NUL-terminated UTF-8 path | Create or append. |
+| 4 | One source stream number | Duplicate the current source onto the target. |
+
+Preflight all stages, grants, path components and existing file types before starting a program or truncating a file.
+Resolve file actions relative to the selected directory or to the directory grant if the working directory was omitted.
+Reject parent components, symbolic links and nonregular files.
+Require a writable grant for operations 2 and 3.
+After connecting the pipes, open or duplicate descriptors in the specified order, including actions whose targets will be replaced.
+This lets an earlier action create a later input.
+Creation requests mode `0666` subject to the process umask.
+
+On success, write the same contiguous array of `count` status words starting at byte zero.
+On failure, write the stage index, environment edit index and stream action index into the first three words when the request provides that space.
+Use zero-based indices and −1 for each inapplicable field.
+Return the error code separately, with the same cleanup rules as `pipeline`.
 
 ### Timed process capture
 

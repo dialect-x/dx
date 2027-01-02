@@ -40,6 +40,11 @@
     ((Err (TimeLimit)) -5)
     ((Err (Host n)) (- 0 (+ 1000 n)))))
 
+; Submits the typed stage plan through the public API.
+(export/fn launch [(stages (array/T process/Stage)) (cwd text/T)]
+  (result/T (array/T process/Status) process/PipelineError)
+  (process/pipeline-stages stages :cwd cwd))
+
 ; Forwards the stage vectors and working directory to the public pipeline operation.
 (export/fn pipeline [(stages (array/T (array/T text/T))) (cwd text/T)]
   (result/T (array/T process/Status) process/Error)

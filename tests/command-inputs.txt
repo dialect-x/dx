@@ -251,13 +251,18 @@ tests/completion.fish completion
 tests/completion.zsh completion
 tests/dx-test.mjs dx-test
 tests/fixtures/bound-method.dx lint packed-view
+tests/fixtures/cli/capture.dx process-host
+tests/fixtures/cli/copy.dx files process-host
 tests/fixtures/cli/csv-row.dx formats
 tests/fixtures/cli/json-total.dx formats
 tests/fixtures/cli/list-directory.dx directory
 tests/fixtures/cli/number-lines.dx lines
+tests/fixtures/cli/pipeline-stages.dx process-host
+tests/fixtures/cli/pipeline.dx process-host
 tests/fixtures/cli/read-integers.dx lines
 tests/fixtures/cli/repeat.dx integer-options decimal-options
-tests/fixtures/cli/time.dx clock
+tests/fixtures/cli/shell.dx process-host
+tests/fixtures/cli/time.dx clock process-host
 tests/fixtures/cli/zone.dx calendar
 tests/fixtures/columns.csv guide-queries
 tests/fixtures/compile-refresh/check.dx compile-refresh
@@ -295,6 +300,7 @@ tests/fixtures/extension-state.wat extension
 tests/fixtures/float-settings.json lint
 tests/fixtures/function-imports.dx library-effects script component-imports component-boolean
 tests/fixtures/imported-definitions.dx local-definitions
+tests/fixtures/interactive.dx process-host
 tests/fixtures/label/check.dx component-string
 tests/fixtures/label/page.wast component-string
 tests/fixtures/lint-parameter.dx lint
@@ -321,6 +327,7 @@ tests/fixtures/packed-method/view.dx packed-view
 tests/fixtures/packed-view.dx packed-view
 tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/position-queries.dx position-queries
+tests/fixtures/process-streams.dx process-host
 tests/fixtures/provider-chain.dx provider
 tests/fixtures/query-file.dx position-queries select-calls select-data select-directory select-output select-patch select-resident select-session select-tree selector-rpc type-query type-reports
 tests/fixtures/range-errors.json range-values span-corpus
