@@ -80,12 +80,47 @@
     ((Ok "one two/v2\u0000β\u0000") true)
     (_ false)))
 
+(fn selected [(words (array/T text/T))] (result/T text/T text/T)
+  (registry/report "." scan load (variant _ Paths) :filter (try/result (registry/selection words))))
+
+(test "registry search intersects exact names, exposed namespaces and subjects in any order"
+  (and
+    (match (selected (array/literal _ "--name" "same"))
+      ((Ok "one two/v2\u0000β\u0000") true)
+      (_ false))
+    (array/all (array/literal (array/T text/T)
+      (array/literal _ "--exposes" "a/b")
+      (array/literal _ "--name" "same" "--subject" "one two" "--exposes" "z")
+      (array/literal _ "--exposes" "z" "--name" "same" "--subject" "one two"))
+      (lambda [words] (match (selected words) ((Ok "one two/v2\u0000") true) (_ false))))
+    (array/all (array/literal (array/T text/T)
+      (array/literal _ "--name" "Same")
+      (array/literal _ "--name" "v2")
+      (array/literal _ "--exposes" "a")
+      (array/literal _ "--exposes" "b")
+      (array/literal _ "--name" "other" "--exposes" "z")
+      (array/literal _ "--exposes" "z" "--subject" "missing"))
+      (lambda [words] (match (selected words) ((Ok "") true) (_ false))))
+    (array/all (array/literal (array/T text/T)
+      (array/literal _ "--name")
+      (array/literal _ "--name" "")
+      (array/literal _ "--name" "one" "--name" "two")
+      (array/literal _ "--exposes" "../other")
+      (array/literal _ "--exposes" "a/b" "--exposes" "z")
+      (array/literal _ "--subject" "one" "--affected" "two"))
+      (lambda [words] (result/is-err (selected words))))))
+
+(fn by-subject [(label text/T)] registry/Filter
+  (match (registry/selection (array/literal _ "--subject" label))
+    ((Ok filter) filter)
+    (_ (trap))))
+
 (test "a repeated registry label produces one terminated path and a miss produces no bytes"
   (and
-    (match (registry/report "." scan tagged (variant _ Paths) :filter (variant _ Subject "ui"))
+    (match (registry/report "." scan tagged (variant _ Paths) :filter (by-subject "ui"))
       ((Ok "one two/v2\u0000") true)
       (_ false))
-    (match (registry/report "." scan tagged (variant _ Paths) :filter (variant _ Subject "UI"))
+    (match (registry/report "." scan tagged (variant _ Paths) :filter (by-subject "UI"))
       ((Ok "") true)
       (_ false))))
 
@@ -93,14 +128,14 @@
   (let expected (text/format "{\"format\":\"dx-registry-v1\",\"packages\":[{\"name\":\"shapes\","
     "\"directory\":\"one two/v2\",\"source\":\".\",\"expose\":[],\"targets\":[],\"subjects\":[\"ui\",\"web\"]}]}")
     (array/all (array/literal text/T "one two" "ui" "web") (lambda [subject]
-      (match (registry/report "." scan tagged (variant _ Json) :filter (variant _ Subject subject))
+      (match (registry/report "." scan tagged (variant _ Json) :filter (by-subject subject))
         ((Ok output) (text/= output expected))
         (_ false))))))
 
 (test "registry subjects skip fenced examples and match only complete names above the package"
   (array/all (array/literal text/T "one" "v2" "shapes" "UI" "example" "declaration" "β" "link" "fixture")
     (lambda [subject]
-      (match (registry/report "/example" scan tagged (variant _ Text) :filter (variant _ Subject subject))
+      (match (registry/report "/example" scan tagged (variant _ Text) :filter (by-subject subject))
         ((Ok "(registry)") true)
         (_ false)))))
 
@@ -109,7 +144,7 @@
     (match file
       ("one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject one two\n\n(library \"first\")"))
       ("β/lib.dx" (variant _ Ok "; @module\n; @subject one two\n(library \"second\")"))
-      (_ (load file)))) (variant _ Text) :filter (variant _ Subject "one two"))
+      (_ (load file)))) (variant _ Text) :filter (by-subject "one two"))
     ((Ok output)
       (text/= output (text/format "(registry\n  (library \"first\"\n    (directory \"one two/v2\")\n"
         "    (source \".\")\n    (subjects \"one two\")))")))
@@ -118,7 +153,7 @@
 (test "a registry filter keeps the root package and ignores nested fixtures"
   (match (registry/report "." scan (lambda [file]
     (if (text/= file "lib.dx") (variant _ Ok "; @module\n; @subject 計測\n\n(library \"root\")") (trap)))
-    (variant _ Text) :filter (variant _ Subject "計測"))
+    (variant _ Text) :filter (by-subject "計測"))
     ((Ok output)
       (text/= output (text/format "(registry\n  (library \"root\"\n    (directory \".\")\n"
         "    (source \".\")\n    (subjects \"計測\")))")))
@@ -129,7 +164,7 @@
     (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject ../outside\n\n(library \"a\")"))
     (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject\n\n(library \"a\")"))
     (match (registry/report "." scan (lambda [file]
-      (if (text/= file "β/lib.dx") (variant _ Ok "(library") (tagged file))) (variant _ Text) :filter (variant _ Subject "ui"))
+      (if (text/= file "β/lib.dx") (variant _ Ok "(library") (tagged file))) (variant _ Text) :filter (by-subject "ui"))
       ((Err why) (text/starts-with why "β/lib.dx:"))
       (_ false))))
 

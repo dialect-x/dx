@@ -4,6 +4,8 @@
 
 Use `./dx deps --registry DIR` to [list independent packages](../../../../../docs/spec/dependencies.md#discovering-packages) in any checkout before selecting one.
 Add `--json` to read the `dx-registry-v1` report.
+Combine [`--name NAME` and `--exposes NAMESPACE`](../../../../../docs/spec/dependencies.md#finding-a-package-by-name-or-namespace) with `--subject` to match declarations exactly.
+Check all matching directories before choosing one because a library name can repeat.
 Pass the [NUL-terminated listing](../../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from `--print0` to `dx test --workspace . --files0-from -` at the collection root.
 Use [`--registry --subject NAME DIR`](../../../../../docs/spec/dependencies.md#finding-a-package-by-subject) to match a parent directory or an extra `@subject` in a library header.
 Leave an empty line between the `; @module` block and the library form so dX recognizes the header.

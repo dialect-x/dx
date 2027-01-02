@@ -13,7 +13,7 @@ command_forms() {
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--unpack | --unpack-tree) NICKNAME DEST [--candidate FILE] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] [--candidate DIR|FILE|-] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [[--name NAME] [--exposes NAMESPACE] [--subject NAME] | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock (FILE [--candidate FILE] | --candidate FILE) [--observe-at TIME | [--files | --api] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--candidate FILE] --target NAME --import-declarations [DIR]'
@@ -190,6 +190,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       printf '%s\n' \
       'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
       'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.' \
+      'Combine --name NAME and --exposes NAMESPACE with --subject to match exact declarations.' \
       'Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.' \
       'Repeat --pin-group PACKAGE to list libraries connected by local paths in either direction.' \
       'Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.' \
@@ -760,6 +761,7 @@ Use dx example frame player for the browser host alone.'
 heading 'Manage dependencies'
 describe deps 'List dependencies.' \
 'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.
+Combine --name NAME and --exposes NAMESPACE with --subject to match exact declarations.
 Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.
 Repeat --pin-group PACKAGE to list libraries connected by local paths in either direction.
 Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.

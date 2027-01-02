@@ -242,6 +242,14 @@ deps 2 "${compiler[@]}" --registry --print0 --print0
 deps 2 "${compiler[@]}" --registry --subject
 deps 2 "${compiler[@]}" --registry --subject --json
 deps 2 "${compiler[@]}" --registry --subject ui --subject web
+deps 2 "${compiler[@]}" --registry --name
+deps 2 "${compiler[@]}" --registry --name page --name page
+deps 2 "${compiler[@]}" --registry --exposes --json
+deps 2 "${compiler[@]}" --registry --exposes view --exposes other
+deps 2 "${compiler[@]}" --registry --name page --affected demo
+deps 2 "${compiler[@]}" --registry --pin-group demo --exposes view
+deps 1 "${compiler[@]}" --registry --exposes ../view
+expect_text "$stderr" 'Expected one exposed namespace path'
 deps 1 "${compiler[@]}" --registry --subject ../ui
 expect_text "$stderr" 'Expected one registry subject name'
 # Both subjects discover the same directory, including when a link with that name exists.
@@ -252,6 +260,13 @@ for subject in ui format '3D art'; do
   deps 0 "${granted[@]}" --json --registry --subject "$subject" .
   expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"vector","directory":"stable/format/vector","source":".","expose":["shape"],"targets":[],"subjects":["3D art","ui"]}]}'
 done
+# A search checks the declared library and namespace even when the directory has a different name.
+deps 0 "${granted[@]}" --registry --subject ui --json --name vector --exposes shape .
+expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"vector","directory":"stable/format/vector","source":".","expose":["shape"],"targets":[],"subjects":["3D art","ui"]}]}'
+deps 0 "${compiler[@]}" --registry --print0 --exposes shape --name vector --subject '3D art' stable
+printf 'format/vector\0' | cmp - "$stdout"
+deps 0 "${compiler[@]}" --registry --name vector --exposes shapes --print0
+cmp /dev/null "$stdout"
 deps 0 "${compiler[@]}" --registry --subject ui stable/ui
 expect_stdout '(registry)'
 deps 0 "${compiler[@]}" --registry --json --subject ui stable
@@ -332,6 +347,9 @@ mkdir broken
 put "$registry/broken" '(library "bad" (expose x x))'
 deps 1 "${compiler[@]}" --json --registry
 expect_text "$stderr" 'broken/lib.dx:'
+deps 1 "${compiler[@]}" --registry --name vector --exposes shape --print0
+expect_text "$stderr" 'broken/lib.dx:'
+cmp /dev/null "$stdout"
 deps 1 "${compiler[@]}" --registry --print0 --subject ui
 expect_text "$stderr" 'broken/lib.dx:'
 deps 1 "${compiler[@]}" --json --registry --subject ui

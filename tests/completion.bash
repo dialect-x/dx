@@ -81,6 +81,10 @@ check_launcher 'std/byte-array' eval --workspace . --project shop --import std/b
 check_launcher '' select --source --js
 check_launcher '--source-map' build --module --sour
 check_launcher '--select-provider --select' deps --select triple profile --sel
+check_launcher '--exposes' deps --registry --name page --ex
+check_launcher '--exposes --subject' deps --json --registry --name page --
+check_launcher '--affected' deps --registry --affected module --print0 --
+check_launcher '' deps --registry --pin-group module --name
 check_launcher '' fetch --su
 check_launcher '' fetch --ca
 check_launcher '' fetch --plan hello --su

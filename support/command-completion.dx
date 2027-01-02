@@ -153,10 +153,32 @@
     ((:or "--tools" "--release") true)
     (_ false)))
 
+; A registry reports either exact matches or one direction through local dependencies.
+(fn registry-flag [(key text/T) (seen (set/T text/T))] bool/T
+  (match key
+    ((:or "--json" "--print0") (! (or (set/contains seen "--json") (set/contains seen "--print0"))))
+    (_ :when (set/contains seen "--affected") (text/= key "--affected"))
+    (_ :when (set/contains seen "--pin-group") (text/= key "--pin-group"))
+    ((:or "--name" "--exposes" "--subject") true)
+    ((:or "--affected" "--pin-group")
+      (! (or (set/contains seen "--name") (set/contains seen "--exposes") (set/contains seen "--subject"))))
+    (_ false)))
+
+(fn dependency-flag [(key text/T) (seen (set/T text/T))] bool/T
+  (if (set/contains seen "--registry") (registry-flag key seen)
+    (match key
+      ("--registry" (array/all (set/values seen) (lambda [item]
+        (match item ((:or "--compiler" "--workspace" "--json" "--print0") true) (_ false)))))
+      (_ :when (set/contains seen "--print0") false)
+      ("--print0" (! (set/contains seen "--json")))
+      ((:or "--name" "--exposes" "--subject" "--affected" "--pin-group") false)
+      (_ true))))
+
 ; Keep the compiler and workspace ahead of the command-specific options.
 (fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
   (match name
     ("upgrade" (upgrade-flag key seen))
+    ("deps" (dependency-flag key seen))
     ((:or "lint" "bindings" "eval" "fetch")
       (match key
         ("--compiler" first)
@@ -245,6 +267,7 @@
           ("help" :when (and (text/= word "std") (= (+ i 1) last))
             (matching (get menu names) prefix))
           ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings" "fetch" "upgrade") (array/literal _))
+          ("deps" :when (set/contains seen "--registry") (array/literal _))
           ("skill" :when (! (and (= i 1) (text/= word "install"))) (array/literal _))
           (_ (arguments topic names keys words menu seen (+ i 1))))))))
 

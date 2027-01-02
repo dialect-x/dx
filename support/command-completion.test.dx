@@ -24,7 +24,7 @@
       "test\tDevelop\tTest.\tdx test [--watch] [--inline | --markdown] [--changed [--base REV]] [--filter TEXT] [--affected FILE]...\n"
       "build\tDevelop\tBuild.\tdx build --target NAME [--format wasm|wat|native]\tdx build --module --target NAME\n"
       "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run --target NAME\n"
-      "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\n"
+      "deps\tLibraries\tList.\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\tdx deps [--json | --print0] --registry [[--name NAME] [--exposes NAMESPACE] [--subject NAME] | --affected PACKAGE | --pin-group PACKAGE] [DIR]\n"
       "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "eval\tDevelop\tTry.\tdx eval [--compiler FILE] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]\n"
@@ -66,6 +66,16 @@
     (text/= (choices (array/literal _ "run" "--example" "j")) "json-csv json-patch")
     (text/= (choices (array/literal _ "run" "--example" "json-csv" "--ex")) "")
     (text/= (choices (array/literal _ "run" "--target" "demo" "--ex")) "")))
+
+(test "registry options complete a search or a graph without reading a manifest"
+  (and
+    (text/= (choices (array/literal _ "deps" "--ex")) "")
+    (text/= (choices (array/literal _ "deps" "--print0" "--")) "--registry")
+    (text/= (choices (array/literal _ "deps" "--json" "--registry" "--name" "shapes" "--")) "--exposes --subject")
+    (text/= (choices (array/literal _ "deps" "--registry" "--exposes" "a/b" "--subject" "ui" "--n")) "--name")
+    (text/= (choices (array/literal _ "deps" "--registry" "--print0" "--affected" "a" "--")) "--affected")
+    (text/= (choices (array/literal _ "deps" "--registry" "--json" "--pin-group" "b" "--")) "--pin-group")
+    (text/= (choices (array/literal _ "deps" "--registry" "here" "--")) "")))
 
 (test "saved toolchains use platform names without opening a project manifest"
   (and

@@ -68,6 +68,22 @@ The [package management study](package-policy.md) discusses publication times, r
 
 Run `./dx test compiler/registry.test.dx` and `tests/commands.sh deps` to check declaration boundaries, repeated names, workspace limits and diagnostics.
 
+### Finding a package by name or namespace
+
+Use `dx deps --registry --name vector collection` to match the name in a `library` declaration.
+Use `dx deps --registry --exposes shape collection` to find packages that list `shape` in `expose`.
+For a nested namespace such as `image/pixel`, supply the whole path.
+Both filters match exactly and preserve case.
+The directory can have any name.
+
+Combine `--name`, `--exposes` and [`--subject`](#finding-a-package-by-subject) in any order to require every condition.
+For example, `dx deps --registry --subject format --exposes shape --name vector collection` finds the package below.
+Each filter can appear once.
+Use these filters separately from `--affected` and `--pin-group`.
+
+The report includes all matching directories even when multiple libraries have the same name.
+A search still checks every declaration and prints nothing on error.
+
 ### Finding a package by subject
 
 Use `dx deps --registry --subject NAME DIR` to find libraries under a directory name anywhere in a collection.

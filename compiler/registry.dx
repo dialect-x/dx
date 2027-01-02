@@ -60,8 +60,32 @@
 (fn child [(parent text/T) (name text/T)] text/T
   (if (text/= parent ".") name (path/join parent name)))
 
-; Selects all packages, a subject, the consumers of a change or a group to pin together.
-(export/enum Filter (All) (Subject text/T) (Affected (array/T text/T)) (PinGroup (array/T text/T)))
+; Selects outer packages by their declarations or follows a group of local dependencies.
+(export/enum Filter (All) (Search (-> Package bool/T)) (Affected (array/T text/T)) (PinGroup (array/T text/T)))
+
+; Checks each exact constraint once before discovery and combines them with logical AND.
+(fn search [(options (array/T text/T)) (name text/T) (subject text/T) (namespace text/T)] (result/T Filter text/T)
+  (match options
+    ((:array)
+      (variant _ Ok (variant _ Search (lambda [item]
+        (and (or (text/= name "") (text/= (get item name) name))
+          (or (text/= subject "") (matches item subject))
+          (or (text/= namespace "") (array/any (get item expose) (lambda [path] (text/= path namespace)))))))))
+    ((:array "--name" value :rest more) :when (and (text/= name "") (! (text/= value "")))
+      (search more value subject namespace))
+    ((:array "--subject" value :rest more) :when (text/= subject "")
+      (if (valid-subject value) (search more name value namespace) (raise "Expected one registry subject name")))
+    ((:array "--exposes" value :rest more) :when (text/= namespace "")
+      (if (path/is-module value) (search more name subject value) (raise "Expected one exposed namespace path")))
+    (_ (raise "Expected one value per registry filter"))))
+
+; Parses a registry selection for the standalone compiler and the installed dependency reader.
+(export/fn selection [(options (array/T text/T))] (result/T Filter text/T)
+  (match options
+    ((:array) (variant _ Ok (variant _ All)))
+    ((:array "--affected" :rest directories) (variant _ Ok (variant _ Affected directories)))
+    ((:array "--pin-group" :rest directories) (variant _ Ok (variant _ PinGroup directories)))
+    (_ (search options "" "" ""))))
 
 ; A pin group follows each local path in both directions.
 (struct Links [(known (set/T text/T)) (neighbors (map/T text/T (list/T text/T)))
@@ -247,10 +271,7 @@
         (select-linked items links roots workspace read load))))
     (packages (match filter
       ((All) (try/result (scan (variant _ None))))
-      ((Subject name)
-        (if (valid-subject name)
-          (array/filter (try/result (scan (variant _ None))) (lambda [item] (matches item name)))
-          (raise "Expected one registry subject name")))
+      ((Search keep) (array/filter (try/result (scan (variant _ None))) keep))
       ((Affected dirs) (try/result (linked dirs false)))
       ((PinGroup dirs) (try/result (linked dirs true)))))]
     (match style
