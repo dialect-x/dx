@@ -109,6 +109,27 @@
       (variant _ Next (array/literal bool/T false)
         (variant _ Next (array/literal i32/T 42) (variant _ End)))))))
 
+; The inner pair wraps the same argument that fills the outer pair.
+(struct (Nested A) [(inner (Duo (Duo A (array/T A)) A))])
+
+(test "a record field can repeat its parameter inside and beside a wrapper"
+  (let input (new (Nested i32/T) (new Duo (new Duo 20 (array/literal i32/T 1 2)) 22))
+    (match input
+      ({inner {left {:left right (:array 1 2)} :right}} (= (+ left right) 42))
+      (_ false))))
+
+; Another record separates the two applications of `Duo`.
+(struct (Middle A) [(pair (Duo A (Slot A)))])
+(struct (Outer A) [(slot (Duo (Middle A) A)) (kids (array/T (Outer A)))])
+
+(test "a wrapped parameter can return to the same record through another declaration"
+  (let/* [
+    (leaf (new (Outer text/T) (new Duo (new Middle (new Duo "a" (variant _ Empty))) "b") (array/literal _)))
+    (root (with leaf {kids (array/literal _ leaf)}))]
+    (match root
+      ({kids (:array {slot {left {pair {left "a" right (Empty)}} right "b"} kids (:array)})} true)
+      (_ false))))
+
 (enum (Swap A B) (End) (Next A (Swap B A)))
 
 (fn (count A B) [(xs (Swap A B))] i32/T

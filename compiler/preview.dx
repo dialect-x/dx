@@ -1,4 +1,5 @@
 (import declaration)
+(import growth)
 (import record)
 (import signature)
 (import variant)
@@ -356,7 +357,9 @@
       ((Some parent) (return (variant _ Ok (variant _ Ancestor (get parent id)))))
       ((None) ())))
     ; Planning precedes the program-wide check for expanding layouts.
-    (_ (if (list/any active (lambda [parent] (signature/expanding (get parent instance) current)))
+    ; A shared argument can also look wrapped in a finite type, so confirm with the declarations.
+    (_ (if (and (list/any active (lambda [parent] (signature/expanding (get parent instance) current)))
+      (! (growth/finite (signature/index (get state ctx)) type)))
       (raise "cannot display evaluation result") ()))
     (id (group state))
     (_ (set state active (list/prepend (new Active current id) active)))

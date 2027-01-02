@@ -141,6 +141,9 @@ Write one small program for each language form as well, because rare forms seldo
 ## Trust a difference only after checking the model
 
 Count each outcome because a generator that never produces an accepted program cannot find a wrong rejection.
+Group rejections by their full message and read an example of each before calling it expected.
+A sweep of random generic types once filed a finite type under expanding recursion because the two messages looked alike.
+Where an exact rule is short, such as a cycle that wraps a type parameter, have the generator predict each rejection.
 Break the model on purpose and check that the comparison fails.
 Look for these causes before reporting a defect:
 
