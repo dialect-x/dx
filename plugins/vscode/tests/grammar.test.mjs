@@ -69,7 +69,8 @@ test('TextMate handles public and private forms, literals, escapes and whole sym
   expect('(let/* [(value true)] value)', 'let/*', 'keyword.control')
   expect('(if flag -3.5e+1 0)', '-3.5e+1', 'constant.numeric')
   expect('(f :active true)', ':active', 'constant.other.keyword')
-  for (const symbol of ['true?', '01', '2x', 'read/write', 'x!']) {
+  expect('(mask 0x2A)', '0x2A', 'constant.numeric')
+  for (const symbol of ['true?', '01', '2x', '0X10', '-0x1', '0x', '0xA_B', 'read/write', 'x!']) {
     expect('(f ' + symbol + ')', symbol, 'variable.other')
   }
   expect('(f i32/T)', 'i32/T', 'support.type')

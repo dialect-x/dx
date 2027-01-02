@@ -28,7 +28,7 @@ module.exports = grammar({
     // Longest match keeps 1x, 01 and true? intact as symbols.
     boolean: _ => choice("true", "false"),
     null: _ => "null",
-    number: _ => /-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/,
+    number: _ => /0x[0-9a-fA-F]+|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/,
     keyword: _ => /:[^\p{White_Space},()\[\]{}";]+/u,
     symbol: _ => /[^:\p{White_Space},()\[\]{}";][^\p{White_Space},()\[\]{}";]*/u,
   },
