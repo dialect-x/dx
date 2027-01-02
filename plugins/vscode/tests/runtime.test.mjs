@@ -30,8 +30,11 @@ async function testArchive(t, version, standard = false) {
   if (standard) execFileSync('tar', ['-xf', 'dist/std.tar', '-C', kit])
   else await copyFile('../../std/text.dx', join(kit, 'std/text.dx'))
   await writeFile(join(kit, 'tools/version.txt'), version + '\n', {flag: 'wx'})
-  const bytes = execFileSync('tar', ['--format=ustar', '-czf', '-', '-C', dir, 'dx-tools'],
-    {maxBuffer: 16 * 1024 * 1024, env: {...process.env, COPYFILE_DISABLE: '1'}})
+  // BSD tar pads a compressed archive on standard output and the extension rejects trailing bytes.
+  const file = join(dir, 'dx-tools.tar.gz')
+  execFileSync('tar', ['--format=ustar', '-czf', file, '-C', dir, 'dx-tools'],
+    {env: {...process.env, COPYFILE_DISABLE: '1'}})
+  const bytes = await readFile(file)
   const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex')
   return {bytes, release: {draft: false, prerelease: false, tag_name: version,
     assets: [{name: 'dx-tools.tar.gz', digest, id: 91, size: bytes.length}]}}
