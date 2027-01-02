@@ -385,6 +385,8 @@ Report failed commands alongside the successful timings and record the time spen
 Inspect the answer, summary and actual diff even when the worker reports success.
 For a table of boundary tests, give a tools-off worker one compiling helper call and the expected result for each input.
 Compare every returned row with the table before counting the tests as accepted.
+For a rejected graph, check the diagnostic and include a passing variant with one edge changed.
+If two constraints fail together, isolate each cause before accepting the worker’s explanation.
 For a language counterexample with tools off, give the worker a small example that already passes `dx check`.
 For binding questions, use `dx bindings FILE` to confirm which names the operation reads before relying on the proposed failure.
 For a tools-off implementation, show the exact parameter types and a legal helper name, such as `(fn is-dash [(c i32/T)] bool/T (= c 45))`.

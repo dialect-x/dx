@@ -22,6 +22,9 @@ The command can find a transitive dependency missing from the [adapter’s expli
 For [library help](../../../../docs/spec/documentation.md#library-help), compare `--sexp` from the owner with the output under a different import name.
 Change only the module and member prefixes in the expected output so the comparison covers complete signatures and Markdown.
 For a Git dependency, add an exposed file absent from the lock to the cache and require both the import and help to reject it.
+When checking for Git calls, [record them beside the wrapper](../../../../tests/commands/git-graph.sh) using its own path.
+The [fetch host](../../../../tools/fetch.sh) clears unrelated environment variables before running Git.
+Check the recorder with a connected request before trusting an empty offline log.
 
 If a library must also work as an entry point, [check it directly](../../dx/references/language/namespaces.md) before assigning work that depends on an export name.
 A qualified call can pass even when [selecting the function by name](../../../../docs/guide/wasm.md#build-selected-functions) fails.
