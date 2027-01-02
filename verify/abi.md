@@ -146,6 +146,7 @@ Callable arguments start with a distinct byte for a closure (36), native functio
 The ordered constituent types include the final result and end with 0xfe.
 Native result vectors start with 39 and end with 0xfe even when empty.
 The fixture distinguishes nested signatures with different arities, calls a boxed callback across modules and runs the continuation comparison in Wasmtime with stack switching enabled.
+On ARM64 it skips that comparison because Wasmtime 48 cannot run continuations there.
 
 
 ## Multi-value pairs

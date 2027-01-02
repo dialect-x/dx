@@ -79,7 +79,8 @@ All references to that continuation share its one-shot state.
 A second resume traps.
 Construction from a null typed function reference and resumption of a null continuation also trap.
 Use Wasmtime with `-W stack-switching=y` when running a compiled module directly.
-Plain `./dx run` enables this feature.
+Plain `./dx run` enables this feature on Linux amd64.
+Wasmtime 48 cannot run continuations on ARM64, including Apple Silicon, but `./dx build` still compiles them there.
 Wasmtime 48.0.11 can run the scalar example above.
 It rejects some valid modules that keep GC references across a stack switch.
 Examples include a record parameter and a handler that stores its captured continuation in a record for later use.

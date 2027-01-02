@@ -15,3 +15,12 @@ binary_module() {
   ' || return 1
   echo ')'
 }
+
+# Runs a script that needs stack switching after the caller has validated its modules.
+# Wasmtime 48 cannot execute continuations on ARM64.
+run_continuations() {
+  case $MACHTYPE in
+    arm64-*|aarch64-*) echo "Skipped ${1##*/} because Wasmtime cannot run continuations on ARM64" ;;
+    *) wasmtime wast -W stack-switching=y,exceptions=y "$1" ;;
+  esac
+}

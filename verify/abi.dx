@@ -58,6 +58,7 @@
       ((:array "signature" "sources") (callback-signature/sources))
       ((:array "closure" "script" :rest) (callback-closure/matrix variants))
       ((:array "shape" "script" :rest) (callback-shape/matrix variants))
+      ((:array "continuation" "script" :rest) (callback-pattern/continuations variants))
       ((:array "signature-i32" "script" :rest) (callback-signature/matrix variants "i32/T"))
       ((:array "signature-bool" "script" :rest) (callback-signature/matrix variants "bool/T"))
       ((:array "signature-unit" "script" :rest) (callback-signature/matrix variants "unit/T"))

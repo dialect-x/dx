@@ -59,5 +59,5 @@ check_tables() {
       done
     done
   } >"$work/tables.wast"
-  wasmtime wast -W stack-switching=y,exceptions=y "$work/tables.wast"
+  run_continuations "$work/tables.wast"
 }
