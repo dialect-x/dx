@@ -487,6 +487,7 @@ A derived dX trait adds no WIT member.
 The world still needs at least one public function.
 
 The generator rejects references to private or unselected records and references from `root--` functions.
+It also rejects fields that differ only in letter case, such as `url` and `URL`, and a type that contains itself, even through a list or an option.
 A [shared type](#sharing-a-type-between-generated-interfaces) can appear in several named interfaces in the same generated world.
 
 Run `--write-contract` before `--write-adapters wasm` after changing a record.
@@ -543,6 +544,8 @@ Clients can pass the result of `read--get` to `sale--price` without rebuilding t
 The generator reserves each local member and each unambiguous imported name.
 When two owners supply the same name or a local member already has that name, the alias combines the owner and member with a hyphen.
 It tries suffixes `-2`, `-3` and so on for remaining collisions, processing imports in owner and member order.
+WIT names ignore letter case, so a function named `url` also collides with an imported type named `URL`.
+The generator rejects two types in one interface whose names differ only in letter case because wasm-tools cannot build a component that uses both.
 Repeated references to one type in the same interface use one declaration.
 
 Keep the dependencies between interfaces acyclic.

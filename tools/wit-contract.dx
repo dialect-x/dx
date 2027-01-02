@@ -1,8 +1,10 @@
 (import wit-case)
 (import wit-doc)
 (import std/array)
+(import std/ascii)
 (import std/declaration)
 (import std/digraph)
+(import std/iter)
 (import std/json)
 (import std/map)
 (import std/option)
@@ -30,15 +32,30 @@
 (struct Reference [(origin Origin) (token reader/Form) (mut name text/T)])
 (struct Definition [(origin Origin) (form reader/Form)])
 (type/alias Key (pair/T text/T text/T))
+(struct Link [(from text/T) (to text/T) (origin Origin) (token reader/Form)])
 (type/alias Uses (map/T Key Reference))
 
 (struct Source [(origin Origin) (summaries (map/T i32/T text/T))
-  (types (set/T text/T)) (owner text/T) (uses (map/T text/T Uses))
+  (types (map/T text/T text/T)) (owner text/T) (member text/T) (uses (map/T text/T Uses)) (links (vector/T Link))
   (selected (map/T Key text/T)) (definitions (map/T text/T Definition)) (constructors wit-case/Names)])
 
 (fn problem [(source Source) (form reader/Form) (message text/T)] text/T
   (let origin (get source origin)
     (reader/diagnostic (get origin path) (get origin text) (get form start) message)))
+
+; WIT compares names without regard to letter case, so each scope maps the lowercase form to the name that claimed it.
+(fn unclaimed [(source Source) (seen (map/T text/T text/T)) (token reader/Form) (name text/T) (message text/T)]
+  (result/T unit/T text/T)
+  (match (map/get seen (ascii/lowercase name))
+    ((None) (variant _ Ok ()))
+    ((Some old) (raise (problem source token (if (text/= old name) message
+      (text/format message ": " name " differs from " old " only in letter case")))))))
+
+(fn claim [(source Source) (seen (map/T text/T text/T)) (token reader/Form) (name text/T) (message text/T)]
+  (result/T unit/T text/T)
+  (do
+    (try/result (unclaimed source seen token name message))
+    (variant _ Ok (map/put seen (ascii/lowercase name) name))))
 
 ; Resolve each shorthand where the field was declared, including references between selected modules.
 (fn key [(origin Origin) (name text/T)] (option/T Key)
@@ -48,7 +65,7 @@
     (_ (variant _ Some (pair/make (get origin module) name)))))
 
 (fn public-name [(source Source) (name text/T)] (option/T text/T)
-  (if (and (text/= (get (get source origin) module) "") (set/contains (get source types) name))
+  (if (and (text/= (get (get source origin) module) "") (text/= (map/get-or (get source types) (ascii/lowercase name) "") name))
     (variant _ Some name)
     (map/get (get source selected) (try/option (key (get source origin) name)))))
 
@@ -88,7 +105,11 @@
       ((Some [owner field])
         (match (get source owner)
           ("root" (raise (problem source form "Root WIT functions cannot use named interface types")))
-          ((:as _ local) (variant _ Ok (label (if (text/= owner local) field (foreign-name source form owner field)))))))
+          ((:as _ local)
+            (do
+              (if (text/= (get source member) "") ()
+                (vector/push (get source links) (new Link (get source member) name (get source origin) form)))
+              (variant _ Ok (label (if (text/= owner local) field (foreign-name source form owner field))))))))
       (_ (raise (problem source form "Expected a named WIT type"))))))
 
 ; Mirrors the portable subset of the types accepted by the WIT binding generator.
@@ -121,13 +142,13 @@
         ("std/byte-array" "list<u8>")
         (_ (try/result (named-reference source form)))))))))
 
-(fn parameter [(source Source) (seen (set/T text/T)) (form reader/Form) (field bool/T :default false)]
+(fn parameter [(source Source) (seen (map/T text/T text/T)) (form reader/Form) (field bool/T :default false)]
   (result/T text/T text/T)
   (match (get form value)
     ((Group 40 (:array (:as {value (Symbol name)} token) type))
       (do
         (if (wit-id/is-label name) () (raise (problem source token (if field "Expected a WIT field name" "Expected a WIT parameter name"))))
-        (if (set/insert seen name) () (raise (problem source token (if field "Duplicate WIT field" "Duplicate WIT parameter"))))
+        (try/result (claim source seen token name (if field "Duplicate WIT field" "Duplicate WIT parameter")))
         (variant _ Ok (text/format (label name) ": " (try/result (value source type))))))
     (_ (raise (problem source form (if field "Expected an immutable WIT field with a type"
       "Expected a required named parameter with a type"))))))
@@ -157,17 +178,18 @@
     (_ (raise (problem source form "Expected a module import")))))
 
 (struct Member [(signature text/T) (summary text/T)])
-(struct Exports [(names (set/T text/T)) (groups (map/T text/T (vector/T Member)))])
+(struct Exports [(names (map/T text/T text/T)) (groups (map/T text/T (vector/T Member)))])
 
-(fn case-name [(source Source) (seen (set/T text/T)) (names (map/T text/T text/T))
+(fn case-name [(source Source) (seen (map/T text/T text/T)) (names (map/T text/T text/T))
   (token reader/Form) (name text/T)] (result/T text/T text/T)
   (let member (match (text/split-once name "-")
     ((Some ["case" member]) :when (wit-id/is-label member) member)
     (_ (match (wit-case/label name)
       ((Some field) (do (map/put names field name) field))
       (_ (raise (problem source token "Expected case-NAME with a WIT case name or an ASCII PascalCase constructor"))))))
-    (if (set/insert seen member) (variant _ Ok (label member))
-      (raise (problem source token "Duplicate WIT case")))))
+    (do
+      (try/result (claim source seen token member "Duplicate WIT case"))
+      (variant _ Ok (label member)))))
 
 ; The declaration order determines the discriminants on the component boundary.
 (fn choice [(source Source) (token reader/Form) (member text/T) (parts (array/T reader/Form))]
@@ -179,7 +201,7 @@
       (match (get (array/get parts (- n 1)) value) ((Group 91 _) true) (_ false)))
       (option/value-or (array/slice parts 0 (- n 2)) parts) parts))
     (_ (if (> (array/length cases) 0) () (raise (problem source token "Expected at least one WIT case"))))
-    (seen ((set/create text/T)))
+    (seen ((map/create text/T text/T)))
     (names ((map/create text/T text/T)))
     (entries (try/result (array/try-map cases (lambda [entry]
       (match (get entry value)
@@ -201,7 +223,7 @@
     ((:array {value (Group _ (:array {value (Symbol "list")} :rest fields))} :rest options)
       :when (match options ((:or (:array) (:array {value (Keyword "derive")} {value (Group 91 _)})) true) (_ false))
       (let/* [
-        (seen ((set/create text/T)))
+        (seen ((map/create text/T text/T)))
         (_ (if (> (array/length fields) 0) () (raise (problem source token "Expected at least one WIT record field"))))
         (args (try/result (array/try-map fields (lambda [field] (parameter source seen field :field true)))))]
         (variant _ Ok (text/format "record " (label member) " { " (text/join args ", ") " }"))))
@@ -231,7 +253,7 @@
         ((Some [prefix member]) :when (and (wit-id/is-identifier prefix) (! (text/= prefix "root")) (wit-id/is-label member))
           (let/* [
             (item (map/get-or (get source definitions) name (new Definition (get source origin) form)))
-            (scope (with source {owner prefix origin (get item origin)}))
+            (scope (with source {owner prefix member name origin (get item origin)}))
             (signature (try/result (signature scope member (get item form))))]
             (variant _ Ok (map/push (get out groups) prefix
               (new Member signature (map/get-or (get source summaries) (get form start) ""))))))
@@ -248,9 +270,9 @@
         ((Some [prefix member]) :when (and (wit-id/is-identifier prefix) (wit-id/is-label member))
           (let/* [
             (scope (with source {owner prefix}))
-            (_ (if (set/contains (get source types) name) (raise (problem source token "WIT name already used by a type")) ()))
-            (_ (if (set/insert (get out names) name) () (raise (problem source token "Duplicate WIT function"))))
-            (seen ((set/create text/T)))
+            (_ (try/result (unclaimed source (get source types) token name "WIT name already used by a type")))
+            (_ (try/result (claim source (get out names) token name "Duplicate WIT function")))
+            (seen ((map/create text/T text/T)))
             (params (try/result (array/try-map args (lambda [arg] (parameter scope seen arg)))))
             (returns (match (type-module source result)
               ("std/unit" "")
@@ -265,7 +287,7 @@
 
 (fn fresh [(taken (set/T text/T)) (prefix text/T) (base text/T) (index i32/T :default 1)] text/T
   (let candidate (if (= index 1) base (text/format base "-" index))
-    (if (set/insert taken (text/format prefix "--" candidate)) candidate
+    (if (set/insert taken (ascii/lowercase (text/format prefix "--" candidate))) candidate
       (fresh taken prefix base :index (+ index 1)))))
 
 ; Claim unambiguous names first so an alias cannot steal a later type's plain name.
@@ -274,13 +296,26 @@
     (items (map/entries uses))
     (counts ((map/create text/T i32/T)))
     (_ (array/for-each items (lambda [[[_ name] _]]
-      (map/update-or-insert counts name 1 (lambda [count] (+ count 1))))))
+      (map/update-or-insert counts (ascii/lowercase name) 1 (lambda [count] (+ count 1))))))
     (conflicts (array/filter items (lambda [[[_ name] _]]
-      (or (> (map/get-or counts name 0) 1) (! (set/insert taken (text/format prefix "--" name)))))))]
+      (let id (ascii/lowercase name)
+        (or (> (map/get-or counts id 0) 1) (! (set/insert taken (text/format prefix "--" id))))))))]
     (do
       (array/for-each conflicts (lambda [[[owner name] item]]
         (set item name (fresh taken prefix (text/format owner "-" name)))))
       (> (array/length conflicts) 0))))
+
+; An alias cannot separate these types because wasm-tools derives its internal import names from the original spellings.
+(fn check-spelling [(source Source) (prefix text/T) (spellings (map/T text/T text/T)) (name text/T) (ref Reference)]
+  (result/T unit/T text/T)
+  (let/* [
+    (id (ascii/lowercase name))
+    (local (option/map (map/get (get source types) (text/format prefix "--" id)) (lambda [full]
+      (match (text/split-once full "--") ((Some [_ local]) local) (_ full)))))
+    (old (option/value-or local (map/get-or spellings id name)))]
+    (if (text/= old name) (variant _ Ok (map/put spellings id name))
+      (raise (problem (with source {origin (get ref origin)}) (get ref token)
+        (text/format "WIT interface " prefix " cannot use types whose names differ only in letter case: " old " and " name))))))
 
 ; WIT forbids cycles between interfaces even when the individual types are acyclic.
 (fn resolve-uses [(source Source) (out Exports)] (result/T bool/T text/T)
@@ -291,15 +326,16 @@
       (array/for-each (map/keys-unsorted uses) (lambda [[owner _]]
         (do (digraph/connect graph prefix owner) ()))))))
     (components (digraph/strongly-connected-components graph))
-    (taken (set/union (get source types) (get out names)))]
+    (names (lambda [(items (map/T text/T text/T))] (set/of-iter (iter/of-array (map/keys-unsorted items)))))
+    (taken (set/union (names (get source types)) (names (get out names))))]
     (array/try-fold groups false (lambda [changed [prefix uses]] (result/T bool/T text/T)
-      (do
-        (try/result (array/try-for-each (map/entries uses) (lambda [[[owner _] ref]] (result/T unit/T text/T)
+      (let spellings ((map/create text/T text/T)) (do
+        (try/result (array/try-for-each (map/entries uses) (lambda [[[owner name] ref]] (result/T unit/T text/T)
           (if (digraph/same-component components prefix owner)
             (raise (problem (with source {origin (get ref origin)}) (get ref token)
               (text/format "WIT interface cycle: " prefix " uses " owner)))
-            (variant _ Ok ())))))
-        (variant _ Ok (or (assign-names taken prefix uses) changed)))))))
+            (check-spelling source prefix spellings name ref)))))
+        (variant _ Ok (or (assign-names taken prefix uses) changed))))))))
 
 (fn write-uses [(out text/Builder) (source Source) (prefix text/T)] unit/T
   (match (map/get (get source uses) prefix)
@@ -347,7 +383,7 @@
 
 (fn collect [(source Source) (types (array/T reader/Form)) (functions (array/T reader/Form))] (result/T Exports text/T)
   (let/* [
-    (out (new Exports ((set/create text/T)) ((map/create text/T (vector/T Member)))))
+    (out (new Exports ((map/create text/T text/T)) ((map/create text/T (vector/T Member)))))
     (_ (try/result (array/try-for-each types (lambda [form] (named-type source out form)))))
     (_ (try/result (array/try-for-each functions (lambda [form] (declaration source out form)))))]
     (variant _ Ok out)))
@@ -362,6 +398,18 @@
       (match (get form value) ((Group 40 (:array {value (Symbol "import")} :rest)) true) (_ false)))))
     (_ (try/result (array/try-for-each imports (lambda [form] (collect-import source form)))))]
     (variant _ Ok items)))
+
+; WIT rejects a recursive type even when a list or an option separates it from itself.
+(fn check-recursion [(source Source)] (result/T unit/T text/T)
+  (let/* [
+    (graph ((digraph/create text/T)))
+    (links (array/of-vector (get source links)))
+    (_ (array/for-each links (lambda [{:from :to}] (do (digraph/connect graph from to) ()))))
+    (components (digraph/strongly-connected-components graph))]
+    (match (array/find links (lambda [{:from :to}] (digraph/same-component components from to)))
+      ((Some {:from :origin :token})
+        (raise (problem (with source {:origin}) token (text/format "WIT type cannot contain itself: " from))))
+      (_ (variant _ Ok ())))))
 
 ; Keep the user's explicit alias as the only WIT name for a selected declaration.
 ; This makes a field reference independent of the local names in wasm.dx.
@@ -432,7 +480,7 @@
     ([text inputs] (try/result (split-input text)))
     (origin (new Origin "" path text (map/create)))
     (source (new Source origin (if docs (wit-doc/of-source text) (map/create))
-      (set/create) "" (map/create) (map/create) (map/create) (option/value-or constructors (map/create))))
+      (map/create) "" "" (map/create) (vector/create) (map/create) (map/create) (option/value-or constructors (map/create))))
     (declarations (try/result (declarations source)))
     ([types functions] (array/partition declarations (lambda [form]
       (match (get form value) ((Group 40 (:array {value (Symbol (:or "struct" "enum" "type/alias"))} :rest)) true) (_ false)))))
@@ -440,15 +488,15 @@
     (_ (try/result (array/try-for-each types (lambda [form]
       (match (get form value)
         ((Group 40 (:array _ (:as {value (Symbol name)} token) :rest))
-          (if (set/insert (get source types) name) (variant _ Ok ())
-            (raise (problem source token "Duplicate WIT type"))))
+          (claim source (get source types) token name "Duplicate WIT type"))
         (_ (raise (problem source form "Expected a non-generic public WIT type"))))))))
     (_ (try/result (select-modules source inputs types)))
     (first (try/result (collect source types functions)))
     ; Only a name collision can change an already rendered signature.
     (renamed (and (> (map/size (get source uses)) 0) (try/result (resolve-uses source first))))
+    (_ (try/result (check-recursion source)))
     (out (if renamed (try/result (collect source types functions)) first))]
-    (if (= (set/size (get out names)) 0)
+    (if (= (map/size (get out names)) 0)
       (raise (reader/diagnostic path text 0 "Expected at least one public WIT function"))
       (do
         (match against
