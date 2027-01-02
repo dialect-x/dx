@@ -440,3 +440,39 @@
   (match (generate (text/format "(export/fn root--f []\n  " (text/repeat "(array/T " 66) "i32/T" (text/repeat ")" 66) " (trap))"))
     ((Err error) (and (text/starts-with error "wasm.dx:2:") (text/contains error "WIT type nesting")))
     (_ false)))
+
+(test "names that differ only in letter case collide at their dX source"
+  (and
+    (rejected "(export/fn a--f [(url i32/T)\n  (URL i32/T)] unit/T ())" "2:4"
+      "Duplicate WIT parameter: URL differs from url only in letter case")
+    (rejected "(export/struct a--r [(id i32/T)\n  (ID i32/T)])" "2:4" "Duplicate WIT field: ID differs from id")
+    (rejected "(export/enum a--t (case-url)\n  (case-URL))" "2:4" "Duplicate WIT case: URL differs from url")
+    (rejected "(export/fn a--f [] unit/T ())\n(export/fn a--F [] unit/T ())" "2:12" "Duplicate WIT function: a--F differs from a--f")
+    (rejected "(export/type a--t i32/T)\n(export/type a--T i64/T)" "2:14" "Duplicate WIT type: a--T differs from a--t")
+    (rejected "(export/type a--t i32/T)\n(export/fn a--T [] unit/T ())" "2:12" "WIT name already used by a type: a--T")
+    (result/is-ok (generate "(export/fn a--f [(x i32/T)] unit/T ())\n(export/fn b--F [(X i32/T)] unit/T ())"))))
+
+(test "an imported type gets an alias when a function name differs only in letter case"
+  (match (generate "(export/type b--URL i32/T)\n(export/fn a--url [(x b--URL)] unit/T ())")
+    ((Ok wit) (text/contains wit "interface a {\n  use b.{URL as b-URL};\n  url: func(x: b-URL);\n"))
+    (_ false)))
+
+(test "types whose names differ only in letter case cannot meet in one interface"
+  (let/* [
+    (url "(export/type b--URL i32/T)\n")
+    (why "WIT interface a cannot use types whose names differ only in letter case: ")]
+    (and
+      (rejected (text/format url "(export/type a--url i64/T)\n(export/fn a--f [(x b--URL)] unit/T ())")
+        "3:21" (text/format why "url and URL"))
+      (rejected (text/format url "(export/type d--url i64/T)\n(export/fn a--f [(x b--URL) (y d--url)] unit/T ())")
+        "3:32" (text/format why "URL and url"))
+      (result/is-ok (generate (text/format url "(export/type d--url i64/T)\n(export/fn a--f [(x b--URL)] unit/T ())"
+        "\n(export/fn e--f [(x d--url)] unit/T ())"))))))
+
+(test "a recursive type points to the reference that closes its cycle"
+  (let run "(export/fn a--f [] unit/T ())\n"
+    (and
+      (rejected (text/format run "(export/enum a--t (case-leaf)\n  (case-node (array/T a--t)))") "3:23" "WIT type cannot contain itself: a--t")
+      (rejected (text/format run "(export/struct a--p [(q (option/T a--q))])\n(export/struct a--q [(p (array/T a--p))])")
+        "2:35" "WIT type cannot contain itself: a--p")
+      (result/is-ok (generate (text/format run "(export/struct a--p [(q a--q) (r a--q)])\n(export/struct a--q [(n i32/T)])"))))))
