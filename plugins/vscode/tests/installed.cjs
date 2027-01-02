@@ -103,10 +103,15 @@
   }
   async function showInputBox(options) {
     if (pin) {
-      if (options.value !== pin.version || !await options.validateInput('../latest') ||
-          await options.validateInput(pin.input) || await options.validateInput('')) {
-        throw new Error('Unexpected workspace compiler prompt')
+      const stage = pin.digest ? 'offline selection' : pin.input ? 'release selection' : 'clear selection'
+      const prompt = 'Workspace compiler during ' + stage + ' '
+      if (options.value !== pin.version) {
+        throw new Error(prompt + 'expected ' + pin.version + ' but found ' + options.value)
       }
+      if (!options.validateInput) throw new Error(prompt + 'has no input validator')
+      if (!await options.validateInput('../latest')) throw new Error(prompt + 'accepted a relative path')
+      if (await options.validateInput(pin.input)) throw new Error(prompt + 'rejected the requested selection')
+      if (pin.input && await options.validateInput('')) throw new Error(prompt + 'rejected clearing the selection')
       return pin.input
     }
     if (command) {

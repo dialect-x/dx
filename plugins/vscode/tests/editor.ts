@@ -190,9 +190,12 @@ export async function run() {
       const actions = await execute<vscode.CodeAction[]>('vscode.executeCodeActionProvider', main.uri, warning.range,
         vscode.CodeActionKind.QuickFix.value)
       check(main.version === version, 'The document changed while requesting the quick fix for ' + name)
-      if (!actions.length) return false
       const discard = actions.find(action => action.title === "Replace unread '" + name + "' with '_'")
-      check(discard?.edit, message)
+      // Insiders may offer generic actions while the dX provider is still waiting for the warning.
+      if (!discard && actions.every(action => (action.title === 'Fix' || action.title === 'Explain') && !action.edit)) {
+        return false
+      }
+      check(discard?.edit, message + ', received ' + JSON.stringify(actions.map(action => action.title)))
       const edits = discard.edit.get(main.uri)
       check(discard.edit.size === 1 && edits.length === 1 && edits[0].range.isEqual(warning.range) &&
         edits[0].newText === '_', 'Unexpected quick fix for ' + name)
