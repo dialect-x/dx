@@ -12,7 +12,7 @@ Recovery and checking use the same compiler selection as the launcher.
   set -e
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
-  echo '(fn answer [] i32/T (+ 19 23))' > "$scratch/answer.dx"
+  echo '(export/fn answer [] i32/T (+ 19 23))' > "$scratch/answer.dx"
   ./dx build --module "$scratch/answer.dx"
   ./dx recover "$scratch/answer.wasm" answer > "$scratch/recovered.dx"
   ./dx build --module "$scratch/recovered.dx"
@@ -35,7 +35,7 @@ This Bash pipeline compiles, recovers and rebuilds a module without intermediate
 
 ```bash
 set -o pipefail
-echo '(fn answer [] i32/T 42)' |
+echo '(export/fn answer [] i32/T 42)' |
   ./dx build --module - |
   ./dx recover - answer |
   ./dx build --module - -o rebuilt.wasm
@@ -90,8 +90,8 @@ This example creates a project whose exported `answer` returns 42.
 ```sh
 project=$(mktemp -d)
 mkdir -p "$project/app"
-echo '(fn twice [(x i32/T)] i32/T (+ x x))' > "$project/app/math.dx"
-echo '(import app/math) (fn answer [] i32/T (math/twice 21))' > "$project/main.dx"
+echo '(export/fn twice [(x i32/T)] i32/T (+ x x))' > "$project/app/math.dx"
+echo '(import app/math) (export/fn answer [] i32/T (math/twice 21))' > "$project/main.dx"
 ./dx build --module "$project/main.dx" -o "$project/main.wasm"
 ```
 

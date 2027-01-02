@@ -1,12 +1,16 @@
 .claude-plugin/marketplace.json guide-examples
 .claude/skills/dx/references/commands/evaluate.md eval-prompt
+.claude/skills/dx/references/commands/positions.md guide-queries
+.claude/skills/dx/references/commands/types.md guide-queries
 docs/guide/cli.md guide-examples lint new-project
 docs/guide/component.md component-guide
 docs/guide/first-package.md new-project
+docs/guide/inspection.md guide-queries
 docs/guide/installation.md checkout-portable
 docs/guide/library.md component-contract
 docs/guide/method-effects.md packed-view
 docs/guide/package-updates.md checkout-portable
+docs/guide/wasm.md guide-queries
 docs/spec/components.md component component-choices
 examples/basket/adapter.dx component-sharing packaging
 examples/basket/incoming.dx component-sharing packaging
@@ -360,7 +364,7 @@ tests/fixtures/select-view.dx select-session
 tests/fixtures/selector-child.dx select-session
 tests/fixtures/selector-reply.dx select-data select-resident
 tests/fixtures/service-client.py service
-tests/fixtures/settings.json lint
+tests/fixtures/settings.json guide-queries lint
 tests/fixtures/snapshot/bindings.dx snapshots
 tests/fixtures/snapshot/calls.dx snapshots
 tests/fixtures/snapshot/lib.dx snapshots
@@ -398,7 +402,7 @@ tests/fixtures/type-reports.dx type-reports
 tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help
-tests/release-loop.sh checkout-portable guide-examples lint packed-view
+tests/release-loop.sh checkout-portable guide-examples guide-queries lint packed-view
 tests/select.mjs select
 tests/settings.test.dx lint
 tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json eval-prompt extension formats git-libraries http libraries local-definitions packed-view paste position-queries project-check repository-queries search select-data select-directory select-resident select-session snapshots type-query type-reports
@@ -420,7 +424,7 @@ tools/migrate-exports.dx packed-view
 tools/monotonic-clock.wat clock checkout-portable
 tools/project.dx new-project
 tools/provider-matrix.dx provider
-tools/release-example.dx checkout-portable component-contract eval-prompt guide-examples lint new-project packed-view
+tools/release-example.dx checkout-portable component-contract eval-prompt guide-examples guide-queries lint new-project packed-view
 tools/select-span.dx select-spans
 tools/selector-cache.test.dx select-session
 tools/service-run.sh packaging service

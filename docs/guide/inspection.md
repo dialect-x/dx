@@ -92,11 +92,13 @@ See [checked imports](../../.claude/skills/dx/references/commands/patch.md#add-a
 
 ## Look up a declaration
 
-Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository-path/files` in `tools/repository.dx`.
-Try `12 69` to trace `problem` back to the match pattern on line 11.
-Compare `12 78` and `13 39` to see which record declares each `path` field.
+Run `./dx definition tools/find-files.dx --select '(atom repository-path/files)'` to find the declaration in `tools/repository-path.dx`.
+Each match reports its UTF-16 span and the path, line and column of the declaration.
+Try `'(inside (form fn show) (atom problem))'` to trace both uses of `problem` back to the match pattern.
+Compare the two results for `'(inside (form fn show) (atom path))'` to see which record declares each `path` field.
 
-Run `./dx type tools/find-files.dx 9 14` for the signature of `show`, `11 13` for the type of the pattern variable `problem` or `13 39` for the field `path`.
+Run `./dx type tools/find-files.dx --select '(atom show)'` for the signature of `show`.
+Use the previous two selectors with `dx type` for the type of the pattern variable `problem` or the field `path`.
 For repeated [type queries](../../.claude/skills/dx/references/commands/types.md), send `type LINE COLUMN` to `./dx check --stdio FILE`.
 
 With the self-hosted compiler, pass the `start` of an atom from `dx select --json` directly to either command.
@@ -386,10 +388,10 @@ Use `--prefix std` to give those files their `std/` names and `--direct` to limi
 printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | ./dx select '(form field "target")' -
 ```
 
-To list the WIT directories used by application targets, pipe the matching manifest forms into a dX script.
+To list the WIT directories used by application targets, pipe the targets with a `path` into a dX script.
 
 ```sh
-./dx select --forms '(inside (file "lib.dx") (form world))' examples | ./dx run tools/sexp-query.dx path
+./dx select --forms '(inside (file "lib.dx") (enclosing (form world) (form path)))' examples | ./dx run tools/sexp-query.dx path
 ```
 
 The [tagged tree reader](../../std/sexp.dx) uses [typed parser combinators](../../.claude/skills/dx/references/standard-library/parsing.md#typed-parser-combinators).

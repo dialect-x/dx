@@ -57,12 +57,12 @@ Check the behavior with `./dx test --compiler FILE.wasm compiler/binary.test.dx 
 Use `node tests/signatures.mjs --items` to compare rejected byte patterns and count unsigned loads in the emitted Wasm.
 To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
 
-Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body header module-name visit` to check nested record and array patterns in one batch.
+Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body module-name visit` to check nested record and array patterns in one batch.
 For field identity, inspect the projections in `declaration/PatternOp` before coverage reorders them.
 Each projection keeps the label occurrence, resolved field and typed subpattern.
 Even shorthand such as `{:ok}` has separate label and binder tokens.
 
-Try `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body valid-path valid` for text alternatives inside a callback.
+Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/path.dx body is-module` for text alternatives inside a callback.
 Distinct spellings of the same decoded string cover the same values.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group.

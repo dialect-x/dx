@@ -124,8 +124,8 @@ async function verify() {
     'dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'README.md',
     '.claude-plugin/marketplace.json', 'plugins/dx-language/plugin.json', 'plugins/dx-language/skills/dx/SKILL.md',
     'plugins/vscode/README.md',
-    'docs/guide/cli.md', 'docs/guide/component.md', 'docs/guide/first-package.md', 'docs/guide/installation.md', 'docs/guide/library.md', 'docs/guide/method-effects.md',
-    'docs/guide/package-updates.md', 'docs/spec/components.md',
+    'docs/guide/cli.md', 'docs/guide/component.md', 'docs/guide/first-package.md', 'docs/guide/inspection.md', 'docs/guide/installation.md', 'docs/guide/library.md', 'docs/guide/method-effects.md',
+    'docs/guide/package-updates.md', 'docs/guide/wasm.md', 'docs/spec/components.md',
     'releases/v0.15.0.md',
   ]
   if (includeNative) files.push('Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'releases/v0.5.0.md')
