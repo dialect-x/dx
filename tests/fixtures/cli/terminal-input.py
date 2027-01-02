@@ -123,6 +123,8 @@ def interact(master, child, case):
         submit(b"a\x1b[Db\x1b[Cc\x01\x1b[3~\x05!\r", b"line ac!")
         submit(b"\x1b[A\x1b[A\x1b[A\r", b"line prefix")
         submit("ab👩🏽‍💻é\x7f\x7f\r".encode(), b"line ab")
+        # Text after a lone Escape or an unfinished sequence keeps all of its bytes.
+        submit("a\x1bé\x1b[🌱b\r".encode(), "line aé🌱b".encode())
         long_line = b"q" * 16383 + "🌱".encode() + b"tail" * 3000
         submit(long_line + b"\r", b"line " + long_line)
         send(master, b"a\r\nb\r")

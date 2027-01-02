@@ -227,7 +227,11 @@
                   (return (variant _ Ok (variant _ Some (variant _ Eof)))))
                 (27 (set draft escape 1))
                 (_ (key input draft code))))
-            (if (= (get draft escape) 0) (try/result (insert input draft at)) (escape input draft code)))) ())
+            ; Cursor key sequences are ASCII, so any other byte ends the sequence and starts ordinary text.
+            (if (and (> (get draft escape) 0) (< code 128)) (escape input draft code)
+              (do
+                (set draft escape 0)
+                (try/result (insert input draft at)))))) ())
       (consume input draft))))
 
 ; Fits one row conservatively, reserving two cells for each non-ASCII scalar.
