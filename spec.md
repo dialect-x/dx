@@ -234,16 +234,16 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.53.0](releases/v0.53.0.md), install dX in a project and use `dx example tasks demo` to copy a [task runner](docs/guide/scripts.md#run-project-tasks).
-Run the project with its own launcher to [reuse verified commands](docs/spec/launcher.md#library-commands) while you change the input or the grants.
-Run `dx upgrade` or `dx update` for a managed installation and `dx doctor` to check the selected launcher, compiler and Wasmtime.
+With [v0.54.0](releases/v0.54.0.md), a fresh installation can supply its own Wasmtime on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+Upgrade an older managed launcher with `dx upgrade` or `dx update` before using the new options.
+Use `dx upgrade --tools native` for the SDK and runners and `dx doctor` to check the private tools.
+Save the [installed release](docs/guide/installation.md#save-dx-for-an-offline-machine) with `dx upgrade --save project.tar --installed` to take a [project task](docs/guide/scripts.md#run-project-tasks) offline.
 When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/components.md#generating-all-adapter-modules) that bind empty results or unused callback arguments before checking the generated text.
 
-In [dialect-X 0.13.0](plugins/vscode/README.md#select-a-workspace-compiler), run **dX: Select Workspace Compiler...** and enter `v0.53.0`.
-The workspace can build, run and test offline with its own copy of the compiler.
+In [dialect-X 0.14.0](plugins/vscode/README.md#install-a-compiler-offline), run **dX: Select Workspace Compiler...** and paste the saved `--release` line.
+Choose the verified inner archive to build, run and test in a fresh workspace without network access.
 
-The [v0.54.0 milestone](docs/spec/milestones.md#v0540-release-milestone) brings dX and its host tools to a machine without network access.
-Check a fresh installation, a project task and an offline editor build with the same compiler.
+The [v0.54.0 checks](docs/spec/milestones.md#v0540-release-milestone) cover installation, offline tasks, editor builds and recovery after damage.
 The checker uses the [result type of a stopped operation](docs/spec/inference-pass.md) for later local checks while leaving unreachable values out of callback inference.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.

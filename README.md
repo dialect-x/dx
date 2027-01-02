@@ -18,7 +18,9 @@ curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash
 
 Run `dx` in a terminal, try `(+ 20 22)` and press Ctrl-D to exit.
 Use `dx --help` to list commands and `dx upgrade` (also `dx update`) to update dX.
-On macOS with Homebrew, use [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime) if Wasmtime is missing.
+From v0.54.0, a fresh installation supplies [private Wasmtime](docs/guide/installation.md#choose-the-host-tools) if it is missing.
+For a system installation on macOS, use [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime).
+[Save an offline installation](docs/guide/installation.md#save-dx-for-an-offline-machine) to take dX and the host tools to another machine.
 
 [Review the installer](install.sh) · [Install for one project](docs/guide/installation.md#install-dx-for-one-project) · [Requirements and manual installation](docs/guide/installation.md) · [Another command named dx](docs/guide/installation.md#keep-another-dx-command)
 

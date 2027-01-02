@@ -526,7 +526,7 @@ The Copilot skill explains how to use that CLI.
 ## Select a workspace compiler
 
 For a project that needs a particular dX release, open its folder or workspace and run **dX: Select Workspace Compiler...**.
-Enter a stable tag such as `v0.53.0` or [use a saved archive offline](#install-a-compiler-offline).
+Enter a stable tag such as `v0.54.0` or [use a saved archive offline](#install-a-compiler-offline).
 To match a project installation, copy the tag from `.local/bin/dx --version`.
 The selection applies to all folders in this workspace on this machine.
 

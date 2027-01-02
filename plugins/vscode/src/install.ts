@@ -140,7 +140,7 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     const value = (await window.showInputBox({
       title: 'Select Workspace Compiler',
       value: previous?.version ?? installed?.version,
-      placeHolder: 'v0.53.0 or --release v0.53.0 --sha256 …',
+      placeHolder: 'v0.54.0 or --release v0.54.0 --sha256 …',
       prompt: 'Enter a tag or paste the selection from dx upgrade --save for offline use. Clear to follow the default.',
       validateInput: text => {
         const input = text.trim()
