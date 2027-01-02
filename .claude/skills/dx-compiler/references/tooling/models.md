@@ -55,6 +55,17 @@ For arithmetic, evaluate each expression three ways.
 Write the operands as literals, pass literals to a function and read the operands from parsed text, which the compiler cannot fold.
 For a library, write one command that reads a JSON array per line and prints one answer per line.
 
+## Recover random Wasm modules
+
+`wasm-tools smith` turns random bytes into a valid module, so every rejection by the [Wasm reader](../../../dx/references/wasm-reader.md) is a defect or a documented limit.
+Recover each module with `dx recover`, build the result and call every export of both versions with the same arguments in Node.
+Pass `--ensure-termination` with a generous `--fuel` and stub every kind of import.
+Count the modules that start and the calls that return, because two modules that fail to link also agree.
+An early harness stubbed only functions and silently skipped 30% of the modules.
+
+When a few modules fail in the same way, write one small module for each related instruction.
+Three random failures on `array.len` led to ten instructions that recovery could not rebuild for a null-only reference.
+
 ## Generate input for a host feature
 
 Use an independent implementation or a small model to predict what the user should see.
