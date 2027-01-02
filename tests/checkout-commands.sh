@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks private compiler rebuilds when the ordinary cache cannot be created.
 set -euCo pipefail
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-checkout-commands.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work"/{bin,app,scratch,lib}
 cp -- "$1" "$work/lib/dx.wasm"

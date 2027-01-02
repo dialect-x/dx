@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-files.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 arg=$(printf 'λ%.0s' {1..35000})

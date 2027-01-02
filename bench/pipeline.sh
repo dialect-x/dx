@@ -5,7 +5,7 @@ if (( $# < 2 )); then
   echo 'Usage: bench/pipeline.sh COMMAND.wasm ADAPTER.wasm [BASELINE.wasm ...]' >&2
   exit 2
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-pipeline.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cp -- "$1" "$work/command.wasm"
 shift

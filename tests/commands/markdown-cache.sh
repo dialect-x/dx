@@ -2,7 +2,7 @@
 # Checks independent invalidation of two saved fences and an imported helper.
 set -euCo pipefail
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-markdown-cache.XXXXXXXX")
 work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"

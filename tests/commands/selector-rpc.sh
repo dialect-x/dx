@@ -6,7 +6,7 @@ compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -P -- "$(dirname -- "$0")/../.."
 repo=$PWD
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-selector-rpc.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 ./dx build --compiler "$compiler" examples/jsonrpc.dx -o "$work/service.wasm"
 for fixture in query replace patch edit; do

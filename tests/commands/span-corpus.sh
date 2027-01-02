@@ -5,7 +5,7 @@ set -euCo pipefail
 compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -- "$(dirname -- "$0")/../.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-span-corpus.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 build=(./dx build --compiler "$compiler")
 "${build[@]}" --module tests/fixtures/span/host.dx -o "$work/host.wasm"

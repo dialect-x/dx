@@ -6,7 +6,7 @@ if (( $# )); then
   exit 2
 fi
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-recover.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 ./dx run bench/recovery-case.dx | wasm-tools parse - -o "$work/input.wasm"
 ./dx build --module tools/wasm-to-dx.dx -o "$work/reader.wasm"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-environment.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 cat > environment.dx <<'DX'

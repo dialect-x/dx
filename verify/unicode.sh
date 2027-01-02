@@ -16,7 +16,7 @@ fi
 ucd=$(cd -- "$1" && pwd)
 [[ $ucd != *::* ]] || usage
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-unicode.XXXXXXXX")
 trap 'wait; rm -rf -- "$work"' EXIT
 if [[ -z $compiler ]]; then
   compiler=$work/dx.wasm

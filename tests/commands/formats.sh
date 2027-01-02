@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-formats.XXXXXXXX")
 source "$repo/tests/stdio-session.sh"
 cd "$work"
 "$repo/dx" run "$repo/tests/fixtures/cli/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted

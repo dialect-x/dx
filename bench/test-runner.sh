@@ -8,7 +8,7 @@ if [[ ! $samples =~ ^[0-9]+$ ]]; then
   echo 'Usage: bench/test-runner.sh [ODD_SAMPLES [WORKERS ...]]' >&2
   exit 2
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-test-runner.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 copy=$work/checkout
 mkdir -p "$copy/lib" "$work/home" "$work/tmp"

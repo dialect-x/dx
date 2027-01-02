@@ -2,7 +2,7 @@
 set -euo pipefail
 set -C
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-path-law.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 source verify/compiler.sh
 

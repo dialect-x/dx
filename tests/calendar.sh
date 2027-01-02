@@ -3,7 +3,7 @@
 set -euCo pipefail
 unset CDPATH
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-calendar.XXXXXXXX")
 work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR=$work/cache

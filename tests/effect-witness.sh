@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Distinguishes the first forbidden import from other exits, including unrelated traps.
 set -euCo pipefail
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-effect-witness.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
 verify/effect-replay.sh prepare "$work" "$1"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-paste.XXXXXXXX")
 source "$repo/tests/stdio-session.sh"
 cd "$work"
 printf 'A\r\n\nC' > left

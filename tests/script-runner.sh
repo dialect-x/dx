@@ -3,7 +3,7 @@
 set -euCo pipefail
 unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-script-runner.XXXXXXXX")
 work=$(cd "$work" && pwd)
 trap 'rm -rf -- "$work"' EXIT
 # Check the real inventory before exercising selection in a disposable repository.
@@ -52,6 +52,14 @@ for script in "$repo"/tools/*.sh "$repo"/tests/*.sh; do
     esac
   done < <(if IFS= read -r line < "$script" && [[ $line == '#!'* ]]; then cat "$script"; fi)
 done
+
+# Without a template, mktemp on macOS ignores TMPDIR and leaves files outside the directory chosen for the job.
+# Split the pattern so this script does not match itself.
+untemplated=$(find "$repo"/{bench,tests,tools,verify} -name '*.sh' -type f -exec grep -lF '$(mktemp -d'')' {} + 2>/dev/null || :)
+if [[ -n $untemplated ]]; then
+  printf 'Pass mktemp a template under TMPDIR in %s\n' "$untemplated" >&2
+  exit 1
+fi
 
 # Match literal path bytes without changing the locale for the runner checks below.
 check_consumers() {

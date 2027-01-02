@@ -22,7 +22,7 @@ if (( $# == 0 )); then
   echo "Usage: bench/$driver.sh ADAPTER.wasm ..." >&2
   exit 2
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-adapter-driver.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cp "$repo/bench/$driver.dx" "$repo/bench/sample.dx" "$work/"

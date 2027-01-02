@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Routes requests one at a time so both workers can write replies directly to the same reader.
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-compare-session.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 label=${DX_COMPILER:-compiler/lookup.dx}
 if [[ -n ${DX_COMPILER-} ]]; then cp -- "$DX_COMPILER" "$work/current.wasm"; fi

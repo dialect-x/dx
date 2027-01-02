@@ -12,7 +12,7 @@ elif [[ $# == 1 && $1 == --source ]]; then
   module=check-source
   shift
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-check-docs.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 build_checker() {
   "$repo/dx" build "$repo/support/$1.dx" -o "$work/check.wasm"

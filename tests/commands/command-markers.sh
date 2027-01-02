@@ -2,7 +2,7 @@
 # Checks marker identity with separate command and module builds.
 set -euCo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-command-markers.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 source "$repo/tests/commands/binary.sh"

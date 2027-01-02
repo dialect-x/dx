@@ -6,7 +6,7 @@ if (( $# )); then
   exit 2
 fi
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-byte-size.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 ./dx build --module compiler/adapter.dx -o "$work/adapter.wasm"
 ./dx build bench/byte-size.dx -o "$work/driver.wasm"

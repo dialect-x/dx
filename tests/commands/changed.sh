@@ -9,7 +9,7 @@ if [[ ${1-} == --compiler ]]; then
   compiler=$2
   if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-changed.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR=$work/cache
 mkdir -p "$work/sample suite"/{tests,tools,example}

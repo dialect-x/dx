@@ -4,7 +4,7 @@ set -euCo pipefail
 [[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
     ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]] || exit 0
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-select-cache.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 unset DX_COMPILER DX_CACHE_TRACE

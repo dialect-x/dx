@@ -3,7 +3,7 @@
 set -euo pipefail
 unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-pipeline.XXXXXXXX")
 host=
 cleanup() {
   if [[ -n $host ]]; then kill "$host" 2>/dev/null || :; wait "$host" 2>/dev/null || :; fi
