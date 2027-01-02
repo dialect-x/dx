@@ -1135,6 +1135,12 @@ Choose a dependency by its declared API, try it in a project and review the exac
   Verify both Git object formats, a repository with spaces, nested fixtures and unrelated broken source files.
 - Link a client through an exported WIT interface that uses nested package types.
   Keep unrelated provider functions private and check both the callable component and its printed WIT.
+- Open the correct package from a multi-root workspace in VS Code and another language client.
+  Include unsaved declarations, skip nested fixtures and compare the directory list with the terminal.
+- Build and preview finite generic records that repeat a parameter inside and beside a wrapper.
+  Keep rejection tests for cycles that wrap a parameter on every trip.
+
+[Try the package workflow](../../releases/v0.55.0.md) from an empty directory.
 
 ## v0.5.1 release milestone
 

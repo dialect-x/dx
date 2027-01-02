@@ -243,9 +243,11 @@ When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/comp
 In [dialect-X 0.14.0](plugins/vscode/README.md#install-a-compiler-offline), run **dX: Select Workspace Compiler...** and paste the saved `--release` line.
 Choose the verified inner archive to build, run and test in a fresh workspace without network access.
 
-The [v0.55.0 milestone](docs/spec/milestones.md#v0550-release-milestone) starts at a registry commit and ends with a reviewed dependency.
-Find the package that exposes a namespace and try it in the consuming project before changing the accepted manifest and lock.
-The checker uses the [result type of a stopped operation](docs/spec/inference-pass.md) for later local checks while leaving unreachable values out of callback inference.
+[Try a package before accepting it](releases/v0.55.0.md) with the [v0.55.0 toolchain](docs/spec/milestones.md#v0550-release-milestone).
+Use `dx fetch --registry REPOSITORY COMMIT --exposes MODULE --json` to find a package at a full revision.
+Review its proposed lock and [try a checked import](releases/v0.55.0.md#try-an-import-before-accepting) in an unsaved test before changing the project.
+In a checkout, [find the same declarations](plugins/vscode/README.md#find-a-workspace-package) from VS Code or another language client.
+A [finite record](docs/spec/specialization.md) can repeat a parameter inside a wrapper and beside it when compiled or displayed by the evaluator.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.
