@@ -428,6 +428,31 @@
                 32 0 32 1 251 15 65 1 116 106 11))))
         (_ false)))))
 
+(test "large text pools carry the byte offset across bounded calls before startup"
+  (let/* [
+    (build (lambda [(n i32/T)]
+      (let/* [
+        (heap (binary/heap))
+        (_ (binary/import-function heap "host" "ready" (array/literal _) (array/literal _)))
+        (slots (array/init (+ n 1) (lambda [i]
+          (if (= i 0) (variant binary/Global Scalar (variant _ I32) false (array/literal _ 65 0))
+            (variant _ Literal (text/format "😀" i))))))]
+        (binary/module (array/literal _) (array/literal _) heap :slots slots
+          :startup (variant _ Native (variant _ Host 0)) :function-names (variant _ Some (array/literal _))))))
+    (bytes (build 513))]
+    (and
+      (match (wasm/code-bodies (build 512)) ((Ok (:array _ _)) true) (_ false))
+      (match (wasm/code-bodies (build 1024)) ((Ok (:array _ _ _ _)) true) (_ false))
+      (match (wasm/function-name bytes 4) ((Ok (Some "fill-text/1")) true) (_ false))
+      (match (wasm/code-bodies bytes)
+        ((Ok (:array init _ first last))
+          (and
+            (equal/same (body-bytes bytes init)
+              (array/literal i32/T 0 65 0 16 3 16 4 26 252 9 0 16 0 11))
+            (= (get first length) (+ 4 (+ (* 127 4) (* 385 5))))
+            (equal/same (body-bytes bytes last) (array/literal i32/T 0 32 0 35 129 4 16 2 11))))
+        (_ false)))))
+
 (test "heap types reuse their first index in either allocation order"
   (let/* [
     (a (binary/heap))
