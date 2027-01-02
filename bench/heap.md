@@ -51,6 +51,16 @@ On an M1 this cut the median command build from 3.18 s to 0.94 s and raised peak
 The adapter build fell from 3.72 s to 0.70 s with a rise from 312 MiB to 490 MiB.
 These are medians over four alternating pairs with a warm Wasmtime cache and a fresh dX cache for each build.
 
+The [effect mutation checks](../verify/effect-mutation.sh) build a complete compiler for each distinct edit with the 512 MiB heap from [the bootstrap script](../tools/bootstrap.sh).
+On Linux amd64 at `e15c512c9` with Wasmtime 48.0.11 and a warm engine cache, building the compiler with row substitution disabled took a median 16.56 s at 256 MiB over three runs and 1.56 s at 512 MiB over five runs.
+Median peak resident memory per build rose from 304 MiB to 560 MiB.
+Every build produced identical Wasm.
+Use `verify/effect.sh --mutate --jobs 1` to limit concurrent builds on smaller machines.
+
+The [bootstrap test](../tests/bootstrap-command.sh) runs three models with an empty compiler edit cache and then damages two entries and repeats the checks.
+On the same host the first pass fell from 79.5 s to 11.5 s and the repair pass from 32.5 s to 4.8 s.
+Both runs of the script made 285 Wasmtime calls and produced the same reports and compiler bytes.
+
 With Wasmtime 48.0.11 and the same compiler selected through `DX_COMPILER`, `./dx test --jobs 3 compiler` ran 2,575 tests on the M1 in 54.88 s with 128 MiB, 19.98 s with 256 MiB and 15.96 s with 512 MiB.
 Each time is the median of three runs with a warm engine and a fresh dX cache.
 Repeats with verified test tables took about 5 s at all three settings.

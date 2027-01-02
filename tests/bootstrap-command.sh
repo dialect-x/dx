@@ -34,7 +34,9 @@ selected=$("${effects[@]}" --list --model caughtCases --model pipelineExits --mo
 "${effects[@]}" --model callbacks --model pipelineExits --model caughtCases --model alternatives \
   --model resultProducers --model resultPayloads --model resultFields --model partial --model nestedPulls
 mutations=("${effects[@]}" --model callbacks --model genericResults --model payloads --mutate)
+started=$SECONDS
 DX_CACHE_DIR="$work/edit cache" "${mutations[@]}" > "$work/callbacks"
+echo "Effect mutations with an empty cache $((SECONDS - started))s"
 grep -Fqx 'Matched 240 checker replies and 60 Wasm modules with row substitution disabled' "$work/callbacks"
 grep -Fqx 'Mutation rejected a safe discarded callback after changing the error type' "$work/callbacks"
 grep -Fqx 'Mutation hid a reachable import from the report:' "$work/callbacks"
@@ -48,7 +50,9 @@ cp "$cache/bound-callbacks.wasm" "$work/expected"
 read -r _ digest < "$cache/collision.inputs"
 echo "stale $digest" >| "$cache/collision.inputs"
 printf 'damaged' >| "$cache/bound-callbacks.wasm"
+started=$SECONDS
 DX_CACHE_DIR="$work/edit cache" "${mutations[@]}" > "$work/repeated"
+echo "Effect mutations with two damaged entries $((SECONDS - started))s"
 cmp "$work/callbacks" "$work/repeated"
 [[ $cache/rows.wasm -ef $work/reused && ! $cache/collision.wasm -ef $work/stale ]]
 cmp "$cache/bound-callbacks.wasm" "$work/expected"

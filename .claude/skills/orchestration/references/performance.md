@@ -115,6 +115,10 @@ Check compiler flags separately from the options used to run scripts and tests.
 
 ## Command and test timings
 
+The [example and adapter timer](../../../../tests/bootstrap.mjs) includes parallel builds, [effect mutations](../../../../tests/bootstrap-command.sh) and helper packaging.
+When it grows, compare the empty cache, repair and packaging times before changing worker counts.
+For a slow mutation build, vary the heap on the same edited source with a warm engine cache and compare compiler bytes and peak memory per worker.
+
 When an editor and a CLI share a planner, time the isolated plan, the complete command and requests against an open document separately.
 Vary the number of matching modules, compare the full results and reverse the run order.
 Report completion and Quick Fix separately because checking a proposed edit can dominate the second request.

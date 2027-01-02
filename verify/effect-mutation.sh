@@ -52,7 +52,8 @@ build_mutant() {
     if restore "$path" "$dir" "$key"; then return; fi
     rm -f "$dir/compiler.wasm"
   fi
-  "${run[@]}" -O gc-heap-initial-size=268435456 --dir "$dir::." --dir "$standard::std" "$compiler" \
+  # Each edit builds the complete compiler, so use the same heap as tools/bootstrap.sh.
+  "${run[@]}" -O gc-heap-initial-size=536870912 --dir "$dir::." --dir "$standard::std" "$compiler" \
     --std-preopen --entry lookup.dx build </dev/null > "$dir/compiler.wasm"
   if [[ -n $cache ]]; then publish "$path" "$dir" "$key" || echo "Cannot cache $path" >&2; fi
 }
