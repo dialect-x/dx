@@ -814,8 +814,9 @@
     (graph (try/result (staged-wit "guest-wit.json")))
     (aliases (try/result (wit/type-aliases graph)))
     (signatures (try/result (wit/alias-export-signatures graph aliases)))
-    (types (try/result (wit/public-type-exports graph aliases signatures)))]
-    (component-compose/compose guest providers :type-imports aliases :types types :signatures signatures)))
+    (types (try/result (wit/public-type-exports graph aliases signatures)))
+    (projections (try/result (wit/interface-projections graph)))]
+    (component-compose/compose guest providers :type-imports aliases :types types :signatures signatures :projections projections)))
 
 ; Only numbered copies in the temporary directory are visible to the composer.
 (fn compose-files [(names (array/T text/T))] (result/T byte-array/T text/T)

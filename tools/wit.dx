@@ -2,6 +2,7 @@
 (import wit-case)
 (import wit-doc)
 (import std/array)
+(import std/ascii)
 (import std/iter)
 (import std/json)
 (import std/map)
@@ -972,11 +973,12 @@
               (_ (map/put seen key (pair/make index local))))))
         (_ ()))))))
 
+(fn type-scope [(doc Graph)] TypeScope
+  (let all (get doc types)
+    (new TypeScope all (array/repeat false (array/length all)) (vector/create))))
+
 (fn index-adapter-types [(doc Graph) (world json/T)] unit/T
-  (let/* [
-    (all (get doc types))
-    (visible (array/repeat false (array/length all)))
-    (scope (new TypeScope all visible (vector/create)))]
+  (let scope (type-scope doc)
     (do
       (include-side scope doc (field world "imports"))
       (include-side scope doc (field world "exports"))
@@ -1454,6 +1456,128 @@
               (lambda [why] (text/format "Export " (get entry key) ": " why))))
           (_ (variant _ Ok (variant _ None))))))))]
       (variant _ Ok (array/filter-map signatures (lambda [item] item))))))
+
+; Lists provider type aliases in declaration order for an exported guest interface.
+(export/struct Projection [(module text/T) (members (array/T TypeAlias))])
+
+(fn imported-types [(doc Graph) (row json/Member) (scope TypeScope) (named (map/T i32/T text/T))]
+  (result/T (option/T Projection) text/T)
+  (match (get row value)
+    ((Object (:array {key "interface" value ref}))
+      (let/* [
+        (owner (try/result (lookup (get doc interfaces) (field ref "id"))))
+        (module (try/result (module-name doc owner (get row key))))
+        (items ((vector/create TypeAlias)))
+        (types (match (field owner "types") ((Object entries) entries) (_ (array/literal json/Member))))]
+        (do
+          (try/result (array/try-for-each types (lambda [{:key :value}] (result/T unit/T text/T)
+            (let/* [
+              (index (try/result (json/decode-i32 value) :map-error text/of))
+              (visible (try/option (array/maybe-get (get scope visible) index) :error "WIT type index out of range"))]
+              (variant _ Ok (if visible
+                (do (map/put named index key) (vector/push items (new TypeAlias key module key index)))
+                ()))))))
+          (variant _ Ok (variant _ Some (new Projection module (array/of-vector items)))))))
+    (_ (variant _ Ok (variant _ None)))))
+
+(fn destination [(next (map/T text/T text/T)) (module text/T)] text/T
+  (match (map/get next module)
+    ((Some target) (destination next target))
+    (_ module)))
+
+; A projected use of a record is a fresh alias and still needs its field types in scope.
+; Put connected definitions in the same instance so the printed WIT can name those fields.
+(fn projection-groups [(doc Graph) (owners (array/T Projection)) (used TypeScope)] (array/T Projection)
+  (let/* [
+    (modules ((map/create i32/T text/T)))
+    (next ((map/create text/T text/T)))
+    (items ((map/create text/T (vector/T TypeAlias))))]
+    (do
+      (array/for-each owners (lambda [owner]
+        (array/for-each (get owner members) (lambda [item]
+          (map/put modules (get item index) (get owner module))))))
+      (array/for-each owners (lambda [owner]
+        (array/for-each (get owner members) (lambda [item]
+          (match (field (array/get (get doc types) (get item index)) "kind")
+            ((Object (:array {key "type" value ref}))
+              (match (json/decode-i32 ref)
+                ((Ok index) :when (map/contains modules index)
+                  (let/* [
+                    (from (destination next (map/get-or modules index "")))
+                    (to (destination next (get owner module)))]
+                    (if (text/= from to) () (map/put next from to))))
+                (_ ())))
+            (_ ()))))))
+      (array/for-each owners (lambda [owner]
+        (let module (destination next (get owner module))
+          (array/for-each (get owner members) (lambda [item]
+            (if (array/get (get used visible) (get item index)) (map/push items module item) ()))))))
+      (array/filter-map owners (lambda [owner]
+        (match (map/get items (get owner module))
+          ((Some group) (variant _ Some (with owner {members (projection-labels (array/of-vector group))})))
+          (_ (variant _ None))))))))
+
+(fn free-label [(taken (set/T text/T)) (i i32/T)] text/T
+  (let label (text/format "dx-member-a" i)
+    (if (set/insert taken label) label (free-label taken (+ i 1)))))
+
+; Keep the spelling nearest the guest when two related interfaces use the same member name.
+(fn projection-labels [(items (array/T TypeAlias))] (array/T TypeAlias)
+  (let/* [
+    (last ((map/create text/T i32/T)))
+    (reserved ((set/create text/T)))
+    (_ (array/for-each items (lambda [item]
+      (do
+        (map/put last (ascii/lowercase (get item field)) (get item index))
+        (set/insert reserved (ascii/lowercase (get item field)))
+        ()))))]
+    (array/map-indexed items (lambda [at item]
+      (if (= (map/get-or last (ascii/lowercase (get item field)) -1) (get item index)) item
+        (with item {label (free-label reserved at)}))))))
+
+; An exported instance can name its direct types, but their named children also need public identities.
+; Start with interface exports only since world functions already receive explicit type ascriptions.
+(export/fn interface-projections [(graph json/T)] (result/T (array/T Projection) text/T)
+  (let/* [
+    (doc (try/result (decode-graph graph)))
+    (world (try/result (component-world doc)))
+    (imports (try/result (json/decode-object (field world "imports")) :map-error text/of))
+    (exports (try/result (json/decode-object (field world "exports")) :map-error text/of))
+    (interfaces (array/filter exports (lambda [row] (option/is-some (json/field (get row value) "interface")))))
+    (_ (if (= (array/length interfaces) 0) (return (variant _ Ok (array/literal _))) ()))
+    (reachable (type-scope doc))
+    (_ (include-side reachable doc (variant _ Object interfaces)))
+    (_ (include-dependencies reachable 0))
+    ; A wrapper that imports and exports an interface already supplies its public names.
+    (provided (try/result (imported-interfaces doc interfaces)))
+    (named ((map/create i32/T text/T)))
+    (owners (try/result (array/try-map imports (lambda [row] (imported-types doc row reachable named)))))
+    (groups (array/filter-map owners (lambda [owner]
+      (option/filter owner (lambda [group] (! (set/contains provided (get group module))))))))
+    ; If a provider alias is the only reference to its original, expose just that alias and its fields.
+    (used (type-scope doc))
+    (_ (include-side used doc (variant _ Object interfaces)))
+    (_ (iter/for-each (iter/enumerate (iter/of-array (get doc types))) (lambda [[index item]]
+      (if (array/get (get reachable visible) index)
+        (match (field item "kind")
+          ((Object (:array {key "type"})) :when (map/contains named index) ())
+          ((:as _ kind) (include-type used kind)))
+        ()))))
+    (needed (type-scope doc))
+    ; Follow an imported alias when its name occurs inside another type, never for the alias alone.
+    (_ (array/for-each groups (lambda [group] (array/for-each (get group members) (lambda [item]
+      (let index (get item index)
+        (match (field (array/get (get doc types) index) "kind")
+          ((Object (:array {key "type"})) ())
+          ((:as _ kind) :when (uses-alias doc named kind (set/create) 0)
+            (include-type needed (variant _ Number (text/of index))))
+          (_ ()))))))))
+    (_ (include-dependencies needed 0))]
+    ; Preserve the WIT graph's dependency order between interfaces and within each one.
+    (variant _ Ok (projection-groups doc (array/filter-map groups (lambda [group]
+      (let members (array/filter (get group members) (lambda [item] (array/get (get needed visible) (get item index))))
+        (if (= (array/length members) 0) (variant _ None)
+          (variant _ Some (with group {:members})))))) used))))
 
 (struct PublicTypes [(doc Graph) (modules (set/T text/T)) (reserved (set/T text/T))
   (names (map/T i32/T text/T)) (out (vector/T PublicType)) (mut next i32/T)])

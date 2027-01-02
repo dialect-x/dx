@@ -385,6 +385,15 @@ The [dX writer](../../tools/component-compose.dx) instantiates providers in depe
 World-level `use` aliases bind to the named type exported by that exact versioned instance.
 A world-level function that exposes an imported type receives a public alias in the composed component so its parameters and result use the same type.
 For an imported record, the wrapper also exposes its named field types before re-exporting the record.
+
+When an exported interface uses a provider type that contains another named type, the wrapper exports a type-only interface first.
+For example, if `outer` uses a `box` from `types` and the box contains a `point`, the linked world exports `types` with `point` then `box` before `outer`.
+The wrapper uses the selected provider's type aliases and leaves out its functions and unrelated types.
+When a field comes through several interfaces, the wrapper groups the connected declarations under the dependent interface's name so all fields are in scope.
+A repeated name keeps the spelling nearest the guest and an earlier distinct type receives a fresh label.
+A flat record needs no extra interface.
+Check the public surface with `wasm-tools component wit linked.wasm` and parse that WIT again to check that each nested name is in scope.
+
 Cycles and imports without a corresponding selected instance or type fail composition.
 The launcher validates the wrapper and checks that it has no remaining imports before publishing it or passing it to Wasmtime.
 The command leaves the selected provider builds untouched.

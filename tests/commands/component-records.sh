@@ -129,3 +129,50 @@ grep -Fxq '; Moves both corners along the horizontal axis.' shapes/src/server/wa
 geometry --write-adapters server/wasm
 cmp plain.dx shapes/src/server/wit-type.dx
 (cd shapes; "$dx" check --target geometry)
+
+# The relay exports a record whose named child comes from a provider with a private function.
+(
+  mkdir "$work/relay"
+  cd "$work/relay"
+  cat > api.wit <<'WIT'
+package example:relay@1.0.0;
+interface base {
+  record axis { x: u32 }
+  record point { at: axis }
+}
+interface types {
+  use base.{point};
+  record box { corner: point }
+  record unused { y: u32 }
+  secret: func();
+}
+interface inner { use types.{box}; get: func(v: box) -> box; }
+interface outer { use types.{box}; go: func(v: box) -> box; }
+world provider { export base; export types; export inner; }
+world relay { import inner; export outer; }
+WIT
+  cat > provider.wat <<'WAT'
+(module
+  (func (export "example:relay/types@1.0.0#secret") unreachable)
+  (func (export "example:relay/inner@1.0.0#get") (param i32) (result i32)
+    local.get 0 i32.const 1 i32.add))
+WAT
+  cat > relay.wat <<'WAT'
+(module
+  (import "example:relay/inner@1.0.0" "get" (func $get (param i32) (result i32)))
+  (func (export "example:relay/outer@1.0.0#go") (param i32) (result i32)
+    local.get 0 call $get))
+WAT
+  for side in provider relay; do
+    wasm-tools component embed api.wit --world "$side" "$side.wat" -o "$side.core.wasm"
+    wasm-tools component new "$side.core.wasm" -o "$side.wasm"
+  done
+  "$dx" compose relay.wasm --with provider.wasm -o linked.wasm
+  wasm-tools component wit linked.wasm >linked.wit
+  wasm-tools component wit linked.wit >/dev/null
+  grep -Fq 'use types.{box};' linked.wit
+  grep -Fq 'record axis {' linked.wit
+  test "$(grep -c 'record point {' linked.wit)" = 1
+  if grep -Eq 'unused|secret|import |interface inner' linked.wit; then exit 1; fi
+  wasmtime run -W "$features" --invoke 'go({corner: {at: {x: 41}}})' linked.wasm | cmp - <(printf '{corner: {at: {x: 42}}}\n')
+)

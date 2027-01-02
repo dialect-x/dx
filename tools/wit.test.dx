@@ -555,6 +555,48 @@
           (_ false)))
       (_ false))))
 
+(test "only the named dependencies of an exported interface need a provider instance"
+  (let source (text/format
+    "{\"worlds\":[{\"imports\":{\"a\":{\"interface\":{\"id\":0}}},\"exports\":{\"b\":{\"interface\":{\"id\":1}}}}],"
+    "\"interfaces\":[{\"name\":\"shapes\",\"package\":0,\"types\":{\"point\":0,\"path\":1,\"private\":2}},"
+    "{\"name\":\"relay\",\"package\":0,\"types\":{\"path\":3}}],\"packages\":[{\"name\":\"demo:draw@1.2.0\"}],"
+    "\"types\":[{\"kind\":{\"record\":{\"fields\":[{\"name\":\"x\",\"type\":\"u32\"}]}}},"
+    "{\"kind\":{\"list\":0}},{\"kind\":{\"list\":1}},{\"kind\":{\"type\":1}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (match (wit/interface-projections graph)
+          ((Ok (:array {module "demo:draw/shapes@1.2.0" members (:array {field "point"} {field "path"})})) true)
+          (_ false)))
+      (_ false))))
+
+(test "related interfaces keep the nearest spelling and drop aliases that are only intermediates"
+  (let source (text/format
+    "{\"worlds\":[{\"imports\":{\"a\":{\"interface\":{\"id\":0}},\"b\":{\"interface\":{\"id\":1}}},"
+    "\"exports\":{\"c\":{\"interface\":{\"id\":2}}}}],"
+    "\"interfaces\":[{\"name\":\"base\",\"package\":0,\"types\":{\"part\":0,\"row\":1}},"
+    "{\"name\":\"types\",\"package\":0,\"types\":{\"row\":2,\"part\":3,\"table\":4}},"
+    "{\"name\":\"view\",\"package\":0,\"types\":{\"table\":5}}],\"packages\":[{\"name\":\"demo:grid\"}],"
+    "\"types\":[{\"kind\":{\"list\":\"u32\"}},{\"kind\":{\"list\":0}},{\"kind\":{\"type\":1}},"
+    "{\"kind\":{\"list\":\"u64\"}},{\"kind\":{\"result\":{\"ok\":2,\"err\":3}}},{\"kind\":{\"type\":4}}]}")
+    (match (json/read source)
+      ((Ok graph)
+        (match (wit/interface-projections graph)
+          ((Ok (:array {module "demo:grid/types" members (:array
+            {field "part" label "dx-member-a0" module "demo:grid/base"} {label "row" index 2}
+            {label "part" index 3} {label "table" index 4})})) true)
+          (_ false)))
+      (_ false))))
+
+(test "a direct use of a flat type needs no additional instance"
+  (let source (text/format
+    "{\"worlds\":[{\"imports\":{\"a\":{\"interface\":{\"id\":0}}},\"exports\":{\"b\":{\"interface\":{\"id\":1}}}}],"
+    "\"interfaces\":[{\"name\":\"types\",\"package\":0,\"types\":{\"tag\":0}},"
+    "{\"name\":\"relay\",\"package\":0,\"types\":{\"tag\":1}}],\"packages\":[{\"name\":\"demo:flat\"}],"
+    "\"types\":[{\"kind\":{\"enum\":{\"cases\":[{\"name\":\"on\"}]}}},{\"kind\":{\"type\":0}}]}")
+    (match (json/read source)
+      ((Ok graph) (match (wit/interface-projections graph) ((Ok (:array)) true) (_ false)))
+      (_ false))))
+
 (test "a public record names its provider dependencies before its anonymous field types"
   (let source (text/format
     "{\"worlds\":[{\"imports\":{\"interface-0\":{\"interface\":{\"id\":0}},\"request\":{\"type\":3}},"

@@ -269,11 +269,45 @@
         (variant _ Ok (map/put indices (get item name) (advance state 3))))))))]
     (variant _ Ok indices)))
 
+; Export aliases of the required provider types without forwarding functions from the instance.
+(fn project [(state Assembly) (exports (list/T wasm/ComponentExport)) (projection wit/Projection)]
+  (result/T unit/T text/T)
+  (let/* [
+    (module (get projection module))
+    (_ (if (list/any exports (lambda [item] (text/= (get item name) module)))
+      (raise (text/format "Public type interface conflicts with guest export " module)) ()))
+    (members (get projection members))
+    (body ((vector/create byte-array/T)))
+    (out (get state out))
+    (_ (vector/push body (byte-array/literal 1 1)))
+    (_ (vector/push body (leb128/encode-u32 (array/length members))))
+    (_ (try/result (array/try-for-each members (lambda [(binding wit/TypeAlias)] (result/T unit/T text/T)
+      (let index (try/result (bind-type state binding))
+        (do
+          (vector/push body (byte-array/literal 0))
+          (try/result (name body (get binding label)))
+          (emit-kind body 3)
+          (variant _ Ok (vector/push body (leb128/encode-u32 index)))))))))
+    (_ (section out 5 (try/result (bytes body))))
+    (instance (advance state 5))
+    (record ((vector/create byte-array/T)))]
+    (do
+      (vector/push record (byte-array/literal 1 0))
+      (try/result (name record module))
+      (emit-kind record 5)
+      (vector/push record (leb128/encode-u32 instance))
+      (vector/push record (byte-array/literal 0))
+      (section out 11 (try/result (bytes record)))
+      (advance state 5)
+      (variant _ Ok ()))))
+
 (fn re-export [(state Assembly) (guest byte-array/T) (guest-instance i32/T)
-  (types (array/T wit/PublicType)) (signatures (array/T wit/ExportSignature))] (result/T unit/T text/T)
+  (types (array/T wit/PublicType)) (signatures (array/T wit/ExportSignature))
+  (projections (array/T wit/Projection))] (result/T unit/T text/T)
   (let/* [
     (out (get state out))
     (exports (try/result (wasm/component-exports guest) :map-error (lambda [_] "Cannot read guest exports")))
+    (_ (try/result (array/try-for-each projections (lambda [item] (project state exports item)))))
     (public (try/result (public-types state types exports)))
     (ascriptions (try/result (function-ascriptions state public signatures)))
     (count (list/length exports))
@@ -307,6 +341,7 @@
 (export/fn compose [(guest byte-array/T) (providers (array/T Provider))
   (type-imports (array/T wit/TypeAlias) :default (array/literal _))
   (types (array/T wit/PublicType) :default (array/literal _))
+  (projections (array/T wit/Projection) :default (array/literal _))
   (signatures (array/T wit/ExportSignature) :default (array/literal _))] (result/T Composition text/T)
   (let/* [
     (out ((vector/create byte-array/T)))
@@ -323,7 +358,7 @@
         (section out 4 guest)
         (try/result (instantiate state count required))
         (if (= (vector/length (get state order)) count) () (raise "Unused component provider"))
-        (try/result (re-export state guest (advance state 5) types signatures))
+        (try/result (re-export state guest (advance state 5) types signatures projections))
         (variant _ Ok (new Composition (try/result (bytes out))
           (array/of-vector (get state edges)) (array/of-vector (get state typeEdges))
           (array/of-vector (get state order))))))))
