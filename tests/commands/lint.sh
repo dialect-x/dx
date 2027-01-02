@@ -101,7 +101,7 @@ grep -Fq 'lint-url.dx:38:13 Matched the Ok payload here.' "$work/url"
 grep -Fq 'lint-url.dx:39:29 Read here.' "$work/url"
 grep -Fxq 'encoding checked 5, unknown inputs 17, exhausted inputs 0, indirect calls 0' "$work/url"
 dx lint --rule encoding tests/fixtures/lint-url.dx | grep -F ' via Ok pattern at ' > "$work/brief"
-[[ $(wc -l < "$work/brief") == 2 ]]
+(( $(wc -l < "$work/brief") == 2 )) || exit 1
 
 # Rechecking the edited file alone cannot detect a read rebound to the outer cost.
 (

@@ -85,7 +85,9 @@ cmp ../saved "$review/dx.lock"
 
 # A change during retrieval must survive even when the requested pins are valid.
 mkdir ../during
-ln -s "$(command -v git)" ../during/real
+# The git command on macOS chooses its tool by the name it was called with, so a link named real fails.
+printf '#!/bin/sh\nexec %q "$@"\n' "$(command -v git)" >../during/real
+chmod +x ../during/real
 cat >../during/git <<'SH'
 #!/bin/sh
 bin=${0%/*}
