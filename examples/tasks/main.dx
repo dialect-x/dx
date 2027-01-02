@@ -79,7 +79,7 @@
   (match (cli/parse-as "tasks" "Report names from data/names.txt." (task/arguments))
     ((Report report) (match (run report) ((Ok status) (cli/exit status)) ((Err why) (fail why))))
     ((Stream) (match (stream) ((Ok status) (cli/exit status)) ((Err why) (fail why))))
-    ((Jobs) (match (session/run) ((Ok _) ()) ((Err why) (fail why))))
+    ((Jobs filter) (match (session/run filter) ((Ok _) ()) ((Err why) (fail why))))
     ((Batch)
       (match (cli/fold-stdin-lines 0 batch)
         ((Ok status) (cli/exit status))

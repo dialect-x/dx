@@ -165,23 +165,30 @@ The command [captures up to 1 MiB](../../.claude/skills/dx/references/commands/p
 ### Suspend one report while another runs
 
 Stay in `incoming` and create a name list for the background report.
-The interactive reports will read names from the terminal.
+Build the [name filter](../../examples/tasks/name.dx) for the interactive reports.
+The first stage reads and sorts UTF-8 names in dX and the second selects distinct or repeated names.
+Both stages use `process/read-record` to retry a read interrupted by a stop.
+Some programs, including the system `sort` on macOS, can exit with an error when resumed during a terminal read.
+The background save still uses `sort` and `uniq` on files.
 
 ```sh
 printf 'Zoe\nAda\nZoe\n' > data/names.txt
+filter="$PWD/name-filter"
+"$project_dx" build "$report_project/name.dx" --format native -o "$filter"
 "$project_dx" run --allow-terminal --write-dir . \
-  --allow-run /usr/bin/sort --allow-run /usr/bin/uniq \
-  --project "$report_project" --target tasks jobs
+  --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --allow-run "$filter" \
+  --project "$report_project" --target tasks jobs "$filter"
 ```
 
-1. At `jobs> `, enter `list` and press Ctrl-Z while `sort` waits for input.
+1. At `jobs> `, enter `list`, type `Lin` and press Enter.
+   Press Ctrl-Z while the filter waits for another name.
    Use `jobs` to see both stages stopped.
 2. Enter `save`, then `wait save`.
    Both stages should report `exit 0`.
    The background job reads `incoming/data/names.txt` and replaces `incoming/data/report.txt`.
-3. Enter `fg list`, type `Lin`, `Ada` and `Lin` on separate lines and press Ctrl-D on an empty line.
+3. Enter `fg list`, type `Ada` and press Enter, then press Ctrl-D on an empty line.
    The terminal should show `Ada` and `Lin` followed by both exit statuses.
-4. Enter `count`, type the same names and press Ctrl-D on an empty line.
+4. Enter `count`, type `Lin`, `Ada` and `Lin` on separate lines and press Ctrl-D on an empty line.
    The report prints `2`.
    Run `count` again and press Ctrl-Z while it waits for names.
    The command cancels the count and returns to the prompt.

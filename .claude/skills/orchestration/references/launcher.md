@@ -85,7 +85,9 @@ Run `tests/commands.sh completion offline-help` to compare the checkout suggesti
 ## Portable tools and native runners
 
 For [terminal job checks](../../../../tests/job-control.sh), keep the driver in a separate process group and verify the foreground group before sending a control key.
-Use an input reader that retries `EINTR` after a stop because the system `cat` can exit on macOS after `SIGCONT`.
+Use an input reader that retries `EINTR` after a stop because the system `cat` and `sort` can exit on macOS after `SIGCONT`.
+For a [resumable report](../../../../examples/tasks/name.dx), send one distinct name only before the stop and another only after resuming, then check both in the output.
+Keep the child diagnostics available on failure because a prompt can accept more input and exit normally after a stage fails.
 For a resume race, make two stages stop themselves and hold them at separate gates after continuation.
 Release the last stage first and verify the other still owns the terminal until its gate opens.
 

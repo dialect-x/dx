@@ -155,6 +155,7 @@ examples/shipping/wit/lib.wit component-choices packaging
 examples/tasks/data/names.txt packaging terminal-input
 examples/tasks/lib.dx packaging terminal-input
 examples/tasks/main.dx packaging terminal-input
+examples/tasks/name.dx packaging terminal-input
 examples/tasks/session.dx packaging terminal-input
 examples/tasks/task.dx packaging terminal-input
 examples/tasks/task.test.dx packaging terminal-input

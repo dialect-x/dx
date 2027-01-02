@@ -9,7 +9,7 @@
 (import std/text)
 
 ; A report name selects one job, so two saves cannot write the same file at once.
-(struct Session [(scope process/Jobs) (jobs (map/T text/T process/Job))])
+(struct Session [(scope process/Jobs) (filter text/T) (jobs (map/T text/T process/Job))])
 
 (fn describe [(state process/StageStatus)] text/T
   (match state
@@ -49,26 +49,27 @@
   (let save (match report ((Save) true) (_ false))
     (if (map/contains (get session jobs) name)
       (cli/eprintln (text/format "Use fg " name " or wait " name " first."))
-      (match (process/start-job (get session scope) (task/stages report :stdin (! save))
+      (match (process/start-job (get session scope) (task/job-stages report (get session filter))
         :cwd (if save "data" "") :foreground (! save))
         ((Ok job)
           (do
             (map/put (get session jobs) name job)
             (if save (cli/eprintln "Started save.") (manage session "jobs" name))))
+        ((Err (Command _ (Denied))) :when (! save) (cli/eprintln "Grant --allow-run for the name filter."))
         ((Err (Command _ (Denied))) (cli/eprintln "Grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq."))
         ((Err _) :when save (cli/eprintln "Check data/names.txt and grant --write-dir . to save."))
         (_ (cli/eprintln "Cannot start the report."))))))
 
 ; Counts distinct names only after both stages succeed.
 ; A stopped count leaves no resumable job.
-(fn count-names [(scope process/Jobs)] unit/T
-  (let stages (task/stages (variant task/T List) :stdin true)
-    (match (process/capture-job scope stages 1048576)
+(fn count-names [(session Session)] unit/T
+  (let stages (task/job-stages (variant task/T List) (get session filter))
+    (match (process/capture-job (get session scope) stages 1048576)
       ((Ok (Captured {:statuses :stdout})) :when (= (task/exit-code statuses) 0)
         (cli/println (text/format (byte-array/count stdout 10))))
       ((Ok (:or (Interrupted) (Stopped _))) (cli/eprintln "Count cancelled."))
       ((Err (Command _ (OutputLimit))) (cli/eprintln "Report exceeds 1 MiB."))
-      ((Err (Command _ (Denied))) (cli/eprintln "Grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq."))
+      ((Err (Command _ (Denied))) (cli/eprintln "Grant --allow-run for the name filter."))
       (_ (cli/eprintln "Cannot count the names.")))))
 
 (fn prompt [(input terminal/Input) (session Session)] (result/T unit/T terminal/Error)
@@ -81,7 +82,7 @@
           (do
             (match (text/split command " ")
               ((:array "") ())
-              ((:array "count") (count-names (get session scope)))
+              ((:array "count") (count-names session))
               ((:array "jobs")
                 (if (= (map/size (get session jobs)) 0) (cli/eprintln "No jobs.")
                   (array/for-each (array/literal text/T "list" "duplicates" "save")
@@ -93,10 +94,10 @@
             (prompt input session)))))))
 
 ; Keeps the terminal editor and live jobs inside a single interactive session.
-(export/fn run [] (result/T unit/T text/T)
+(export/fn run [(filter text/T)] (result/T unit/T text/T)
   (let outcome (process/with-jobs (lambda [(scope process/Jobs)]
     (result/T (result/T unit/T terminal/Error) process/Error)
-    (let session (new Session scope (map/create))
+    (let session (new Session scope filter (map/create))
       (variant _ Ok (terminal/with-input (lambda [input] (prompt input session)))))))
     (match outcome
       ((Ok (Ok _)) (variant _ Ok ()))

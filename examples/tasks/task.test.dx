@@ -1,3 +1,4 @@
+(import name)
 (import task)
 (import std/command)
 (import std/option)
@@ -39,11 +40,27 @@
 
 (test "the job prompt cannot open another session from a report name"
   (and
-    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "jobs"))
-      ((Ok (Run (Jobs))) true)
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "jobs" "/a b/names"))
+      ((Ok (Run (Jobs "/a b/names"))) true)
+      (_ false))
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "jobs" "relative"))
+      ((Err _) true)
+      (_ false))
+    (match (command/parse "tasks" "" (task/arguments) (array/literal text/T "list" "/a/b"))
+      ((Err _) true)
       (_ false))
     (option/is-none (task/report "jobs"))
     (option/is-none (task/report "fg save"))))
+
+(test "interactive reports use a resumable reader for both stages"
+  (and
+    (match (task/job-stages (variant _ Duplicates) "/a b/names")
+      ((:array {argv (:array "/a b/names" "sort")} {argv (:array "/a b/names" "duplicates")}) true)
+      (_ false))
+    (match (name/unique (array/literal _ "" "" "Ada" "Lin" "Lin" "Lin" "🦊") true)
+      ((:array "" "Lin") true) (_ false))
+    (match (name/unique (array/literal _ "Ada" "Ada" "Lin" "🦊" "🦊") false)
+      ((:array "Ada" "Lin" "🦊") true) (_ false))))
 
 (test "rejects missing and unknown tasks"
   (and

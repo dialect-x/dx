@@ -8,7 +8,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx-project-tasks.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
 "$dx" test . > "$work/tests"
-grep -Fxq '6 passed, 0 failed, 0 file errors' "$work/tests"
+grep -Fxq '7 passed, 0 failed, 0 file errors' "$work/tests"
 "$dx" build . -o "$work/tasks.wasm"
 [[ ${2-} == --native ]] || exit 0
 
@@ -32,7 +32,7 @@ project=$PWD
   grep -Fq 'expected list or duplicates' reason
 )
 status=0
-task . jobs > "$work/jobs" 2> "$work/no-terminal" || status=$?
+"$dx" run --allow-run /usr/bin/sort . jobs "$work/name-filter" > "$work/jobs" 2> "$work/no-terminal" || status=$?
 [[ $status == 2 && ! -s $work/jobs ]] || false
 grep -Fq -- '--allow-terminal' "$work/no-terminal"
 status=0

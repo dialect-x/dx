@@ -33,8 +33,11 @@ python3 -IS "$driver" --batch denied "${run[@]}" --allow-run /bin/cat "$testcase
 )
 
 # Select the project from an unrelated directory with its own report data.
+filter="$PWD/name filter"
+"$repo/dx" build "sample project/name.dx" --format native -o "$filter"
 python3 -IS "$repo/tests/fixtures/cli/job-control.py" tasks "${run[@]}" --allow-terminal --write-dir . \
-  --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --project "$PWD/sample project" --target tasks jobs
+  --allow-run /usr/bin/sort --allow-run /usr/bin/uniq --allow-run "$filter" \
+  --project "$PWD/sample project" --target tasks jobs "$filter"
 
 # Build an installed runner and check that cached commands receive fresh grants.
 mkdir -p runner/lib

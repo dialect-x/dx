@@ -209,11 +209,11 @@ def terminal(case, command):
                 send(command + b"\r")
                 group = foreground()
                 # The terminal handoff precedes release of the launch barrier.
-                # Wait for sort to consume a line before issuing a control key.
+                # Wait for the reader to consume a line before issuing a control key.
                 send(b"Lin\n")
                 echo(b"Lin")
                 wait_for(lambda: fcntl.ioctl(slave, termios.FIONREAD, bytes(4)) == bytes(4),
-                         "sort did not read its first line")
+                         "the reader did not consume its first line")
                 return group
 
             echo(b"jobs> ")
@@ -228,13 +228,18 @@ def terminal(case, command):
             assert Path("data/report.txt").read_bytes() == b"Ada\nZoe\n"
             send(b"fg list\r")
             assert foreground() == group
-            send(b"Ada\nLin\n\x04")
+            send(b"Ada\n\x04")
             expect("Ada")
             expect("Lin")
             echo(b"jobs> ")
             assert child.stderr.readline() == b"list  exit 0 | exit 0\n"
             command_line("jobs", "No jobs.")
             command_line("fg list", "No job named list.")
+            start_report(b"duplicates")
+            send(b"Ada\nLin\n\x04")
+            expect("Lin")
+            echo(b"jobs> ")
+            assert child.stderr.readline() == b"duplicates  exit 0 | exit 0\n"
             start_report(b"count")
             send(b"\x1a")
             echo(b"jobs> ")

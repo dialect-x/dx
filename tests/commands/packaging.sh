@@ -96,7 +96,7 @@ done
   wasmtime run greet.wasm --dx-complete --lo | cmp - <(printf '%s\0' --loud)
 )
 "$repo/dx" example tasks 'task project'
-for file in data/names.txt lib.dx main.dx session.dx task.dx task.test.dx; do
+for file in data/names.txt lib.dx main.dx name.dx session.dx task.dx task.test.dx; do
   cmp "$repo/examples/tasks/$file" "task project/$file"
 done
 (cd 'task project' && bash "$repo/tests/project-tasks.sh" "$repo/dx" "${1-}")

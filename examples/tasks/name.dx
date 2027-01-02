@@ -1,0 +1,38 @@
+(import std/array)
+(import std/cli)
+(import std/process)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+; A stopped terminal read can return EINTR after resuming on macOS.
+; The record reader retries it and preserves the bytes read before the stop.
+(fn read-names [(out (vector/T text/T))] (array/T text/T)
+  (match (process/read-record 10 1048576)
+    ((Ok (None)) (array/of-vector out))
+    ((Ok (Some {:bytes}))
+      (match (utf8/decode bytes)
+        ((Ok line) (do (vector/push out line) (read-names out)))
+        (_ (do (cli/eprintln "Expected a UTF-8 name.") (cli/exit 2) (trap)))))
+    (_ (do (cli/eprintln "Cannot read a name of up to 1 MiB.") (cli/exit 2) (trap)))))
+
+(fn same [(names (array/T text/T)) (index i32/T) (name text/T)] bool/T
+  (match (array/maybe-get names index)
+    ((Some neighbor) (text/= neighbor name))
+    (_ false)))
+
+; Keeps the first item of each run of equal names, optionally skipping singletons.
+(export/fn unique [(names (array/T text/T)) (duplicates bool/T)] (array/T text/T)
+  (array/filter-indexed names (lambda [index name]
+    (and (! (same names (- index 1) name))
+      (or (! duplicates) (same names (+ index 1) name))))))
+
+(fn main [] unit/T
+  (let/* [
+    (names (read-names (vector/create)))
+    (lines (match (cli/args)
+      ((:array "sort") (do (array/sort names) names))
+      ((:array "list") (unique names false))
+      ((:array "duplicates") (unique names true))
+      (_ (do (cli/eprintln "Use sort, list or duplicates.") (cli/exit 2) (trap)))))]
+    (array/for-each lines (lambda [line] (cli/println line)))))
