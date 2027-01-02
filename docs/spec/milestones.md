@@ -72,7 +72,9 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.53.0 | [Build and run project tasks with a pinned toolchain](https://github.com/dialect-x/dx/milestone/62) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.53.0) |
 | v0.54.0 | [Bring a complete dX toolchain to an offline project](https://github.com/dialect-x/dx/milestone/63) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.54.0) |
 | v0.55.0 | [Find and try a package from a pinned Git registry](https://github.com/dialect-x/dx/milestone/64) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.55.0) |
-| v0.56.0 | [Trace a dependency and review its removal offline](https://github.com/dialect-x/dx/milestone/65) | [Next release](#v0560-release-milestone) |
+| v0.56.0 | [Trace a dependency and review its removal offline](https://github.com/dialect-x/dx/milestone/65) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.56.0) |
+| v0.57.0 | [Run a pipeline from an editable prompt](https://github.com/dialect-x/dx/milestone/66) | [Next release](#v0570-release-milestone) |
+| v0.58.0 | [Launch a project command and manage its jobs](https://github.com/dialect-x/dx/milestone/67) | [Planned](#v0580-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1164,6 +1166,34 @@ Explain how a package reaches a project and check what would break before removi
   Distinguish duplicate names by path, honor unsaved buffers and stop when the workspace changes.
 
 [Try the offline removal workflow](../../releases/v0.56.0.md) from an empty directory.
+
+## v0.57.0 release milestone
+
+[Run a pipeline from an editable prompt](https://github.com/dialect-x/dx/milestone/66).
+Build a dX command that works with piped input or an explicitly granted terminal.
+
+- Give each stage of a literal argv pipeline its own environment edits and ordered standard stream actions.
+  Preserve directory and program grants, report the failing stage and clean up after a partial launch.
+- Read bounded lines from a controlling terminal, distinguish cancellation from EOF and preserve completed multiline entries in memory.
+  Check Unicode edits and repeated interrupts under a pseudo-terminal and restore the original terminal settings.
+- Replace a UTF-16 range by absolute offsets without splitting a surrogate pair or a CRLF line ending.
+  Keep unrelated source units intact during incremental editing in the library and language server.
+- Exercise the command from source and as a native executable.
+  Demonstrate file redirection in the project tasks example and keep the existing batch path independent of a terminal.
+
+## v0.58.0 release milestone
+
+[Launch a project command and manage its jobs](https://github.com/dialect-x/dx/milestone/67).
+Run a selected command from another project while keeping control of the current terminal.
+
+- Let a caller select the project and command target explicitly.
+  Preserve the invoking directory, stdin, program and directory grants, arguments and exit status even inside a different project.
+- Start a pipeline as a job in an invocation-local scope.
+  Hand the terminal to a foreground group, observe stops and per-stage outcomes and resume a job in the foreground or background.
+- Preserve terminal settings across stops, collect children during input waits and clean up failed launches and unfinished jobs on scope exit.
+  Check these transitions with a controlling pseudo-terminal.
+- Demonstrate the workflow with an ordinary dX command.
+  Keep command parsing and job selection in dX and leave expression evaluation unchanged.
 
 ## v0.5.1 release milestone
 

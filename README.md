@@ -38,6 +38,7 @@ Use `code-insiders` for VS Code Insiders.
 You can also [install from a VSIX](docs/guide/installation.md#set-up-an-editor).
 Editing works offline.
 [Find a workspace package](plugins/vscode/README.md#find-a-workspace-package) with **dX: Find Workspace Package...** in dialect-X 0.15.0 or later.
+With dialect-X 0.16.0, [jump to a dependency or find its callers](releases/v0.56.0.md#navigate-editable-dependencies) as you edit.
 [Start a project](plugins/vscode/README.md#start-a-project) and [run it](plugins/vscode/README.md#run-a-command) with unsaved edits.
 Your first Wasm build, command or [Test Explorer run](plugins/vscode/README.md#run-tests) offers a separate compiler download.
 Other editors can [start the same language server over stdio](plugins/vscode/README.md#use-another-lsp-client).
@@ -117,7 +118,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The latest release is [v0.55.0](https://github.com/dialect-x/dx/releases/latest).
+The latest release is [v0.56.0](https://github.com/dialect-x/dx/releases/latest).
+[Trace a dependency and try removing it offline](releases/v0.56.0.md) before changing a project.
 [Find a package and try an import](releases/v0.55.0.md) before accepting a dependency.
 [Set up an offline project](releases/v0.54.0.md) and [use the same compiler in VS Code](plugins/vscode/README.md#install-a-compiler-offline).
 [Find unread names in a draft](releases/v0.47.0.md) and preview a fix in the terminal or your editor.

@@ -243,12 +243,12 @@ When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/comp
 In [dialect-X 0.14.0](plugins/vscode/README.md#install-a-compiler-offline), run **dX: Select Workspace Compiler...** and paste the saved `--release` line.
 Choose the verified inner archive to build, run and test in a fresh workspace without network access.
 
-[Trace a shared library and try a removal offline](releases/v0.56.0.md) with the [v0.56.0 toolchain](docs/spec/milestones.md#v0560-release-milestone).
-Use `dx deps --why NAME` to [trace every chain to a library](docs/spec/dependencies.md#explaining-a-dependency).
-Use `dx fetch --prepare-update ../review --remove NICKNAME` to [remove a direct dependency](docs/spec/dependencies.md#removing-direct-dependencies) from a proposed manifest.
-[Resolve the proposal offline](docs/spec/dependencies.md#resolving-a-proposal-without-git) with `dx fetch --resolve-update ../review --offline`.
-[Check every source](docs/spec/commands.md#checking-a-proposed-project) with `dx check --all --candidate ../review .` and [run the project’s tests](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate ../review .` before accepting it.
-In an editor, [follow a path to its provider](docs/spec/dependencies.md#following-editable-dependencies-in-an-editor) or find its direct consumers in the same trusted workspace folder.
+With [dX v0.56.0](releases/v0.56.0.md), [trace a shared library](docs/spec/dependencies.md#explaining-a-dependency) with `dx deps --why NAME`.
+[Propose a removal offline](releases/v0.56.0.md#remove-a-direct-dependency-offline) and [check the project before accepting](releases/v0.56.0.md#repair-the-caller-before-accepting).
+With dialect-X 0.16.0, [follow editable dependencies](docs/spec/dependencies.md#following-editable-dependencies-in-an-editor) in both directions.
+
+The [v0.57.0 milestone](docs/spec/milestones.md#v0570-release-milestone) brings editable terminal input and ordered pipeline redirection to ordinary dX commands.
+The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) adds project selection and control of foreground and background jobs.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.
