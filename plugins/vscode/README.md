@@ -526,12 +526,12 @@ The Copilot skill explains how to use that CLI.
 ## Select a workspace compiler
 
 For a project that needs a particular dX release, open its folder or workspace and run **dX: Select Workspace Compiler...**.
-Enter a stable tag such as `v0.52.0`.
+Enter a stable tag such as `v0.53.0` or [use a saved archive offline](#install-a-compiler-offline).
 To match a project installation, copy the tag from `.local/bin/dx --version`.
 The selection applies to all folders in this workspace on this machine.
 
 - Accept the installed version to pin a private copy without network access.
-- For another version, choose **Download** or **Choose Archive**.
+- For another version by tag, choose **Download** or **Choose Archive**.
   Both check the exact stable release and its published digest on GitHub.
   The extension verifies the bytes and tries the compiler before changing the selection.
 - Clear the field and press Enter to follow the default compiler again.
@@ -545,6 +545,22 @@ If the pinned copy is missing or damaged, the extension stops the build.
 Select its version again and use **Choose Archive** to restore `dx-tools.tar.gz` against the saved digest offline.
 A different release needs its own selection.
 The extension keeps the pin in private workspace storage and leaves the project's files and terminal installation untouched.
+
+## Install a compiler offline
+
+To start on a machine without GitHub access, [save an offline installation](https://github.com/dialect-x/dx/blob/main/docs/guide/installation.md#save-dx-for-an-offline-machine) with dX v0.54.0 or later.
+Keep the line beginning with `--release` separately from the tar file.
+It contains the version and SHA-256 of the inner `dx-tools.tar.gz` archive.
+The outer tar file and the compiler Wasm each have a different digest.
+
+1. Check the tar file's digest on the destination and extract it.
+2. In a trusted workspace, run **dX: Select Workspace Compiler...** and paste the whole `--release vX.Y.Z --sha256 HEX` line.
+3. Compare the displayed digest with the saved value and choose **Choose Archive**.
+   Open `dx-offline/dx-tools.tar.gz`.
+
+The extension checks the digest, the version inside the archive and a trial build without contacting GitHub.
+It stores a copy for this workspace and leaves the default compiler alone.
+You can also get the version and archive digest from the first and third columns of the [release records](https://github.com/dialect-x/dx/blob/main/releases/downloads.txt).
 
 ## Use another LSP client
 

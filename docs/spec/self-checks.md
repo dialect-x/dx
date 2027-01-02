@@ -147,8 +147,12 @@ Run `bash plugins/vscode/release.sh --check release` on the second machine to co
 The verification job builds on Linux amd64 and the Linux ARM64 job repeats the build.
 The latter also [runs VS Code](../../.github/test-vscode.sh) in desktop and web extension hosts.
 Tagged builds exercise Test Explorer with the candidate's own tool archive.
-The test [pins the workspace compiler](../../plugins/vscode/README.md#select-a-workspace-compiler) and removes the default copy from its temporary profile before any builds or test runs.
+Each host [pins the default compiler](../../plugins/vscode/README.md#select-a-workspace-compiler) in a temporary workspace.
+It clears both copies and selects the archive offline before any builds or test runs.
 The [host checks](../../plugins/vscode/tests/editor.sh) use that archive to copy the greeting project and compare the saved editor output byte for byte with the CLI build.
+In a fresh trusted workspace, [select a saved compiler](../../plugins/vscode/README.md#install-a-compiler-offline) with all release requests blocked.
+Check the size before reading, reject mismatched versions and digests and build a module with the accepted copy.
+Damage and restore the workspace copy without changing the default compiler.
 Both hosts [check the same caller locations](../../bench/editor.md#finding-callers), repair a failing test in memory and run the resulting Wasm command.
 A [manual editor preview](../../.github/workflows/vscode.yml) exercises the same hosts without running the compiler release suites.
 

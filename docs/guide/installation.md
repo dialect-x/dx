@@ -425,6 +425,11 @@ bash dx-offline/install.sh --prefix "$PWD/.local"
 ```
 
 The last command prints `Ada` and `Lin` on separate lines.
+
+For [VS Code](../../plugins/vscode/README.md#install-a-compiler-offline), keep the line beginning with `--release` from the save command separately.
+Paste it into **dX: Select Workspace Compiler...** and choose `dx-offline/dx-tools.tar.gz`.
+This line identifies the inner archive so the editor can check it offline.
+
 The saved installer reads the release and host archives beside it without contacting GitHub.
 You can move the whole `dx-offline` directory and run the installer from another directory.
 Omit `--prefix` to install or upgrade in your home directory.

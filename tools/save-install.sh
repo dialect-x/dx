@@ -46,4 +46,6 @@ else
 fi
 echo "Saved dX $version with $mode tools for $platform at $output"
 echo "SHA-256  ${hash%% *}"
+echo 'For the VS Code workspace compiler, keep this selection separately from the tar file.'
+echo "--release $version --sha256 $digest"
 echo 'After checking the digest, extract the tar file and run bash dx-offline/install.sh.'

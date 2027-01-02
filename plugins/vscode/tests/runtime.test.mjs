@@ -471,7 +471,13 @@ async function host(t, rpc, fixture, folder = true) {
         api.input = options
         return api.tag
       },
-      showInformationMessage: async (_, options) => options?.modal ? api.choice : undefined,
+      showInformationMessage: async (_, options, ...choices) => {
+        if (options?.modal) {
+          api.choices = choices
+          api.detail = options.detail
+          return api.choice
+        }
+      },
       showWarningMessage: async () => api.select ? 'Choose Archive' : undefined,
       showOpenDialog: async () => [URI.parse('file:///manual.tar.gz')],
       showSaveDialog: async () => api.save ? output : undefined,
@@ -499,6 +505,7 @@ async function host(t, rpc, fixture, folder = true) {
   const bundle = {}
   const fetch = async url => {
     requests.push(url)
+    if (api.blockNetwork) throw new Error('Unexpected network access')
     assert.match(url, /^https:\/\/api\.github\.com\/repos\/dialect-x\/dx\/releases\/(latest|tags\/v\d+\.\d+\.\d+|assets\/\d+)$/)
     if (url.endsWith('latest') || url.includes('/tags/')) return Response.json(api.release)
     if (api.offline) throw new Error('Download blocked')
@@ -559,6 +566,13 @@ test('the private runtime is opt-in, verified, reusable offline and retains the 
     api.release = {...fixture.release, prerelease: true}
     await run('installCompiler')
     assert.match(errors.pop(), /stable/)
+    api.release = structuredClone(fixture.release)
+    api.release.assets.find(a => a.name === 'dx-tools.tar.gz').id = 'offline'
+    const before = requests.length
+    await run('installCompiler')
+    assert.match(errors.pop(), /Invalid dX release metadata/)
+    assert.equal(requests.length, before + 1)
+    assert.equal(state.get('dx.compiler'), accepted)
     api.release = {...fixture.release, tag_name: 'v9.9.9'}
     api.offline = false
     api.bytes = fixture.bytes
@@ -688,6 +702,84 @@ test('workspace selection validates an exact tag, waits for verification and ret
     assert.equal((await runtime.acquire()).version, saved.version)
     pinned.set('dx.compiler', {version: 'invalid'})
     await assert.rejects(runtime.acquire(), /damaged/)
+    assert.deepEqual(errors, [])
+  })
+
+test('a saved archive pins and repairs a fresh workspace offline without downloading release metadata',
+  {timeout: 20000}, async t => {
+    const fixture = await archive(t)
+    const {api, disk, errors, requests, pinned, state, builds, output, vscode, run, open, runtime} =
+      await host(t, await client(t), fixture)
+    const tag = fixture.release.tag_name
+    const asset = fixture.release.assets.find(a => a.name === 'dx-tools.tar.gz')
+    const digest = asset.digest.slice(7)
+    const selection = '--release ' + tag + ' --sha256 ' + digest
+    const command = () => run('selectWorkspaceCompiler')
+    api.blockNetwork = true
+    api.tag = selection
+    await command()
+    assert.deepEqual(api.choices, ['Choose Archive'])
+    assert.ok(api.detail.includes(digest))
+    assert.equal(api.input.validateInput(selection), undefined)
+    for (const bad of [selection.slice(0, -1), selection + 'e', selection + ' --archive foo',
+      selection.replace(tag, 'latest'), selection.replace(tag, tag + '-rc.1'), selection.replace(digest, 'G'.repeat(64))]) {
+      assert.ok(api.input.validateInput(bad))
+    }
+    api.choice = 'Choose Archive'
+    const choose = vscode.window.showOpenDialog
+    vscode.window.showOpenDialog = async () => undefined
+    await command()
+    vscode.window.showOpenDialog = choose
+    assert.equal(pinned.size + errors.length, 0)
+
+    const stat = vscode.workspace.fs.stat
+    vscode.workspace.fs.stat = async () => ({size: 16 * 1024 * 1024 + 1})
+    await command()
+    assert.match(errors.pop(), /Expected dx-tools/)
+    disk.set('/manual.tar.gz', fixture.bytes)
+    vscode.workspace.fs.stat = async () => ({size: fixture.bytes.length - 1})
+    await command()
+    assert.match(errors.pop(), /changed while reading/)
+    vscode.workspace.fs.stat = stat
+    const damaged = Uint8Array.from(fixture.bytes)
+    damaged[10] ^= 1
+    disk.set('/manual.tar.gz', damaged)
+    await command()
+    assert.match(errors.pop(), /SHA-256/)
+    disk.set('/manual.tar.gz', fixture.bytes)
+    api.tag = selection.replace(tag, 'v9.9.9')
+    await command()
+    assert.match(errors.pop(), /archive version/)
+    assert.equal(pinned.size + state.size, 0)
+
+    api.tag = selection
+    await command()
+    assert.deepEqual(errors, [])
+    const saved = pinned.get('dx.compiler')
+    assert.deepEqual(saved, {version: tag, asset: 'offline', digest, size: fixture.bytes.length})
+    const file = '/workspace-storage/' + digest + '.tar.gz'
+    disk.delete('/manual.tar.gz')
+    await open('(export/fn answer [] i32/T 42)')
+    await run('buildModule')
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(disk.get(output.path))).exports.answer(), 42)
+    assert.deepEqual(builds, [tag])
+
+    api.tag = selection.replace(digest, '0'.repeat(64))
+    await command()
+    assert.match(errors.pop(), /saved digest/)
+    assert.equal(pinned.get('dx.compiler'), saved)
+    disk.set(file, damaged)
+    await assert.rejects(runtime.acquire(), /missing or damaged/)
+    disk.set('/manual.tar.gz', fixture.bytes)
+    api.tag = tag
+    await command()
+    assert.deepEqual(api.choices, ['Choose Archive'])
+    assert.equal((await runtime.acquire()).version, tag)
+    api.tag = ''
+    await command()
+    assert.ok(!disk.has(file))
+    assert.equal(pinned.size + state.size, 0)
+    assert.deepEqual(requests, [])
     assert.deepEqual(errors, [])
   })
 

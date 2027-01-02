@@ -87,13 +87,27 @@
     }
   }
   let pin
+  async function showInformationMessage(...args) {
+    const [, options, ...actions] = args
+    if (!pin || !options?.modal) return api.window.showInformationMessage(...args)
+    if (!pin.digest || !options.detail?.includes(pin.digest) || actions.join() !== 'Choose Archive') {
+      throw new Error('Expected the offline digest and only a file picker')
+    }
+    pin.confirmed = true
+    return actions[0]
+  }
+  async function showOpenDialog(options) {
+    if (!pin) return api.window.showOpenDialog(options)
+    if (!pin.confirmed) throw new Error('No digest confirmation before choosing an archive')
+    return [pin.archive]
+  }
   async function showInputBox(options) {
     if (pin) {
       if (options.value !== pin.version || !await options.validateInput('../latest') ||
-          await options.validateInput(pin.version) || await options.validateInput('')) {
+          await options.validateInput(pin.input) || await options.validateInput('')) {
         throw new Error('Unexpected workspace compiler prompt')
       }
-      return pin.version
+      return pin.input
     }
     if (command) {
       command.prompted = true
@@ -147,7 +161,8 @@
   }
   const dialogs = replace(replace(api.window, 'showSaveDialog', showSaveDialog), 'withProgress', withProgress)
   const prompts = replace(replace(dialogs, 'showQuickPick', showQuickPick), 'showInputBox', showInputBox)
-  const window = replace(prompts, 'showErrorMessage', showErrorMessage)
+  const choices = replace(replace(prompts, 'showInformationMessage', showInformationMessage), 'showOpenDialog', showOpenDialog)
+  const window = replace(choices, 'showErrorMessage', showErrorMessage)
   const workspace = replace(replace(api.workspace, 'findFiles', findFiles), 'createFileSystemWatcher', createFileSystemWatcher)
   // Observe real test runs without replacing the compiler, worker or editor results.
   const completed = new api.EventEmitter()
@@ -209,18 +224,26 @@
       if ((type.method ?? type) === 'workspace/didChangeWatchedFiles' &&
           args[0].changes.some(change => change.uri === expectedChange)) expectedChange = undefined
     }
-    // Remove the default copy so every subsequent build, run and test needs the selected compiler.
-    async function pinCompiler() {
-      pin = {version}
+    async function selectCompiler(input, expected, offline) {
+      pin = {input, version: expected, ...offline}
       try {
         await api.commands.executeCommand('dx.selectWorkspaceCompiler')
         if (pin.error) throw new Error(pin.error)
-        if (context.workspaceState.get('dx.compiler')?.digest !== digest) throw new Error('Missing workspace compiler')
-        await context.globalState.update('dx.compiler', undefined)
-        await api.workspace.fs.delete(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'))
+        return context.workspaceState.get('dx.compiler')
       } finally {
         pin = undefined
       }
+    }
+    // Exercise the default copy first, then start from an empty profile for all builds, runs and tests.
+    async function pinCompiler() {
+      const saved = await selectCompiler(version, version)
+      if (saved?.digest !== digest || saved.asset !== 1) throw new Error('Missing workspace compiler')
+      await context.globalState.update('dx.compiler', undefined)
+      await api.workspace.fs.delete(api.Uri.joinPath(context.globalStorageUri, digest + '.tar.gz'))
+      if (await selectCompiler('', version)) throw new Error('Workspace selection was not cleared')
+      const archive = api.Uri.joinPath(context.extensionUri, 'test.tar.gz')
+      const selected = await selectCompiler('--release ' + version + ' --sha256 ' + digest, undefined, {digest, archive})
+      if (selected?.digest !== digest || selected.asset !== 'offline') throw new Error('Missing offline compiler')
     }
     context.subscriptions.push(completed)
     return {controller, profile, completed: completed.event, expectChange, interruptScan, runWithChange, selectTests,

@@ -55,6 +55,7 @@ check_saved() {
   local digest
   digest=$("${hasher[@]}" < "$1")
   grep -Fxq "SHA-256  ${digest%% *}" "$2"
+  grep -Fxq -- "--release ${pinned[1]} --sha256 ${pinned[3]}" "$2"
 }
 check_saved 'trip kit/runtime.tar' saved
 if bash "$repo/install.sh" --save "trip kit/runtime.tar" 2> err; then exit 1; fi

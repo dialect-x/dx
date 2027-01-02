@@ -78,7 +78,7 @@ export async function compiler(reader: Bytes, archive: Bytes, version: string) {
   const kit = unpack(reader, await bounded(packed, 32 * 1024 * 1024), true)
   const decoder = new TextDecoder('utf-8', {fatal: true})
   if (decoder.decode(kit.get('tools/version.txt')).trim() !== version) {
-    throw new Error('The compiler archive version does not match the GitHub release')
+    throw new Error('The compiler archive version does not match the selected release')
   }
   const module = await WebAssembly.compile(kit.get('lib/dx.wasm')!)
   const standard = new Map<string, Inode>()

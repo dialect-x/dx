@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import type {BaseLanguageClient} from 'vscode-languageclient'
-import {download, published, stableTag, valid, verify, type Release} from './release'
+import {download, offlineSelection, published, stableTag, valid, validSize, verify, type Release} from './release'
 import type {ReleaseInput} from './protocol'
 
 const setting = 'dx.compiler'
@@ -28,15 +28,19 @@ async function network<T>(title: string, get: (signal: AbortSignal) => Promise<T
     })
 }
 
-async function select(release: Release) {
+async function select(release: {version: string, size?: number}) {
   const files = await window.showOpenDialog({
     title: 'Choose dx-tools.tar.gz from dX ' + release.version,
     canSelectMany: false, canSelectFolders: false, filters: {'dX release': ['gz']}
   })
   if (!files?.length) throw new vscode.CancellationError()
   const info = await workspace.fs.stat(files[0])
-  if (info.size !== release.size) throw new Error('Expected dx-tools.tar.gz from dX ' + release.version)
-  return Uint8Array.from(await workspace.fs.readFile(files[0]))
+  if (!validSize(info.size) || (release.size !== undefined && info.size !== release.size)) {
+    throw new Error('Expected dx-tools.tar.gz from dX ' + release.version)
+  }
+  const archive = await workspace.fs.readFile(files[0])
+  if (archive.length !== info.size) throw new Error('The dX compiler archive changed while reading it')
+  return Uint8Array.from(archive)
 }
 
 async function obtain(release: Release, manual: boolean) {
@@ -56,12 +60,12 @@ async function obtain(release: Release, manual: boolean) {
 }
 
 // Each workspace owns its archive even when it pins the current default.
-function compilerStore(directory: vscode.Uri, state: vscode.Memento) {
+function compilerStore(directory: vscode.Uri, state: vscode.Memento, allowOffline = false) {
   const path = (release: Release) => Uri.joinPath(directory, release.digest + '.tar.gz')
   const selected = () => state.get<unknown>(setting)
   const current = () => {
     const item = selected()
-    return valid(item) ? item : undefined
+    return valid(item, allowOffline) ? item : undefined
   }
 
   async function read(release: Release): Promise<ReleaseInput> {
@@ -93,7 +97,7 @@ function compilerStore(directory: vscode.Uri, state: vscode.Memento) {
 /** Manages an optional release compiler for explicit builds and test runs in the extension. */
 export function buildCommands(context: vscode.ExtensionContext, client: BaseLanguageClient) {
   const global = compilerStore(context.globalStorageUri, context.globalState)
-  const project = context.storageUri && compilerStore(context.storageUri, context.workspaceState)
+  const project = context.storageUri && compilerStore(context.storageUri, context.workspaceState, true)
   let pending: Promise<ReleaseInput> | undefined
   let selecting: Promise<void> | undefined
 
@@ -132,38 +136,56 @@ export function buildCommands(context: vscode.ExtensionContext, client: BaseLang
     if (!project) throw new Error('Open a folder before selecting a workspace compiler.')
     const previous = project.current()
     const installed = global.current()
-    const invalid = 'Enter a stable release tag such as v0.52.0 or leave the field empty.'
-    const tag = (await window.showInputBox({
+    const invalid = 'Enter a stable release tag, paste the --release and --sha256 line from --save or leave the field empty.'
+    const value = (await window.showInputBox({
       title: 'Select Workspace Compiler',
       value: previous?.version ?? installed?.version,
-      placeHolder: 'v0.52.0',
-      prompt: 'Pin a dX release for this workspace. Clear the field to follow the default compiler.',
-      validateInput: value => value.trim() && !stableTag(value.trim()) ? invalid : undefined
+      placeHolder: 'v0.53.0 or --release v0.53.0 --sha256 …',
+      prompt: 'Enter a tag or paste the selection from dx upgrade --save for offline use. Clear to follow the default.',
+      validateInput: text => {
+        const input = text.trim()
+        return !input || stableTag(input) || offlineSelection(input) ? undefined : invalid
+      }
     }))?.trim()
-    if (tag === undefined) return
-    if (!tag) {
+    if (value === undefined) return
+    if (!value) {
       await project.clear()
       void window.showInformationMessage('This workspace now uses the default dX compiler.')
       return
     }
+    const selection = offlineSelection(value)
+    const tag = selection?.version ?? value
     if (!stableTag(tag)) throw new Error(invalid)
+    let release = previous?.version === tag ? previous : installed?.version === tag ? installed : undefined
+    if (selection && release && selection.digest !== release.digest) {
+      throw new Error('The archive digest differs from the saved digest for dX ' + tag + '.')
+    }
     if (previous?.version === tag && await project.read(previous).catch(() => undefined)) {
       void window.showInformationMessage('This workspace already uses dX ' + tag + '.')
       return
     }
 
     // Repair a damaged pin against the original digest even if a release changes upstream.
-    let release = previous?.version === tag ? previous : installed?.version === tag ? installed : undefined
     let archive = installed && installed.digest === release?.digest
       ? (await global.read(installed).catch(() => undefined))?.archive : undefined
     if (!archive || !release) {
-      const choice = await window.showInformationMessage('Use dX ' + tag + ' for this workspace?', {
-        modal: true, detail: release ? 'The archive must match the saved release digest.' :
-          'Both options check the release tag and archive digest with GitHub.'
-      }, 'Download', 'Choose Archive')
+      const local = !!selection || release?.asset === 'offline'
+      const detail = local
+        ? 'Choose dx-tools.tar.gz only if you trust this SHA-256 digest. This selection will not contact GitHub.\n\n' +
+          (selection?.digest ?? release?.digest)
+        : release ? 'The archive must match the saved release digest.'
+          : 'Both options check the release tag and archive digest with GitHub.'
+      const actions = local ? ['Choose Archive'] : ['Download', 'Choose Archive']
+      const choice = await window.showInformationMessage('Use dX ' + tag + ' for this workspace?',
+        {modal: true, detail}, ...actions)
       if (!choice) return
-      release ??= await network('Checking dX ' + tag, signal => published(signal, tag))
-      archive = await obtain(release, choice === 'Choose Archive')
+      if (selection && !release) {
+        archive = await select(selection)
+        release = {...selection, asset: 'offline', size: archive.length}
+      } else {
+        release ??= await network('Checking dX ' + tag, signal => published(signal, tag))
+        archive = await obtain(release, local || choice === 'Choose Archive')
+      }
     }
     await store(project, release, archive)
     void window.showInformationMessage('Pinned dX ' + tag + ' for builds, runs and tests in this workspace.')
