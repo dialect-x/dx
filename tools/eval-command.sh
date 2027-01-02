@@ -178,7 +178,7 @@ expression_exchange() {
 expression_stream() (
   local line reply status=0 send receive interrupted=
   open_worker_pipes "$@" || exit 1
-  trap 'exec 3>&- 4<&-; wait "$worker" || :' EXIT
+  trap 'close_worker_pipes; wait "$worker" || :' EXIT
   # Restore the backslashes and NUL bytes escaped by the dX session reader.
   while IFS= read -r line; do
     builtin printf '%b\n' "$line" >&3 || exit 1
@@ -191,7 +191,7 @@ expression_stream() (
     esac
   done
   trap - EXIT
-  exec 3>&- 4<&-
+  close_worker_pipes
   wait "$worker" || status=$?
   if (( status == 3 )); then status=1; fi
   exit "$status"
@@ -281,7 +281,7 @@ expression_terminal() {
     printf '\n' >&3
   fi
   if ! IFS= read -r reply <&4 || [[ $reply != "$greeting" ]]; then
-    exec 3>&- 4<&-
+    if [[ -n $portable ]]; then close_worker_pipes; else exec 3>&- 4<&-; fi
     wait "$pid" || :
     return 0
   fi
@@ -354,7 +354,7 @@ expression_terminal() {
     esac
   done
   trap - INT
-  exec 3>&- 4<&-
+  if [[ -n $portable ]]; then close_worker_pipes; else exec 3>&- 4<&-; fi
   wait "$pid" || status=$?
   cat "$work/error" >&2
   if ((status == 3)); then status=1; fi
