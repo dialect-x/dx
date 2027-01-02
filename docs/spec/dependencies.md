@@ -70,7 +70,7 @@ Run `./dx test compiler/registry.test.dx compiler/git-tree.test.dx compiler/fetc
 
 ### Searching a registry at a Git commit
 
-Use `dx fetch --registry REPOSITORY COMMIT [--json] [--name NAME] [--exposes NAMESPACE] [--subject NAME] [DIR]` before adding a dependency.
+Use `dx fetch --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH]] [DIR]` before adding a dependency.
 Supply a public HTTPS URL or a Git path relative to `DIR`, which defaults to the current directory.
 Use the full lowercase commit ID from a trusted source.
 Branches, tags and shortened IDs are rejected before contacting Git.
@@ -93,6 +93,29 @@ The reader requests regular `lib.dx` files in batches and skips descendants of a
 The search never checks out files, runs package code or follows dependency declarations.
 It needs no project manifest and writes no project lock or snapshot.
 Use `dx deps --registry` on a checkout for offline discovery, NUL-separated directories and dependency queries.
+
+To turn one matching package into a [proposed dependency](#accepting-a-manifest-and-lock-together), replace `--json` with `--propose NICKNAME DIR`.
+For example, run these commands from a project with a `lib.dx` file and a sibling repository named `collection`.
+
+```sh
+commit=$(git -C ../collection rev-parse HEAD)
+dx fetch --registry ../collection "$commit" --exposes shape --name vector --propose geometry review
+dx fetch --plan --summary --candidate review
+```
+
+An empty selection or more than one result leaves the proposal directory absent.
+To pick between matches, add `--directory PATH` after `--propose geometry review`.
+Use a repository-relative directory from the listing, including `.` for the root.
+The package at that path must meet all the search conditions.
+An ambiguous search prints up to five matching directories.
+Use the JSON listing for the full set.
+
+A proposal saves the selected Git dependency in `review/lib.dx` with the original files in `review/base`.
+The lookup needs Git and can contact the specified repository.
+It leaves the project's `lib.dx`, `dx.lock` and package cache alone.
+Review the plan before running `dx fetch --resolve-update review` to fetch the selected sources and resolve their dependencies.
+[Try the proposed graph](../../.claude/skills/dx/references/commands/evaluate.md#try-a-proposed-dependency) before using `dx fetch --accept-update review`.
+If you already have the directory, [prepare the same pin offline](#adding-dependencies-without-fetching) with `--prepare-update` and `--add-git`.
 
 ### Finding a package by name or namespace
 

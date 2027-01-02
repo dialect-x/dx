@@ -337,6 +337,10 @@
         (_ (if (manifest/valid-commit commit) () (raise "Expected a full lowercase Git commit for the registry")))
         ([style query] (match flags
           ((:array "--json" :rest rest) (pair/make (variant registry/Format Json) rest))
+          ((:array "--choose" directory :rest rest)
+            (if (or (text/= directory "") (manifest/git-directory directory))
+              (pair/make (variant _ Choose directory) rest)
+              (raise "Expected a package directory relative to the Git repository")))
           (_ (pair/make (variant _ Text) flags))))
         (filter (try/result (registry/selection query)))
         (_ (match filter ((:or (All) (Search _)) ()) (_ (raise "Expected a registry search"))))

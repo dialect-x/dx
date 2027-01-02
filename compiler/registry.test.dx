@@ -29,6 +29,19 @@
       " (target tool (command \"tool.dx\")) (target app (command \"app.dx\")))"))
     (_ (trap)))))
 
+(test "one directory for a proposal must satisfy the entire registry search"
+  (let choose (lambda [(path text/T) (options (array/T text/T))] (result/T text/T text/T)
+    (registry/report "." scan load (variant _ Choose path) :filter (try/result (registry/selection options))))
+    (and
+      (match (choose "" (array/literal _ "--name" "same"))
+        ((Err why) (and (text/contains why "2 matching registry packages") (text/contains why "\"one two/v2\", \"β\"")))
+        (_ false))
+      (match (choose "β" (array/literal _ "--name" "same")) ((Ok "β") true) (_ false))
+      (match (choose "β" (array/literal _ "--exposes" "a/b"))
+        ((Err "No matching registry package at \"β\"") true) (_ false))
+      (match (choose "" (array/literal _ "--name" "same" "--exposes" "a/b")) ((Ok "one two/v2") true) (_ false))
+      (match (choose "" (array/literal _ "--name" "absent")) ((Err "No matching registry package") true) (_ false)))))
+
 (test "a catalog batches only reachable declarations and agrees with the checked out registry"
   (let/* [
     (dirs (array/literal _ "." ".git" ".other/lib" "_build" "one two/v2" "node_modules/lib" "β" "β/fixture"))

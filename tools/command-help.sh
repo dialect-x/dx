@@ -5,7 +5,7 @@ command_forms() {
   syntax=(
     'dx eval [--compiler FILE.wasm] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--summary] [--compare FILE | --candidate DIR] | --print-lock [--candidate DIR] | --accept-lock FILE] [DIR]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--json] [--name NAME] [--exposes NAMESPACE] [--subject NAME] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH]] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --prepare-update DIR [--pin NICKNAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPOSITORY COMMIT [--directory DIR] ...] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] (--resolve-update DIR | --accept-update DIR [--min-age AGE --as-of TIME --observations FILE]) [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [--candidate FILE] [DIR]'
@@ -154,6 +154,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
       'Use --registry REPOSITORY COMMIT to list packages at an exact revision without changing the project.' \
       'Add --name, --exposes or --subject to narrow the search and --json for a machine-readable result.' \
+      'Use --propose NICKNAME DIR to stage one match for review and --directory PATH to choose between matches.' \
       'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
       'Use --plan --summary for a readable list of paths, Git revisions and repository permissions.' \
       'Use --plan --compare FILE to review changes to dependencies and repository grants since an earlier lib.dx, or - for stdin.' \
@@ -822,6 +823,7 @@ Use --select-provider ID to choose one implementation of an imported interface.'
 describe fetch 'Fetch dependencies and check the lockfile.' \
 'Use --registry REPOSITORY COMMIT to list packages at an exact revision without changing the project.
 Add --name, --exposes or --subject to narrow the search and --json for a machine-readable result.
+Use --propose NICKNAME DIR to stage one match for review and --directory PATH to choose between matches.
 Use --prepare-update DIR to create an offline proposal with its original files in DIR/base.
 Repeat --pin, --add-path or --add-git to change the proposed manifest.
 Review the plan with --plan --candidate DIR before using --resolve-update DIR.

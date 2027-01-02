@@ -23,8 +23,8 @@
 (export/struct Package [(name text/T) (directory text/T) (source text/T) (expose (array/T text/T))
   (targets (array/T text/T)) (subjects (option/T (array/T text/T)) :json/optional)] :derive [json/Encode])
 
-; Chooses a readable listing, a JSON report or NUL-terminated relative directories.
-(export/enum Format (Text) (Json) (Paths))
+; Chooses a listing, NUL-terminated directories or a single package for a proposed Git dependency.
+(export/enum Format (Text) (Json) (Paths) (Choose text/T))
 
 (struct Report [(format text/T) (packages (array/T Package))] :derive [json/Encode])
 
@@ -257,8 +257,26 @@
     (names "expose" (get item expose)) (names "targets" (get item targets))
     (match (get item subjects) ((Some labels) (names "subjects" labels)) (_ "")) ")"))
 
+; A proposal needs an exact directory even when the search returns repeated library names.
+(fn choose [(packages (array/T Package)) (path text/T)] (result/T text/T text/T)
+  (let matches (if (text/= path "") packages
+    (array/filter packages (lambda [item] (text/= path (get item directory)))))
+    (match matches
+      ((:array) (raise (if (text/= path "") "No matching registry package"
+        (text/format "No matching registry package at " (json/quote path)))))
+      ((:array {:directory}) (variant _ Ok directory))
+      (_
+        (let/* [
+          (count (array/length matches))
+          (shown (if (<= count 5) matches
+            (match (array/slice matches 0 5) ((Some first) first) (_ (trap)))))
+          (names (array/map shown (lambda [item] (json/quote (get item directory)))))]
+          (raise (text/format count " matching registry packages: " (text/join names ", ")
+            (if (> count 5) (text/format " and " (- count 5) " more") "") ". Narrow the search or select one with --directory.")))))))
+
 (fn render [(packages (array/T Package)) (style Format)] (result/T text/T text/T)
   (match style
+    ((Choose path) (choose packages path))
     ((Paths)
       (variant _ Ok (text/join (array/map packages
         (lambda [item] (text/format (get item directory) "\u0000"))) "")))

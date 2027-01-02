@@ -66,7 +66,7 @@
     ((:or "--export-pinned-provider" "--import-pinned-provider" "--publish-pinned-provider") 6)
     ((:or "--check-provider-artifacts" "--publish-provider") 4)
     ((:or "--add-git" "--build-provider" "--compose-providers" "--plan-provider-build" "--provider-variants") 3)
-    ((:or "--add-path" "--artifacts" "--compare-plan" "--pin" "--plan-providers" "--provider-target" "--resolve" "--stdin-import"
+    ((:or "--add-path" "--artifacts" "--compare-plan" "--pin" "--plan-providers" "--propose" "--provider-target" "--resolve" "--stdin-import"
       "--unpack" "--unpack-tree") 2)
     ("--registry" :when (text/= (get topic name) "fetch") 2)
     ("--source" :when (text/= (get topic name) "locate") 2)
@@ -115,7 +115,12 @@
 ; A locked transfer, a root plan and a manifest update each have their own option order.
 (fn fetch-flag [(key text/T) (seen (set/T text/T))] bool/T
   (match key
-    (_ :when (set/contains seen "--registry") (registry-flag key seen))
+    (_ :when (set/contains seen "--registry")
+      (match key
+        ("--directory" (set/contains seen "--propose"))
+        ("--json" (! (set/contains seen "--propose")))
+        ("--propose" (! (set/contains seen "--json")))
+        (_ (registry-flag key seen))))
     (_ :when (set/contains seen "--prepare-update")
       (match key
         ("--directory" (set/contains seen "--add-git"))

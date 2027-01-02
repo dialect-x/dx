@@ -28,7 +28,7 @@
       "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "eval\tDevelop\tTry.\tdx eval [--compiler FILE] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]\n"
-      "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\tdx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--json] [--name NAME] [--exposes NAMESPACE] [--subject NAME] [DIR]\n"
+      "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\tdx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH]] [DIR]\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\tdx skill show\n"
       "upgrade\tManage\tUpdate.\tdx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release TAG [--sha256 HEX [--archive FILE]]]\tdx upgrade --save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]] [--installed | --release TAG [--sha256 HEX [--archive FILE]]]\n")))
@@ -148,7 +148,11 @@
   (and
     (text/= (choices (array/literal _ "fetch" "--reg")) "--registry")
     (text/= (choices (array/literal _ "fetch" "--registry" "../repo" "--n")) "")
-    (text/= (choices (array/literal _ "fetch" "--registry" "../repo" "pin" "--name" "math" "--")) "--json --exposes --subject")
+    (text/= (choices (array/literal _ "fetch" "--registry" "../repo" "pin" "--name" "math" "--")) "--exposes --subject --json --propose")
+    (text/= (choices (array/literal _ "fetch" "--registry" "../repo" "pin" "--propose" "m" "--")) "")
+    (text/= (choices (array/literal _ "fetch" "--registry" "../repo" "pin" "--propose" "m" "review" "--"))
+      "--directory --name --exposes --subject")
+    (text/= (choices (array/literal _ "fetch" "--registry" "../repo" "pin" "--json" "--pro")) "")
     (text/= (choices (array/literal _ "fetch" "--plan" "--reg")) "")
     (text/= (choices (array/literal _ "fetch" "--locked" "--reg")) "")))
 

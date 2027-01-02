@@ -36,6 +36,10 @@ fixture_git -C ../store init -q
 fixture_git -C ../store add .
 fixture_git -C ../store commit -qm Rate
 pin=$(git -C ../store rev-parse HEAD)
+project 0 --registry ../store "$pin" --name rates --exposes price --propose archived ../root-review
+grep -Fq "(depend archived (git \"../store\" \"$pin\"))" ../root-review/lib.dx
+[[ ! -e ../root-review/dx.lock && ! -e _build ]]
+original
 project 2 --accept-update
 project 2 --prepare-update "$review" . .
 project 2 --prepare-update "$review" --add-path name

@@ -3031,7 +3031,7 @@ dependencies() {
     exit
   fi
   local -a report_options=() restore_from=() registry_request=()
-  local update_action= update_dir=
+  local update_action= update_dir= registry_nickname= registry_directory=
   local baseline= candidate= observations= export_to= unpack= unpack_mode= fetch_input= input_flag=
   query=deps
   if [[ $mode == fetch ]]; then
@@ -3230,9 +3230,19 @@ dependencies() {
     while [[ ${1-} == --* ]]; do
       case $1 in
         --json|--print0)
-          [[ $query == registry && ( $mode == deps || $1 == --json ) ]] || { usage; exit 2; }
+          [[ $query == registry && ( $mode == deps || ( $1 == --json && -z $registry_nickname ) ) ]] || { usage; exit 2; }
           if [[ $1 == --json ]]; then query=registry-json; else query=registry-paths; fi
           shift ;;
+        --propose)
+          [[ $mode == fetch && $query == registry && -z $registry_nickname &&
+            -n ${2-} && $2 != -* && -n ${3-} && $3 != -* ]] || { usage; exit 2; }
+          registry_nickname=$2
+          update_dir=$3
+          shift 3 ;;
+        --directory)
+          [[ -n $registry_nickname && -z $registry_directory && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          registry_directory=$2
+          shift 2 ;;
         --subject|--name|--exposes)
           [[ -n ${2-} && $2 != -* && ${report_options[0]-} != --affected && ${report_options[0]-} != --pin-group ]] ||
             { usage; exit 2; }
@@ -3254,6 +3264,7 @@ dependencies() {
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
     if [[ $mode == fetch ]]; then
       if [[ $query == registry-json ]]; then registry_request+=(--json); fi
+      if [[ -n $registry_nickname ]]; then registry_request+=(--choose "$registry_directory"); fi
       query=fetch
     fi
   elif [[ $query == deps-json && ${1-} == --package-index ]]; then

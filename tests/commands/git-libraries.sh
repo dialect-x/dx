@@ -111,6 +111,7 @@ check_registry() (
   printf '%s\n' '(fn total [] i32/T 1)' > "$lib/lib.dx"
   printf '%s\n' '; @module' '; @subject stream' '' '(library "reader" (expose csv/file))' > "$lib/stable/data/reader/lib.dx"
   printf '%s\n' '(library "reader" (expose json))' > "$lib/other/lib.dx"
+  printf '%s\n' '(export/fn value [] i32/T 42) ; Returns the sample value.' > "$lib/other/json.dx"
   ln -s ../other/lib.dx "$lib/link/lib.dx"
   for invalid in .hidden _build node_modules stable/data/reader/fixture; do
     printf '\xff' > "$lib/$invalid/lib.dx"
@@ -135,6 +136,40 @@ check_registry() (
   check 2 fetch --registry "../$name" "$revision" --affected other
   check 2 fetch --locked --registry "../$name" "$revision"
   [[ ! -e lib.dx && ! -e dx.lock && ! -e _build ]]
+
+  mkdir "$work/buyer-$1"
+  cd "$work/buyer-$1"
+  echo '(library "buyer")' > lib.dx
+  cp lib.dx ../accepted
+  local review='../registry review'
+  check 2 fetch --registry "../$name" "$revision" --directory other
+  check 2 fetch --registry "../$name" "$revision" --json --propose data "$review"
+  check 2 fetch --registry "../$name" "$revision" --propose data "$review" --json
+  check 2 deps --registry --propose data "$review"
+  reject '2 matching registry packages' fetch --registry "../$name" "$revision" --name reader --propose data "$review"
+  grep -Fq '"other", "stable/data/reader"' ../err
+  reject 'No matching registry package' fetch --registry "../$name" "$revision" --name absent --propose data "$review"
+  reject 'No matching registry package at "other"' fetch --registry "../$name" "$revision" --subject data \
+    --propose data "$review" --directory other
+  [[ ! -e $review && ! -e _build && ! -e dx.lock && ! -s ../out ]]
+  cmp lib.dx ../accepted
+  check 0 fetch --workspace .. --registry "../$name" "$revision" --name reader --propose data "$review" --directory other .
+  [[ ! -e _build && ! -e dx.lock && ! -e $review/dx.lock && ! -s ../out ]]
+  cmp lib.dx "$review/base/lib.dx"
+  grep -Fq "(depend data (git \"../$name\" \"$revision\" \"other\"))" "$review/lib.dx"
+  check 0 fetch --plan --summary --candidate "$review"
+  grep -Fq 'directory "other"' ../out
+  check 0 fetch --resolve-update "$review"
+  printf '%s\n' '(import data/json)' '(test "use the selected package" (= (json/value) 42))' > use.test.dx
+  check 0 test --candidate "$review" use.test.dx
+  grep -Fq '1 passed' ../out
+  cmp lib.dx ../accepted
+  [[ ! -e dx.lock ]]
+  check 0 fetch --accept-update "$review"
+  cmp lib.dx "$review/lib.dx"
+  cmp dx.lock "$review/dx.lock"
+  check 0 test use.test.dx
+  mv "$review" "../review-$1"
 )
 
 exercise() (

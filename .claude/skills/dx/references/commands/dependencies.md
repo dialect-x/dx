@@ -19,7 +19,10 @@ When `dx fetch --help` lists `--registry`, [search a Git commit](../../../../../
 Use a public HTTPS URL or a relative Git path and a full lowercase commit ID.
 Narrow the list with `--name`, `--exposes` and `--subject`.
 The search reads committed manifests in temporary storage and leaves the project alone.
-Use the same repository and commit with `--prepare-update DIR --add-git NAME REPOSITORY COMMIT --directory PATH`, where `PATH` is one reported `directory`.
+Replace `--json` with `--propose NICKNAME DIR` to stage a matching Git dependency for review.
+If the search has several matches, add `--directory PATH` after the proposal to select one reported `directory`.
+Inspect `dx fetch --plan --summary --candidate DIR` before resolving the proposed lock.
+With a known path, `--prepare-update DIR --add-git NAME REPOSITORY COMMIT --directory PATH` prepares the same dependency offline.
 
 Use [`--registry --affected PACKAGE DIR`](../../../../../docs/spec/dependencies.md#selecting-affected-packages) to include the changed package and every library that depends on it through local paths.
 Repeat `--affected` with another directory to select both sets of consumers.

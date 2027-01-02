@@ -167,10 +167,23 @@ set -o pipefail
 local -a invocation
 if (( ${#registry_request[@]} )); then
   # Resolve local repositories from the caller's directory without granting the project to the reader.
+  local project_entry=$entry
   entry=.
   fetch_prepare --dir "$work::."
   invocation+=(-- --registry "${registry_request[@]}" ${report_options[@]+"${report_options[@]}"})
-  fetch_connected
+  if [[ -z $registry_nickname ]]; then
+    fetch_connected
+  else
+    # Git paths eligible for a pin cannot contain line breaks.
+    # Pass the selected directory to the offline proposal writer after the Git host exits.
+    fetch_connected > "$work/selection"
+    IFS= read -r registry_directory < "$work/selection"
+    entry=$project_entry
+    update_action=--prepare-update
+    report_options=(--add-git "$registry_nickname" "${registry_request[0]}" "${registry_request[1]}")
+    if [[ $registry_directory != . ]]; then report_options+=(--directory "$registry_directory"); fi
+    fetch_update
+  fi
 elif [[ -n $update_action ]]; then
   fetch_update
 elif [[ $query == fetch-export ]]; then
