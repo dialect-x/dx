@@ -1179,6 +1179,8 @@ test('a directory the server cannot read leaves the rest of the folder usable', 
   } finally {
     await chmod(store, 0o755)
   }
+  assert.deepEqual(await request('workspace/executeCommand', {command: 'dx.checkWorkspace'}), {checked: 4, errors: 0, skipped: 0})
+  assert.deepEqual(events.filter(e => e.uri === uri('data/store')).at(-1).diagnostics, [])
   const {documentChanges} = await rename()
   assert.deepEqual(documentChanges.map(e => e.textDocument.uri).sort(),
     [uri('data/store/hidden.dx'), uri('price.dx'), uri('use.dx'), uri('use.test.dx')])

@@ -35,6 +35,12 @@ const files: Files = {
   },
   async list(root, parent, manifests) {
     const names: string[] = []
+    const add = (name: string) => {
+      if (names.length >= searchLimit) {
+        throw new Error(manifests ? 'Open a smaller folder to find dX packages' : 'Open a smaller workspace to search dX callers')
+      }
+      names.push(name)
+    }
     const visit = async (folder: string, prefix: string) => {
       let items
       try {
@@ -43,7 +49,7 @@ const files: Files = {
         const {code} = error as NodeJS.ErrnoException
         if (!prefix || (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT')) throw error
         // A directory can also disappear during the scan.
-        if (code !== 'ENOENT') names.push(prefix)
+        if (!manifests && code !== 'ENOENT') add(prefix)
         return
       }
       for (const item of items) {
@@ -51,10 +57,7 @@ const files: Files = {
         if (parent === undefined && item.isDirectory() && !omit) {
           await visit(join(folder, item.name), prefix + item.name + '/')
         } else if (item.isFile() && (manifests ? item.name === 'lib.dx' : item.name.endsWith('.dx'))) {
-          names.push(prefix + item.name)
-          if (names.length > searchLimit) {
-            throw new Error(manifests ? 'Open a smaller folder to find dX packages' : 'Open a smaller workspace to search dX callers')
-          }
+          add(prefix + item.name)
         }
       }
     }
