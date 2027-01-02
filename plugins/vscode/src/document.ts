@@ -78,24 +78,70 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return buffer(uri, languageId, version, text, api.open(pack(uri), pack(languageId), version, pack(text)))
   }
 
-  function change(before: Buffer, event: DidChangeTextDocumentParams) {
-    const {uri, languageId} = before
-    const {contentChanges, textDocument: {version}} = event
+  // Validate coordinates before the Wasm boundary can truncate a fraction or wrap an integer.
+  function valid({line, character}: Position) {
+    return Number.isInteger(line) && line >= 0 && line <= 0x7fffffff &&
+      Number.isInteger(character) && character >= 0 && character <= 0x7fffffff
+  }
+
+  // LSP reads a character past the end of its line as the line length.
+  // Read a line past the end of the document as its end, as the reference document library does.
+  function nearest(file: TextDocument, position: Position) {
+    return file.positionAt(file.offsetAt(position))
+  }
+
+  // Each range refers to the text after the preceding edits.
+  function limited(before: Buffer, {contentChanges, textDocument}: DidChangeTextDocumentParams): DidChangeTextDocumentParams {
+    const current = TextDocument.create(before.uri, before.languageId, before.version, before.getText())
+    return {textDocument, contentChanges: contentChanges.map((edit, index) => {
+      let next = edit
+      if ('range' in edit) {
+        const {start, end} = edit.range
+        // Reject a reversed range before both endpoints can collapse to an insertion.
+        if (!valid(start) || !valid(end) || start.line > end.line ||
+            (start.line === end.line && start.character > end.character)) {
+          throw new Error('invalid LSP edit at index ' + index)
+        }
+        next = {...edit, range: {start: nearest(current, start), end: nearest(current, end)}}
+      }
+      TextDocument.update(current, [next], textDocument.version)
+      return next
+    })}
+  }
+
+  function send(before: Buffer, event: DidChangeTextDocumentParams) {
+    const {contentChanges} = event
     // Send raw UTF-16 separately so the JSON reader only sees the ranges and version.
     const texts = api['edit-texts'](contentChanges.length)
     const ranges = contentChanges.map((edit, i) => {
       api['set-edit-text'](texts, i, pack(edit.text))
       return {...edit, text: ''}
     })
-    const reply = api.change(before.snapshot, pack(JSON.stringify({...event, contentChanges: ranges})), texts)
-    const error = text(api.failure(reply))
+    return api.change(before.snapshot, pack(JSON.stringify({...event, contentChanges: ranges})), texts)
+  }
+
+  function change(before: Buffer, event: DidChangeTextDocumentParams) {
+    const {uri, languageId} = before
+    const {version} = event.textDocument
+    let reply = send(before, event)
+    let error = text(api.failure(reply))
+    // Retry an edit on a temporary document only for a new version of this buffer.
+    if (error && version > before.version && event.textDocument.uri === uri) {
+      reply = send(before, limited(before, event))
+      error = text(api.failure(reply))
+    }
     if (error) throw new Error(error)
     const next = api.updated(reply)
     return buffer(uri, languageId, version, text(api.content(next)), next)
   }
 
   function offset(file: Buffer, position: Position) {
-    const at = api.offset(file.snapshot, position.line, position.character)
+    if (!valid(position)) throw new Error('Invalid dX editor position')
+    let at = api.offset(file.snapshot, position.line, position.character)
+    if (at < 0) {
+      const {line, character} = nearest(file, position)
+      at = api.offset(file.snapshot, line, character)
+    }
     if (at < 0) throw new Error('Invalid dX editor position')
     return at
   }

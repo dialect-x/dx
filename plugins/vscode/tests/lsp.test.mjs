@@ -1739,6 +1739,42 @@ test('separate edits can insert the halves of a surrogate pair', {timeout: 15000
   assert.equal(formatted.newText, '; 😀' + body)
 })
 
+test('positions past a line or the document stop at its end', {timeout: 15000}, async t => {
+  const {at, change, id, open, request} = await server(t, {
+    'm.dx': '(fn one [] i32/T 1)\r\n(fn two [] i32/T (one))\r\n; 🙂 last'
+  })
+  await open('m.dx')
+  const names = async () => (await request('textDocument/documentSymbol', {textDocument: id('m.dx')})).map(s => s.name)
+  const replace = (start, end, text) => ({range: {start: {line: start[0], character: start[1]}, end: {line: end[0], character: end[1]}}, text})
+  // A cursor past the end of the line sits after its last token, just like one at the end.
+  for (const method of ['hover', 'definition', 'completion']) {
+    assert.deepEqual(await request('textDocument/' + method, at('m.dx', 1, 999)), await request('textDocument/' + method, at('m.dx', 1, 23)))
+  }
+  assert.equal(await request('textDocument/hover', at('m.dx', 99, 0)), null)
+  for (const [line, character] of [[-1, 0], [0, 1.5], [2 ** 32, 0], [1, 2 ** 32]]) {
+    await assert.rejects(request('textDocument/hover', at('m.dx', line, character)), /Invalid dX editor position/)
+  }
+  // The second edit refers to the shorter first line and must keep the line break.
+  await change('m.dx', 2, replace([0, 0], [0, 999], ' (fn uno [] i32/T 1)'), replace([0, 20], [0, 2147483647], ' ; done'))
+  assert.deepEqual(await names(), ['uno', 'two'])
+  const [edit] = await request('textDocument/formatting', {textDocument: id('m.dx'), options: {tabSize: 2, insertSpaces: true}})
+  assert.match(edit.newText, /^\(fn uno \[\] i32\/T 1\) ; done\r?\n\(fn two/)
+  // A client can replace the whole document without knowing its last line.
+  await change('m.dx', 3, replace([0, 0], [999, 0], '; 🙂\n(fn three [] i32/T 3)'))
+  assert.deepEqual(await names(), ['three'])
+  // An edit that splits a character or runs backwards is still refused.
+  await change('m.dx', 4, replace([0, 3], [0, 999], ''))
+  await change('m.dx', 5, replace([1, 999], [0, 0], ''))
+  assert.deepEqual(await names(), ['three'])
+  // Reversed endpoints can both resolve to the same line end.
+  await change('m.dx', 6, replace([1, 999], [1, 998], '\n(fn bad [] i32/T 1)'))
+  await change('m.dx', 7, replace([1, 999], [1, 999], '\n(fn partial [] i32/T 1)'),
+    replace([4, 0], [3, 0], '\n(fn worse [] i32/T 2)'))
+  assert.deepEqual(await names(), ['three'])
+  await change('m.dx', 8, replace([999, 0], [999, 0], '\n(fn four [] i32/T 4)'))
+  assert.deepEqual(await names(), ['three', 'four'])
+})
+
 test('signature help follows imports, live declarations and label order in unfinished calls', async t => {
   const file = 'main.dx'
   const source = '(import price :as p)\r\n(fn run [] i32/T (p/charge "📦",'

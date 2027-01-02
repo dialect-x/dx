@@ -627,6 +627,9 @@ Supply a workspace folder or root URI for project navigation.
 Folder names can contain characters such as `@` and parentheses.
 Replies for open files keep the URI spelling from `textDocument/didOpen` even if a file watcher escapes those characters differently.
 The server uses UTF-16 positions and supports full and incremental document changes.
+A [character past its line](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#position) refers to the line end.
+A line past the document refers to its end.
+The server rejects reversed ranges before adjusting either endpoint.
 An edit can leave an unpaired surrogate in an open document while you type.
 The server retains the original code units and checks each subsequent range against the preceding edit, including earlier edits in the same notification.
 Compiler queries use a replacement character at the same offset until the pair is complete.
