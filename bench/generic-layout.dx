@@ -60,7 +60,7 @@
 (export/fn valid [(shape text/T) (reply (result/T text/T text/T))] bool/T
   (match reply
     ((Ok message) (and (! (text/= shape "cycle")) (text/= message "")))
-    ((Err why) (and (text/= shape "cycle") (text/= why "layout.dx:2:21: expanding generic layout for 'G1'")))))
+    ((Err why) (and (text/= shape "cycle") (text/= why "layout.dx:2:28: expanding generic layout for 'G1'")))))
 
 ; Rotates the first adapter each round while keeping samples in argument order.
 (export/fn slot [(round i32/T) (index i32/T) (size i32/T)] i32/T (i32/% (+ round index) size))

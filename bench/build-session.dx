@@ -113,7 +113,8 @@
           (array/literal _ "single" "session")))
         (run (new Run dx args label mode rounds (cli/stdin-lines) targets))]
         (do
-          (save "main.dx" "(import leaf) (fn main [] unit/T (leaf/go))")
+          ; A module keeps the dependency only if its caller is exported.
+          (save "main.dx" "(import leaf) (export/fn main [] unit/T (leaf/go))")
           (cli/println "start")
           (let arithmetic (measure run "arithmetic")
             (save "report" (text/format arithmetic (measure run "cli")))))))

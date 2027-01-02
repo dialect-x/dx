@@ -33,7 +33,7 @@ case $driver in
   *) exit 2 ;;
 esac
 mkfifo "$work/replies"
-./dx run "${grants[@]}" "bench/$driver.dx" "$input" "${args[@]}" <"$work/replies" | {
+./dx run "${grants[@]}" "bench/$driver.dx" "$input" ${args[@]+"${args[@]}"} <"$work/replies" | {
     read -r start && [[ $start == start ]] || exit 1
     exec ./dx "${command[@]}"
   } >"$work/replies"
