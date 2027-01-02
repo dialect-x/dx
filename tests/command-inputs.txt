@@ -265,6 +265,8 @@ tests/fixtures/cli/job-fault.h job-control
 tests/fixtures/cli/json-total.dx formats
 tests/fixtures/cli/list-directory.dx directory
 tests/fixtures/cli/number-lines.dx lines
+tests/fixtures/cli/pipeline-deadline.dx pipeline-deadline
+tests/fixtures/cli/pipeline-deadline.py pipeline-deadline
 tests/fixtures/cli/pipeline-stages.dx process-host
 tests/fixtures/cli/pipeline.dx process-host
 tests/fixtures/cli/read-integers.dx lines

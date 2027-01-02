@@ -30,6 +30,9 @@
 (export/import/fn capture-plan "dx_process_v1" "capture-stages" [i32/T i32/T i32/T] i32/T)
 
 ; Reads one record from inherited stdin without buffering bytes past the delimiter.
+; Passes the packed stage plan, count, stdout limit or −1 and a positive timeout in milliseconds.
+(export/import/fn timed-plan "dx_process_v1" "pipeline-with-timeout" [i32/T i32/T i32/T i32/T] i32/T)
+
 ; Passes a delimiter byte and the maximum payload length to the process host.
 (export/import/fn read-stdin "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
 
@@ -479,6 +482,37 @@
     (do
       (try/result (checked (capture-plan size count limit)) :map-error pipeline-error)
       (pipeline-output count limit))))
+
+; Runs a batch pipeline with one deadline from the first launch through the last exit.
+; Starts each stage in its own process group and stops those groups on failure.
+; Use a pipe or a file for input since these groups do not take the terminal.
+; @param timeout-ms Positive time budget for the whole pipeline in milliseconds.
+; @param-unit timeout-ms ms
+(export/fn pipeline-stages-with-timeout [(stages (array/T Stage)) (timeout-ms i32/T) (cwd text/T :default "")]
+  (result/T (array/T Status) PipelineError)
+  (if (<= timeout-ms 0) (raise (variant PipelineError Setup (variant Error InvalidArgument)))
+    (let/* [
+      (size (try/result (stage-request stages cwd)))
+      (count (array/length stages))]
+      (do
+        (try/result (checked (timed-plan size count -1 timeout-ms)) :map-error pipeline-error)
+        (variant _ Ok (statuses count))))))
+
+; Captures the final stdout and all stage statuses under one batch deadline.
+; Stops all stage groups on timeout or overflow and discards partial output.
+; Use a pipe or a file for input since these groups do not take the terminal.
+; @param limit Inclusive maximum number of captured bytes.
+; @param timeout-ms Positive budget for launch, draining and exit in milliseconds.
+; @param-unit timeout-ms ms
+(export/fn capture-stages-with-timeout [(stages (array/T Stage)) (limit i32/T) (timeout-ms i32/T)
+  (cwd text/T :default "")] (result/T PipelineOutput PipelineError)
+  (if (<= timeout-ms 0) (raise (variant PipelineError Setup (variant Error InvalidArgument)))
+    (let/* [
+      (size (try/result (capture-request stages limit cwd)))
+      (count (array/length stages))]
+      (do
+        (try/result (checked (timed-plan size count limit timeout-ms)) :map-error pipeline-error)
+        (pipeline-output count limit)))))
 
 ; Captures a foreground group and restores the caller's terminal before returning.
 ; A stage killed by SIGINT or stopped by a signal cancels the group and discards partial output.

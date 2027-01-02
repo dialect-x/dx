@@ -87,6 +87,15 @@
   (result/T process/PipelineOutput process/PipelineError)
   (process/capture-stages stages limit :cwd cwd))
 
+; Sends a streaming pipeline with a deadline to the host.
+(export/fn timed-launch [(plan (array/T process/Stage))] (result/T (array/T process/Status) process/PipelineError)
+  (process/pipeline-stages-with-timeout plan 755 :cwd "dir"))
+
+; Captures a pipeline with a distinct time and byte budget.
+(export/fn timed-collect [(plan (array/T process/Stage)) (timeout i32/T)]
+  (result/T process/PipelineOutput process/PipelineError)
+  (process/capture-stages-with-timeout plan 65536 timeout :cwd "dir"))
+
 ; Forwards the stage vectors and working directory to the public pipeline operation.
 (export/fn pipeline [(stages (array/T (array/T text/T))) (cwd text/T)]
   (result/T (array/T process/Status) process/Error)

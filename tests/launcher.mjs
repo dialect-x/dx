@@ -1169,6 +1169,8 @@ function checkStandaloneProcessRouting() {
       '(fn main [] unit/T (do (streams 0 0) ()))',
       '(export/import/fn record "dx_process_v1" "read-record" [i32/T i32/T] i32/T)\n' +
       '(fn main [] unit/T (do (record 10 1) ()))',
+      '(export/import/fn batch "dx_process_v1" "pipeline-with-timeout" [i32/T i32/T i32/T i32/T] i32/T)\n' +
+      '(fn main [] unit/T (do (batch 0 0 -1 1) ()))',
       '(export/import/fn capture "dx_process_v1" "capture-stages" [i32/T i32/T i32/T] i32/T)\n' +
       '(fn main [] unit/T (do (capture 0 0 0) ()))',
       '(export/import/fn stages "dx_process_v1" "pipeline-stages" [i32/T i32/T] i32/T)\n' +

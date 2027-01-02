@@ -37,7 +37,7 @@ static int job_spawn(void *context, pid_t *child, char **argv, char **env,
   if (!error) error = posix_spawnattr_setsigmask(&attributes, &empty);
   if (!error) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT |
     POSIX_SPAWN_START_SUSPENDED | POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
-  if (!error) error = pipeline_spawn(&attributes, child, argv, env, directory, streams);
+  if (!error) error = pipeline_spawn(&attributes, child, argv, env, directory, streams, false);
   posix_spawnattr_destroy(&attributes);
   if (!error && !gate->group) gate->group = *child;
   return error;

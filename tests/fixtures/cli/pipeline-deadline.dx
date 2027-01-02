@@ -1,0 +1,67 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/process)
+
+(fn command [(s text/T)] process/Stage
+  (new {argv (array/literal _ "/bin/sh" "-c" s)}))
+
+(fn stage [(mode text/T)] process/Stage
+  (let args (cli/args)
+    (new {argv (array/literal _ (array/get args 1) "-IS" (array/get args 2) "--stage" mode)})))
+
+(fn reports [] unit/T
+  (let/* [
+    (first (with (command "printf %s \"$TAG\"; cat; exit 17") {
+      env (array/literal _ (variant _ Set "TAG" "X"))
+      streams (array/literal _ (variant _ Read (variant _ Stdin) "source"))}))
+    (last (command "cat"))
+    (plan (array/literal _ first last))]
+    (do
+      (match (process/capture-stages-with-timeout plan 3 5000 :cwd "reports")
+        ((Ok {statuses (:array (Exited 17) (Exited 0)) :stdout})
+          (if (= (byte-array/length stdout) 3) (cli/write-bytes stdout) (trap)))
+        (_ (trap)))
+      (match (process/pipeline-stages-with-timeout plan 5000 :cwd "reports")
+        ((Ok (:array (Exited 17) (Exited 0))) ())
+        (_ (trap)))
+      (match (process/capture-stages-with-timeout plan 2 5000 :cwd "reports")
+        ((Err (Command 1 (OutputLimit))) ())
+        (_ (trap)))
+      (match (process/capture-stages-with-timeout plan 3 5000)
+        ((Err (Redirect 0 0 (Host 2))) ())
+        (_ (trap)))
+      (match (process/capture-stages-with-timeout (array/literal _ (command "exit 0")) 0 2000)
+        ((Ok {statuses (:array (Exited 0)) :stdout}) (if (= (byte-array/length stdout) 0) () (trap)))
+        (_ (trap)))
+      (match (process/pipeline-stages-with-timeout (array/literal _ (command "exit 0")
+        (new process/Stage {argv (array/literal _ "/not-granted")})) 5000)
+        ((Err (Command 1 (Denied))) ())
+        (_ (trap))))))
+
+(fn invalid [] unit/T
+  (let plan (array/literal _ (command "echo bad"))
+    (do
+      (match (process/capture-stages-with-timeout plan -1 1)
+        ((Err (Setup (InvalidArgument))) ()) (_ (trap)))
+      (match (process/capture-stages-with-timeout plan 64 0)
+        ((Err (Setup (InvalidArgument))) ()) (_ (trap)))
+      (match (process/pipeline-stages-with-timeout plan -1)
+        ((Err (Setup (InvalidArgument))) ()) (_ (trap)))
+      (if (and (= (process/timed-plan 24 1 -2 1000) -2) (= (process/timed-plan 24 1 -1 0) -2))
+        () (trap)))))
+
+(fn main [] unit/T
+  (match (array/get (cli/args) 0)
+    ("reports" (do (invalid) (reports)))
+    ("stream" (match (process/pipeline-stages-with-timeout (array/literal _ (stage "leader") (stage "wait")) 1000)
+      ((Err (Setup (TimeLimit))) (cli/println "timeout")) (_ (trap))))
+    ("overflow" (match (process/capture-stages-with-timeout (array/literal _ (stage "leader") (stage "overflow")) 3 5000)
+      ((Err (Command 1 (OutputLimit))) (cli/println "overflow")) (_ (trap))))
+    ((:as (:or "writer" "wait") which)
+      (let plan (match which
+        ("writer" (array/literal _ (stage "writer")))
+        (_ (array/literal _ (stage "leader") (stage "wait"))))
+        (match (process/capture-stages-with-timeout plan 3 1000)
+          ((Err (Setup (TimeLimit))) (cli/println "timeout")) (_ (trap)))))
+    (_ (trap))))

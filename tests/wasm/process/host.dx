@@ -1,5 +1,5 @@
 ; Lets the checker observe the provider's memory after both instances have linked.
-(export/table calls funcref 11)
+(export/table calls funcref 12)
 ; Exposes the dispatch table to the checker.
 (export "calls" (table calls))
 
@@ -34,6 +34,10 @@
 ; Forwards a typed pipeline and its stdout limit to the checker.
 (export/fn capture-stages [(size i32/T) (count i32/T) (limit i32/T)] i32/T
   (table/call calls 8 [i32/T i32/T i32/T] i32/T size count limit))
+
+; Forwards the batch pipeline timeout with or without a stdout frame.
+(export/fn pipeline-with-timeout [(size i32/T) (count i32/T) (limit i32/T) (timeout i32/T)] i32/T
+  (table/call calls 11 [i32/T i32/T i32/T i32/T] i32/T size count limit timeout))
 
 ; Forwards an exact stdin request to the simulated host.
 (export/fn read-record [(delimiter i32/T) (limit i32/T)] i32/T

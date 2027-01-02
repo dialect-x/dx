@@ -1,0 +1,66 @@
+"""Drives bounded pipeline cleanup with inherited pipes as witnesses."""
+import os
+import select
+import signal
+import subprocess
+import sys
+
+
+def stage(name):
+    signal.alarm(25)
+    assert os.getpgrp() == os.getpid()
+    if name in ("writer", "leader"):
+        ready, notify = os.pipe()
+        if not os.fork():
+            # Keep stderr until the group is killed or the harness releases stdin.
+            signal.alarm(25)
+            os.close(ready)
+            if name == "leader":
+                os.close(1)
+            os.write(notify, b"+")
+            os.close(notify)
+            os.read(0, 1)
+            os._exit(0)
+        os.close(notify)
+        assert os.read(ready, 1) == b"+"
+        if name == "writer":
+            os.write(2, b"ready\n")
+        os._exit(0)
+
+    # EOF arrives when the first leader exits, while its descendant still holds stderr.
+    assert os.read(0, 1) == b""
+    os.write(2, b"ready\n")
+    if name == "overflow":
+        os.write(1, b"abcd")
+    os.close(1)
+    signal.pause()
+
+
+def check(command, mode):
+    child = subprocess.Popen([*command, mode, sys.executable, __file__],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             bufsize=0, start_new_session=True)
+    try:
+        assert select.select([child.stderr], [], [], 15)[0], mode
+        assert child.stderr.readline() == b"ready\n", mode
+        assert child.wait(timeout=8) == 0, mode
+        assert select.select([child.stderr], [], [], 2)[0], (mode, "surviving descendant")
+        assert child.stderr.read(1) == b"", mode
+        assert select.select([child.stdout], [], [], 2)[0], mode
+        assert child.stdout.read(64) == (b"overflow\n" if mode == "overflow" else b"timeout\n"), mode
+        print("Verified pipeline cleanup for", mode)
+    finally:
+        child.stdin.close()
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        child.stdout.close()
+        child.stderr.close()
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--stage":
+        stage(sys.argv[2])
+    else:
+        for mode in sys.argv[1].split(","):
+            check(sys.argv[2:], mode)

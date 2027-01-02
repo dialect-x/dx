@@ -536,7 +536,7 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.read-record`, `dx_process_v1.streams`, `dx_process_v1.job`, `dx_process_v1.child` and `dx_process_v1.terminal`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.pipeline-with-timeout`, `dx_process_v1.read-record`, `dx_process_v1.streams`, `dx_process_v1.job`, `dx_process_v1.child` and `dx_process_v1.terminal`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
 
@@ -699,6 +699,27 @@ On success, write the status words as in `pipeline-stages`, followed by a little
 Report a nonzero exit or signal in the corresponding status word.
 On failure, return the same indexed errors as `pipeline-stages`.
 For excess output, report −4 with the final stage index, stop and reap the direct children and discard the partial frame.
+
+### Batch pipeline deadlines
+
+[`process/pipeline-stages-with-timeout` and `process/capture-stages-with-timeout`](../../.claude/skills/dx/references/commands/processes.md#giving-a-batch-pipeline-a-deadline) call `dx_process_v1.pipeline-with-timeout(size, count, limit, timeout-ms)`.
+All four arguments and the result are i32 values.
+Use the [configured stage plan](#configured-pipeline-stages) and reserve the same space for the response.
+With a limit of −1, inherit the last stdout and return status words only.
+A nonnegative limit selects the [capture layout](#pipeline-output-capture).
+Return −2 for a lower limit or a nonpositive timeout before starting any child.
+
+After preflight, start a single monotonic budget in milliseconds.
+Check the remaining time before each launch, while draining stdout and while waiting for every child, including after EOF.
+Launch each stage in a new process group and keep its leader unreaped until all stages finish and the capture pipe closes or a failure requires cleanup.
+The host needs waitable children and rejects automatic child reaping before launch.
+The deadline does not interrupt a blocking operating system call or bound cleanup time.
+
+For timeout, return −5 with all three error indices set to −1.
+For overflow, return −4 with the final stage index.
+On failure signal every started group, stop the direct children and reap them before returning.
+A descendant that leaves its group can outlive the pipeline.
+The [native checks](../../tests/pipeline-deadline.sh) cover a leader that exits before its descendant and a stage that closes stdout before it stops.
 
 ### Terminal job protocol
 

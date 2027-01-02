@@ -14,7 +14,7 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 11)
+(export/import/table calls "dx_process_v1" "calls" funcref 12)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
@@ -34,6 +34,12 @@
   (result/T (array/T process/Status) process/PipelineError))
 ; Reads the ordered statuses and the captured final stream.
 (export/import/fn collect "provider" "collect" [(array/T process/Stage) i32/T text/T]
+  (result/T process/PipelineOutput process/PipelineError))
+; Streams a configured pipeline under one deadline.
+(export/import/fn timed-launch "provider" "timed-launch" [(array/T process/Stage)]
+  (result/T (array/T process/Status) process/PipelineError))
+; Captures the final stdout with an independent byte limit.
+(export/import/fn timed-collect "provider" "timed-collect" [(array/T process/Stage) i32/T]
   (result/T process/PipelineOutput process/PipelineError))
 ; Runs a pipeline and returns every status in launch order.
 (export/import/fn pipeline "provider" "pipeline" [(array/T (array/T text/T)) text/T]
@@ -83,6 +89,7 @@
         {module "dx_process_v1" name "pipeline" descriptor (Function _)}
         {module "dx_process_v1" name "pipeline-stages" descriptor (Function _)}
         {module "dx_process_v1" name "capture-stages" descriptor (Function _)}
+        {module "dx_process_v1" name "pipeline-with-timeout" descriptor (Function _)}
         {module "dx_process_v1" name "read-record" descriptor (Function _)}
         {module "dx_process_v1" name "streams" descriptor (Function _)}
         {module "dx_process_v1" name "job" descriptor (Function _)}
@@ -185,7 +192,7 @@
     (do
       (if (= code 0) ()
         (do
-          (memory/store-i32 buffer 0 (match code (-3 -1) (-2 0) (_ 1)))
+          (memory/store-i32 buffer 0 (match code ((:or -3 -5) -1) (-2 0) (_ 1)))
           (memory/store-i32 buffer 4 (if (= code -2) 1 -1))
           (memory/store-i32 buffer 8 (if (= code -258) 2 -1))))
       code)))
@@ -201,6 +208,13 @@
           (memory/store-byte buffer 13 0)
           (memory/store-byte buffer 14 10)))
       code)))
+
+(fn timed-stages [(size i32/T) (count i32/T) (limit i32/T) (timeout i32/T)] i32/T
+  (if (= limit -1)
+    (do (expect "streaming pipeline timeout" (= timeout 755)) (stage-callback size count))
+    (do
+      (expect "captured pipeline limits" (and (= timeout 877) (= limit 65536)))
+      (capture-stages size count limit))))
 
 (fn record-callback [(delimiter i32/T) (limit i32/T)] i32/T
   (do
@@ -283,7 +297,7 @@
       (global/get restore-code))))
 
 (elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback
-  record-callback capture-stages job-callback stream-callback])
+  record-callback capture-stages job-callback stream-callback timed-stages])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -397,6 +411,19 @@
             (= (byte-array/get stdout 1) 0) (= (byte-array/get stdout 2) 10)))
         (_ false)))
       (expect "capture scope closed" (= (global/get step) 7))
+      (expect "invalid pipeline timeout" (match (timed-collect plan 0)
+        ((Err (Setup (InvalidArgument))) true) (_ false)))
+      (prepare bytes :limit 2)
+      (expect "timed stage statuses" (match (timed-launch plan)
+        ((Ok (:array (Signaled 13) (Exited 255))) true) (_ false)))
+      (prepare bytes :limit 2)
+      (expect "timed final frame" (match (timed-collect plan 877)
+        ((Ok {statuses (:array (Signaled 13) (Exited 255)) :stdout})
+          (and (= (byte-array/length stdout) 3) (= (byte-array/get stdout 0) 255)))
+        (_ false)))
+      (prepare bytes :limit 2 :response -5)
+      (expect "shared deadline" (match (timed-collect plan 877)
+        ((Err (Setup (TimeLimit))) true) (_ false)))
       (expect "negative stage limit" (match (collect plan -1 "dir")
         ((Err (Setup (InvalidArgument))) true) (_ false)))
       (expect "capture frame too large" (match (collect plan 2147483636 "dir")

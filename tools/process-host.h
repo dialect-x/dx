@@ -19,6 +19,10 @@
 #include "run-paths.h"
 #endif
 
+static int64_t process_deadline(struct timespec start, int32_t timeout) {
+  return (int64_t)start.tv_sec * 1000000000 + start.tv_nsec + (int64_t)timeout * 1000000;
+}
+
 // Round the remaining budget up so a fractional millisecond still allows a poll.
 static int process_remaining(int64_t deadline) {
   struct timespec now;
@@ -171,13 +175,13 @@ static int redirect_stream(posix_spawn_file_actions_t *actions, int source, int 
   return error;
 }
 
-enum launch_mode { INHERIT_GROUP, TIMED_GROUP, PIPELINE_STAGE };
+enum launch_mode { INHERIT_GROUP = 0, TIMED_GROUP = 1, PIPELINE_STAGE = 2 };
 
 static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
-                         char **argv, char **env, struct timespec *start, enum launch_mode mode) {
+                         char **argv, char **env, struct timespec *start, unsigned mode) {
   posix_spawnattr_t attr, *attributes = NULL;
-  short flags = mode == TIMED_GROUP ? POSIX_SPAWN_SETPGROUP : 0;
-  if (mode == PIPELINE_STAGE) flags |= POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
+  short flags = mode & TIMED_GROUP ? POSIX_SPAWN_SETPGROUP : 0;
+  if (mode & PIPELINE_STAGE) flags |= POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
   int error = 0;
 #ifdef __APPLE__
   flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
@@ -188,8 +192,8 @@ static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
     error = posix_spawnattr_init(&attr);
     if (error) return error;
     attributes = &attr;
-    if (mode == TIMED_GROUP) error = posix_spawnattr_setpgroup(attributes, 0);
-    if (mode == PIPELINE_STAGE) {
+    if (mode & TIMED_GROUP) error = posix_spawnattr_setpgroup(attributes, 0);
+    if (!error && (mode & PIPELINE_STAGE)) {
       // A reader that exits early must break the writer even if the caller ignores SIGPIPE.
       sigset_t signals;
       sigemptyset(&signals);
@@ -224,41 +228,48 @@ static int process_exit_event(pid_t child) {
 #endif
 }
 
+// Observe completion without releasing the group leader while another stage can still fail.
+static int32_t process_wait_exit(pid_t child, int64_t deadline) {
+  int32_t failure = 0;
+  struct pollfd event = {process_exit_event(child), POLLIN, 0};
+  int delay = 1;
+  for (;;) {
+    int ms = process_remaining(deadline);
+    if (ms < 0) {
+      failure = ms;
+      break;
+    }
+    siginfo_t state = {0};
+    if (waitid(P_PID, (id_t)child, &state, WEXITED | WNOHANG | WNOWAIT) < 0) {
+      if (errno == EINTR) continue;
+      failure = -256 - errno;
+      break;
+    }
+    if (state.si_pid == child) break;
+    // Fall back to bounded waits when the host cannot register an exit event.
+    if (event.fd < 0 && ms > delay) ms = delay;
+    if (delay < 8) delay *= 2;
+    int ready = poll(&event, 1, ms);
+    if (ready < 0 && errno == EINTR) continue;
+    if (ready < 0 || (event.revents & (POLLERR | POLLNVAL))) {
+      if (event.fd < 0) {
+        failure = -256 - errno;
+        break;
+      }
+      close(event.fd);
+      event.fd = -1;
+    }
+  }
+  if (event.fd >= 0) close(event.fd);
+  return failure;
+}
+
 // Both pipes can close while the child is still running.
 static int32_t finish_process(pid_t child, int *status, struct rusage *usage,
                               int64_t deadline, int32_t failure) {
   if (deadline && !failure) {
-    struct pollfd event = {process_exit_event(child), POLLIN, 0};
-    int delay = 1;
-    for (;;) {
-      int ms = process_remaining(deadline);
-      if (ms < 0) {
-        failure = ms;
-        break;
-      }
-      pid_t done = waitpid(child, status, WNOHANG);
-      if (done == child) break;
-      if (done < 0) {
-        if (errno == EINTR) continue;
-        failure = -256 - errno;
-        break;
-      }
-      // Fall back to bounded waits when the host cannot register an exit event.
-      if (event.fd < 0 && ms > delay) ms = delay;
-      if (delay < 8) delay *= 2;
-      int ready = poll(&event, 1, ms);
-      if (ready < 0 && errno == EINTR) continue;
-      if (ready < 0 || (event.revents & (POLLERR | POLLNVAL))) {
-        if (event.fd < 0) {
-          failure = -256 - errno;
-          break;
-        }
-        close(event.fd);
-        event.fd = -1;
-      }
-    }
-    if (event.fd >= 0) close(event.fd);
-    if (!failure || failure == -256 - ECHILD) return failure;
+    failure = process_wait_exit(child, deadline);
+    if (failure == -256 - ECHILD) return failure;
   }
   if (failure) {
     // Keep the leader unreaped until descendants holding an output pipe have been signalled.
@@ -310,8 +321,7 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
     if (diagnostic[0] >= 0) close(diagnostic[0]);
     return -256 - error;
   }
-  int64_t deadline = timeout ? (int64_t)start.tv_sec * 1000000000 + start.tv_nsec
-                                + (int64_t)timeout * 1000000 : 0;
+  int64_t deadline = timeout ? process_deadline(start, timeout) : 0;
   int32_t failure = 0;
   if (limit >= 0) {
     failure = drain_output(output[0], diagnostic[0], argv[0], limit, err_limit, deadline);
@@ -510,6 +520,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
   type = process_signature(4);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline-with-timeout", 21,
+    type, timed_pipeline_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-streams", 15,
     type, process_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "measure-streams", 15,

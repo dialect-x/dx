@@ -177,12 +177,14 @@ static int32_t pipeline_actions(const struct pipeline_command *item, int root, b
 struct pipeline_launch {
   pid_t children[PIPELINE_LIMIT];
   uint32_t started;
+  int32_t timeout;
+  int64_t deadline;
   int (*spawn)(void *context, pid_t *pid, char **argv, char **env, int directory, const int *streams);
   void *context;
 };
 
-static int pipeline_spawn(void *context, pid_t *child, char **argv, char **env,
-    int directory, const int *streams) {
+static int pipeline_spawn(const posix_spawnattr_t *attributes, pid_t *child, char **argv, char **env,
+    int directory, const int *streams, bool timed) {
   posix_spawn_file_actions_t actions;
   int error = posix_spawn_file_actions_init(&actions);
   if (!error) {
@@ -196,8 +198,8 @@ static int pipeline_spawn(void *context, pid_t *child, char **argv, char **env,
     for (int i = 0; !error && i < 3; i++)
       error = redirect_stream(&actions, streams[i], i);
     if (!error) {
-      if (context) error = posix_spawn(child, argv[0], &actions, context, argv, env);
-      else error = spawn_command(child, &actions, argv, env, NULL, PIPELINE_STAGE);
+      if (attributes) error = posix_spawn(child, argv[0], &actions, attributes, argv, env);
+      else error = spawn_command(child, &actions, argv, env, NULL, PIPELINE_STAGE | (timed ? TIMED_GROUP : 0));
     }
     posix_spawn_file_actions_destroy(&actions);
   }
@@ -219,8 +221,9 @@ static int32_t pipeline_stage(struct pipeline_launch *launch, const struct pipel
   if (!failure) {
     int selected[3];
     for (int i = 0; i < 3; i++) selected[i] = streams[i] < 0 ? pipes[i] : streams[i];
-    int error = launch->spawn(launch->context, &launch->children[launch->started],
-                              item->argv, env, directory, selected);
+    pid_t *child = &launch->children[launch->started];
+    int error = launch->spawn ? launch->spawn(launch->context, child, item->argv, env, directory, selected)
+                              : pipeline_spawn(NULL, child, item->argv, env, directory, selected, launch->deadline != 0);
     if (error) failure = -256 - error;
   }
   if (env != grants->env) free(env);
@@ -271,8 +274,22 @@ static int32_t pipeline_start(struct pipeline_launch *launch, char *buffer, uint
     failure = pipeline_actions(&stages[i], root, grants->writable, NULL, NULL, where);
     if (failure) break;
   }
+  if (!failure && launch->timeout) {
+    struct timespec start;
+    struct sigaction action;
+    where->command = -1;
+    // Retain every group leader until the full pipeline can no longer time out.
+    if (sigaction(SIGCHLD, NULL, &action) < 0) failure = -256 - errno;
+    else if (action.sa_handler == SIG_IGN || (action.sa_flags & SA_NOCLDWAIT)) failure = -256 - ECHILD;
+    else if (clock_gettime(CLOCK_MONOTONIC, &start) < 0) failure = -256 - errno;
+    else launch->deadline = process_deadline(start, launch->timeout);
+  }
   int input = -1;
   while (!failure && launch->started < count) {
+    if (launch->deadline) {
+      int ms = process_remaining(launch->deadline);
+      if (ms < 0) { failure = ms; break; }
+    }
     where->command = (int32_t)launch->started;
     int output[2] = {-1, -1};
     if (launch->started + 1 < count || capture) {
@@ -296,18 +313,28 @@ static int32_t pipeline_start(struct pipeline_launch *launch, char *buffer, uint
 }
 
 static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
-    const struct process_grants *grants, bool extended, int32_t limit,
+    const struct process_grants *grants, bool extended, int32_t limit, int32_t timeout,
     struct pipeline_location *where) {
-  struct pipeline_launch launch = {.spawn = pipeline_spawn};
+  struct pipeline_launch launch = {.timeout = timeout};
   int output = -1;
   int32_t failure = pipeline_start(&launch, buffer, size, count, grants, extended,
                                    limit < 0 ? NULL : &output, where);
   if (output >= 0) {
-    failure = drain_output(output, -1, buffer + 4 * count, (uint32_t)limit, -1, 0);
+    failure = drain_output(output, -1, buffer + 4 * count, (uint32_t)limit, -1, launch.deadline);
     close(output);
   }
+  if (launch.deadline) {
+    for (uint32_t i = 0; !failure && i < launch.started; i++) {
+      failure = process_wait_exit(launch.children[i], launch.deadline);
+      if (failure) where->command = (int32_t)i;
+    }
+    if (failure == -5) where->command = -1;
+  }
   if (failure) {
-    for (uint32_t i = 0; i < launch.started; i++) kill(launch.children[i], SIGKILL);
+    for (uint32_t i = 0; i < launch.started; i++) {
+      if (launch.deadline) kill(-launch.children[i], SIGKILL);
+      kill(launch.children[i], SIGKILL);
+    }
   }
   for (uint32_t i = 0; i < launch.started; i++) {
     int status;
@@ -338,7 +365,7 @@ static int32_t pipeline_capacity(wasmtime_caller_t *caller, uint32_t count, int3
   return 0;
 }
 
-enum pipeline_kind { PIPELINE_ARGV, PIPELINE_TYPED, PIPELINE_CAPTURE };
+enum pipeline_kind { PIPELINE_ARGV, PIPELINE_TYPED, PIPELINE_CAPTURE, PIPELINE_TIMED };
 
 static wasm_trap_t *pipeline_request(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, wasmtime_val_t *results, enum pipeline_kind kind) {
@@ -347,12 +374,16 @@ static wasm_trap_t *pipeline_request(void *data, wasmtime_caller_t *caller,
   bool extended = kind != PIPELINE_ARGV;
   char *buffer = process_buffer(caller, size);
   struct pipeline_location where = {-1, -1, -1};
-  int32_t code = 0, limit = -1;
-  if (kind == PIPELINE_CAPTURE) {
-    limit = args[2].of.i32;
-    code = pipeline_capacity(caller, count, limit);
+  int32_t code = 0, limit = -1, timeout = 0;
+  if (kind == PIPELINE_TIMED) {
+    timeout = args[3].of.i32;
+    if (timeout <= 0 || args[2].of.i32 < -1) code = -2;
   }
-  if (!code) code = pipeline_run(buffer, size, count, data, extended, limit, &where);
+  if (!code && (kind == PIPELINE_CAPTURE || kind == PIPELINE_TIMED)) {
+    limit = args[2].of.i32;
+    if (kind == PIPELINE_CAPTURE || limit != -1) code = pipeline_capacity(caller, count, limit);
+  }
+  if (!code) code = pipeline_run(buffer, size, count, data, extended, limit, timeout, &where);
   if (extended && code < 0) pipeline_failure(buffer, size, where);
   results[0].kind = WASMTIME_I32;
   results[0].of.i32 = code;
@@ -369,6 +400,12 @@ static wasm_trap_t *stage_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
   (void)nargs; (void)nresults;
   return pipeline_request(data, caller, args, results, PIPELINE_TYPED);
+}
+
+static wasm_trap_t *timed_pipeline_callback(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  (void)nargs; (void)nresults;
+  return pipeline_request(data, caller, args, results, PIPELINE_TIMED);
 }
 
 static wasm_trap_t *capture_stage_callback(void *data, wasmtime_caller_t *caller,

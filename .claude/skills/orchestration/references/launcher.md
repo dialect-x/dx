@@ -43,6 +43,9 @@ A launcher can supply an open null device before the process starts, hiding reus
 For [child deadlines](../../../../tests/process-host.sh), test both orders of process exit and stream closure.
 Have a descendant keep a pipe and an observable resource open after the leader exits.
 Remove the group signal in a disposable build and require the resource check to fail even when the call still reports a timeout.
+For [multiple stages](../../../../tests/fixtures/cli/pipeline-deadline.py), close the upstream leader’s stdout on exit and let the downstream reader wait for EOF before closing its output.
+Keep a descendant of the first stage observable through stderr while the second stage outlives the budget.
+Keep test logs outside the directory grant so a redirect cannot create a file that the command must reject as missing.
 
 Check [helper failures](../../../../tests/script-runner.sh) with and without `flock` and verify that both paths preserve the builder's exit status.
 Use [count_forms](../../../../tests/wasm/recovery.sh) for repeated forms in recovered dX and check a fixture with several matches on one line.

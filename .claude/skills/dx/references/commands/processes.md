@@ -361,6 +361,46 @@ With nine bytes the example exits with status 2 and prints nothing.
 An overflow stops the pipeline, reaps its direct children and returns `Command` with the final stage index and `OutputLimit`.
 See the [capture protocol](../../../../../docs/spec/launcher.md#pipeline-output-capture) for the result layout.
 
+### Giving a batch pipeline a deadline
+
+Use `process/pipeline-stages-with-timeout` for inherited output and `process/capture-stages-with-timeout` to collect the last stdout.
+Pass one positive millisecond budget for the entire pipeline.
+For capture, put the byte limit before the time budget.
+
+Save this as `unique.dx` to give both stages two seconds to finish and collect at most 4096 bytes.
+
+```dx
+(import std/array)
+(import std/cli)
+(import std/process)
+
+(fn main [] unit/T
+  (let plan (array/literal process/Stage
+    (new {argv (array/literal _ "/usr/bin/sort")})
+    (new {argv (array/literal _ "/usr/bin/uniq")}))
+    (match (process/capture-stages-with-timeout plan 4096 2000)
+      ((Ok {statuses (:array (Exited 0) (Exited 0)) :stdout}) (cli/write-bytes stdout))
+      ((Err (Setup (TimeLimit))) (cli/exit 124))
+      ((Err (Command _ (OutputLimit))) (cli/exit 2))
+      (_ (cli/exit 1)))))
+```
+
+This command prints `Ada` and `Lin` on separate lines.
+
+```sh
+printf 'Lin\nAda\nLin\n' | ./dx run --allow-run /usr/bin/sort --allow-run /usr/bin/uniq unique.dx
+```
+
+The [same deadline](../../../../../docs/spec/launcher.md#batch-pipeline-deadlines) covers launch, output collection and stage exits.
+A successful call returns each status even if some stages failed.
+Check the statuses before using the output.
+On timeout or overflow the host stops the stage groups and discards the capture.
+Bytes already sent to a file or an inherited stream stay written.
+
+Use files or pipes for batch input.
+Each stage starts in its own process group without taking control of the terminal.
+For keyboard input, suspension and cancellation, use [terminal jobs](#terminal-jobs).
+
 ## Terminal jobs
 
 Choose `process/pipeline-stages` for a batch command and `process/with-jobs` for an interactive command that lets a user suspend and resume work.

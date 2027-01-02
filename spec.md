@@ -266,6 +266,8 @@ The [v0.59.0 milestone](docs/spec/milestones.md#v0590-release-milestone) will pr
 
 In the checkout, [share an open file](.claude/skills/dx/references/commands/processes.md#sharing-open-streams-with-a-callback) with `process/with-streams`.
 Read the header in dX, pass the rest to a child and continue with the caller’s stdin.
+[Give all stages one deadline](.claude/skills/dx/references/commands/processes.md#giving-a-batch-pipeline-a-deadline) when running a batch with inherited or captured output.
+Standalone module hosts need [`dx_process_v1.pipeline-with-timeout`](docs/spec/launcher.md#batch-pipeline-deadlines) for these calls.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.
