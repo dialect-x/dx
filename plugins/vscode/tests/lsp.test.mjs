@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises'
+import {mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {after, test} from 'node:test'
@@ -12,7 +12,8 @@ import {
 
 // Start the actual distribution unless a caller supplies an already extracted copy.
 async function extract() {
-  const job = await mkdtemp(join(tmpdir(), 'dx server-'))
+  // Node resolves the server's path, so a linked temporary directory would give different URIs.
+  const job = await mkdtemp(join(await realpath(tmpdir()), 'dx server-'))
   after(() => rm(job, {recursive: true, force: true}))
   execFileSync('tar', ['-xzf', 'dx-lsp.tar.gz', '-C', job])
   return join(job, 'dx-lsp', 'dist', 'server.js')
