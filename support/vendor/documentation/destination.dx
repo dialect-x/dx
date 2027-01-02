@@ -82,14 +82,14 @@
 ; Locates the closing bracket of a reference label without consuming nested links.
 (export/fn label-end [(s text/T) (start i32/T)] i32/T
   (match (unit s start)
-    ((:or -1 10 13 91) -1)
+    ((:or -1 13 91) -1)
     (93 start)
     (_ (label-end s (+ start (if (escaped s start) 2 1))))))
 
-; Canonicalizes case and horizontal spaces for matching a single-line reference label.
+; Canonicalizes case, horizontal spaces and soft line breaks for matching a reference label.
 (export/fn key [(s text/T) (start i32/T) (end i32/T)] text/T
   (if (or (<= end start) (> (- end start) 999)) ""
-    (let words (text/split (text/replace (text/slice-code-units s start end) "\t" " ") " ")
+    (let words (text/split (text/replace (text/replace (text/slice-code-units s start end) "\t" " ") "\n" " ") " ")
       (unicode/fold-case (text/join (array/filter words (lambda [w] (! (text/= w "")))) " ")))))
 
 ; Recognizes a complete definition at the start of a paragraph with up to three spaces.

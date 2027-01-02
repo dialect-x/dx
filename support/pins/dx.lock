@@ -37,8 +37,8 @@
     },
     "documentation": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "256537b340e01ba1747630f97d2cca895142fff0bbaf391f4d3659d9b7adf851",
-      "digest": "3c1e3db7435ce0fb79d70ff8236c0b9b0c4b45bf9a088cff1e9d786fbaf06f28",
+      "commit": "4963a8ab758d661e201bc107664639ce528e3ddcde171f2941a52ce639778fde",
+      "digest": "b2b12a32631c5fa3203b2d379f9441ea75e11d9e5cf57147f3042f54a76abdd7",
       "files": [
         "check.dx",
         "check.test.dx",

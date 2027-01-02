@@ -213,12 +213,15 @@ It skips symlinks, build directories and hidden directories except `.claude` and
 With paths it checks outgoing links from just those files and directories.
 Targets outside the selection can still supply headings.
 
+Link text and reference labels can wrap across lines in the same paragraph.
 Write link destinations and reference definitions on a single line.
 A title can follow a path, as in `[notes](guide.md#notes "Notes")`.
 Use angle brackets for a path with spaces.
 Put definitions such as `[guide]: guide.md "Guide"` at the start of a paragraph.
 The checker reports each definition once on its own line, including unused or duplicate definitions.
 A link such as `[read][guide]`, `[guide][]` or `[guide]` follows the first definition for that label.
+Match the backticks in a code label to those in its definition.
+A shortcut can still be followed by a parenthetical comment such as `[guide](it is short)`.
 An unused definition or an image alone cannot make a page reachable.
 
 Add `--all-first` to check every page’s links before checking the selection.

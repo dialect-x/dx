@@ -3,6 +3,7 @@
 
 (import destination)
 (import std/array)
+(import std/ascii)
 (import std/character)
 (import std/iter)
 (import std/list)
@@ -29,10 +30,12 @@
 (struct Target [(line i32/T) (raw text/T) (mut image bool/T) (mut unused bool/T)])
 
 (struct Cursor [
+  (lines (array/T text/T))
   (links (vector/T Target))
   (definitions (map/T i32/T Target))
   (references (map/T text/T Target))
   (mut line i32/T)
+  (mut spelling text/T)
   (mut labels (list/T Label))])
 
 (fn resolve-target [(entry Target) (resolve (-> text/T (option/T text/T)))] (option/T T)
@@ -68,6 +71,13 @@
         (vector/push (get cursor links) entry)
         (definitions cursor (+ line 1))))))
 
+; A resolved explicit key can span several source lines that the scanner will skip.
+(fn skip-key [(cursor Cursor) (s text/T) (at i32/T) (end i32/T)] i32/T
+  (if (>= at end) (+ end 1)
+    (do
+      (if (= (text/code-unit-at s at) 10) (set cursor line (+ (get cursor line) 1)) ())
+      (skip-key cursor s (+ at 1) end))))
+
 ; An ordinary use takes precedence over an image use of the same destination.
 (fn reference [(cursor Cursor) (s text/T) (label Label) (next i32/T)] i32/T
   (let/* [
@@ -81,17 +91,18 @@
         (do
           (set entry image (and (get label image) (or (get entry unused) (get entry image))))
           (set entry unused false)
-          (if (< end 0) next (+ end 1)))))))
+          (if (< end 0) next (skip-key cursor s (+ next 1) end)))))))
 
+; Text in parentheses that is no destination can still follow a shortcut reference.
 (fn after-label [(cursor Cursor) (s text/T) (next i32/T) (label Label)] i32/T
-  (if (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 40))
-    (match (destination/read s (+ next 1) true)
-      ((None) next)
+  (let part (if (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 40))
+    (destination/read s (+ next 1) true) (variant _ None))
+    (match part
+      ((None) (if (= (map/size (get cursor references)) 0) next (reference cursor (get cursor spelling) label next)))
       ((Some part)
         (do
           (vector/push (get cursor links) (new Target (get cursor line) (get part value) (get label image) false))
-          (get part after))))
-    (if (= (map/size (get cursor references)) 0) next (reference cursor s label next))))
+          (get part after))))))
 
 (fn scan [(cursor Cursor) (s text/T) (i i32/T)] unit/T
   (if (= i (text/code-unit-length s)) ()
@@ -99,7 +110,7 @@
       (next (+ i 1))
       (labels (get cursor labels))
       (after (match (text/code-unit-at s i)
-        (10 (do (set cursor line (+ 1 (get cursor line))) (set cursor labels (list/empty)) next))
+        (10 (do (set cursor line (+ 1 (get cursor line))) next))
         (92 :when (and (< next (text/code-unit-length s)) (!= (text/code-unit-at s next) 10)) (+ next 1))
         (33 :when (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 91))
           (do (set cursor labels (list/prepend (new Label (+ next 1) true) labels)) (+ next 1)))
@@ -110,10 +121,47 @@
         (_ next)))]
       (scan cursor s after))))
 
-; Mask literal brackets and delimiters but preserve source lines and text on either side.
-(fn prose [(body (array/T markdown/Inline))] text/T
+; Use the same trimmed lines that the Markdown reader joined, before it removed code delimiters.
+(fn written [(lines (array/T text/T)) (line i32/T) (level i32/T) (body (array/T markdown/Inline))] text/T
+  (let first (- line 1)
+    (if (> level 0)
+      (let heading (ascii/trim (array/get lines first))
+        (ascii/trim (text/slice-code-units heading level (text/code-unit-length heading))))
+      (let count (array/length (text/split (markdown/inline-text body) "\n"))
+        (text/join (array/init count (lambda [i] (ascii/trim (array/get lines (+ first i))))) "\n")))))
+
+(fn ticks [(s text/T) (at i32/T)] i32/T
+  (if (and (< at (text/code-unit-length s)) (= (text/code-unit-at s at) 96))
+    (ticks s (+ at 1)) at))
+
+; A code span can lose one padding space on each side when it becomes inline text.
+; Keep the exact spelling for reference keys and hide brackets from the link scanner.
+(fn masked [(body (array/T markdown/Inline)) (source text/T) (i i32/T) (at i32/T) (out text/Builder)] text/T
+  (match (array/maybe-get body i)
+    ((None) (text/of-builder out))
+    ((Some (Plain s))
+      (do
+        (text/append out s)
+        (masked body source (+ i 1) (+ at (text/code-unit-length s)) out)))
+    ((Some (Code s))
+      (let/* [
+        (start (ticks source at))
+        (edge (+ start (text/code-unit-length s)))
+        (close (if (and (text/matches-at source s start) (= (text/code-unit-at source edge) 96)) edge (+ edge 2)))
+        (end (+ close (- start at)))
+        (span (text/slice-code-units source at end))]
+        (do
+          (text/append out (text/replace (text/replace span "[" "\u0000") "]" "\u0000"))
+          (masked body source (+ i 1) end out))))))
+
+(fn prose [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline)) (level i32/T)] text/T
   (match body
-    ((:array (Plain s)) s)
+    ((:array (Plain s)) (do (set cursor spelling s) s))
+    (_ :when (> (map/size (get cursor references)) 0)
+      (let raw (written (get cursor lines) line level body)
+        (do
+          (set cursor spelling raw)
+          (masked body raw 0 0 (text/builder)))))
     (_ (text/join (array/map body (lambda [span]
       (match span
         ((Plain s) s)
@@ -125,10 +173,10 @@
       ((Some end) (remaining s (+ end 1) (- lines 1)))
       (_ (text/code-unit-length s)))))
 
-(fn collect [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline)) (paragraph bool/T)] unit/T
+(fn collect [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline)) (level i32/T)] unit/T
   (let/* [
-    (first (if paragraph (definitions cursor line) line))
-    (s (prose body))]
+    (first (if (= level 0) (definitions cursor line) line))
+    (s (prose cursor line body level))]
     (do
       (set cursor line first)
       (set cursor labels (list/empty))
@@ -220,22 +268,21 @@
 ; Passes each destination without its fragment to `resolve` and skips links that return `None`.
 (export/fn read-with [(source text/T) (resolve (-> text/T (option/T text/T)))] Page
   (let/* [
-    (cursor (new Cursor (vector/create) (map/create) (map/create) 0 (list/empty)))
+    (lines (if (text/contains source "]:") (text/lines source) (array/literal text/T)))
+    (cursor (new Cursor lines (vector/create) (map/create) (map/create) 0 "" (list/empty)))
     (ids (new Fragments (set/create) (map/create)))
     (visit (lambda [(block markdown/Block)]
       (match block
-        ((Paragraph line body) (collect cursor line body true))
-        ((Heading line _ body)
+        ((Paragraph line body) (collect cursor line body 0))
+        ((Heading line level body)
           (do
             (fragment ids (markdown/inline-text body))
-            (collect cursor line body false)))
+            (collect cursor line body level)))
         (_ ()))))]
     (do
       ; An undefined label must leave the next bracket available for an inline link.
-      (if (text/contains source "]:")
-        (let/* [
-          (lines (text/lines source))
-          (blocks (markdown/blocks source :keep-breaks true))]
+      (if (> (array/length lines) 0)
+        (let blocks (markdown/blocks source :keep-breaks true)
           (do
             (array/for-each blocks (lambda [block]
               (match block
@@ -246,7 +293,7 @@
       (new Page (get ids used)
         (array/filter-map (array/of-vector (get cursor links)) (lambda [entry] (resolve-target entry resolve)))))))
 
-; Resolves single-line links and reference definitions against the source path without filesystem access.
+; Resolves links and single-line reference definitions against the source path without filesystem access.
 ; Fences and inline code hide link syntax while code in a heading contributes to its text.
 (export/fn read [(file text/T) (source text/T)] Page
   (let base (path/normalize file)

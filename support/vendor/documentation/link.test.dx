@@ -223,3 +223,50 @@
     (! (link/has-line "one" "L0"))
     (! (link/has-line "one" "L01"))
     (! (link/has-line "one" "1"))))
+
+(fn routes [(source text/T)] text/T
+  (text/join (array/map (array/filter (get (link/read "x.md" source) links) (lambda [l] (! (get l unused))))
+    (lambda [l] (text/format (get l line) ":" (get l path)))) " "))
+
+(test "a reference label can contain inline code"
+  (and
+    (text/= (routes "[`run`]: run.md\n\nSee [`run`], [the command][`run`] or [`run`][].") "1:run.md")
+    (text/= (routes "[`run`]: run.md\n\nSee [`stop`] and [run].") "")))
+
+(test "text in parentheses can follow a shortcut reference"
+  (text/= (routes "[guide]: guide.md\n\nRead the [guide](it is short).") "1:guide.md"))
+
+(test "link text can continue on the next line"
+  (text/= (routes "Read [the\nguide](guide.md)\nfirst.") "2:guide.md"))
+
+(test "reference labels keep their written code delimiters and padding"
+  (let defs "[`run`]: one.md\n[``run``]: two.md\n[` run `]: spaces.md\n\n"
+    (and
+      (text/= (routes (text/format defs "See [``run``] or [other][``run``].")) "2:two.md")
+      (text/= (routes (text/format defs "## [` run `] and [`run`][]")) "1:one.md 3:spaces.md")
+      (text/= (routes (text/format defs "[```run```]")) ""))))
+
+(test "wrapped labels stay inside their block and preserve later diagnostics"
+  (let defs "[two words]: terms.md\n\n"
+    (and
+      (text/= (routes (text/format defs "See [two\n words] here.")) "1:terms.md")
+      (text/= (routes "[not\n\na link](bad.md)\n![two\nlines](ok.png)\n[also](two.md)") "5:ok.png 6:two.md")
+      (text/= (routes "[no\n# heading](bad.md)\n[two\nlines](ok.md)") "4:ok.md"))))
+
+(test "a valid destination still wins and brackets inside code stay hidden"
+  (let defs "[run]: unused.md\n\n"
+    (and
+      (text/= (routes (text/format defs "[run](real.md) and `[run](hidden.md)`")) "3:real.md")
+      (text/= (routes (text/format defs "[run](not a link) [a\n`[more](hidden)`](good.md)")) "1:unused.md 4:good.md"))))
+
+(test "an explicit wrapped key consumes both labels and advances the diagnostic line"
+  (let defs "[first]: no.md\n[two words]: yes.md\n\n"
+    (and
+      (text/= (routes (text/format defs "[first][two\n words] [next](next.md)")) "2:yes.md 5:next.md")
+      (text/= (routes (text/format defs "[first][missing\nwords] [next](next.md)")) "5:next.md"))))
+
+(test "code labels preserve escaped brackets and soft breaks"
+  (let defs "[`a\\[b`]: symbol.md\n[`two words`]: phrase.md\n\n"
+    (and
+      (text/= (routes (text/format defs "[`a\\[b`]")) "1:symbol.md")
+      (text/= (routes (text/format defs "[`two\n words`]")) "2:phrase.md"))))

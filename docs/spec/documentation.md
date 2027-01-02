@@ -3,7 +3,10 @@
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
 The [dX link checker](../../support/README.md#checking-markdown-links) resolves local Markdown links, heading fragments and source lines.
-It checks single-line links with optional titles and reports reference destinations at their definitions.
+Link text and reference labels may wrap inside a paragraph.
+Keep destinations, optional titles and reference definitions on one line.
+The checker reports an inline destination on the line with `](`.
+It reports each reference destination at its definition.
 Only definitions used by ordinary links count toward a route from the index.
 Run `tools/check-docs.sh --links` in a complete checkout or pass specific pages for a focused check.
 Run `tests/commands.sh documentation` for [declaration summaries, broken links and route diagnostics](../../tests/commands/documentation.sh).

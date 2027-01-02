@@ -57,6 +57,12 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     # The route to the selected page can cross an unselected directory index.
     (guide / 'README.md').write_bytes(b'# Guide\n[notes](notes.md#topic "Topic")\n[back](../index.md)\n')
     entry.write_bytes(b'# Topic\n[back](../index.md#start)\n')
+    # Only the wrapped inline destination is broken and both reference labels provide routes.
+    index.write_bytes(b'# Start\nSee [`run`] or [guide](it is short).\nRead [the\nnotes](missing.md).\n\n'
+                      b'[`run`]: guide/notes.md\n[guide]: guide\n')
+    check('--links', '--from', 'index.md', '--depth', '1', 'guide',
+          out='3 local links, 2 fragments in 2 Markdown files\n')
+    check('--links', 'index.md', err='index.md:4: missing.md: missing file or directory\n')
     # Image references and unused definitions do not make a route shorter.
     index.write_bytes(b'# Start\n[guide][dir] and [DIR][]\n![preview][picture]\n\n'
                       b'[dir]: guide (guide)\n[picture]: guide/notes.md\n[unused]: guide/alone.md\n')
