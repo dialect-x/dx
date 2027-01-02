@@ -4297,6 +4297,30 @@
       "(array/length (array/literal _ (return 42) (trap)))")
       (lambda [body] (! (result/is-ok (check (text/format "(export/fn f [] i32/T " body ")") "")))))))
 
+(test "an exiting operand keeps its written type out of the operation's result"
+  (let accepts (lambda [(body text/T)] bool/T
+    (result/is-ok (check (text/format
+      "(struct R [(x i32/T)]) (export/fn f [] i32/T (let v " body ")))") "")))
+    (and
+      (array/all (array/literal text/T
+        "(if (as bool/T (return 1)) 2 3) (+ v 1"
+        "(if (and (as bool/T (return 1)) true) 2 3) (+ v 1"
+        "(let flag (block :done bool/T (return 1)) 7) (+ v 1"
+        "(let {x x} (as R (return 1)) true) (if v 1 2"
+        "(array/repeat (if (as bool/T (return 1)) 2 3) 4) (+ (array/get v 0) 1"
+        "(rethrow (as exception (return 1))) (+ v 1"
+        "(block :done i32/T (leave :done (as bool/T (return 1)))) (+ v 1"
+        "(ref/is-null (as (Nullable R) (return 1))) (if v 1 2"
+        "(ref/nullable (as R (return 1))) (if (ref/is-null v) 1 2"
+        "(ref/require-non-null (as (Nullable R) (return 1))) (if (ref/same v v) 1 2"
+        "(ref/test i31/T (as eq/T (return 1))) (if v 1 2"
+        "(any/of-extern (as extern/T (return 1))) (do (extern/of-any v) 1")
+        accepts)
+      (array/all (array/literal text/T
+        "(ref/is-null (as i32/T (return 1))) (if v 1 2"
+        "(ref/require-non-null (as R (return 1))) (get v x")
+        (lambda [body] (! (accepts body)))))))
+
 (test "continuation signatures check input arity, native results and callback identity"
   (and
     (result/is-ok (check (text/format

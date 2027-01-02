@@ -324,6 +324,20 @@
     (and (= (stop-in-arm count true) 1) (= (array/get count 0) 1)
       (= (stop-in-arm count false) 0) (= (array/get count 0) 123))))
 
+(fn stop-in-condition [(count (array/T i32/T)) (stop bool/T)] i32/T
+  (let size (if (block :flag bool/T
+    (if stop (return (mark count 1)) (leave :flag (= (mark count 2) 2)))) 20 30)
+    (+ size (mark count 3))))
+
+(fn always-stop [(count (array/T i32/T))] i32/T
+  (let size (if (block :flag bool/T (return (mark count 1))) (mark count 2) (mark count 3))
+    (+ size (mark count 4))))
+
+(test "a condition that always returns leaves the result type to its branches"
+  (let count (array/literal _ 0)
+    (and (= (always-stop count) 1) (= (array/get count 0) 1)
+      (= (stop-in-condition count true) 11) (= (array/get count 0) 11))))
+
 (test "a field receives later evidence through a match"
   (let row (new Row (p/make (match true
     (true (array/literal _))
