@@ -62,7 +62,7 @@ Empty fills use no slots in the 3,276-rectangle output page.
 ## Integer verification
 
 The optional [solver host](solver/src/main.rs) links the [bit-vector interface](../wit/README.md#bit-vector-solver) only with the explicit `--allow-solver` grant.
-Run the [integer proofs](../verify/arithmetic.md#run-the-proofs) with native builds of Rust, Node, wasm-tools and the Z3 command on Linux or Apple Silicon macOS.
+Run the [integer proofs](../verify/arithmetic.md#run-the-proofs) with native builds of Rust, Wasmtime, wasm-tools and the Z3 command on Linux or Apple Silicon macOS.
 The host requires exactly `dx:solver/bit-vector@0.1.0` and leaves signature checks to the generated WIT bindings.
 The adapter invokes `z3` directly from the search path with ordinary pipes.
 Use a trusted component and solver executable.
