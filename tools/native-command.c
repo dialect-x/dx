@@ -110,6 +110,15 @@ int main(void) {
 int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
                      const char *allowed, const uint16_t *ports, bool terminal) {
 #endif
+#ifdef DX_PROCESS
+  if (paths) {
+    int error = reserve_closed_streams();
+    if (error) {
+      fprintf(stderr, "Cannot reserve standard streams: %s\n", strerror(error));
+      return 1;
+    }
+  }
+#endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
@@ -129,8 +138,10 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   link_command_exit(linker);
 
 #ifdef DX_PROCESS
-  struct process_grants grants = {paths, env, -1, writable, terminal};
-  if (paths && *paths && directory && *directory) {
+  struct process_grants grants = {
+    .paths = paths, .env = env, .directory = -1, .writable = writable, .terminal = terminal
+  };
+  if (paths && directory && *directory) {
     grants.directory = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (grants.directory < 0 || pipeline_descriptor(&grants.directory)) {
       perror("Cannot open the process directory grant");
@@ -173,6 +184,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   tcp_close(&server);
 #endif
 #ifdef DX_PROCESS
+  while (grants.depth) stream_restore(&grants.streams[--grants.depth]);
   if (grants.directory >= 0) close(grants.directory);
 #endif
   wasmtime_module_delete(module);

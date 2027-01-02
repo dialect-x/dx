@@ -1,0 +1,164 @@
+(import std/array)
+(import std/cli)
+(import std/process)
+(import std/result)
+
+; Leaves the innermost scope without returning a result.
+(export/tag abort [i32/T])
+
+(fn expect [(ok bool/T)] unit/T
+  (if ok () (trap)))
+
+(fn (value A E) [(outcome (result/T A E))] A
+  (match outcome ((Ok v) v) (_ (trap))))
+
+(fn read [(path text/T)] process/StreamAction (variant _ Read (variant _ Stdin) path))
+(fn write [(path text/T)] process/StreamAction (variant _ Write (variant _ Stdout) path))
+(fn merge [] process/StreamAction (variant _ Duplicate (variant _ Stderr) (variant _ Stdout)))
+
+(fn cat [] unit/T
+  (match (process/run "/bin/cat" (array/literal text/T))
+    ((Ok (Exited 0)) ())
+    (_ (trap))))
+
+(fn header [] (result/T unit/T process/Error)
+  (match (try/result (process/read-record 10 80))
+    ((Some {:bytes terminated true})
+      (do (cli/print "read <") (cli/write-bytes bytes) (cli/println ">") (variant _ Ok ())))
+    (_ (trap))))
+
+(fn handoff [] (result/T unit/T process/Error)
+  (let stage (new process/Stage {argv (array/literal _ "/bin/cat") streams (array/literal _ (read "override"))})
+    (do
+      (try/result (header))
+      (match (process/pipeline-stages (array/literal _ stage))
+        ((Ok (:array (Exited 0))) ())
+        (_ (trap)))
+      (cat)
+      (variant _ Ok ()))))
+
+(fn child [] unit/T
+  (match (process/run "/bin/sh" (array/literal _ "-c" "printf A; printf B >&2"))
+    ((Ok (Exited 0)) ())
+    (_ (trap))))
+
+(fn emit [] (result/T i32/T i32/T)
+  (do (cli/print "X") (cli/eprint "Y") (child) (variant _ Ok 9)))
+
+(fn fail [] (result/T i32/T i32/T)
+  (do (cli/print "X") (cli/eprint "Y") (raise 42)))
+
+(fn escape [] (result/T i32/T i32/T)
+  (do (cli/print "T") (throw abort 7)))
+
+(fn nested [] (result/T i32/T i32/T)
+  (do
+    (cli/print "P")
+    (match (process/with-streams
+      (array/literal _ (write "x") (variant _ Write (variant _ Stderr) "y")) fail)
+      ((Err (Consumer 42)) ())
+      (_ (trap)))
+    (expect (= (try (do (process/with-streams (array/literal _ (write "thrown")) escape) 0)
+      (catch abort [n] n)) 7))
+    (child)
+    (variant _ Ok 17)))
+
+(fn skip [] (result/T unit/T i32/T)
+  (trap))
+
+; Each failed open follows a successful one.
+(fn repeat [(count i32/T)] unit/T
+  (if (= count 0) ()
+    (match (process/with-streams (array/literal _ (read "records") (read "missing")) skip :base "a b")
+      ((Err (Action 1 (Host 2))) (repeat (- count 1)))
+      (_ (trap)))))
+
+(fn scopes [] unit/T
+  (do
+    (expect (= (value (process/with-streams (array/literal _ (write "shared") (merge)) nested)) 17))
+    (expect (= (value (process/with-streams (array/literal _ (merge) (write "separate")) emit)) 9))
+    (value (process/with-streams (array/literal _ (write "together") (merge)) emit))
+    (value (process/with-streams
+      (array/literal _ (variant _ Append (variant _ Stdout) "together") (merge)) emit))
+    (match (process/with-streams (array/literal _ (write "untouched") (read "link")) skip)
+      ((Err (Action 1 (Denied))) ())
+      (_ (trap)))
+    (match (process/with-streams (array/literal _ (read "../outside")) skip)
+      ((Err (Action 0 (Denied))) ())
+      (_ (trap)))
+    (match (process/with-streams (array/literal _) skip :base "..")
+      ((Err (Setup (Denied))) ())
+      (_ (trap)))
+    (match (process/with-streams (array/literal _) skip :base "via-link")
+      ((Err (Setup (Host _))) ())
+      (_ (trap)))
+    (match (process/with-streams (array/repeat (merge) 129) skip)
+      ((Err (Action 128 (TooLarge))) ())
+      (_ (trap)))
+    (match (process/with-streams (array/literal _ (write "bad\u0000name")) skip)
+      ((Err (Action 0 (InvalidArgument))) ())
+      (_ (trap)))
+    (repeat 256)
+    (cli/print "out")
+    (cli/eprint "err")))
+
+; Rejects stale and out-of-order handles without consuming a live frame.
+(fn handles [] unit/T
+  (let/* [
+    (_ (memory/store-i32 process/arguments 0 0))
+    (_ (memory/store-i32 process/arguments 4 0))
+    (first (process/stream-operation 0 5))
+    (next (process/stream-operation 0 5))]
+    (do
+      (expect (and (> first 0) (> next first)))
+      (expect (= (process/stream-operation first 0) -2))
+      (expect (= (process/stream-operation next 5) -2))
+      (expect (= (process/stream-operation next 0) 0))
+      (expect (= (process/stream-operation next 0) -2))
+      (expect (= (process/stream-operation first 0) 0))
+      (expect (= (process/stream-operation 0 4) -2)))))
+
+(fn depth [(left i32/T)] (result/T unit/T i32/T)
+  (if (= left 0)
+    (match (process/with-streams (array/literal _) skip)
+      ((Err (Setup (TooLarge))) (variant _ Ok ()))
+      (_ (trap)))
+    (do
+      (value (process/with-streams (array/literal _ (merge)) (lambda [] (depth (- left 1)))))
+      (variant _ Ok ()))))
+
+(fn check-grant [] (result/T unit/T process/Error)
+  (do
+    (match (cli/read-file-text "override") ((Ok "stage\n") ()) (_ (trap)))
+    (header)))
+
+(fn closed [] unit/T
+  (do
+    (value (process/with-streams (array/literal _ (read "a b/records")) check-grant))
+    (match (process/read-record 10 1) ((Err (Host 9)) ()) (_ (trap)))
+    (match (process/with-streams (array/literal _ (variant _ Duplicate (variant _ Stdin) (variant _ Stdin))) skip)
+      ((Err (Action 0 (Host 9))) ())
+      (_ (trap)))))
+
+(fn main [] unit/T
+  (match (array/get (cli/args) 0)
+    ("read" (do
+      (match (process/with-streams (array/literal _ (read "records") (write "denied")) skip :base "a b")
+        ((Err (Action 1 (Denied))) ())
+        (_ (trap)))
+      (value (process/with-streams (array/literal _ (read "records")) handoff :base "a b"))
+      (cat)))
+    ("closed" (closed))
+    ("write" (scopes))
+    ("alone" (do
+      (value (process/with-streams (array/literal _ (read "records") (write "guest")) header :base "a b"))
+      (value (header))))
+    ("denied" (do
+      (match (process/with-streams (array/literal _ (read "records")) skip)
+        ((Err (Action 0 (Denied))) ())
+        (_ (trap)))
+      (handles)
+      (value (depth 16))
+      (value (depth 16))
+      (cli/eprint "outer")))
+    (_ (trap))))

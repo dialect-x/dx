@@ -17,10 +17,10 @@ printf 'Ada\n' > grant/input
 "$repo/dx" build "${flags[@]}" "$fixture" --format native -o jobs
 python3 -IS "$driver" --batch denied "$repo/dx" run --allow-run /bin/cat "$fixture"
 python3 -IS "$driver" --batch unavailable "$PWD/jobs"
-python3 -IS "$driver" group,capture,modes,twins,reader,idle,busy,record,pipe,wait,eof,exit,throw,terminate,terminate-capture "$PWD/jobs"
+python3 -IS "$driver" group,capture,modes,twins,reader,idle,busy,record,pipe,scoped-pipe,wait,eof,exit,throw,terminate,terminate-capture "$PWD/jobs"
 python3 -IS "$driver" denied,missing,scopes,plan "$PWD/jobs"
 printf 'Ada x y\n' | cmp - grant/output
-python3 -IS "$driver" group,capture,idle,pipe "$repo/dx" run "${flags[@]}" "$fixture"
+python3 -IS "$driver" group,capture,idle,pipe,scoped-pipe "$repo/dx" run "${flags[@]}" "$fixture"
 
 # Keep fault injection outside the production runner.
 export REAL_CC=${CC:-cc} JOB_FAULTS=$repo/tests/fixtures/cli/job-fault.h

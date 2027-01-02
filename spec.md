@@ -226,6 +226,7 @@ For [timed capture](docs/spec/launcher.md#timed-process-capture), add `dx_proces
 On this checkout, [stream between executables](.claude/skills/dx/references/commands/processes.md#streaming-a-pipeline) with `process/pipeline`.
 [Rebuild existing runners](docs/guide/installation.md#upgrading-from-v0520) and add [`dx_process_v1.pipeline`](docs/spec/launcher.md#process-pipeline-protocol) to standalone module hosts.
 Existing commands using only `process/capture-streams` keep their original host import.
+For [scoped redirection](.claude/skills/dx/references/commands/processes.md#sharing-open-streams-with-a-callback), link [`dx_process_v1.streams`](docs/spec/launcher.md#scoped-stream-protocol) in standalone module hosts.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -262,6 +263,9 @@ Try `stream` and `jobs` in [the tasks project](docs/guide/scripts.md#read-a-repo
 The [dialect-X 0.18.0 extension and language server](releases/v0.58.0.md#upgrade-process-code-and-editor-tools) include these operations.
 
 The [v0.59.0 milestone](docs/spec/milestones.md#v0590-release-milestone) will process several input files with a time budget per pipeline.
+
+In the checkout, [share an open file](.claude/skills/dx/references/commands/processes.md#sharing-open-streams-with-a-callback) with `process/with-streams`.
+Read the header in dX, pass the rest to a child and continue with the caller’s stdin.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

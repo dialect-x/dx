@@ -109,10 +109,26 @@
     (consume scope)
     (expect (! (value (process/take-interrupt scope))))))
 
-(fn record [(scope process/Jobs)] unit/T
+(fn interruptible [] (result/T unit/T process/Error)
   (do
-    (cli/println "reading")
-    (match (process/read-record 10 64) ((Err (Interrupted)) ()) (_ (trap)))
+    (cli/eprintln "reading")
+    (try/result (process/read-record 10 64))
+    (trap)))
+
+(fn record [(scope process/Jobs) (scoped bool/T)] unit/T
+  (do
+    (if scoped
+      (do
+        (next "before")
+        (match (process/with-streams
+          (array/literal _
+            (variant _ Duplicate (variant _ Stdin) (variant _ Stdin))
+            (variant _ Duplicate (variant _ Stderr) (variant _ Stdout))) interruptible)
+          ((Err (Consumer (Interrupted))) ())
+          (_ (trap))))
+      (do
+        (cli/println "reading")
+        (match (process/read-record 10 64) ((Err (Interrupted)) ()) (_ (trap)))))
     (expect (value (process/take-interrupt scope)))
     (expect (! (value (process/take-interrupt scope))))
     (next "cancelled")))
@@ -298,7 +314,8 @@
       ("reader" (reader scope))
       ("idle" (idle scope))
       ("busy" (busy scope))
-      ((:or "record" "pipe") (record scope))
+      ((:or "record" "pipe") (record scope false))
+      ("scoped-pipe" (record scope true))
       ("wait" (waiting scope))
       ("terminate" (do (one scope "terminate") (trap)))
       ("terminate-capture" (do (process/capture-job scope (array/literal _ (stage "terminate")) 0) (trap)))

@@ -270,6 +270,7 @@ tests/fixtures/cli/pipeline.dx process-host
 tests/fixtures/cli/read-integers.dx lines
 tests/fixtures/cli/repeat.dx integer-options decimal-options
 tests/fixtures/cli/shell.dx process-host
+tests/fixtures/cli/stream-scope.dx stream-scope
 tests/fixtures/cli/terminal-input.py terminal-input
 tests/fixtures/cli/terminal-job.dx job-control
 tests/fixtures/cli/terminal.dx terminal-input

@@ -184,7 +184,7 @@ def terminal(case, command):
             p, parent, group, cmd = row.split(None, 3)
             yield int(p), int(parent), int(group), os.path.basename(cmd)
 
-    source, writer = os.pipe() if case == "pipe" else (slave, None)
+    source, writer = os.pipe() if case in ("pipe", "scoped-pipe") else (slave, None)
     os.environ["DX_TEST_JOB_FAULT"] = case
     if case == "tasks":
         Path("data").mkdir()
@@ -332,7 +332,11 @@ def terminal(case, command):
             prompt()
             gone(pid("code"))
             send(b"\x03")
-        elif case in ("record", "pipe"):
+        elif case in ("record", "pipe", "scoped-pipe"):
+            if case == "scoped-pipe":
+                expect("before")
+                before = descriptors()
+                os.write(writer, b"\n")
             expect("reading")
             prompt()
             if case == "record":
@@ -343,7 +347,9 @@ def terminal(case, command):
                 wait_for(lambda: fcntl.ioctl(source, termios.FIONREAD, bytes(4)) == bytes(4), "pipe not read")
             send(b"\x03")
             expect("cancelled")
-            os.write(writer if case == "pipe" else master, b"\n")
+            if case == "scoped-pipe":
+                assert descriptors() == before
+            os.write(writer if writer is not None else master, b"\n")
         elif case == "wait":
             expect("waiting")
             prompt()

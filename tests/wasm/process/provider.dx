@@ -46,6 +46,14 @@
     ((Err (Interrupted)) -6)
     ((Err (Host n)) (- 0 (+ 1000 n)))))
 
+; Redirects two streams and lets the caller choose a callback result.
+(export/fn redirect [(fail bool/T)] (result/T i32/T (process/StreamError i32/T))
+  (let actions (array/literal process/StreamAction
+    (variant _ Append (variant _ Stdout) "out")
+    (variant _ Duplicate (variant _ Stderr) (variant _ Stdout)))
+    (process/with-streams actions (lambda [] (result/T i32/T i32/T)
+      (if fail (raise 42) (variant _ Ok 71))) :base "logs")))
+
 ; Returns an interrupted snapshot after resuming, completing and forgetting the same job.
 (export/fn supervise [(plan (array/T process/Stage))] (result/T process/JobState process/Error)
   (process/with-jobs (lambda [(scope process/Jobs)] (result/T process/JobState process/Error)

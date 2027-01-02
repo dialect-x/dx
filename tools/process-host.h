@@ -74,11 +74,21 @@ static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int3
   return 0;
 }
 
+// Each frame keeps the actual open file descriptions, including shared offsets.
+enum { STREAM_DEPTH = 16 };
+struct stream_scope {
+  int32_t id;
+  int saved[3], flags[3];
+};
+
 struct process_grants {
   const char *paths;
   char **env;
   int directory;
   bool writable, terminal;
+  struct stream_scope streams[STREAM_DEPTH];
+  unsigned depth;
+  int32_t stream_generation;
 };
 
 // Stage stdin before spawning so a child can fill stdout before reading any input.
@@ -408,6 +418,7 @@ static int32_t process_args(char *buffer, uint32_t size, char **argv,
 }
 
 #include "pipeline-host.h"
+#include "stream-host.h"
 #include "terminal-host.h"
 #include "job-host.h"
 
@@ -481,6 +492,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
   wasm_functype_t *type = process_signature(2);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "read-record", 11,
     type, record_callback, grants, NULL), NULL);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "streams", 7,
+    type, stream_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline", 8,
     type, pipeline_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline-stages", 15,

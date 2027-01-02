@@ -261,6 +261,68 @@ Indices start at zero.
 A later failure leaves earlier file operations in place.
 See the [project tasks](../../../../../docs/guide/scripts.md#run-project-tasks) for a two-stage report and an exit policy.
 
+### Sharing open streams with a callback
+
+Use `process/with-streams` to redirect a command and the children it starts together.
+Each [stream action](#configuring-individual-stages) runs once on entry.
+For example, an input file can supply the command’s header and a child’s payload without a second open.
+
+Save this as `report.dx`.
+
+```dx
+(import std/array)
+(import std/cli)
+(import std/process)
+(import std/result)
+
+(fn report [] (result/T bool/T process/Error)
+  (match (try/result (process/read-record 10 80))
+    ((Some {:bytes terminated true})
+      (do
+        (cli/print "read <")
+        (cli/write-bytes bytes)
+        (cli/println ">")
+        (let status (try/result (process/run "/bin/cat" (array/literal text/T)))
+          (variant _ Ok (match status ((Exited 0) true) (_ false))))))
+    (_ (variant _ Ok false))))
+
+(fn main [] unit/T
+  (let input (variant process/StreamAction Read (variant _ Stdin) "records")
+    (do
+      (match (process/with-streams (array/literal _ input) report :base "data")
+        ((Ok true) ())
+        (_ (cli/exit 1)))
+      (match (process/run "/bin/cat" (array/literal text/T))
+        ((Ok (Exited 0)) ())
+        (_ (cli/exit 2))))))
+```
+
+Run the command with a read grant and a separate pipe on stdin.
+It prints `read <one>`, `two` and `caller` on successive lines.
+
+```sh
+mkdir data
+printf 'one\ntwo\n' >data/records
+printf 'caller\n' | ./dx run --read-dir . --allow-run /bin/cat report.dx
+```
+
+Use `process/read-record` throughout an input handoff.
+Buffered CLI and WASI reads can fetch bytes from the old stream that survive a descriptor change.
+Leaving the callback restores the caller’s descriptors and preserves any advances to shared file positions.
+A child can still [redirect a stage](#configuring-individual-stages) independently.
+
+The optional `:base` resolves file names below the directory grant without changing the working directory or the base for child stages.
+Use `--write-dir` with a single `Write` around a loop to truncate once and share the output position across iterations.
+Use `Append` to keep existing file contents.
+File actions alone need no executable grant.
+
+The [host](../../../../../docs/spec/launcher.md#scoped-stream-protocol) accepts up to 16 nested scopes.
+A failed setup skips the callback and returns `Setup` or `Action` with a zero-based action index.
+Earlier file creations or truncations can remain after an open fails.
+A callback error becomes `Consumer` after restoration.
+If restoration fails, `Restore` carries the host error or `Cleanup` carries both the callback and host errors.
+A thrown exception leaves the scope before it propagates.
+
 ### Capturing a pipeline
 
 Use `process/capture-stages` to collect a small binary result with the same grants, directory and stage records as `process/pipeline-stages`.

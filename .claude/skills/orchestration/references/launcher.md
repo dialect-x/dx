@@ -35,6 +35,11 @@ When checking [a preloaded pilot](../../../../tests/commands/dusk.sh), run a suc
 Wasmtime 48.0.11 can interrupt a preload before the first call with `-W timeout`.
 Apply the wall clock limit outside Wasmtime so a preload failure cannot pass as a guest timeout.
 
+For [nested redirection](../../../../tests/stream-scope.sh), write a prefix before splitting two aliased streams and have a child write distinct bytes to both after restoration.
+Check every byte in the combined file because reopening both descriptors at the saved offset overwrites the first child write.
+Run the native executable directly with stdin closed and check a WASI file read during redirection.
+A launcher can supply an open null device before the process starts, hiding reuse of descriptor zero by the directory grant.
+
 For [child deadlines](../../../../tests/process-host.sh), test both orders of process exit and stream closure.
 Have a descendant keep a pipe and an observable resource open after the leader exits.
 Remove the group signal in a disposable build and require the resource check to fail even when the call still reports a timeout.

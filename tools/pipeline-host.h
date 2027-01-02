@@ -148,7 +148,14 @@ static int32_t pipeline_actions(const struct pipeline_command *item, int root, b
       if (source > 2) return -2;
       if (!streams) continue;
       int from = streams[source] < 0 ? pipes[source] : streams[source];
-      fd = fcntl(from < 0 ? (int)source : from, F_DUPFD_CLOEXEC, 3);
+      if (from < 0) {
+        // A private reservation for a closed standard stream cannot be duplicated.
+        from = (int)source;
+        int flags = fcntl(from, F_GETFD);
+        if (flags < 0) return -256 - errno;
+        if (flags & FD_CLOEXEC) return -256 - EBADF;
+      }
+      fd = fcntl(from, F_DUPFD_CLOEXEC, 3);
       if (fd < 0) return -256 - errno;
     } else {
       char *end = memchr(p, 0, item->end - p);

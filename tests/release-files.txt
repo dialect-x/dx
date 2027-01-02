@@ -271,6 +271,7 @@ tools/service/rest.dx
 tools/size.dx
 tools/skill.sh
 tools/source-batch.dx
+tools/stream-host.h
 tools/stream.sh
 tools/tcp-host.h
 tools/terminal-host.h

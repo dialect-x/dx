@@ -14,7 +14,7 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 10)
+(export/import/table calls "dx_process_v1" "calls" funcref 11)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
@@ -22,6 +22,8 @@
 ; Reads one bounded record through the provider's process memory.
 (export/import/fn header "provider" "header" [i32/T i32/T]
   (result/T (option/T process/InputRecord) process/Error))
+; Exercises the scope request and exact restoration handle.
+(export/import/fn redirect "provider" "redirect" [bool/T] (result/T i32/T (process/StreamError i32/T)))
 ; Exercises the scoped job callbacks and retains one snapshot.
 (export/import/fn supervise "provider" "supervise" [(array/T process/Stage)] (result/T process/JobState process/Error))
 ; Captures a foreground job with a limit larger than the request.
@@ -82,6 +84,7 @@
         {module "dx_process_v1" name "pipeline-stages" descriptor (Function _)}
         {module "dx_process_v1" name "capture-stages" descriptor (Function _)}
         {module "dx_process_v1" name "read-record" descriptor (Function _)}
+        {module "dx_process_v1" name "streams" descriptor (Function _)}
         {module "dx_process_v1" name "job" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
@@ -259,8 +262,28 @@
         (6 (do (memory/store-i32 buffer 0 255) (memory/store-i32 buffer 4 265) 0))
         (_ 0)))))
 
+; Retains the expected handle and restoration outcome until the next callback.
+(global (mut scope-id) i32/T 0)
+(global (mut restore-code) i32/T 0)
+
+(fn stream-callback [(id i32/T) (size i32/T)] i32/T
+  (if (= id 0)
+    (let/* [
+      (r (request size -1 -1))
+      (code (get r response))]
+      (do
+        (expect "previous streams restored" (= (global/get scope-id) 0))
+        (if (> code 0)
+          (do (global/set scope-id code) (global/set restore-code (get r reported)))
+          (memory/store-i32 buffer 0 (get r reported)))
+        code))
+    (do
+      (expect "restore exact stream scope" (and (= size 0) (= id (global/get scope-id))))
+      (global/set scope-id 0)
+      (global/get restore-code))))
+
 (elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback
-  record-callback capture-stages job-callback])
+  record-callback capture-stages job-callback stream-callback])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -554,12 +577,37 @@
       (memory/fill buffer 0 42 21)
       (check-streams first stdout stderr))))
 
+(fn redirections [] unit/T
+  (let bytes (ascii "\u0000\u0000\u0000\u0000logs\u0000\u0003\u0001out\u0000\u0004\u0002\u0001")
+    (do
+      (prepare bytes :response -1 :reported 1)
+      (expect "stream action index" (match (redirect false)
+        ((Err (Action 1 (Denied))) true) (_ false)))
+      (prepare bytes :response -258 :reported -1)
+      (expect "stream base failure" (match (redirect false)
+        ((Err (Setup (Host 2))) true) (_ false)))
+      (prepare bytes :response 0 :reported -1)
+      (expect "stream handle cannot be zero" (match (redirect false)
+        ((Err (Setup (InvalidArgument))) true) (_ false)))
+      (prepare bytes :response 35 :reported 0)
+      (expect "stream callback success" (match (redirect false) ((Ok 71) true) (_ false)))
+      (prepare bytes :response 97 :reported 0)
+      (expect "stream callback failure" (match (redirect true) ((Err (Consumer 42)) true) (_ false)))
+      (prepare bytes :response 98 :reported -261)
+      (expect "stream restore failure" (match (redirect false)
+        ((Err (Restore (Host 5))) true) (_ false)))
+      (prepare bytes :response 99 :reported -265)
+      (expect "both stream failures" (match (redirect true)
+        ((Err (Cleanup 42 (Host 9))) true) (_ false)))
+      (expect "restored after callback" (= (global/get scope-id) 0)))))
+
 ; Checks the process wire format without spawning a child.
 (export/fn main [] unit/T
   (do
     (imports)
     (records)
     (measurements)
+    (redirections)
     (validate)
     (arguments)
     (pipelines)

@@ -536,7 +536,7 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.read-record`, `dx_process_v1.job`, `dx_process_v1.child` and `dx_process_v1.terminal`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.read-record`, `dx_process_v1.streams`, `dx_process_v1.job`, `dx_process_v1.child` and `dx_process_v1.terminal`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
 
@@ -656,6 +656,36 @@ On success, write the same contiguous array of `count` status words starting at 
 On failure, write the stage index, environment edit index and stream action index into the first three words when the request provides that space.
 Use zero-based indices and −1 for each inapplicable field.
 Return the error code separately, with the same cleanup rules as `pipeline`.
+
+### Scoped stream protocol
+
+[`process/with-streams`](../../.claude/skills/dx/references/commands/processes.md#sharing-open-streams-with-a-callback) calls `dx_process_v1.streams(handle, size)` with two i32 arguments and an i32 result.
+To enter, pass handle zero and a request of 5 to 1,048,576 bytes in `dx_process_memory`.
+Reserve four bytes for a signed little-endian action index, followed by a NUL-terminated UTF-8 base directory and at most 128 [stream actions](#configured-pipeline-stages).
+An empty base uses the directory grant directly.
+Changing the base only affects file actions in this request.
+
+The [host](../../tools/stream-host.h) checks each action before opening files.
+It applies the actions in order starting from the command’s current stdin, stdout and stderr.
+Both the callback and children inheriting these streams use the same open file descriptions.
+A child’s own redirections take precedence.
+The command retains private close-on-exec copies of the replaced descriptors for restoration.
+
+Entry returns a fresh positive handle or a negative process error.
+On failure, write the zero-based action index or −1 for a setup error when the request has room.
+No callback runs on failure.
+Return −3 if another entry would exceed 16 live scopes, exhaust positive handles or exceed the request limit.
+Return −2 for an invalid request.
+
+Pass the newest live handle with size zero to leave.
+Reject a stale or out-of-order handle with −2 without popping a scope.
+Consume a valid handle, attempt every restoration and return zero or the first host error.
+Keep shared offsets intact.
+Reserve closed standard descriptor numbers before opening directory grants so redirections cannot replace a grant.
+A closed stream remains unavailable for duplication or ordinary I/O and its reservation closes on exec.
+The dX wrapper also attempts restoration when an exception propagates.
+
+Run `tests/commands.sh --native stream-scope job-control` for [shared offsets](../../tests/stream-scope.sh) and [interrupted reads](../../tests/job-control.sh).
 
 ### Pipeline output capture
 

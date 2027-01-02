@@ -33,6 +33,9 @@
 ; Passes a delimiter byte and the maximum payload length to the process host.
 (export/import/fn read-stdin "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
 
+; Opens a stream scope with a packed request or restores the most recent scope by handle.
+(export/import/fn stream-operation "dx_process_v1" "streams" [i32/T i32/T] i32/T)
+
 ; Dispatches an operation with the scope, job or capture limit, request size and stage count.
 (export/import/fn job-operation "dx_process_v1" "job" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 
@@ -65,6 +68,10 @@
 ; Replaces the first stream with an open file or a copy of the second stream at this point in the list.
 ; Write creates or truncates a file and Append creates or appends to it.
 (export/enum StreamAction (Read Stream text/T) (Write Stream text/T) (Append Stream text/T) (Duplicate Stream Stream))
+
+; Distinguishes stream setup and zero-based action failures from callback and restoration errors.
+; Cleanup keeps both causes when a failed callback also fails to restore its streams.
+(export/enum (StreamError E) (Setup Error) (Action i32/T Error) (Consumer E) (Restore Error) (Cleanup E Error))
 
 ; Describes an absolute executable and its arguments, with optional environment edits and ordered redirections.
 (export/struct Stage [(argv (array/T text/T))
@@ -275,13 +282,13 @@
         :map-error (lambda [why] (variant PipelineError Environment stage at why)))
         (pack-edits edits stage (+ at 1) end)))))
 
-(fn pack-actions [(actions (array/T StreamAction)) (stage i32/T) (at i32/T) (start i32/T)]
-  (result/T i32/T PipelineError)
+(fn (pack-actions E) [(actions (array/T StreamAction)) (at i32/T) (start i32/T)
+  (reject (-> i32/T Error E))] (result/T i32/T E)
   (if (= at (array/length actions)) (variant _ Ok start)
-    (if (= at 128) (raise (variant PipelineError Redirect stage at (variant Error TooLarge)))
+    (if (= at 128) (raise (reject at (variant Error TooLarge)))
       (let end (try/result (push-action (array/get actions at) start)
-        :map-error (lambda [why] (variant PipelineError Redirect stage at why)))
-        (pack-actions actions stage (+ at 1) end)))))
+        :map-error (lambda [why] (reject at why)))
+        (pack-actions actions (+ at 1) end reject)))))
 
 ; Each stage has three end offsets for its argv, environment and stream actions.
 (fn pack-plan [(stages (array/T Stage)) (at i32/T) (start i32/T) (room i32/T)]
@@ -293,7 +300,8 @@
       (base (* at 12))
       (argv (try/result (pack-command args start room) :map-error (lambda [why] (variant PipelineError Command at why))))
       (env (try/result (pack-edits (get item env) at 0 argv)))
-      (end (try/result (pack-actions (get item streams) at 0 env)))]
+      (end (try/result (pack-actions (get item streams) 0 env
+        (lambda [index why] (variant PipelineError Redirect at index why)))))]
       (do
         (memory/store-i32 arguments base argv)
         (memory/store-i32 arguments (+ base 4) env)
@@ -331,6 +339,34 @@
     (do
       (try/result (checked (spawn-stages size (array/length stages))) :map-error pipeline-error)
       (variant _ Ok (statuses (array/length stages))))))
+
+; Applies ordered stream actions to a callback and any children inheriting its streams.
+; Shares file offsets between exact record reads, direct writes and child stages.
+; Restores the enclosing streams before returning or rethrowing an exception.
+; @param base Resolves file actions under this directory within the grant without changing the working directory.
+(export/fn (with-streams A E) [(actions (array/T StreamAction)) (callback (-> (result/T A E)))
+  (base text/T :default "")] (result/T A (StreamError E))
+  (let/* [
+    (_ (memory/store-i32 arguments 0 0))
+    (start (try/result (push 4 base) :map-error (lambda [why] (variant (StreamError E) Setup why))))
+    (size (try/result (pack-actions actions 0 start (lambda [at why] (variant (StreamError E) Action at why)))))
+    (id (try/result (checked (stream-operation 0 size)) :map-error (lambda [why]
+      (let at (memory/load-i32 arguments 0)
+        (if (< at 0) (variant (StreamError E) Setup why) (variant (StreamError E) Action at why))))))]
+    (if (= id 0) (raise (variant (StreamError E) Setup (variant Error InvalidArgument)))
+      (let/* [
+        (outcome (try (callback)
+          (catch/all [caught] (do (stream-operation id 0) (rethrow caught)))))
+        (released (checked (stream-operation id 0)))]
+        (match outcome
+          ((Ok value)
+            (match released
+              ((Ok _) (variant _ Ok value))
+              ((Err why) (raise (variant (StreamError E) Restore why)))))
+          ((Err cause)
+            (match released
+              ((Ok _) (raise (variant (StreamError E) Consumer cause)))
+              ((Err why) (raise (variant (StreamError E) Cleanup cause why))))))))))
 
 ; Runs a callback with a single scope for terminal jobs and cleans up unfinished groups on exit.
 ; Requires --allow-terminal and a controlling terminal in the caller's foreground group.
