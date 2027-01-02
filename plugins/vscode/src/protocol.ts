@@ -129,7 +129,10 @@ export type WorkspacePackage = PackageInfo & {uri: string}
 
 /** Connects the protocol server to a trusted workspace or an editor's virtual filesystem. */
 export interface Files {
-  /** Lists sources or just manifests recursively, or returns names in one caller directory. */
+  /**
+   * Lists sources or just manifests recursively, or returns names in one caller directory.
+   * A name ending in a slash is a nested directory that could not be read.
+   */
   list(root: string, directory?: string, manifests?: boolean): Promise<string[]>
   read(root: string, path: string): Promise<Source>
 }

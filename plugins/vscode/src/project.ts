@@ -471,20 +471,21 @@ export class Project {
     return isProjectPath(relative(URI.parse(uri), this.root(uri)))
   }
 
-  private async collect(uris: Set<string>, roots: URI[], check: () => void, unnamed?: Set<string>) {
+  // Directories that the host could not read join the unchecked names with a final slash.
+  private async collect(uris: Set<string>, roots: URI[], check: () => void, unchecked?: Set<string>) {
     for (const folder of roots) {
       check()
       for (const path of await this.files.list(folder.toString())) {
-        if (!path.endsWith('.dx')) continue
+        if (!path.endsWith('.dx') && !path.endsWith('/')) continue
         const uri = Utils.joinPath(folder, path).toString()
-        if (this.root(uri) === folder) (isProjectPath(path) ? uris : unnamed)?.add(uri)
+        if (this.root(uri) === folder) (path.endsWith('.dx') && isProjectPath(path) ? uris : unchecked)?.add(uri)
       }
     }
     check()
   }
 
-  private async *batches(uris: Set<string>, roots: URI[], check: () => void, unnamed?: Set<string>) {
-    await this.collect(uris, roots, check, unnamed)
+  private async *batches(uris: Set<string>, roots: URI[], check: () => void, unchecked?: Set<string>) {
+    await this.collect(uris, roots, check, unchecked)
     const inputs = [...uris]
     for (let i = 0; i < inputs.length; i += batchSize) {
       check()
@@ -606,14 +607,14 @@ export class Project {
 
   private async renameFiles(root: URI, check: () => void) {
     const files = new Set<string>()
-    const unnamed = new Set<string>()
-    await this.collect(files, [root], check, unnamed)
+    const unchecked = new Set<string>()
+    await this.collect(files, [root], check, unchecked)
     for (const uri of this.open.keys()) {
       if (files.has(uri) || this.root(uri) !== root || !uri.endsWith('.dx')) continue
       const path = relative(URI.parse(uri), root)
       if (path.split('/').some(part => skipped.includes(part))) continue
       if (!isProjectPath(path)) {
-        unnamed.add(uri)
+        unchecked.add(uri)
         continue
       }
       // Include a new unsaved file only if the host confirms that it has no disk entry.
@@ -622,10 +623,11 @@ export class Project {
       if (!('error' in disk) || disk.error !== 'not found') throw new Error('Cannot verify workspace file ' + path)
       files.add(uri)
     }
-    // The file could still call the declaration, so a complete rename cannot leave it out.
-    const [refused] = unnamed
+    // Either kind could still hold a call, so a complete rename cannot leave it out.
+    const [refused] = unchecked
     if (refused) {
-      throw new Error('Cannot check ' + relative(URI.parse(refused), root) + ' because its name is not a valid dX project path')
+      const why = refused.endsWith('/') ? 'the directory cannot be read' : 'its name is not a valid dX project path'
+      throw new Error('Cannot check ' + relative(URI.parse(refused), root) + ' because ' + why)
     }
     return [...files].sort()
   }
@@ -712,15 +714,15 @@ export class Project {
     if (!this.trusted) throw new Error('Trust this workspace before checking project files')
     if (!this.roots.size) throw new Error('Open a workspace folder to check dX files')
     const uris = new Set<string>()
-    const unnamed = new Set<string>()
-    for (const uri of this.open.keys()) if (this.root(uri)) (this.named(uri) ? uris : unnamed).add(uri)
+    const unchecked = new Set<string>()
+    for (const uri of this.open.keys()) if (this.root(uri)) (this.named(uri) ? uris : unchecked).add(uri)
     const inputs = new Inputs()
     inputs.entries = uris
     // Keep at most one folder's checks alive and discard them on cancellation or completion.
     let folder: URI | undefined
     let scan: Ref | undefined
     let last = Date.now()
-    for await (const paths of this.batches(uris, [...this.roots.values()], check, unnamed)) {
+    for await (const paths of this.batches(uris, [...this.roots.values()], check, unchecked)) {
       const sources = paths.filter(uri => uri.endsWith('.dx'))
       const batch = await Promise.all(sources.map(uri => this.file(uri, undefined, inputs)))
       for (const [i, file] of batch.entries()) {
@@ -752,7 +754,8 @@ export class Project {
         }
       }
     }
-    for (const uri of unnamed) {
+    for (const uri of unchecked) {
+      if (uri.endsWith('/')) yield {uri: uri.slice(0, -1), skipped: 'Could not read this directory for the dX workspace check'}
       if (uri.endsWith('.dx')) yield {uri, skipped: 'Rename this file to check it. Its name is not a valid dX project path'}
     }
     // Process edits and cancellation queued during the last file before publishing results.
