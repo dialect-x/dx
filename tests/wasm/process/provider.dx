@@ -43,7 +43,23 @@
     ((Err (TooLarge)) -3)
     ((Err (OutputLimit)) -4)
     ((Err (TimeLimit)) -5)
+    ((Err (Interrupted)) -6)
     ((Err (Host n)) (- 0 (+ 1000 n)))))
+
+; Returns an interrupted snapshot after resuming, completing and forgetting the same job.
+(export/fn supervise [(plan (array/T process/Stage))] (result/T process/JobState process/Error)
+  (process/with-jobs (lambda [(scope process/Jobs)] (result/T process/JobState process/Error)
+    (let/* [
+      (job (match (process/start-job scope plan :cwd "dir" :foreground false)
+        ((Ok handle) handle) (_ (trap))))
+      (snapshot (try/result (process/wait-job job)))]
+      (do
+        (try/result (process/background job))
+        (match (try/result (process/foreground job))
+          ({interrupted false statuses (:array (Finished (Exited 255)) (Finished (Signaled 9)))} ())
+          (_ (trap)))
+        (try/result (process/forget-job job))
+        (variant _ Ok snapshot))))))
 
 ; Submits the typed stage plan through the public API.
 (export/fn launch [(stages (array/T process/Stage)) (cwd text/T)]

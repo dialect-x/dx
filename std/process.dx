@@ -33,6 +33,9 @@
 ; Passes a delimiter byte and the maximum payload length to the process host.
 (export/import/fn read-stdin "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
 
+; Dispatches a scoped job operation with the scope, job, request size and stage count.
+(export/import/fn job-operation "dx_process_v1" "job" [i32/T i32/T i32/T i32/T i32/T] i32/T)
+
 ; Dispatches an operation on a scoped child through the process buffer.
 (export/import/fn child-operation "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)
 
@@ -49,8 +52,8 @@
 (export/enum Status (Exited i32/T) (Signaled i32/T))
 
 ; Handles failure to run or capture a child.
-; Distinguishes denied execution, invalid arguments, byte and time limits and host errors.
-(export/enum Error (Denied) (InvalidArgument) (TooLarge) (OutputLimit) (TimeLimit) (Host i32/T))
+; Distinguishes denied execution, invalid arguments, limits, interrupted reads and host errors.
+(export/enum Error (Denied) (InvalidArgument) (TooLarge) (OutputLimit) (TimeLimit) (Interrupted) (Host i32/T))
 
 ; Changes one variable in a stage's private copy of the granted environment.
 ; A Set retains empty values and an Unset removes the name even if it was inherited.
@@ -74,6 +77,18 @@
 
 ; Keeps statuses in stage order alongside the bytes sent to the final capture pipe.
 (export/struct PipelineOutput [(statuses (array/T Status)) (stdout byte-array/T)])
+
+; Identifies one live job scope with access to the controlling terminal.
+(export/struct/opaque Jobs [(id i32/T)])
+
+; Refers to one pipeline only while its owning job scope is open.
+(export/struct/opaque Job [(scope i32/T) (id i32/T) (count i32/T)])
+
+; Describes one running stage, a stop signal or an immutable exit or signal result.
+(export/enum StageStatus (Running) (Stopped i32/T) (Finished Status))
+
+; Preserves stage order and records whether Ctrl-C interrupted a background wait.
+(export/struct JobState [(statuses (array/T StageStatus)) (interrupted bool/T)])
 
 ; Identifies a child for the duration of its with-child callback.
 (export/struct/opaque Child [(id i32/T)])
@@ -134,6 +149,7 @@
     (-3 (raise (variant Error TooLarge)))
     (-4 (raise (variant Error OutputLimit)))
     (-5 (raise (variant Error TimeLimit)))
+    (-6 (raise (variant Error Interrupted)))
     (_ (if (< code 0) (raise (variant Error Host (- -256 code)))
       (variant _ Ok code)))))
 
@@ -313,6 +329,74 @@
       (try/result (checked (spawn-stages size (array/length stages))) :map-error pipeline-error)
       (variant _ Ok (statuses (array/length stages))))))
 
+; Runs a callback with a single scope for terminal jobs and cleans up unfinished groups on exit.
+; Requires --allow-terminal and a controlling terminal in the caller's foreground group.
+(export/fn (with-jobs A) [(callback (-> Jobs (result/T A Error)))] (result/T A Error)
+  (let id (try/result (checked (job-operation 0 0 0 0 0)))
+    (if (= id 0) (raise (variant Error InvalidArgument))
+      (let/* [
+        (outcome (try (callback (new Jobs id))
+          (catch/all [caught] (do (job-operation 1 id 0 0 0) (rethrow caught)))))
+        (released (checked (job-operation 1 id 0 0 0)))]
+        (match outcome
+          ((Err why) (raise why))
+          ((Ok value) (do (try/result released) (variant _ Ok value))))))))
+
+; Reports and clears a pending Ctrl-C received by this scope, including one that interrupted read-record.
+; A child exiting with code 130 does not set the flag.
+(export/fn take-interrupt [(scope Jobs)] (result/T bool/T Error)
+  (variant _ Ok (!= (try/result (checked (job-operation 9 (get scope id) 0 0 0))) 0)))
+
+; Starts the stages as one process group after checking their grants and preparing every stage.
+; A foreground launch returns after the group stops or finishes and the caller has its terminal back.
+; Use :foreground false to return as soon as the group has been started.
+; @param cwd Selects a directory just as in pipeline-stages.
+(export/fn start-job [(scope Jobs) (stages (array/T Stage)) (cwd text/T :default "")
+  (foreground bool/T :default true)] (result/T Job PipelineError)
+  (let/* [
+    (size (try/result (stage-request stages cwd)))
+    (count (array/length stages))
+    (id (try/result (checked (job-operation (if foreground 3 2) (get scope id) 0 size count))
+      :map-error pipeline-error))]
+    (if (= id 0) (raise (variant PipelineError Setup (variant Error InvalidArgument)))
+      (variant _ Ok (new Job (get scope id) id count)))))
+
+(fn job-command [(job Job) (op i32/T)] (result/T i32/T Error)
+  (checked (job-operation op (get job scope) (get job id) 0 0)))
+
+(fn stage-status [(index i32/T)] StageStatus
+  (let code (memory/load-i32 arguments (* index 4))
+    (match code
+      (-1 (variant _ Running))
+      (_ :when (>= code 512) (variant _ Stopped (- code 512)))
+      (_ (variant _ Finished (termination code))))))
+
+(fn snapshot [(job Job) (op i32/T)] (result/T JobState Error)
+  (let code (try/result (job-command job op))
+    (variant _ Ok (new JobState (array/init (get job count) stage-status) (= code 1)))))
+
+; Polls a job without waiting or consuming the retained statuses.
+(export/fn job-state [(job Job)] (result/T JobState Error)
+  (snapshot job 4))
+
+; Waits until every stage has stopped or finished without handing over the terminal.
+; A blocked wait consumes Ctrl-C and returns an interrupted snapshot without signalling the group.
+(export/fn wait-job [(job Job)] (result/T JobState Error)
+  (snapshot job 5))
+
+; Hands the terminal to the job, restores its saved modes and resumes stopped stages.
+; Returns the terminal and a snapshot once every stage has stopped or finished.
+(export/fn foreground [(job Job)] (result/T JobState Error)
+  (snapshot job 6))
+
+; Resumes stopped stages without giving the job the terminal.
+(export/fn background [(job Job)] (result/T unit/T Error)
+  (do (try/result (job-command job 7)) (variant _ Ok ())))
+
+; Releases the retained statuses of a finished job and invalidates its handle.
+(export/fn forget-job [(job Job)] (result/T unit/T Error)
+  (do (try/result (job-command job 8)) (variant _ Ok ())))
+
 ; Runs a shell script with positional parameters.
 ; Invokes /bin/sh with the supplied script and passes arguments starting at $1.
 (export/fn shell [(script text/T) (args (array/T text/T))] (result/T Status Error)
@@ -350,6 +434,8 @@
 ; Use this before any buffered stdin reads and reserve it for short headers or commands.
 ; Returns None at immediate EOF and Some for a complete empty record or a final unterminated record.
 ; Consumes the first excess byte on OutputLimit and leaves the rest unread.
+; Inside with-jobs, Ctrl-C returns Interrupted without a partial record and leaves the interrupt pending.
+; Bytes already read stay consumed, so call take-interrupt before the next record.
 ; @param delimiter A byte from 0 through 255.
 ; @param limit Maximum payload in bytes, from 0 through 1048576.
 (export/fn read-record [(delimiter i32/T) (limit i32/T)] (result/T (option/T InputRecord) Error)

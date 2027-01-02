@@ -209,6 +209,7 @@ tools/host-downloads.txt
 tools/host-import.dx
 tools/host-inventory.sh
 tools/install-host.sh
+tools/job-host.h
 tools/locate.dx
 tools/migrate-exports.dx
 tools/monotonic-clock.wat

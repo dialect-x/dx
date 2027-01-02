@@ -256,7 +256,8 @@ The [dialect-X 0.17.0 extension and language server](releases/v0.57.0.md#edit-so
 
 In the checkout, [read one stdin record](.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) with `process/read-record` before handing the remaining bytes to a child.
 Use [`process/capture-stages`](.claude/skills/dx/references/commands/processes.md#capturing-a-pipeline) to collect bounded stdout and every stage’s status.
-The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) adds project selection and control of foreground and background jobs.
+Use [`process/with-jobs`](.claude/skills/dx/references/commands/processes.md#terminal-jobs) to suspend a foreground pipeline, retain its stage statuses and resume it with its own terminal settings.
+The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) brings these operations together in an ordinary project command.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

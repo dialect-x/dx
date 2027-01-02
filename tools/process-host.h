@@ -344,7 +344,8 @@ static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
   return command_buffer(caller, "dx_process_memory", capacity);
 }
 
-// Return the number of arguments so a pipeline can share one bounded vector.
+static int32_t job_input_ready(void);
+
 // Reading one byte at a time keeps the shared file offset exact even on a pipe.
 // The low bit reports a delimiter and the remaining bits count payload bytes.
 static int32_t read_record(wasmtime_caller_t *caller, int32_t delimiter, int32_t limit) {
@@ -354,6 +355,8 @@ static int32_t read_record(wasmtime_caller_t *caller, int32_t delimiter, int32_t
   if (!buffer) return -2;
   int32_t length = 0;
   for (;;) {
+    int32_t pending = job_input_ready();
+    if (pending) return pending;
     unsigned char byte;
     ssize_t count = read(STDIN_FILENO, &byte, 1);
     if (count < 0) {
@@ -374,6 +377,7 @@ static wasm_trap_t *record_callback(void *data, wasmtime_caller_t *caller,
   return NULL;
 }
 
+// Return the number of arguments so a pipeline can share one bounded vector.
 static int32_t process_vector(char *buffer, uint32_t size, char **argv, size_t room,
                               const struct process_grants *grants) {
   if (!grants->paths[0]) return -1;
@@ -400,6 +404,7 @@ static int32_t process_args(char *buffer, uint32_t size, char **argv,
 
 #include "pipeline-host.h"
 #include "terminal-host.h"
+#include "job-host.h"
 
 #ifdef __APPLE__
 // Scoped child sessions rely on Linux process descriptors and lifetime tracking.
@@ -495,6 +500,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
     type, child_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
   type = process_signature(5);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "job", 3,
+    type, job_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-with-timeout", 20,
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);

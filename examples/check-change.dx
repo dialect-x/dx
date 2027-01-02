@@ -14,6 +14,7 @@
     ((InvalidArgument) "invalid child arguments")
     ((TooLarge) "child arguments too large")
     ((TimeLimit) "command timed out")
+    ((Interrupted) "command interrupted")
     ((OutputLimit) "command exceeded 1048576 bytes on one stream")
     ((Host n) (text/format "cannot run command, host error " n))))
 

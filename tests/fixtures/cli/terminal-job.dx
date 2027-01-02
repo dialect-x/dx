@@ -1,0 +1,253 @@
+(import std/array)
+(import std/cli)
+(import std/process)
+(import std/result)
+(import std/terminal)
+(import std/text)
+
+; Forces a nonlocal exit while a background group is still live.
+(export/tag abort [i32/T])
+
+(fn expect [(ok bool/T)] unit/T
+  (if ok () (trap)))
+
+(fn (value A E) [(outcome (result/T A E))] A
+  (match outcome ((Ok v) v) (_ (trap))))
+
+(fn stage [(name text/T)] process/Stage
+  (let args (cli/args)
+    (new process/Stage {argv (array/literal _ (array/get args 1) "-IS" (array/get args 2) "--stage" name)})))
+
+(fn one [(scope process/Jobs) (name text/T) (foreground bool/T :default true)] process/Job
+  (value (process/start-job scope (array/literal _ (stage name)) :foreground foreground)))
+
+(fn states [(job process/Job)] (array/T process/StageStatus)
+  (get (value (process/job-state job)) statuses))
+
+(fn next [(label text/T)] unit/T
+  (do
+    (cli/println label)
+    (match (process/read-record 10 0) ((Ok (Some {terminated true})) ()) (_ (trap)))))
+
+(fn ended [(job process/Job) (status i32/T)] unit/T
+  (match (states job)
+    ((:array (Finished (Exited code))) (expect (= code status)))
+    (_ (trap))))
+
+(fn group [(scope process/Jobs)] unit/T
+  (let/* [
+    (sleep (new process/Stage {argv (array/literal _ (array/get (cli/args) 3) "30")}))
+    (cat (new process/Stage {argv (array/literal _ "/bin/cat")}))
+    (job (value (process/start-job scope (array/literal _ sleep cat))))]
+    (do
+      (match (states job)
+        ((:array (Stopped a) (Stopped b)) (do (expect (= a b)) (next (text/format "stopped " a))))
+        (_ (trap)))
+      (match (process/forget-job job) ((Err (Host _)) ()) (_ (trap)))
+      (value (process/background job))
+      (match (states job) ((:array (Running) (Running)) ()) (_ (trap)))
+      (next "running")
+      (match (value (process/foreground job))
+        ({interrupted false statuses (:array (Finished (Signaled 2)) (Finished (Signaled 2)))} ())
+        (_ (trap)))
+      (expect (! (value (process/take-interrupt scope))))
+      (value (process/forget-job job))
+      (match (process/job-state job) ((Err (InvalidArgument)) ()) (_ (trap))))))
+
+(fn modes [(scope process/Jobs)] unit/T
+  (let saved (one scope "modes")
+    (do
+      (match (states saved) ((:array (Stopped _)) ()) (_ (trap)))
+      (next "echo")
+      (ended (one scope "echo") 0)
+      (value (process/foreground saved))
+      (ended saved 0))))
+
+(fn twins [(scope process/Jobs)] unit/T
+  (let job (value (process/start-job scope (array/literal _ (stage "left") (stage "right"))))
+    (do
+      (match (states job) ((:array (Stopped _) (Stopped _)) ()) (_ (trap)))
+      (next "both stopped")
+      (match (value (process/foreground job))
+        ({interrupted false statuses (:array (Finished (Exited 0)) (Finished (Exited 23)))} ())
+        (_ (trap))))))
+
+(fn reader [(scope process/Jobs)] unit/T
+  (let/* [
+    (cat (new process/Stage {argv (array/literal _ "/bin/cat")}))
+    (job (value (process/start-job scope (array/literal _ cat) :foreground false)))]
+    (do
+      (match (get (value (process/wait-job job)) statuses)
+        ((:array (Stopped n)) (next (text/format "read " n)))
+        (_ (trap)))
+      (value (process/foreground job))
+      (ended job 0))))
+
+(fn edit [(input terminal/Input)] (result/T unit/T terminal/Error)
+  (match (try/result (terminal/read-line input "job> "))
+    ((Text "half done") (variant _ Ok ()))
+    (_ (trap))))
+
+(fn idle [(scope process/Jobs)] unit/T
+  (let job (value (process/start-job scope (array/literal _ (stage "first") (stage "last")) :foreground false))
+    (do
+      (value (terminal/with-input edit))
+      (match (states job)
+        ((:array (Finished (Exited 0)) (Finished (Exited 23))) ())
+        (_ (trap)))
+      (match (get (value (process/wait-job job)) statuses)
+        ((:array (Finished (Exited 0)) (Finished (Exited 23))) ())
+        (_ (trap))))))
+
+(fn consume [(scope process/Jobs)] unit/T
+  (if (value (process/take-interrupt scope)) () (consume scope)))
+
+(fn busy [(scope process/Jobs)] unit/T
+  (do
+    (ended (one scope "code") 130)
+    (expect (! (value (process/take-interrupt scope))))
+    (cli/println "busy")
+    (consume scope)
+    (expect (! (value (process/take-interrupt scope))))))
+
+(fn record [(scope process/Jobs)] unit/T
+  (do
+    (cli/println "reading")
+    (match (process/read-record 10 64) ((Err (Interrupted)) ()) (_ (trap)))
+    (expect (value (process/take-interrupt scope)))
+    (expect (! (value (process/take-interrupt scope))))
+    (next "cancelled")))
+
+(fn waiting [(scope process/Jobs)] unit/T
+  (let job (one scope "hold" false)
+    (do
+      (cli/println "waiting")
+      (match (value (process/wait-job job))
+        ({interrupted true statuses (:array (Running))} ())
+        (_ (trap)))
+      (expect (! (value (process/take-interrupt scope))))
+      (next "interrupted"))))
+
+(fn cleanup [(scope process/Jobs) (mode text/T)] unit/T
+  (let job (one scope "stop")
+    (do
+      (match (states job) ((:array (Stopped _)) ()) (_ (trap)))
+      (one scope "hold" false)
+      (cli/println "leave")
+      (match (process/read-record 10 0) ((Ok (None)) ()) (_ (trap)))
+      (match mode
+        ("exit" (cli/exit 42))
+        ("throw" (throw abort 23))
+        (_ ())))))
+
+(struct Ticket [(scope process/Jobs) (job process/Job)])
+
+(fn ticket [(scope process/Jobs)] (result/T Ticket process/Error)
+  (variant _ Ok (new Ticket scope (one scope "echo"))))
+
+(fn fill [(scope process/Jobs) (n i32/T)] unit/T
+  (if (= n 0) ()
+    (do (ended (one scope "echo") 0) (fill scope (- n 1)))))
+
+(fn limits [(old Ticket) (scope process/Jobs)] (result/T unit/T process/Error)
+  (do
+    (match (process/with-jobs ticket) ((Err (Host _)) ()) (_ (trap)))
+    (match (process/job-state (get old job)) ((Err (InvalidArgument)) ()) (_ (trap)))
+    (match (process/take-interrupt (get old scope)) ((Err (InvalidArgument)) ()) (_ (trap)))
+    (match (process/start-job (get old scope) (array/literal _ (stage "marker")))
+      ((Err (Setup (InvalidArgument))) ()) (_ (trap)))
+    (let first (one scope "echo")
+      (do
+        (fill scope 31)
+        (match (process/start-job scope (array/literal _ (stage "marker")))
+          ((Err (Setup (TooLarge))) ()) (_ (trap)))
+        (value (process/forget-job first))
+        (ended (one scope "echo") 0)
+        (match (process/foreground first) ((Err (InvalidArgument)) ()) (_ (trap)))))
+    (variant _ Ok ())))
+
+(fn scoped [] unit/T
+  (let old (value (process/with-jobs ticket))
+    (do
+      (match (process/job-state (get old job)) ((Err (InvalidArgument)) ()) (_ (trap)))
+      (value (process/with-jobs (lambda [scope] (limits old scope))))
+      (cli/println "done"))))
+
+(fn plan [(scope process/Jobs)] unit/T
+  (let/* [
+    (first (with (stage "plan") {
+      env (array/literal _ (variant _ Set "WORD" "x y"))
+      streams (array/literal _ (variant _ Read (variant _ Stdin) "input"))}))
+    (last (new process/Stage {argv (array/literal _ "/bin/cat")
+      streams (array/literal _ (variant _ Write (variant _ Stdout) "output"))}))
+    (stages (array/literal _ first last))]
+    (do
+      (match (process/start-job scope stages :cwd "..")
+        ((Err (Setup (Denied))) ()) (_ (trap)))
+      (match (states (value (process/start-job scope stages :cwd "grant")))
+        ((:array (Finished (Exited 0)) (Finished (Exited 0))) ())
+        (_ (trap))))))
+
+; The first stage must never get past its launch barrier on a later failure.
+(fn failed [(scope process/Jobs) (mode text/T) (n i32/T)] unit/T
+  (if (= n 0) ()
+    (let/* [
+      (last (match mode
+        ("denied" (new process/Stage {argv (array/literal _ "/ungranted")}))
+        ("missing" (with (stage "last") {
+          streams (array/literal _ (variant _ Read (variant _ Stdin) "absent"))}))
+        (_ (stage "last"))))
+      (stages (array/literal _ (stage "marker") last))]
+      (do
+        (match (process/start-job scope stages)
+          ((Err (Command 1 (Denied))) (expect (text/= mode "denied")))
+          ((Err (Redirect 1 0 (Host _))) (expect (text/= mode "missing")))
+          ((Err (Command 1 (Host _))) (expect (or (text/= mode "fork") (text/= mode "join"))))
+          ((Err (Setup (Host _))) (expect (text/= mode "handoff")))
+          (_ (trap)))
+        (failed scope mode (- n 1))))))
+
+(fn fault [(scope process/Jobs) (mode text/T)] unit/T
+  (do
+    (next "before")
+    (match mode
+      ("restore"
+        (match (process/start-job scope (array/literal _ (stage "modes")))
+          ((Err (Setup (Host _))) ())
+          (_ (trap))))
+      ("continue"
+        (let job (one scope "modes")
+          (match (process/foreground job) ((Err (Host _)) ()) (_ (trap)))))
+      (_ (failed scope mode 48)))
+    (next "after")
+    (ended (one scope "echo") 0)))
+
+(fn check [(scope process/Jobs)] (result/T unit/T process/Error)
+  (do
+    (match (array/get (cli/args) 0)
+      ("group" (group scope))
+      ("plan" (plan scope))
+      ((:as (:or "missing" "denied" "fork" "join" "handoff" "restore" "continue") mode) (fault scope mode))
+      ("modes" (modes scope))
+      ("twins" (twins scope))
+      ("reader" (reader scope))
+      ("idle" (idle scope))
+      ("busy" (busy scope))
+      ((:or "record" "pipe") (record scope))
+      ("wait" (waiting scope))
+      ("terminate" (do (one scope "terminate") (trap)))
+      ((:as (:or "eof" "exit" "throw") mode) (cleanup scope mode))
+      (_ (trap)))
+    (variant _ Ok ())))
+
+(fn main [] unit/T
+  (match (array/get (cli/args) 0)
+    ("scopes" (scoped))
+    ("throw" (do
+      (expect (= (try (do (process/with-jobs check) 0) (catch abort [n] n)) 23))
+      (cli/println "done")))
+    (_ (match (process/with-jobs check)
+      ((Ok _) (cli/println "done"))
+      ((Err (Denied)) (cli/println "denied"))
+      ((Err (Host code)) (cli/println (text/format "host " code)))
+      (_ (trap))))))

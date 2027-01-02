@@ -1159,6 +1159,8 @@ function checkStandaloneProcessRouting() {
   const dir = mkdtempSync(join(work, 'process routing '))
   try {
     for (const input of [
+      '(export/import/fn job "dx_process_v1" "job" [i32/T i32/T i32/T i32/T i32/T] i32/T)\n' +
+      '(fn main [] unit/T (do (job 0 0 0 0 0) ()))',
       '(export/import/fn child "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)\n' +
       '(fn main [] unit/T (do (child 0 0 0 0) ()))',
       '(export/import/fn pipeline "dx_process_v1" "pipeline" [i32/T i32/T] i32/T)\n' +

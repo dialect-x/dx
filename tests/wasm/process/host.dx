@@ -1,5 +1,5 @@
 ; Lets the checker observe the provider's memory after both instances have linked.
-(export/table calls funcref 9)
+(export/table calls funcref 10)
 ; Exposes the dispatch table to the checker.
 (export "calls" (table calls))
 
@@ -38,6 +38,10 @@
 ; Forwards an exact stdin request to the simulated host.
 (export/fn read-record [(delimiter i32/T) (limit i32/T)] i32/T
   (table/call calls 7 [i32/T i32/T] i32/T delimiter limit))
+
+; Forwards job operations without exposing native process IDs to the guest.
+(export/fn job [(op i32/T) (scope i32/T) (id i32/T) (size i32/T) (count i32/T)] i32/T
+  (table/call calls 9 [i32/T i32/T i32/T i32/T i32/T] i32/T op scope id size count))
 
 ; Satisfies the interactive child import in the provider module.
 (export/fn child [(_ i32/T) (_ i32/T) (_ i32/T) (_ i32/T)] i32/T

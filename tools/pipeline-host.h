@@ -166,20 +166,16 @@ static int32_t pipeline_actions(const struct pipeline_command *item, int root, b
   return 0;
 }
 
-static int32_t pipeline_stage(pid_t *child, const struct pipeline_command *item,
-    const struct process_grants *grants, int directory, int input, int output,
-    struct pipeline_location *where) {
-  const int pipes[3] = {input, output, -1};
-  int streams[3] = {-1, -1, -1};
-  int root = directory >= 0 ? directory : grants->directory;
-  char **env = grants->env;
-  if (item->env != item->actions) {
-    env = pipeline_environment(item, grants->env);
-    if (!env) return -256 - ENOMEM;
-  }
-  int32_t failure = pipeline_actions(item, root, grants->writable, pipes, streams, where);
-  if (failure) goto done;
+// The ordinary launcher and the terminal job launcher share the exact same stage setup.
+struct pipeline_launch {
+  pid_t children[PIPELINE_LIMIT];
+  uint32_t started;
+  int (*spawn)(void *context, pid_t *pid, char **argv, char **env, int directory, const int *streams);
+  void *context;
+};
 
+static int pipeline_spawn(void *context, pid_t *child, char **argv, char **env,
+    int directory, const int *streams) {
   posix_spawn_file_actions_t actions;
   int error = posix_spawn_file_actions_init(&actions);
   if (!error) {
@@ -191,18 +187,41 @@ static int32_t pipeline_stage(pid_t *child, const struct pipeline_command *item,
 #endif
     }
     for (int i = 0; !error && i < 3; i++)
-      error = redirect_stream(&actions, streams[i] < 0 ? pipes[i] : streams[i], i);
-    if (!error) error = spawn_command(child, &actions, item->argv, env, NULL, PIPELINE_STAGE);
+      error = redirect_stream(&actions, streams[i], i);
+    if (!error) {
+      if (context) error = posix_spawn(child, argv[0], &actions, context, argv, env);
+      else error = spawn_command(child, &actions, argv, env, NULL, PIPELINE_STAGE);
+    }
     posix_spawn_file_actions_destroy(&actions);
   }
-  if (error) failure = -256 - error;
-done:
+  return error;
+}
+
+static int32_t pipeline_stage(struct pipeline_launch *launch, const struct pipeline_command *item,
+    const struct process_grants *grants, int directory, int input, int output,
+    struct pipeline_location *where) {
+  const int pipes[3] = {input, output, -1};
+  int streams[3] = {-1, -1, -1};
+  int root = directory >= 0 ? directory : grants->directory;
+  char **env = grants->env;
+  if (item->env != item->actions) {
+    env = pipeline_environment(item, grants->env);
+    if (!env) return -256 - ENOMEM;
+  }
+  int32_t failure = pipeline_actions(item, root, grants->writable, pipes, streams, where);
+  if (!failure) {
+    int selected[3];
+    for (int i = 0; i < 3; i++) selected[i] = streams[i] < 0 ? pipes[i] : streams[i];
+    int error = launch->spawn(launch->context, &launch->children[launch->started],
+                              item->argv, env, directory, selected);
+    if (error) failure = -256 - error;
+  }
   if (env != grants->env) free(env);
   for (int i = 0; i < 3; i++) if (streams[i] >= 0) close(streams[i]);
   return failure;
 }
 
-static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
+static int32_t pipeline_start(struct pipeline_launch *launch, char *buffer, uint32_t size, uint32_t count,
     const struct process_grants *grants, bool extended, int32_t limit,
     struct pipeline_location *where) {
   if (count > PIPELINE_LIMIT || size > 1048576) return -3;
@@ -245,36 +264,42 @@ static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
     failure = pipeline_actions(&stages[i], root, grants->writable, NULL, NULL, where);
     if (failure) break;
   }
-  pid_t children[PIPELINE_LIMIT];
-  uint32_t started = 0;
   int input = -1;
-  while (!failure && started < count) {
-    where->command = (int32_t)started;
+  while (!failure && launch->started < count) {
+    where->command = (int32_t)launch->started;
     int output[2] = {-1, -1};
-    if (started + 1 < count || limit >= 0) {
+    if (launch->started + 1 < count || limit >= 0) {
       int error = process_pipe(output);
       if (!error) error = pipeline_descriptor(&output[0]);
       if (!error) error = pipeline_descriptor(&output[1]);
       if (error) failure = -256 - error;
     }
-    if (!failure) failure = pipeline_stage(&children[started], &stages[started], grants, directory,
+    if (!failure) failure = pipeline_stage(launch, &stages[launch->started], grants, directory,
                                             input, output[1], where);
     if (input >= 0) close(input);
     if (output[1] >= 0) close(output[1]);
     input = output[0];
-    if (!failure) started++;
+    if (!failure) launch->started++;
   }
   // Drain the last pipe before waiting so its writer cannot block on a full buffer.
   if (!failure && limit >= 0)
     failure = drain_output(input, -1, buffer + 4 * count, (uint32_t)limit, -1, 0);
   if (input >= 0) close(input);
   if (directory >= 0 && directory != grants->directory) close(directory);
+  return failure;
+}
+
+static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
+    const struct process_grants *grants, bool extended, int32_t limit,
+    struct pipeline_location *where) {
+  struct pipeline_launch launch = {.spawn = pipeline_spawn};
+  int32_t failure = pipeline_start(&launch, buffer, size, count, grants, extended, limit, where);
   if (failure) {
-    for (uint32_t i = 0; i < started; i++) kill(children[i], SIGKILL);
+    for (uint32_t i = 0; i < launch.started; i++) kill(launch.children[i], SIGKILL);
   }
-  for (uint32_t i = 0; i < started; i++) {
+  for (uint32_t i = 0; i < launch.started; i++) {
     int status;
-    int32_t code = finish_process(children[i], &status, NULL, 0, 0);
+    int32_t code = finish_process(launch.children[i], &status, NULL, 0, 0);
     if (!code) code = process_status(status);
     if (!failure && code < 0) {
       where->command = (int32_t)i;
@@ -283,6 +308,14 @@ static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
     if (!failure) memcpy(buffer + 4 * i, &code, 4);
   }
   return failure;
+}
+
+static void pipeline_failure(char *buffer, uint32_t size, struct pipeline_location where) {
+  if (buffer && size >= 12) {
+    memcpy(buffer, &where.command, 4);
+    memcpy(buffer + 4, &where.edit, 4);
+    memcpy(buffer + 8, &where.action, 4);
+  }
 }
 
 enum pipeline_kind { PIPELINE_ARGV, PIPELINE_TYPED, PIPELINE_CAPTURE };
@@ -303,11 +336,7 @@ static wasm_trap_t *pipeline_request(void *data, wasmtime_caller_t *caller,
              !process_buffer(caller, 4 * (count + 1) + (uint32_t)limit)) code = -2;
   }
   if (!code) code = pipeline_run(buffer, size, count, data, extended, limit, &where);
-  if (extended && code < 0 && buffer && size >= 12) {
-    memcpy(buffer, &where.command, 4);
-    memcpy(buffer + 4, &where.edit, 4);
-    memcpy(buffer + 8, &where.action, 4);
-  }
+  if (extended && code < 0) pipeline_failure(buffer, size, where);
   results[0].kind = WASMTIME_I32;
   results[0].of.i32 = code;
   return NULL;

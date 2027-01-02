@@ -14,7 +14,7 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 9)
+(export/import/table calls "dx_process_v1" "calls" funcref 10)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
@@ -22,6 +22,8 @@
 ; Reads one bounded record through the provider's process memory.
 (export/import/fn header "provider" "header" [i32/T i32/T]
   (result/T (option/T process/InputRecord) process/Error))
+; Exercises the scoped job callbacks and retains one snapshot.
+(export/import/fn supervise "provider" "supervise" [(array/T process/Stage)] (result/T process/JobState process/Error))
 ; Runs a typed pipeline with explicit environment edits and stream actions.
 (export/import/fn launch "provider" "launch" [(array/T process/Stage) text/T]
   (result/T (array/T process/Status) process/PipelineError))
@@ -77,6 +79,7 @@
         {module "dx_process_v1" name "pipeline-stages" descriptor (Function _)}
         {module "dx_process_v1" name "capture-stages" descriptor (Function _)}
         {module "dx_process_v1" name "read-record" descriptor (Function _)}
+        {module "dx_process_v1" name "job" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
 
@@ -205,6 +208,7 @@
       (10 -261)
       (11 -4)
       (12 5)
+      (13 -6)
       (_ (trap)))))
 
 (fn records [] unit/T
@@ -220,6 +224,7 @@
       (expect "unreadable stdin" (match (header 10 1) ((Err (Host 5)) true) (_ false)))
       (expect "long record" (match (header 11 1) ((Err (OutputLimit)) true) (_ false)))
       (expect "inflated byte count" (match (header 12 1) ((Err (OutputLimit)) true) (_ false)))
+      (expect "interrupted record" (match (header 13 1) ((Err (Interrupted)) true) (_ false)))
       (expect "invalid delimiter" (match (header -1 1) ((Err (InvalidArgument)) true) (_ false)))
       (expect "record snapshot" (match saved
         ((Ok (Some r)) (and (get r terminated) (= (byte-array/length (get r bytes)) 1)
@@ -227,7 +232,26 @@
         (_ false))))))
 
 ; Installs all callbacks before the first provider call.
-(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback record-callback capture-stages])
+; Counts job operations through close so an omitted cleanup cannot pass unnoticed.
+(export/global (mut step) i32/T 0)
+
+(fn job-callback [(op i32/T) (scope i32/T) (id i32/T) (size i32/T) (count i32/T)] i32/T
+  (let at (global/get step)
+    (do
+      (expect "job operation" (= op (array/get (array/literal i32/T 0 2 5 7 6 8 1) at)))
+      (expect "job scope" (= scope (if (= at 0) 0 73)))
+      (expect "job handle" (= id (if (and (> at 1) (< at 6)) 81 0)))
+      (expect "job payload" (or (= at 1) (and (= size 0) (= count 0))))
+      (global/set step (+ 1 at))
+      (match op
+        (0 73)
+        (2 (do (stage-callback size count) 81))
+        (5 (do (memory/store-i32 buffer 0 -1) (memory/store-i32 buffer 4 532) 1))
+        (6 (do (memory/store-i32 buffer 0 255) (memory/store-i32 buffer 4 265) 0))
+        (_ 0)))))
+
+(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback
+  record-callback capture-stages job-callback])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -318,6 +342,10 @@
       ((Some request) request)
       (_ (trap))))]
     (do
+      (prepare bytes :limit 2)
+      (expect "retained job state" (match (supervise plan)
+        ((Ok {interrupted true statuses (:array (Running) (Stopped 20))}) (= (global/get step) 7))
+        (_ false)))
       (expect "negative stage limit" (match (collect plan -1 "dir")
         ((Err (Setup (InvalidArgument))) true) (_ false)))
       (expect "capture frame too large" (match (collect plan 2147483636 "dir")

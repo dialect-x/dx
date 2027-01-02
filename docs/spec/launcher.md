@@ -536,7 +536,7 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.read-record`, `dx_process_v1.child` and `dx_process_v1.terminal`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.read-record`, `dx_process_v1.job`, `dx_process_v1.child` and `dx_process_v1.terminal`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
 
@@ -583,7 +583,9 @@ Return twice the payload length plus one on a delimiter or twice the length on E
 An immediate EOF returns zero and an immediate delimiter returns one.
 A payload at the exact limit still accepts either terminator.
 On the first excess payload byte, consume that byte and return -4.
-Retry interrupted reads and report other errors as -256 minus the host errno.
+Inside a [job scope](#terminal-job-protocol), return −6 on a pending caller interrupt and leave it pending for operation 9.
+Discard any partial result and keep the bytes already read consumed.
+Retry other interrupted reads and report remaining errors as -256 minus the host errno.
 Never read ahead after the delimiter.
 
 ### Process pipeline protocol
@@ -667,6 +669,47 @@ On success, write the status words as in `pipeline-stages`, followed by a little
 Report a nonzero exit or signal in the corresponding status word.
 On failure, return the same indexed errors as `pipeline-stages`.
 For excess output, report −4 with the final stage index, stop and reap the direct children and discard the partial frame.
+
+### Terminal job protocol
+
+The [job API](../../.claude/skills/dx/references/commands/processes.md#terminal-jobs) uses `dx_process_v1.job(op, scope, job, size, count)`.
+All operands and the result are i32 values.
+Require `--allow-terminal` and a foreground controlling terminal to open the single active scope.
+Scope and job handles are positive, invocation-local identifiers.
+Never accept a host PID or a process group number as authority.
+Require zero for unused operands.
+
+| Op | Input | Successful result |
+| --- | --- | --- |
+| 0 | None | A new scope handle. |
+| 1 | Scope | Zero after closing the scope. |
+| 2 | Scope, size and count | A new background job handle. |
+| 3 | Scope, size and count | A new foreground job handle after a stop or completion. |
+| 4 | Scope and job | Zero and a status snapshot. |
+| 5 | Scope and job | A snapshot and one for an interrupted wait or zero for a stop or completion. |
+| 6 | Scope and job | Zero and a snapshot after returning the terminal to the caller. |
+| 7 | Scope and job | Zero after continuing stopped stages in the background. |
+| 8 | Scope and job | Zero after forgetting a finished job. |
+| 9 | Scope | One if an interrupt was pending or zero otherwise, clearing the flag. |
+
+For either launch, use the [configured pipeline request](#configured-pipeline-stages) and the same indexed failure fields.
+Check executable and directory grants before launch.
+Prepare the stages in one new process group and hold them until all stages are ready and any foreground handoff has succeeded.
+On a setup failure, stop and reap all prepared children without releasing the group.
+Opening a redirection can still create or truncate a file.
+On Linux an `execve` failure after release becomes exit 127 for a missing file or 126 for other errors.
+On macOS the suspended spawn can report a launch error before the barrier opens.
+
+Write one little-endian i32 per stage from offset zero in `dx_process_memory`.
+Use −1 for running, 512 plus the stop signal for stopped, 0 through 255 for exit and 256 plus the terminating signal for signal death.
+Retain final statuses in input order until forgotten, including during an unrelated terminal read.
+Resuming a group immediately invalidates its stopped statuses.
+Foreground waits preserve the stopped group’s terminal modes separately from the caller’s modes and restore the caller on return or error.
+
+Closing sends hangup and continue to live groups, shares a grace period of about 100 milliseconds among them and kills and reaps any remaining direct children.
+Limit a scope to 32 retained jobs and a job to 32 stages.
+Return −1 for denial, −2 for stale handles or invalid requests, −3 for exhausted capacity and `-256 - errno` for host errors including a busy scope or unfinished job.
+The [job control test](../../tests/job-control.sh) uses isolated controlling terminals and injects launch and handoff failures into a separate host build.
 
 ### Timed process capture
 

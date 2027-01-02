@@ -299,6 +299,51 @@ With nine bytes the example exits with status 2 and prints nothing.
 An overflow stops the pipeline, reaps its direct children and returns `Command` with the final stage index and `OutputLimit`.
 See the [capture protocol](../../../../../docs/spec/launcher.md#pipeline-output-capture) for the result layout.
 
+## Terminal jobs
+
+Choose `process/pipeline-stages` for a batch command and `process/with-jobs` for an interactive command that lets a user suspend and resume work.
+A job scope requires `--allow-terminal` and a controlling terminal owned by the command’s foreground group.
+Each stage still needs its own `--allow-run` grant.
+The [same directory, environment and stream rules](#configuring-individual-stages) apply.
+
+Call `process/with-jobs` with a callback from `process/Jobs` to `(result/T A process/Error)`.
+Inside it, start a job with `(process/start-job scope stages)`.
+The result is a `process/Job` or an indexed `process/PipelineError`.
+The call gives the terminal to the pipeline and returns when every stage has stopped or finished.
+For an immediate return use `(process/start-job scope stages :foreground false)`.
+Pass `:cwd` to either form to work inside a granted directory.
+
+Keep a job handle next to the label or number that your command shows the user.
+The handle stays valid until the command forgets the job or leaves the scope.
+
+| Operation | Result inside the scope |
+| --- | --- |
+| `(process/job-state job)` | Polls without waiting or consuming statuses. |
+| `(process/wait-job job)` | Waits for every stage to stop or finish while the caller keeps the terminal. |
+| `(process/background job)` | Continues stopped stages without handing over the terminal. |
+| `(process/foreground job)` | Restores the job’s terminal modes, continues it and waits for a stop or completion. |
+| `(process/forget-job job)` | Frees a slot after every stage has finished. |
+| `(process/take-interrupt scope)` | Reports and clears a pending Ctrl-C received by the command. |
+
+Poll, wait and foreground return `(result/T process/JobState process/Error)`.
+Read the `statuses` array in launch order.
+Each stage is `Running`, `(Stopped signal)` or `(Finished status)` with an `Exited` or `Signaled` status.
+An earlier snapshot stays unchanged after another poll.
+A background reader can stop with SIGTTIN until you bring it to the foreground.
+The host reaps finished children while the command is [editing a line](streams.md#editing-terminal-input) and retains their results.
+
+Ctrl-C normally goes to the foreground group.
+A blocked `wait-job` consumes a caller interrupt, sets the snapshot’s `interrupted` field and leaves the background group running.
+A [record read](#handing-off-stdin-after-a-header) returns `Err (Interrupted)` without a partial record and leaves the interrupt pending.
+Take it before reading again.
+During long computations, poll `take-interrupt` at convenient boundaries.
+An explicit child exit of 130 remains an ordinary exit.
+
+One scope can hold 32 jobs including completed ones.
+Call `forget-job` after reporting the result of a finished job.
+Leaving the callback cleans up all remaining jobs, including stopped groups.
+See the [job protocol](../../../../../docs/spec/launcher.md#terminal-job-protocol) for launch failures and cleanup.
+
 ## Capturing stdout
 
 Use `(process/capture program arguments limit)` or `(process/capture-shell script arguments limit)` with the same grants as above.
