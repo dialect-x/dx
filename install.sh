@@ -7,15 +7,15 @@ install_dx() (
   set -euC -o pipefail
   unset CDPATH
   umask 022
-  local selection='[--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
-  local options="[--check | --tools {system|runtime|native} [--tools-from DIR]] $selection"
+  local selection='--release vX.Y.Z [--sha256 HEX [--archive FILE]]'
+  local options="[--check | --tools {system|runtime|native} [--tools-from DIR]] [$selection]"
   local save_options='--save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]]'
   local usage="Usage: bash install.sh [--prefix DIR] $options
        dx upgrade $options
-       bash install.sh $save_options $selection
-       dx upgrade $save_options $selection"
+       bash install.sh [--prefix DIR] $save_options [--installed | $selection]
+       dx upgrade $save_options [--installed | $selection]"
   local release=https://github.com/dialect-x/dx/releases/latest/download
-  local version='' digest='' archive='' check=false prefix='' requested='' source_dir='' save='' target=''
+  local version='' digest='' archive='' check=false from_installed=false prefix='' requested='' source_dir='' save='' target=''
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
     printf '%s\n' "$usage"
     echo 'Use --prefix with an absolute directory for a separate installation under DIR/bin and DIR/share/dx.'
@@ -23,6 +23,7 @@ install_dx() (
     echo 'Use --tools system to require Wasmtime on PATH. Upgrades remember the choice.'
     echo 'Use --tools-from DIR to read the pinned host archives locally. With --archive the entire install stays offline.'
     echo 'Use --save FILE to create an offline tar file without installing. It includes a private runtime by default.'
+    echo 'Add --installed to reuse the exact installed archive and cached host tools offline. A private native install keeps native tools.'
     echo 'Add --target to prepare the file for a different host without running its programs.'
     echo 'Select one release for this installation and optionally verify its archive against a saved SHA-256.'
     echo 'Add --archive FILE after the saved digest to install a local copy without downloading it.'
@@ -55,7 +56,7 @@ install_dx() (
         source_dir=$2
         shift 2 ;;
       --save)
-        if [[ -n $save || -z ${2-} || $2 == */ || $2 == *[$'\r\n']* ]]; then printf '%s\n' "$usage" >&2; exit 2; fi
+        if [[ -n $save || -z ${2-} || $2 == --* || $2 == */ || $2 == *[$'\r\n']* ]]; then printf '%s\n' "$usage" >&2; exit 2; fi
         save=$2
         if [[ $save != /* ]]; then save=$PWD/$save; fi
         shift 2 ;;
@@ -78,7 +79,10 @@ install_dx() (
     exit 2
   fi
   if [[ -n $save ]]; then
-    requested=${requested:-runtime}
+    if [[ $# == 1 && ${1-} == --installed ]]; then
+      from_installed=true
+      shift
+    fi
     if [[ -e $save || -L $save ]]; then echo "Output already exists: $save" >&2; exit 1; fi
     if [[ ! -d ${save%/*}/ ]]; then echo "Missing output directory: ${save%/*}" >&2; exit 1; fi
   fi
@@ -95,7 +99,10 @@ install_dx() (
     archive=${6-}
     release=https://github.com/dialect-x/dx/releases/download/$version
   fi
-  [[ -n $save$prefix || ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
+  if { [[ -z $save ]] || $from_installed; } && [[ -z $prefix && ${HOME-} != /* ]]; then
+    echo 'Expected an absolute HOME.' >&2
+    exit 1
+  fi
   local system tool lock=flock native=false
   local -a verify
   system=$(uname -s)
@@ -112,7 +119,7 @@ install_dx() (
   done
   if [[ -n $archive ]]; then
     [[ -f $archive && -r $archive ]] || { echo "Expected a readable archive file: $archive" >&2; exit 1; }
-  else
+  elif ! $from_installed; then
     command -v curl >/dev/null || { echo 'Missing required command: curl' >&2; exit 1; }
   fi
   require_wasmtime() {
@@ -135,7 +142,7 @@ install_dx() (
   fi
   local destination=${prefix:-${HOME-}/.local}
   local base=${destination%/}/share/dx/toolchains
-  local previous='' checksum hash tools
+  local previous='' retained='' checksum hash tools
   # Bash 3.2 can unwind function locals before the exit trap runs on failure.
   # Keep cleanup paths in this subshell and discard any inherited names.
   unset work stage link bin
@@ -186,17 +193,19 @@ install_dx() (
     fi
     if [[ -z $previous ]]; then echo 'To update dX, run dx upgrade.'; fi
   }
-  if [[ -z $save && -L $bin ]]; then
+  # Read the link once so a concurrent upgrade cannot mix two releases in a saved kit.
+  if { [[ -z $save ]] || $from_installed; } && [[ -L $bin ]]; then
     previous=$(readlink -- "$bin")
     [[ $previous == "$base"/release.??????????/launch && -f ${previous%/*}/archive.sha256 ]] ||
       { echo "Refusing to replace unrelated link $bin" >&2; dx_conflict; exit 1; }
+    retained=${previous%/*}/dx-tools.tar.gz
   elif [[ -z $save && -e $bin ]]; then
     echo "Refusing to overwrite $bin" >&2
     dx_conflict
     exit 1
   fi
   local recorded
-  if $check; then
+  if $check || $from_installed; then
     [[ -n $previous && -x $previous ]] || { echo "No managed dX installation at $bin" >&2; exit 1; }
     recorded=$(cat "${previous%/*}/archive.sha256")
     if [[ ! $recorded =~ ^[0-9a-f]{64}$ ]] ||
@@ -204,6 +213,12 @@ install_dx() (
       echo 'Invalid installed archive checksum.' >&2
       exit 1
     fi
+  fi
+  if $from_installed; then
+    [[ -f $retained && ! -L $retained ]] ||
+      { echo 'No saved dX archive. Reinstall the same release with dx upgrade --release vX.Y.Z.' >&2; exit 1; }
+    archive=$retained
+    digest=$recorded
   fi
   # Keep a relative scratch directory valid when the smoke test changes directories.
   local TMPDIR=${TMPDIR:-/tmp}
@@ -217,7 +232,10 @@ install_dx() (
     # Check a private copy before trusting even an up-to-date installation.
     cat < "$archive" > "$work/dx-tools.tar.gz"
     hash=$digest
-    (cd "$work" && "${verify[@]}" <<<"$digest  dx-tools.tar.gz") >/dev/null || exit 1
+    if ! (cd "$work" && "${verify[@]}" <<<"$digest  dx-tools.tar.gz") >/dev/null; then
+      if $from_installed; then echo 'Saved dX archive changed. Reinstall the same release with dx upgrade --release vX.Y.Z.' >&2; fi
+      exit 1
+    fi
   else
     fetch_dx "$release/dx-tools.tar.gz.sha256" "$work/checksum" || exit 1
     checksum=$(cat "$work/checksum")
@@ -266,6 +284,10 @@ install_dx() (
     fi
     if [[ -x ${previous%/*}/dx-tools/lib/build-host ]]; then installed=true; fi
   fi
+  if [[ -n $save && -z $requested ]]; then
+    requested=runtime
+    if [[ $prior == native ]]; then requested=native; fi
+  fi
   mode=${requested:-$prior}
   # A fresh online installation can provide its own runtime without changing the user's shell.
   if [[ -z $previous$requested$archive ]] && ! type -P wasmtime >/dev/null; then mode=runtime; fi
@@ -277,7 +299,13 @@ install_dx() (
     exit 1
   fi
   if $native && [[ $mode == native || ( $mode == system && -n ${WASMTIME_C_API-} ) ]]; then sessions=true; fi
-  if [[ -n $previous && -x $previous && $mode == "$prior" && $(<"${previous%/*}/archive.sha256") == "$hash" ]] &&
+  retained_archive_ok() {
+    [[ -f ${previous%/*}/dx-tools/tools/save-install.sh ]] || return 0
+    [[ -f $retained && ! -L $retained ]] &&
+      (cd "${previous%/*}" && "${verify[@]}" <<<"$hash  dx-tools.tar.gz") >/dev/null 2>&1
+  }
+  if [[ -z $save && -n $previous && -x $previous && $mode == "$prior" && $(<"${previous%/*}/archive.sha256") == "$hash" ]] &&
+    retained_archive_ok &&
     { ! $sessions || $installed || [[ ! -f ${previous%/*}/dx-tools/tools/compile-host.sh ]]; } &&
     { [[ $mode == system ]] || bash "${previous%/*}/dx-tools/tools/host-inventory.sh" --check; }; then
     verify_version "${previous%/*}/dx-tools"
@@ -365,6 +393,13 @@ install_dx() (
     bash "$tools/tools/host-inventory.sh" > "$managed/files.sha256" || exit 1
   fi
   printf '%s\n' "$hash" > "$stage/archive.sha256"
+  # Keep the original compressed bytes with this release for offline copies and rollbacks.
+  if [[ -f $tools/tools/save-install.sh ]]; then
+    if [[ -z $retained || ! -f $retained || -L $retained ]] || ! cmp -s "$retained" "$work/dx-tools.tar.gz" ||
+       ! ln "$retained" "$stage/dx-tools.tar.gz"; then
+      cp "$work/dx-tools.tar.gz" "$stage/dx-tools.tar.gz"
+    fi
+  fi
   [[ -f $tools/install.sh ]] || { echo 'Missing dX updater.' >&2; exit 1; }
   # Keep the archive's own updater for a traditional home install of an older release.
   if [[ $(<"$tools/install.sh") == *'--prefix '* ]]; then

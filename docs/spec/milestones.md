@@ -1111,6 +1111,7 @@ Start a project on a machine without Wasmtime and take the same tools to a machi
   Build a standalone command with the installed tools and a local C compiler.
 - Save a release with the host archives for Linux amd64, Linux ARM64 or Apple Silicon macOS.
   Let the source machine prepare the files for a different host without executing its tools.
+  Copy the installed release offline even after switching back to an earlier launcher.
 - Install the saved release offline, run a project task and test it in a directory with spaces.
   Reject incomplete downloads, wrong platforms and changed files before switching the launcher.
 - Reuse verified downloads and unchanged tools during upgrades.

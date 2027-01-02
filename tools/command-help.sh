@@ -97,7 +97,7 @@ command_forms() {
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
   syntax+=('dx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
-    'dx upgrade --save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
+    'dx upgrade --save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]] [--installed | --release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
     "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}]"
     'dx help [--sexp] --commands [TERM]'
     'dx help [--sexp] --targets [DIR]')
@@ -927,6 +927,8 @@ The selected tools stay with this installation on later upgrades.
 With runtime or native, --tools-from DIR supplies the host archives from disk.
 Use --save FILE to write a tar file for offline installation without changing this launcher.
 The default is a private runtime for this host. Use --target to choose another host.
+Add --installed to copy this release and its cached host archives without downloading anything.
+It keeps private native tools unless you choose --tools runtime.
 A launcher installed with --prefix updates only that installation.
 The next plain dx upgrade follows the latest release again.'
 describe help 'Browse commands, standard library docs and local modules.' \

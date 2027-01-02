@@ -31,7 +31,7 @@
       "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\tdx skill show\n"
-      "upgrade\tManage\tUpdate.\tdx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release TAG [--sha256 HEX [--archive FILE]]]\tdx upgrade --save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]]\n")))
+      "upgrade\tManage\tUpdate.\tdx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release TAG [--sha256 HEX [--archive FILE]]]\tdx upgrade --save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]] [--installed | --release TAG [--sha256 HEX [--archive FILE]]]\n")))
     (menu (new command-completion/Menu (array/literal _ "json-csv" "json-patch") manifest))]
     (text/join (command-completion/suggest index args menu) " ")))
 
@@ -73,6 +73,10 @@
     (text/= (choices (array/literal _ "update" "--save" "kit" "--tools" "")) "runtime native")
     (text/= (choices (array/literal _ "upgrade" "--save" "kit" "--target" "")) "linux-amd64 linux-arm64 darwin-arm64")
     (text/= (choices (array/literal _ "upgrade" "--target" "")) "")
+    (text/= (choices (array/literal _ "upgrade" "--in")) "")
+    (text/= (choices (array/literal _ "upgrade" "--save" "kit" "--in")) "--installed")
+    (text/= (choices (array/literal _ "update" "--save" "kit" "--installed" "--")) "")
+    (text/= (choices (array/literal _ "upgrade" "--save" "kit" "--release" "v1.2.3" "--in")) "")
     (text/= (choices (array/literal _ "upgrade" "--save" "kit" "--ch")) "")
     (text/= (choices (array/literal _ "upgrade" "--tools" "native" "--to")) "--tools-from")
     (text/= (choices (array/literal _ "upgrade" "--tools" "system" "--to")) "")

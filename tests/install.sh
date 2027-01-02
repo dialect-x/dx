@@ -227,6 +227,10 @@ check_selected_release() (
   }
   bash "$repo/install.sh" --help | grep -F -- '--release'
   invalid_option --save
+  invalid_option --save --installed
+  invalid_option --installed
+  invalid_option --save kit.tar --installed --release "$version"
+  invalid_option --save kit.tar --release "$version" --installed
   invalid_option --save out --save other
   invalid_option --save dir/
   invalid_option --save kit.tar --tools system

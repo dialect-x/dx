@@ -155,6 +155,9 @@ check_launcher 'native' upgrade --tools n
 check_launcher 'linux-amd64 linux-arm64' update --save 'kit file' --target l
 check_launcher 'darwin-arm64' upgrade --save kit --target d
 check_launcher '' upgrade --save kit --tools s
+check_launcher '' upgrade --in
+check_launcher '--installed' upgrade --save 'my kit' --tools runtime --in
+check_launcher '' update --save kit --installed --
 check_launcher '--tools-from' upgrade --tools runtime --to
 check_launcher '--release' upgrade --check --
 check_launcher '' search --he

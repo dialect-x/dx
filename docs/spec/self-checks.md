@@ -331,6 +331,9 @@ Start with no Wasmtime on the search path, upgrade to native tools offline and c
 [Save an offline installer](../guide/installation.md#save-dx-for-an-offline-machine) without creating a home installation, check its digest and move the unpacked directory.
 Verify that a wrong platform and a changed host archive are rejected even when the installed dX version matches.
 Check that saving from a local archive can reuse the prefix cache without adding or replacing any files.
+Install two byte-distinct archives of the same version and roll back the launcher.
+Verify that `dx upgrade --save FILE --installed` copies the exact active archive and selected host tools without a download.
+Remove or replace the retained archive and require a failed copy followed by a successful pinned repair.
 Verify that a bad archive leaves the existing installation active, a second release shares identical binaries and missing tools can be restored.
 Replace one executable with a program that would leave a marker if invoked.
 Confirm that `dx doctor` reports the change and `dx upgrade` restores a working installation without invoking the replacement.

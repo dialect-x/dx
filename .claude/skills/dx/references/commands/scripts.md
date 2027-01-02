@@ -79,6 +79,8 @@ Plain upgrades preserve this choice.
 [Save the release and host downloads](../../../../../docs/guide/installation.md#save-dx-for-an-offline-machine) with `dx upgrade --save kit.tar`.
 For a different host, add `--target linux-amd64`, `--target linux-arm64` or `--target darwin-arm64`.
 Add `--tools native` for the SDK and validator.
+To copy the active release offline, use `dx upgrade --save kit.tar --installed`.
+This checks the original dX archive and cached downloads and keeps private native tools by default.
 Check the printed digest before extracting the kit and run `bash dx-offline/install.sh` at the destination.
 Use `dx doctor` to check the selected Wasmtime and `--tools system` to return to the copy on your search path.
 Use `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives in a temporary home.

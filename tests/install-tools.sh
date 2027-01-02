@@ -111,6 +111,49 @@ reject_saved 'Wrong SHA-256'
 if bash "$saved/install.sh" --tools system >| out 2>| err; then exit 1; fi
 grep -Fq 'Usage: bash dx-offline/install.sh' err
 
+# Two compressed archives for one tag must survive a rollback to the original launcher.
+gzip -dc v1.2.3.tar.gz | gzip -n -1 > repacked.tar.gz
+if cmp -s repacked.tar.gz v1.2.3.tar.gz; then exit 1; fi
+repacked=$("${hasher[@]}" < repacked.tar.gz)
+"$second_cmd" upgrade --release v1.2.3 --sha256 "${repacked%% *}" --archive repacked.tar.gz
+other_link=$(readlink "$second_cmd")
+[[ $other_link != "$second_link" ]] || exit 1
+"$second_cmd" upgrade --save repacked.tar --installed > repacked
+grep -Fxq -- "--release v1.2.3 --sha256 ${repacked%% *}" repacked
+tar -xOf repacked.tar dx-offline/dx-tools.tar.gz | cmp - repacked.tar.gz
+ln -s "$second_link" "$second_prefix/bin/rollback"
+mv -f "$second_prefix/bin/rollback" "$second_cmd"
+"$second_cmd" upgrade --save rollback.tar --installed > rollback
+check_saved rollback.tar rollback
+cmp rollback.tar "Pat's files/runtime.tar"
+[[ $(readlink "$second_cmd") == "$second_link" && ! -s $HOME/fetches ]] || exit 1
+
+# Refuse incomplete installations and recover a missing or damaged archive with a pinned upgrade.
+reject_copy() {
+  local reason=$1
+  shift
+  if "$second_cmd" upgrade --save refused.tar "$@" >| out 2>| err; then exit 1; fi
+  grep -Fq "$reason" err || { cat err >&2; exit 1; }
+  [[ ! -e refused.tar && $(readlink "$second_cmd") == "$second_link" && ! -s $HOME/fetches ]] || exit 1
+}
+reject_copy 'Usage:' --installed --release v1.2.3
+reject_copy 'Usage:' --check --installed
+reject_copy 'for offline installation' --tools native --installed
+if "$second_cmd" upgrade --installed >| out 2>| err; then exit 1; fi
+grep -Fq 'Usage:' err
+if bash "$repo/install.sh" --prefix "$work/absent" --save absent.tar --installed >| out 2>| err; then exit 1; fi
+grep -Fq 'No managed dX installation' err
+[[ ! -e absent && ! -e absent.tar ]] || exit 1
+retained=${second_link%/*}/dx-tools.tar.gz
+rm "$retained"
+reject_copy 'No saved dX archive' --installed
+cp repacked.tar.gz "$retained"
+reject_copy 'Saved dX archive changed' --installed
+"$second_cmd" upgrade "${pinned[@]}"
+[[ $(readlink "$second_cmd") != "$second_link" ]] || exit 1
+"$second_cmd" upgrade --save repaired.tar --installed > repaired
+cmp repaired.tar rollback.tar
+
 first=$(readlink "$cmd")
 private=${first%/*}/dx-tools/lib/managed
 [[ -x $private/bin/wasmtime && ! -e $private/bin/wasm-tools ]] || exit 1
@@ -146,6 +189,9 @@ reject 'Wrong SHA-256' --tools native --tools-from bad
 # Saving with a local dX archive can use the prefix cache offline.
 (umask 077; TZ=Pacific/Honolulu "$cmd" upgrade --save cached.tar "${pinned[@]}") > cached
 check_saved cached.tar cached
+"$cmd" update --save installed.tar --installed > installed
+check_saved installed.tar installed
+cmp cached.tar installed.tar
 cmp cached.tar "Pat's files/runtime.tar"
 mkdir cached-kit
 tar -xf cached.tar -C cached-kit
@@ -174,6 +220,11 @@ bash dx-offline/install.sh --prefix "$prefix"
 second=$(readlink "$cmd")
 "$cmd" update --tools native --tools-from dx-offline/host "${pinned[@]}"
 [[ $(readlink "$cmd") == "$second" ]] || exit 1
+[[ ${first%/*}/dx-tools.tar.gz -ef ${second%/*}/dx-tools.tar.gz ]] || exit 1
+"$cmd" upgrade --save native-copy.tar --installed > native-copy
+cmp native.tar native-copy.tar
+"$cmd" upgrade --save runtime-copy.tar --tools runtime --installed > runtime-copy
+cmp cached.tar runtime-copy.tar
 host=${second%/*}/dx-tools/lib/managed
 [[ $first != "$second" && $private/bin/wasmtime -ef $host/bin/wasmtime ]] || exit 1
 "$cmd" run --env PATH --read-dir . path.dx | cmp - expected
@@ -207,6 +258,9 @@ versioned v1.2.4
 third=$(readlink "$cmd")
 fresh=${third%/*}/dx-tools/lib/managed
 [[ $third != "$second" && $(<"$fresh/mode") == native ]] || exit 1
+"$cmd" upgrade --save newer.tar --installed > newer
+check_saved newer.tar newer
+tar -xOf newer.tar dx-offline/dx-tools.tar.gz | cmp - v1.2.4.tar.gz
 for file in bin/wasmtime bin/wasm-tools sdk/lib/libwasmtime.a; do
   [[ $host/$file -ef $fresh/$file ]] || exit 1
 done
@@ -242,4 +296,8 @@ PATH="$private/bin:$PATH" "$cmd" upgrade --tools system "${pinned[@]}"
 last=$(readlink "$cmd")
 [[ ! -e ${last%/*}/dx-tools/lib/managed && ! -s $HOME/fetches ]] || exit 1
 PATH="$private/bin:$PATH" "$cmd" doctor | grep -F "$private/bin/wasmtime"
+"$cmd" upgrade --save from-system.tar --installed > from-system
+check_saved from-system.tar from-system
+grep -Fq 'with runtime tools' from-system
+[[ $(readlink "$cmd") == "$last" && ! -s $HOME/fetches ]] || exit 1
 echo 'Private host tools passed online selection, offline upgrades, repairs and guest PATH checks.'

@@ -412,6 +412,25 @@ Both commands use the latest release by default.
 Append `--release vX.Y.Z` to pick a version or [supply a verified local dX archive](#install-from-a-saved-archive) to stay offline.
 Local archives require matching host downloads in the installation cache or `--tools-from DIR` after the tool choice.
 
+To copy the active release without a network connection, run this command through its managed launcher.
+
+```sh
+dx upgrade --save dx-copy.tar --installed
+```
+
+This checks the original compressed dX archive against the digest recorded at installation.
+It also checks each required host archive in the same installation's cache.
+A private native installation keeps native tools by default.
+Add `--tools runtime` before `--installed` for a smaller copy.
+A system installation needs the runtime archive in its cache or `--tools runtime --tools-from DIR` before `--installed`.
+Use `--target` with the matching host archives to prepare a copy for another platform.
+If a required file is missing or changed, the command stops without downloading a replacement.
+
+The v0.54.0 installer keeps one compressed archive per release alongside the installed files.
+An upgrade from an earlier installer can leave this copy missing.
+To restore it while online, use `dx upgrade --tools runtime --release v0.54.0` for that version or choose the version and tools you need.
+Offline, repeat the install from the original verified kit.
+
 The outer archive omits the sender's account names and uses fixed timestamps and file permissions.
 Saving the same release, target and tools with the same tar implementation produces the same bytes.
 GNU tar and BSD tar encode headers differently, so use the digest of the file you actually send.

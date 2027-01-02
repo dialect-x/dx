@@ -142,13 +142,13 @@
 ; A release selection finishes the command with an optional digest and archive.
 (fn upgrade-flag [(key text/T) (seen (set/T text/T))] bool/T
   (match key
-    (_ :when (set/contains seen "--archive") false)
+    (_ :when (or (set/contains seen "--archive") (set/contains seen "--installed")) false)
     (_ :when (set/contains seen "--sha256") (text/= key "--archive"))
     (_ :when (set/contains seen "--release") (text/= key "--sha256"))
     (_ :when (set/contains seen "--check") (text/= key "--release"))
     ("--check" (= (set/size seen) 0))
     ("--save" (! (set/contains seen "system")))
-    ("--target" (set/contains seen "--save"))
+    ((:or "--target" "--installed") (set/contains seen "--save"))
     ("--tools-from" (and (set/contains seen "--tools") (! (set/contains seen "system"))))
     ((:or "--tools" "--release") true)
     (_ false)))
