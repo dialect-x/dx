@@ -40,9 +40,13 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     # Full-check failures precede selection and index errors and retain file order.
     combined = ['--links', '--all-first']
     last = root / 'last.md'
-    last.write_bytes(b'[gone](gone.md)\n')
+    last.write_bytes(b'[gone](gone.md) [title](gone2.md "Title") [read][r] and [r]\n\n'
+                     b'[r]: gone3.md "Third"\n[unused]: <also missing.md>\n')
     check(*combined, '--from', 'absent.md', 'index.md', 'unknown',
-          err=broken + 'last.md:1: gone.md: missing file or directory\n')
+          err=broken + 'last.md:1: gone.md: missing file or directory\n'
+                       'last.md:1: gone2.md: missing file or directory\n'
+                       'last.md:3: gone3.md: missing file or directory\n'
+                       'last.md:4: also missing.md: missing file or directory\n')
     last.unlink()
     index.write_bytes(b'# Start\n[bad](guide/helper.dx#L2)\n')
     check('--links', 'index.md', err='index.md:2: guide/helper.dx#L2: invalid source line\n')
@@ -51,9 +55,11 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     check(*combined, 'index.md', err=missing)
 
     # The route to the selected page can cross an unselected directory index.
-    (guide / 'README.md').write_bytes(b'# Guide\n[notes](notes.md#topic)\n[back](../index.md)\n')
+    (guide / 'README.md').write_bytes(b'# Guide\n[notes](notes.md#topic "Topic")\n[back](../index.md)\n')
     entry.write_bytes(b'# Topic\n[back](../index.md#start)\n')
-    index.write_bytes(b'# Start\n[guide](guide)\n![preview](guide/notes.md)\n')
+    # Image references and unused definitions do not make a route shorter.
+    index.write_bytes(b'# Start\n[guide][dir] and [DIR][]\n![preview][picture]\n\n'
+                      b'[dir]: guide (guide)\n[picture]: guide/notes.md\n[unused]: guide/alone.md\n')
     through = '1 local link, 1 fragment in 1 Markdown file\n'
     route = ['--from', './index.md', '--depth', '2', 'guide/notes.md']
     check('--links', *route, out=through)
@@ -62,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
                'guide/notes.md: 2 links from index.md (maximum 1)\n')
     shallow = ['--from', 'index.md', '--depth', '1', 'guide']
     check('--links', *shallow, err=too_far)
-    total = '6 local links, 3 fragments in 4 Markdown files\n'
+    total = '7 local links, 3 fragments in 4 Markdown files\n'
     check(*combined, *route, 'guide/./notes.md', out=total + through)
     check(*combined, *shallow, out=total, err=too_far)
 

@@ -1,6 +1,7 @@
 ; @module
-; Collects local inline Markdown links and ATX heading fragments for one source page.
+; Collects local Markdown links and ATX heading fragments for one source page.
 
+(import destination)
 (import std/array)
 (import std/character)
 (import std/iter)
@@ -14,74 +15,124 @@
 (import std/unicode)
 (import std/vector)
 
-; Records the one-based line, written destination, resolved path and fragment without its hash.
+; Records the one-based line, unescaped destination, resolved path and fragment without its hash.
 ; An image embeds its destination instead of offering a link to follow.
-(export/struct T [(line i32/T) (destination text/T) (path text/T) (fragment text/T) (image bool/T)])
+; Unused or shadowed reference definitions are checked but do not provide a route.
+(export/struct T [(line i32/T) (destination text/T) (path text/T) (fragment text/T)
+  (image bool/T) (unused bool/T :default false)])
 
 ; Pairs a page's heading fragments with its outgoing links in source order.
 (export/struct Page [(headings (set/T text/T)) (links (array/T T))])
 
+(struct Label [(start i32/T) (image bool/T)])
+
+(struct Target [(line i32/T) (raw text/T) (mut image bool/T) (mut unused bool/T)])
+
 (struct Cursor [
-  (resolve (-> text/T (option/T text/T)))
-  (links (vector/T T))
+  (links (vector/T Target))
+  (definitions (map/T i32/T Target))
+  (references (map/T text/T Target))
   (mut line i32/T)
-  (mut labels (list/T bool/T))])
+  (mut labels (list/T Label))])
 
-(fn record [(cursor Cursor) (destination text/T) (image bool/T)] unit/T
+(fn resolve-target [(entry Target) (resolve (-> text/T (option/T text/T)))] (option/T T)
   (let/* [
-    (parts (text/split-once destination "#"))
-    (name (match parts ((Some [name _]) name) (_ destination)))
-    (resolve (get cursor resolve))]
-    (match (resolve name)
-      ((None) ())
-      ((Some target)
-        (let fragment (match parts ((Some [_ fragment]) fragment) (_ ""))
-          (vector/push (get cursor links) (new T (get cursor line) destination target fragment image)))))))
+    (raw (get entry raw))
+    (parts (text/split-once raw "#"))
+    (name (match parts ((Some [name _]) name) (_ raw)))
+    (fragment (match parts ((Some [_ fragment]) fragment) (_ "")))]
+    (option/map (resolve name) (lambda [target]
+      (new T (get entry line) raw target fragment (get entry image) (get entry unused))))))
 
-; Only a closing parenthesis outside balanced pairs ends a bare destination.
-(fn close [(s text/T) (i i32/T) (depth i32/T)] i32/T
-  (if (= i (text/code-unit-length s)) -1
-    (match (text/code-unit-at s i)
-      ((:range 0 32) -1)
-      (40 (close s (+ i 1) (+ depth 1)))
-      (41 (if (= depth 0) i (close s (+ i 1) (- depth 1))))
-      (_ (close s (+ i 1) depth)))))
+; Keep each definition for diagnostics but bind only the first occurrence of a label.
+(fn index-definitions [(cursor Cursor) (lines (array/T text/T)) (line i32/T)] unit/T
+  (match (array/maybe-get lines (- line 1))
+    ((None) ())
+    ((Some s)
+      (match (destination/definition s)
+        ((None) ())
+        ((Some [label raw])
+          (let/* [
+            (ids (get cursor references))
+            (entry (new Target line raw false true))]
+            (do
+              (map/put (get cursor definitions) line entry)
+              (if (map/contains ids label) () (map/put ids label entry))
+              (index-definitions cursor lines (+ line 1)))))))))
 
-(fn after-label [(cursor Cursor) (s text/T) (next i32/T) (image bool/T)] i32/T
-  (if (or (= next (text/code-unit-length s)) (!= (text/code-unit-at s next) 40)) next
-    (let/* [
-      (start (+ next 1))
-      (end (close s start 0))]
-      (if (< end 0) next
-        (do (record cursor (text/slice-code-units s start end) image) (+ end 1))))))
+(fn definitions [(cursor Cursor) (line i32/T)] i32/T
+  (match (map/get (get cursor definitions) line)
+    ((None) line)
+    ((Some entry)
+      (do
+        (vector/push (get cursor links) entry)
+        (definitions cursor (+ line 1))))))
 
-; Code inside a label can contain brackets and line breaks of its own.
-(fn scan [(cursor Cursor) (s text/T) (i i32/T) (literal bool/T)] unit/T
+; An ordinary use takes precedence over an image use of the same destination.
+(fn reference [(cursor Cursor) (s text/T) (label Label) (next i32/T)] i32/T
+  (let/* [
+    (explicit (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 91)))
+    (end (if explicit (destination/label-end s (+ next 1)) -1))
+    (name (if (> end (+ next 1)) (destination/key s (+ next 1) end)
+      (destination/key s (get label start) (- next 1))))]
+    (match (map/get (get cursor references) name)
+      ((None) next)
+      ((Some entry)
+        (do
+          (set entry image (and (get label image) (or (get entry unused) (get entry image))))
+          (set entry unused false)
+          (if (< end 0) next (+ end 1)))))))
+
+(fn after-label [(cursor Cursor) (s text/T) (next i32/T) (label Label)] i32/T
+  (if (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 40))
+    (match (destination/read s (+ next 1) true)
+      ((None) next)
+      ((Some part)
+        (do
+          (vector/push (get cursor links) (new Target (get cursor line) (get part value) (get label image) false))
+          (get part after))))
+    (if (= (map/size (get cursor references)) 0) next (reference cursor s label next))))
+
+(fn scan [(cursor Cursor) (s text/T) (i i32/T)] unit/T
   (if (= i (text/code-unit-length s)) ()
     (let/* [
       (next (+ i 1))
       (labels (get cursor labels))
       (after (match (text/code-unit-at s i)
         (10 (do (set cursor line (+ 1 (get cursor line))) (set cursor labels (list/empty)) next))
-        (_ :when literal next)
         (92 :when (and (< next (text/code-unit-length s)) (!= (text/code-unit-at s next) 10)) (+ next 1))
         (33 :when (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 91))
-          (do (set cursor labels (list/prepend true labels)) (+ next 1)))
-        (91 (do (set cursor labels (list/prepend false labels)) next))
+          (do (set cursor labels (list/prepend (new Label (+ next 1) true) labels)) (+ next 1)))
+        (91 (do (set cursor labels (list/prepend (new Label next false) labels)) next))
         (93 (match labels
           ((Empty) next)
-          ((Link image rest) (do (set cursor labels rest) (after-label cursor s next image)))))
+          ((Link label rest) (do (set cursor labels rest) (after-label cursor s next label)))))
         (_ next)))]
-      (scan cursor s after literal))))
+      (scan cursor s after))))
 
-(fn collect [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline))] unit/T
-  (do
-    (set cursor line line)
-    (set cursor labels (list/empty))
-    (array/for-each body (lambda [span]
+; Mask literal brackets and delimiters but preserve source lines and text on either side.
+(fn prose [(body (array/T markdown/Inline))] text/T
+  (match body
+    ((:array (Plain s)) s)
+    (_ (text/join (array/map body (lambda [span]
       (match span
-        ((Plain s) (scan cursor s 0 false))
-        ((Code s) (scan cursor s 0 true)))))))
+        ((Plain s) s)
+        ((Code s) (text/join (array/map (text/split s "\n") (lambda [_] "\u0000")) "\n"))))) ""))))
+
+(fn remaining [(s text/T) (start i32/T) (lines i32/T)] i32/T
+  (if (= lines 0) start
+    (match (text/index-of-from s "\n" start)
+      ((Some end) (remaining s (+ end 1) (- lines 1)))
+      (_ (text/code-unit-length s)))))
+
+(fn collect [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline)) (paragraph bool/T)] unit/T
+  (let/* [
+    (first (if paragraph (definitions cursor line) line))
+    (s (prose body))]
+    (do
+      (set cursor line first)
+      (set cursor labels (list/empty))
+      (scan cursor s (remaining s 0 (- first line))))))
 
 (fn slug [(name text/T)] text/T
   (let codes (iter/filter-map (iter/of-text (unicode/lowercase name)) (lambda [c]
@@ -169,20 +220,33 @@
 ; Passes each destination without its fragment to `resolve` and skips links that return `None`.
 (export/fn read-with [(source text/T) (resolve (-> text/T (option/T text/T)))] Page
   (let/* [
-    (cursor (new Cursor resolve (vector/create) 0 (list/empty)))
-    (ids (new Fragments (set/create) (map/create)))]
+    (cursor (new Cursor (vector/create) (map/create) (map/create) 0 (list/empty)))
+    (ids (new Fragments (set/create) (map/create)))
+    (visit (lambda [(block markdown/Block)]
+      (match block
+        ((Paragraph line body) (collect cursor line body true))
+        ((Heading line _ body)
+          (do
+            (fragment ids (markdown/inline-text body))
+            (collect cursor line body false)))
+        (_ ()))))]
     (do
-      (markdown/for-each-block source (lambda [block]
-        (match block
-          ((Paragraph line body) (collect cursor line body))
-          ((Heading line _ body)
-            (do
-              (fragment ids (markdown/inline-text body))
-              (collect cursor line body)))
-          (_ ()))) :keep-breaks true)
-      (new Page (get ids used) (array/of-vector (get cursor links))))))
+      ; An undefined label must leave the next bracket available for an inline link.
+      (if (text/contains source "]:")
+        (let/* [
+          (lines (text/lines source))
+          (blocks (markdown/blocks source :keep-breaks true))]
+          (do
+            (array/for-each blocks (lambda [block]
+              (match block
+                ((Paragraph line _) (index-definitions cursor lines line))
+                (_ ()))))
+            (array/for-each blocks visit)))
+        (markdown/for-each-block source visit :keep-breaks true))
+      (new Page (get ids used)
+        (array/filter-map (array/of-vector (get cursor links)) (lambda [entry] (resolve-target entry resolve)))))))
 
-; Resolves same-line links against the source path without filesystem access.
+; Resolves single-line links and reference definitions against the source path without filesystem access.
 ; Fences and inline code hide link syntax while code in a heading contributes to its text.
 (export/fn read [(file text/T) (source text/T)] Page
   (let base (path/normalize file)

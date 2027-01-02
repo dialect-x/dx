@@ -1,0 +1,105 @@
+; @module
+; Parses single-line Markdown link destinations and reference definitions.
+
+(import std/array)
+(import std/option)
+(import std/pair)
+(import std/text)
+(import std/unicode)
+
+; Pairs a written destination with the position after its optional title and delimiter.
+(export/struct T [(value text/T) (after i32/T)])
+
+(fn unit [(s text/T) (i i32/T)] i32/T
+  (if (>= i (text/code-unit-length s)) -1 (text/code-unit-at s i)))
+
+(fn spaces [(s text/T) (i i32/T)] i32/T
+  (match (unit s i)
+    ((:or 9 32) (spaces s (+ i 1)))
+    (_ i)))
+
+; A backslash quotes ASCII punctuation, including parentheses and title delimiters.
+(fn escaped [(s text/T) (i i32/T)] bool/T
+  (and (= (unit s i) 92)
+    (match (unit s (+ i 1))
+      ((:or (:range 33 47) (:range 58 64) (:range 91 96) (:range 123 126)) true)
+      (_ false))))
+
+(fn unescape [(s text/T) (first i32/T) (i i32/T) (out text/Builder)] text/T
+  (if (= i (text/code-unit-length s))
+    (do (text/append out (text/slice-code-units s first i)) (text/of-builder out))
+    (if (escaped s i)
+      (do
+        (text/append out (text/slice-code-units s first i))
+        (unescape s (+ i 1) (+ i 2) out))
+      (unescape s first (+ i 1) out))))
+
+(fn bounded [(s text/T) (i i32/T) (stop i32/T)] i32/T
+  (let c (unit s i)
+    (match c
+      ((:or -1 10 13) -1)
+      (_ :when (= c stop) i)
+      (60 :when (= stop 62) -1)
+      (40 :when (= stop 41) -1)
+      (_ (bounded s (+ i (if (escaped s i) 2 1)) stop)))))
+
+; A space or an unmatched closer can only terminate a balanced destination.
+(fn bare [(s text/T) (i i32/T) (depth i32/T)] i32/T
+  (match (unit s i)
+    ((:or -1 (:range 0 32) 127) (if (= depth 0) i -1))
+    (40 (bare s (+ i 1) (+ depth 1)))
+    (41 (if (= depth 0) i (bare s (+ i 1) (- depth 1))))
+    (_ (bare s (+ i (if (escaped s i) 2 1)) depth))))
+
+(fn finish [(s text/T) (end i32/T) (inline bool/T)] i32/T
+  (let at (spaces s end)
+    (if inline (if (= (unit s at) 41) (+ at 1) -1)
+      (if (= at (text/code-unit-length s)) at -1))))
+
+(fn tail [(s text/T) (end i32/T) (inline bool/T)] i32/T
+  (let/* [
+    (after (finish s end inline))
+    (_ (if (>= after 0) (return after) ()))
+    (first (spaces s end))
+    (_ (if (= first end) (return -1) ()))
+    (quote (match (unit s first) (34 34) (39 39) (40 41) (_ (return -1))))
+    (last (bounded s (+ first 1) quote))]
+    (if (< last 0) -1 (finish s (+ last 1) inline))))
+
+; Reads a destination after the opening parenthesis or the colon of a definition.
+(export/fn read [(s text/T) (at i32/T) (inline bool/T)] (option/T T)
+  (let/* [
+    (begin (spaces s at))
+    (angle (= (unit s begin) 60))
+    (start (if angle (+ begin 1) begin))
+    (end (if angle (bounded s start 62) (bare s start 0)))
+    (_ (if (or (< end 0) (and (! inline) (! angle) (= start end))) (return (variant _ None)) ()))
+    (after (tail s (if angle (+ end 1) end) inline))
+    (_ (if (< after 0) (return (variant _ None)) ()))
+    (value (text/slice-code-units s start end))]
+    (variant _ Some (new T (if (text/contains value "\\") (unescape value 0 0 (text/builder)) value) after))))
+
+; Locates the closing bracket of a reference label without consuming nested links.
+(export/fn label-end [(s text/T) (start i32/T)] i32/T
+  (match (unit s start)
+    ((:or -1 10 13 91) -1)
+    (93 start)
+    (_ (label-end s (+ start (if (escaped s start) 2 1))))))
+
+; Canonicalizes case and horizontal spaces for matching a single-line reference label.
+(export/fn key [(s text/T) (start i32/T) (end i32/T)] text/T
+  (if (or (<= end start) (> (- end start) 999)) ""
+    (let words (text/split (text/replace (text/slice-code-units s start end) "\t" " ") " ")
+      (unicode/fold-case (text/join (array/filter words (lambda [w] (! (text/= w "")))) " ")))))
+
+; Recognizes a complete definition at the start of a paragraph with up to three spaces.
+(export/fn definition [(s text/T)] (option/T (pair/T text/T text/T))
+  (let/* [
+    (at (spaces s 0))
+    (_ (if (or (> at 3) (!= (unit s at) 91) (text/contains (text/slice-code-units s 0 at) "\t"))
+      (return (variant _ None)) ()))
+    (end (label-end s (+ at 1)))
+    (_ (if (or (< end 0) (!= (unit s (+ end 1)) 58)) (return (variant _ None)) ()))
+    (label (key s (+ at 1) end))]
+    (if (text/= label "") (variant _ None)
+      (option/map (read s (+ end 2) false) (lambda [part] (pair/make label (get part value)))))))

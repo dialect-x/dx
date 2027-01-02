@@ -213,8 +213,11 @@ support/vendor/analysis/lint.dx lint vendor
 support/vendor/analysis/lint.test.dx lint vendor
 support/vendor/analysis/parameter.test.dx lint vendor
 support/vendor/analysis/snapshot.dx lint snapshots vendor
-support/vendor/documentation/link.dx documentation vendor
+support/vendor/documentation/destination.dx documentation manual vendor
+support/vendor/documentation/link.dx documentation manual vendor
+support/vendor/documentation/link.test.dx vendor
 support/vendor/documentation/navigation.dx documentation vendor
+support/vendor/documentation/navigation.test.dx vendor
 support/vendor/documentation/tag.dx documentation lint manual vendor
 support/vendor/documentation/tag.test.dx lint vendor
 support/vendor/frame/batch.dx dusk frame-page packaging vendor

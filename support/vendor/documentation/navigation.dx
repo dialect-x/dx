@@ -25,7 +25,7 @@
         (next (+ (map/get-or depths file 0) 1))]
         (do
           (array/for-each (get page links) (lambda [item]
-            (if (get item image) ()
+            (if (or (get item image) (get item unused)) ()
               (match (apply (get walk resolve) (get item path))
                 ((Some name) :when (! (map/contains depths name))
                   (do (map/put depths name next) (vector/push pages name)))
@@ -33,7 +33,7 @@
           (visit walk (+ i 1)))))))
 
 ; Returns the shortest link count from the index to each reachable page, starting at zero.
-; Reads each page once and skips image embeds.
+; Reads each page once and skips image embeds and unused reference definitions.
 ; @param resolve Maps a local path to a canonical page name or `None` for a destination outside the collection.
 (export/fn depths [(index text/T) (read (-> text/T link/Page)) (resolve (-> text/T (option/T text/T)))]
   (map/T text/T i32/T)

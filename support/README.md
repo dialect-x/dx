@@ -213,6 +213,14 @@ It skips symlinks, build directories and hidden directories except `.claude` and
 With paths it checks outgoing links from just those files and directories.
 Targets outside the selection can still supply headings.
 
+Write link destinations and reference definitions on a single line.
+A title can follow a path, as in `[notes](guide.md#notes "Notes")`.
+Use angle brackets for a path with spaces.
+Put definitions such as `[guide]: guide.md "Guide"` at the start of a paragraph.
+The checker reports each definition once on its own line, including unused or duplicate definitions.
+A link such as `[read][guide]`, `[guide][]` or `[guide]` follows the first definition for that label.
+An unused definition or an image alone cannot make a page reachable.
+
 Add `--all-first` to check every page’s links before checking the selection.
 For example, `tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench` reports totals for the whole checkout and then for the selected pages.
 The two checks share one inventory and reuse the parsed Markdown pages.
@@ -226,7 +234,7 @@ A directory leads to its `README.md` when present.
 A route may cross pages outside the selection, but an image embed does not count as a step.
 The checker reports unreachable pages separately from pages that need too many steps.
 
-The checker reports the source file, line and destination for every broken [local link](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/stable/tooling/documentation/README.md#local-links) and exits with status 1.
+The checker reports the source file, line and destination for every broken [local link](https://github.com/dialect-x/pkg/blob/256537b340e01ba1747630f97d2cca895142fff0bbaf391f4d3659d9b7adf851/stable/tooling/documentation/README.md#local-links) and exits with status 1.
 A directory fragment names a heading in its `README.md`.
 Use `#L12` to point to line 12 in a source file.
 

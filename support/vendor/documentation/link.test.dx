@@ -12,6 +12,66 @@
         {line 3 path "a" fragment ""}) true)
       (_ false))))
 
+(test "links strip titles and keep order"
+  (let page (link/read "a/x.md" "[go](a(b).md#s \"Title\") ![alt](p.svg 'Picture')\n[more](z.md (info))")
+    (match (get page links)
+      ((:array {line 1 path "a/a(b).md" fragment "s" destination "a(b).md#s" image false}
+        {line 1 path "a/p.svg" destination "p.svg" image true}
+        {line 2 path "a/z.md" destination "z.md" image false}) true)
+      (_ false))))
+
+(test "reference definitions keep their lines"
+  (let page (link/read "a/x.md" "[visit][r] `[hidden](hidden.md)`\n\n[r]: ../next.md#part \"Title\"\n[other]: other.md")
+    (match (get page links)
+      ((:array {line 3 path "next.md" fragment "part" destination "../next.md#part" image false}
+        {line 4 path "a/other.md" destination "other.md" image false}) true)
+      (_ false))))
+
+(test "titles and escapes keep their punctuation out of the resolved destination"
+  (let/* [
+    (sample "[one]( <my notes.md#top> \"[hidden](gone)\" ) [two](b\\)c.md 'it\\'s fine')\r\n")
+    (link-text "[three](d.md (with \\) and `code`)) [four](<e.md>\t) [five](#home \"\")")
+    (page (link/read "q.md" (text/format sample link-text)))]
+    (match (get page links)
+      ((:array {line 1 path "my notes.md" fragment "top"} {line 1 path "b)c.md"}
+        {line 2 path "d.md"} {line 2 path "e.md"} {line 2 path "q.md" fragment "home"}) true)
+      (_ false))))
+
+(test "only an existing reference can consume a following bracketed label"
+  (let/* [
+    (body "[text][next](ok.md) [note][known](text.md) [other][shortcut][]\n\n")
+    (page (link/read "x.md" (text/format body "[known]: first.md\n[shortcut]: second.md")))]
+    (match (get page links)
+      ((:array {line 1 path "ok.md"} {line 3 path "first.md" unused false}
+        {line 4 path "second.md" unused false}) true)
+      (_ false))))
+
+(test "incomplete titles and invalid definitions cannot consume the next link"
+  (let/* [
+    (bad "[x](q.md stray) [x](q.md \"missing) [x](a.md 'title' junk) [x](b(c.md) [ok](ok.md)\n")
+    (defs "[r]: ignored.md\n\n    [four]: no.md\n\n[ ]: no.md\n\n[key]: title.md 'title' extra\n")
+    (code "\n`[literal]: code.md`\n\n\\[no]: escaped.md")
+    (page (link/read "x.md" (text/format bad defs code)))]
+    (match (get page links) ((:array {line 1 path "ok.md"}) true) (_ false))))
+
+(test "definition diagnostics preserve line numbers and skip examples and heading text"
+  (let/* [
+    (start "# [header]: heading.md\n\n~~~\n[hidden]: fenced.md\n~~~\n\n")
+    (definitions "  [key]: <a b.md#part> (about)\r[free]: free.md\r\n[Free]: shadowed.md\n")
+    (body "See [this][KEY] or [key][] and [next](after.md \"after\").")
+    (page (link/read "x.md" (text/format start definitions body)))]
+    (match (get page links)
+      ((:array {line 7 path "a b.md" fragment "part" unused false}
+        {line 8 path "free.md" unused true} {line 9 path "shadowed.md" unused true}
+        {line 10 path "after.md" unused false}) true)
+      (_ false))))
+
+(test "only the first definition contributes to a reference even if the resolver omits it"
+  (let page (link/read "x.md" "[web][id]\n\n[id]: https://example.org\n[ID]: local.md")
+    (match (get page links)
+      ((:array {line 4 path "local.md" unused true}) true)
+      (_ false))))
+
 (test "links skip fenced examples and backtick spans but allow code in labels"
   (let/* [
     (sample "```js\ninstance.exports[\"倍\"](21)\n# Fake\n```\n")
