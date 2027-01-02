@@ -57,6 +57,7 @@ Short-circuit `and` and `or` can skip a later exit.
 When an argument exits before a named call, the declared result can still type a local binding or constrain an enclosing argument.
 An operation stopped by an exiting operand keeps its own result type even when the operand has a written type.
 For example, `(if (block :flag bool/T (return 1)) 2 3)` has the type of its branches.
+Patterns, record copies, `try/option` and `try/result` check an exiting operand against its written type.
 The backend evaluates arguments up to the exit in written order and omits the call.
 
 A [private function](../../tests/private-results.test.dx) can leave its result type or individual result arguments open with `_`.

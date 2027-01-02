@@ -4321,6 +4321,30 @@
         "(ref/require-non-null (as R (return 1))) (get v x")
         (lambda [body] (! (accepts body)))))))
 
+(test "patterns and copies read the written type of an operand that exits"
+  (let accepts (lambda [(body text/T)] bool/T
+    (result/is-ok (check (text/format
+      "(import std/option :as o) (import std/result :as r) (struct R [(x i32/T)]) "
+      "(export/fn f [] (r/T i32/T i32/T) (let v " body " (variant _ Ok (+ v 1))))") "")))
+    (and
+      (array/all (array/literal text/T
+        "(match (as (o/T i32/T) (raise 1)) ((Some x) :when (> x 1) x) (_ 3))"
+        "(match (as R (raise 1)) ({x x} x))"
+        "(match (as i32/T (raise 1)) ((:or 1 2) 5) ((:as _ x) x))"
+        "(if/let (Some x) (as (o/T i32/T) (raise 1)) x 3)"
+        "(do (while/let (Some x) (as (o/T i32/T) (raise 1)) ()) 3)"
+        "(get (with (as R (raise 1)) {x 3}) x)"
+        "(try/option (as (o/T i32/T) (raise 1)) :error 2)"
+        "(try/result (as (r/T i32/T text/T) (raise 1)) :map-error (lambda [_] 2))")
+        accepts)
+      (array/all (array/literal text/T
+        "(match (as (o/T i32/T) (raise 1)) ((Some x) x))"
+        "(match (as (o/T i32/T) (raise 1)) ((Some x) (text/code-unit-length x)) (_ 3))"
+        "(match (raise 1) ((Some x) x) (_ 3))"
+        "(get (with (as R (raise 1)) {x true}) x)"
+        "(try/option (as (o/T i32/T) (raise 1)) :error true)")
+        (lambda [body] (! (accepts body)))))))
+
 (test "continuation signatures check input arity, native results and callback identity"
   (and
     (result/is-ok (check (text/format
