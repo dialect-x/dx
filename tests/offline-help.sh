@@ -362,6 +362,9 @@ if [[ -f $root/lib/help.wasm || -f $root/tools/offline/help.wasm ]]; then
       [[ ! -s errors && ! -e "$work/no-cache" ]] || exit 1
     }
     complete_words '--watch\0' test --wa
+    complete_words '--remove\0' fetch --prepare-update patch --remove alias --rem
+    complete_words '--offline\0' fetch --resolve-update patch --o
+    complete_words '' fetch --resolve-update patch --offline --o
     complete_words 'test\0' te
     complete_words 'std/array\0' help std/arr
     complete_words 'std/array/maybe-get\0' help std/array/maybe
