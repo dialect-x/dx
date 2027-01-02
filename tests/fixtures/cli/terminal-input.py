@@ -11,19 +11,31 @@ import termios
 import time
 
 
-def until(fd, suffix, timeout=5):
+def until(fd, suffix, timeout=5, echo=None):
     """Waits for the actual echo or prompt before sending the next key."""
     data = bytearray()
     deadline = time.monotonic() + timeout
     while not data.endswith(suffix):
         wait = max(0, deadline - time.monotonic())
-        if len(data) > 262144 or not select.select([fd], [], [], wait)[0]:
+        ready = select.select([fd] if echo is None else [fd, echo[0]], [], [], wait)[0]
+        if len(data) > 262144 or not ready:
             raise AssertionError((suffix, bytes(data[-160:])))
+        # An unread display can fill a small terminal buffer and stop the command.
+        if fd not in ready:
+            echo[1].extend(os.read(echo[0], 16384))
+            continue
         block = os.read(fd, 16384)
         if not block:
             raise AssertionError(("unexpected EOF", data[-160:]))
         data.extend(block)
     return bytes(data)
+
+
+def modes(fd):
+    """Reads terminal settings without the flag that macOS sets until the next line is read."""
+    settings = termios.tcgetattr(fd)
+    settings[3] &= ~getattr(termios, "PENDIN", 0)
+    return settings
 
 
 def send(fd, data):
@@ -62,9 +74,11 @@ def interact(master, child, case):
 
     def submit(keys, expected):
         send(master, keys)
-        reply = until(output, b"\n")
+        display = bytearray()
+        reply = until(output, b"\n", echo=(master, display))
         assert reply == expected + b"\n", (reply[:100], len(reply), len(expected))
-        until(master, prompt)
+        if not display.endswith(prompt):
+            until(master, prompt)
 
     if case == "cancel":
         submit(b"keep\r", b"line keep")
@@ -128,7 +142,7 @@ def session(case, argv):
         settings = termios.tcgetattr(slave)
         settings[3] |= termios.TOSTOP
         termios.tcsetattr(slave, termios.TCSANOW, settings)
-        original = termios.tcgetattr(slave)
+        original = modes(slave)
         group = os.tcgetpgrp(slave)
         assert group == os.getpgrp()
         start = os.setpgrp if case == "background" else None
@@ -141,7 +155,7 @@ def session(case, argv):
             assert status == {"signal": -signal.SIGTERM, "exit": 42}.get(case, 0), (case, status)
             actual = child.stdout.read()
             assert actual == expected, (case, actual, expected)
-            assert termios.tcgetattr(slave) == original, case
+            assert modes(slave) == original, case
             assert os.tcgetpgrp(slave) == group, case
         finally:
             if child.poll() is None:
