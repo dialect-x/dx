@@ -171,7 +171,7 @@ printf '%s\n' "$PATH" > expected
 with_private_first=$private/bin:$PATH
 PATH=$with_private_first "$cmd" run --env PATH path.dx | cmp - <(printf '%s\n' "$with_private_first")
 "$cmd" example tasks reports
-"$cmd" test reports | grep -Fx '3 passed, 0 failed, 0 file errors'
+(cd reports && bash "$repo/tests/project-tasks.sh" "$cmd")
 
 # Reject an incomplete cache and a bad supplied archive without disturbing the working launcher.
 reject() {
