@@ -57,16 +57,17 @@ For a library, write one command that reads a JSON array per line and prints one
 
 ## Generate input for a host feature
 
-A host feature often copies something that already exists, and that original can supply the expected result.
+Use an independent implementation or a small model to predict what the user should see.
 Translate each random [pipeline](../../../dx/references/commands/processes.md) into a Bash pipeline, run both in separate directories and compare the files, streams and statuses.
-Ignore `SIGPIPE` in the stages and give each stage its own output files, since the order of concurrent writes can vary.
+Give stages separate output files to keep concurrent writes from changing the comparison.
+When a reader can exit early, match the `SIGPIPE` behavior on both sides and check signal termination separately.
 
 For [editable input](../../../../../std/terminal.dx), keep the line, cursor and history in a short Python model.
 Type random keys into a pseudo-terminal and compare each submitted line.
 Divide the input at any byte, including inside a character, because a terminal read can end anywhere.
 Wait for each prompt before typing, because the kernel edits a line that arrives before the program changes the terminal mode.
 Keep reading the display as well, since a full terminal buffer blocks the program.
-Hand-written cases had passed on an editor that reordered a split emoji, while random input found the error within 3,000 lines.
+For example, split a paste just after an emoji joiner with the cursor before existing text and check which side of the text receives the rest of the paste.
 
 ## Apply every suggested edit in the checkout
 
