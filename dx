@@ -311,6 +311,21 @@ else
   repo=$(cd -P -- "$repo" && printf '%s/' "$PWD")
   repo=${repo%/}
 fi
+# Resolve private compiler tools without changing the PATH granted to a guest.
+caller_path=$PATH
+guest_engine=wasmtime
+if [[ -f $repo/lib/managed/mode ]]; then
+  private_bin=$repo/lib/managed/bin
+  guest_engine=$private_bin/wasmtime
+  if [[ $private_bin == *:* || ! -x $guest_engine ||
+        ( $(<"$repo/lib/managed/mode") == native && ! -x $private_bin/wasm-tools ) ]]; then
+    echo 'Private host tools are unavailable. Run dx upgrade to restore them.' >&2
+    exit 1
+  fi
+  # A helper can invoke this launcher again.
+  caller_path=${PATH#"$private_bin":}
+  PATH=$private_bin:$caller_path
+fi
 has_shebang() {
   local LC_ALL=C prefix
   # A NUL ends the two-byte probe so Bash cannot skip it.
@@ -5215,10 +5230,10 @@ run_embedded() {
   trap - HUP
   shift
   if (( ${#map_flags[@]} )); then
-    "$executable" "$@" 3< "$work/command.wasm" 4> "$work/frames" || status=$?
+    PATH=$caller_path "$executable" "$@" 3< "$work/command.wasm" 4> "$work/frames" || status=$?
     report_trace "$status"
   fi
-  "$executable" "$@" 3< "$work/command.wasm" 4>/dev/null
+  PATH=$caller_path "$executable" "$@" 3< "$work/command.wasm" 4>/dev/null
   exit $?
 }
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
@@ -5226,7 +5241,7 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   # Give a standalone guest the same hangup behavior as the embedded runner.
   trap - HUP
   # Start plain scripts with an 8 MiB GC heap to avoid repeated growth while processing input.
-  runtime=(wasmtime run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
+  runtime=("$guest_engine" run ${wasmtime_cache[@]+"${wasmtime_cache[@]}"} -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
   if (( needs_clock )); then
     runtime+=(--preload "wasi:clocks/monotonic-clock@0.2.0=$repo/tools/monotonic-clock.wat")
   fi
@@ -5241,14 +5256,14 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
     # Only decimal frame offsets go to the private file, with no directory grants for the reader.
     {
       set +e
-      "${runtime[@]}" "$work/command.wasm" "$@" 2>&1 >&4 4>&- |
+      PATH=$caller_path "${runtime[@]}" "$work/command.wasm" "$@" 2>&1 >&4 4>&- |
         "${wasm_runner[@]}" "$trace_reader" "$work/command.wasm" 4>&- >&2 2>"$work/frames"
       statuses=("${PIPESTATUS[@]}")
       if (( statuses[1] != 0 )); then exit "${statuses[0]}"; fi
       report_trace "${statuses[0]}"
     } 4>&1
   else
-    "${runtime[@]}" "$run_module" "$@"
+    PATH=$caller_path "${runtime[@]}" "$run_module" "$@"
   fi
 elif [[ $mode == build && -z $output ]]; then
   cat "$work/command.$format"
@@ -5298,6 +5313,7 @@ else
       fi
     fi
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+    if [[ -d $repo/lib/managed/sdk ]]; then sdk=$repo/lib/managed/sdk; fi
     # A temporary runner can use the SDK in place.
     # Keep distributed commands independent of that installation, including when both libraries exist.
     runtime=$sdk/lib/libwasmtime.a

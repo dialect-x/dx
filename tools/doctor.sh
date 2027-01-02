@@ -62,6 +62,9 @@ check_installation() {
     fi
     return 1
   fi
+  if [[ -f $repo/lib/managed/mode ]]; then
+    printf 'Host tools  %s (private)\n' "$(<"$repo/lib/managed/mode")"
+  fi
   printf 'Wasmtime    %s\n' "$engine"
   if ! version=$("$engine" --version </dev/null) || [[ -z $version ]]; then
     echo 'Could not read the Wasmtime version.' >&2

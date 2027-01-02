@@ -57,8 +57,10 @@ jobs:
           tests/commands.sh --compiler "$PWD/release/dx.wasm" --jobs 3 --timings \
             checkout-stdin checkout-suite checkout-workspace checkout-batch checkout-markdown checkout-session \
             project-check project-rename launcher build-session select-cache
-      - name: Prepare the Linux ARM64 Wasmtime C API
-        run: bash .github/wasmtime-c-api.sh
+      - name: Check private tools and prepare the Linux ARM64 Wasmtime C API
+        run: |
+          bash .github/wasmtime-c-api.sh native
+          bash tests/install-tools.sh release "$RUNNER_TEMP/dx-archives"
       - name: Reproduce, install and upgrade the archive without Node on Linux ARM64
         run: tests/release.sh --jobs 2 --from-seed release --native
       - name: Check native executables, directory grants and Wasmtime hosts
@@ -150,8 +152,10 @@ jobs:
           PATH="/bin:$PATH" python3 -IS tests/terminal.py "$RUNNER_TEMP/terminal/dx-tools/dx"
       - name: Exercise the Node bootstrap argument checks on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/release-node.sh release
-      - name: Prepare the Apple Silicon Wasmtime C API
-        run: /bin/bash .github/wasmtime-c-api.sh
+      - name: Check private tools and prepare the Apple Silicon Wasmtime C API
+        run: |
+          /bin/bash .github/wasmtime-c-api.sh native
+          /bin/bash tests/install-tools.sh release "$RUNNER_TEMP/dx-archives"
       - name: Reproduce, install and upgrade the Linux-built archive without Node on macOS
         run: PATH="/bin:$PATH" /bin/bash tests/release.sh --jobs 2 --from-seed release --native
       - name: Check client and listener grants, framing, deadlines and disconnects
@@ -316,11 +320,14 @@ jobs:
         with:
           version: '1.264.0'
       - name: Prepare the Wasmtime C API for native host checks
-        run: bash .github/wasmtime-c-api.sh
+        run: bash .github/wasmtime-c-api.sh ${{ matrix.suite == 'package' && 'native' || 'sdk' }}
       - uses: actions/download-artifact@v8
         with:
           name: compiler
           path: release
+      - name: Check private host tools on Linux amd64
+        if: matrix.suite == 'package'
+        run: bash tests/install-tools.sh release "$RUNNER_TEMP/dx-archives"
       - name: Check the Node bootstrap options and the installed native build sessions
         if: matrix.suite == 'package'
         run: tests/release-node.sh release --native

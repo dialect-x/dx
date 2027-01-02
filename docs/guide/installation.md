@@ -2,7 +2,8 @@
 
 [Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
 
-The [quick installer](../../README.md#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
+The [quick installer](../../README.md#quick-install) requires curl, tar and gzip.
+See [host tools](#choose-the-host-tools) for Wasmtime and native builds.
 It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
 Use Bash 5 and GNU mv on Linux.
 On Linux amd64 the installer also validates the compiler with wasm-tools when available.
@@ -70,6 +71,47 @@ You can also [install an archive offline](#install-from-a-saved-archive).
 A [version check](#check-for-a-different-release) accepts the same prefix with `bash install.sh --prefix "$PWD/.local" --check`.
 A plain upgrade still selects the latest release.
 To try a project with two reports and an offline repeat, [run project tasks](scripts.md#run-project-tasks).
+
+## Choose the host tools
+
+The [v0.54.0 milestone](../spec/milestones.md#v0540-release-milestone) adds private host tools.
+For v0.53.0 and earlier, install Wasmtime separately and omit the `--tools` options.
+
+A new online installation uses Wasmtime on your search path if available.
+Otherwise it downloads a private copy for Linux amd64, Linux ARM64 or Apple Silicon macOS.
+You can choose the tools explicitly before `--release` when installing or upgrading.
+
+| Option | What dX uses |
+| --- | --- |
+| `--tools system` | Wasmtime on your search path and any [native build tools](scripts.md#native-build-tools) you configured. |
+| `--tools runtime` | A private Wasmtime executable for the launcher. |
+| `--tools native` | Private Wasmtime, wasm-tools and the matching C API SDK, plus locally built runners. |
+
+For example, switch an installed project to the native tools and run a task.
+
+```sh
+.local/bin/dx upgrade --tools native
+.local/bin/dx doctor
+.local/bin/dx run --read-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq . duplicates
+```
+
+Run this in the [tasks example](scripts.md#run-project-tasks) with a project installation.
+Native setup needs a C compiler and `xxd`.
+It also builds [resident hosts on Linux amd64](#native-sessions-on-linux-amd64).
+The installer needs tar with xz support to extract Wasmtime.
+Choose a path without a colon for private tools because a colon separates entries on `PATH`.
+Spaces are fine.
+
+The launcher keeps the tools inside this installation.
+Granting `--env PATH` to a script passes your original search path.
+Use `dx doctor` to see the selected runtime.
+Use `dx upgrade` to keep the choice or `dx upgrade --tools system` to switch back.
+Use `dx upgrade --check` to compare the dX archive digest only.
+
+The installer checks each downloaded tool against the [SHA-256 pins](../../tools/host-downloads.txt) in the selected dX archive.
+It saves verified downloads under `share/dx/archives` in the installation prefix.
+Upgrades can share identical files with the previous toolchain in that prefix.
+With `--archive`, an installation stays offline and requires either the saved downloads or `--tools-from DIR` after `--tools runtime` or `--tools native`.
 
 ## Keep another dx command
 

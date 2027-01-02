@@ -7,18 +7,21 @@ install_dx() (
   set -euC -o pipefail
   unset CDPATH
   umask 022
-  local options='[--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
+  local options='[--check | --tools {system|runtime|native} [--tools-from DIR]] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]'
   local usage="Usage: bash install.sh [--prefix DIR] $options
        dx upgrade $options"
   local release=https://github.com/dialect-x/dx/releases/latest/download
-  local version='' digest='' archive='' check=false prefix=''
+  local version='' digest='' archive='' check=false prefix='' requested='' source_dir=''
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
     printf '%s\n' "$usage"
     echo 'Use --prefix with an absolute directory for a separate installation under DIR/bin and DIR/share/dx.'
+    echo 'Use --tools runtime for a private Wasmtime or --tools native to add wasm-tools, the C API and native runners.'
+    echo 'Use --tools system to require Wasmtime on PATH. Upgrades remember the choice.'
+    echo 'Use --tools-from DIR to read the pinned host archives locally. With --archive the entire install stays offline.'
     echo 'Select one release for this installation and optionally verify its archive against a saved SHA-256.'
     echo 'Add --archive FILE after the saved digest to install a local copy without downloading it.'
     echo 'Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).'
-    echo 'With no arguments, install the latest release.'
+    echo 'With no arguments, install the latest release. A new online install supplies Wasmtime if it is missing.'
     exit 0
   fi
   while (( $# )); do
@@ -32,6 +35,19 @@ install_dx() (
         prefix=$2
         while [[ $prefix != / && $prefix == */ ]]; do prefix=${prefix%/}; done
         shift 2 ;;
+      --tools)
+        case ${2-} in system|runtime|native) ;; *) printf '%s\n' "$usage" >&2; exit 2 ;; esac
+        if [[ -n $requested ]]; then printf '%s\n' "$usage" >&2; exit 2; fi
+        requested=$2
+        shift 2 ;;
+      --tools-from)
+        if [[ -n $source_dir || -z ${2-} || ! -d $2 ]]; then
+          echo 'Expected one directory of saved host archives after --tools-from.' >&2
+          printf '%s\n' "$usage" >&2
+          exit 2
+        fi
+        source_dir=$2
+        shift 2 ;;
       --check)
         if $check; then printf '%s\n' "$usage" >&2; exit 2; fi
         check=true
@@ -39,6 +55,11 @@ install_dx() (
       *) break ;;
     esac
   done
+  if { $check && [[ -n $requested$source_dir ]]; } ||
+     { [[ -n $source_dir ]] && [[ $requested != native && $requested != runtime ]]; }; then
+    printf '%s\n' "$usage" >&2
+    exit 2
+  fi
   if (( $# )); then
     local tag='^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$'
     if [[ $1 != --release || ! ${2-} =~ $tag ]] ||
@@ -72,26 +93,22 @@ install_dx() (
   else
     command -v curl >/dev/null || { echo 'Missing required command: curl' >&2; exit 1; }
   fi
-  if ! $check; then
-    for tool in tar wasmtime; do
-      if ! type -P "$tool" >/dev/null; then
-        echo "Missing required command: $tool" >&2
-        if [[ $tool == wasmtime && $system == Darwin ]]; then
-          echo 'On macOS with Homebrew, install it with the following command.' >&2
-          echo '  brew install wasmtime' >&2
-          echo 'Then run the dX installer again.' >&2
-        fi
-        exit 1
+  require_wasmtime() {
+    if ! type -P wasmtime >/dev/null; then
+      echo 'Missing required command: wasmtime' >&2
+      echo 'Run the dX installer with --tools runtime for a private copy.' >&2
+      if [[ $system == Darwin ]]; then
+        echo 'On macOS with Homebrew, install it with the following command.' >&2
+        echo '  brew install wasmtime' >&2
       fi
-    done
+      exit 1
+    fi
+  }
+  if ! $check; then
+    type -P tar >/dev/null || { echo 'Missing required command: tar' >&2; exit 1; }
+    if [[ $requested == system ]]; then require_wasmtime; fi
     if [[ $system == Linux ]]; then
       command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
-      if [[ $(uname -m) == x86_64 ]] && command -v wasm-tools >/dev/null; then
-        native=true
-      elif (( BASH_VERSINFO[0] < 5 )); then
-        echo 'Install Bash 5 or later for portable dX on Linux.' >&2
-        exit 1
-      fi
     fi
   fi
   local destination=${prefix:-$HOME/.local}
@@ -210,17 +227,46 @@ install_dx() (
     echo "Installed dX archive differs from ${version:-latest} (sha256:$hash)"
     exit 3
   fi
-  local sessions=false installed=false
-  if $native && [[ -n ${WASMTIME_C_API-} ]]; then sessions=true; fi
-  if [[ -n $previous && -x ${previous%/*}/dx-tools/lib/build-host ]]; then installed=true; fi
-  if [[ -n $previous && -x $previous && $(cat "${previous%/*}/archive.sha256") == "$hash" ]] &&
-    { ! $sessions || $installed || [[ ! -f ${previous%/*}/dx-tools/tools/compile-host.sh ]]; }; then
+  local prior=system mode host_ready=true prior_host='' sessions=false installed=false
+  if [[ -n $previous ]]; then
+    prior_host=${previous%/*}/dx-tools/lib/managed
+    if [[ -f $prior_host/mode ]]; then
+      prior=$(<"$prior_host/mode")
+      case $prior in runtime|native) ;; *) echo 'Invalid installed host mode.' >&2; exit 1 ;; esac
+      if [[ ! -x $prior_host/bin/wasmtime ]]; then host_ready=false; fi
+      if [[ $prior == native ]]; then
+        local lib=${prior_host%/*}
+        if [[ ! -x $prior_host/bin/wasm-tools || ! -f $prior_host/sdk/lib/libwasmtime.a ||
+              ! -f $prior_host/sdk/include/wasmtime.h ]]; then
+          host_ready=false
+        elif [[ $system == Linux && $(uname -m) == x86_64 ]]; then
+          if [[ ! -x $lib/build-host || ! -x $lib/test-host ]]; then host_ready=false; fi
+        elif [[ ! -x $lib/${OSTYPE%%[-0-9]*}-arm64/script-host ]]; then
+          host_ready=false
+        fi
+      fi
+    fi
+    if [[ -x ${previous%/*}/dx-tools/lib/build-host ]]; then installed=true; fi
+  fi
+  mode=${requested:-$prior}
+  # A fresh online installation can provide its own runtime without changing the user's shell.
+  if [[ -z $previous$requested$archive ]] && ! type -P wasmtime >/dev/null; then mode=runtime; fi
+  if [[ $mode == system && -z $requested ]]; then require_wasmtime; fi
+  if [[ $system == Linux && $(uname -m) == x86_64 ]] && { [[ $mode == native ]] || type -P wasm-tools >/dev/null; }; then
+    native=true
+  elif [[ $system == Linux && ${BASH_VERSINFO[0]} -lt 5 ]]; then
+    echo 'Install Bash 5 or later for portable dX on Linux.' >&2
+    exit 1
+  fi
+  if $native && [[ $mode == native || ( $mode == system && -n ${WASMTIME_C_API-} ) ]]; then sessions=true; fi
+  if [[ -n $previous && -x $previous && $mode == "$prior" && $(<"${previous%/*}/archive.sha256") == "$hash" ]] &&
+    $host_ready && { ! $sessions || $installed || [[ ! -f ${previous%/*}/dx-tools/tools/compile-host.sh ]]; }; then
     verify_version "${previous%/*}/dx-tools"
     echo "dX is up to date at $bin"
     dx_path_hint
     exit 0
   fi
-  if $installed && ! $sessions; then
+  if $installed && ! $sessions && [[ -z $requested ]]; then
     echo 'Upgrading native sessions requires wasm-tools and WASMTIME_C_API.' >&2
     exit 1
   fi
@@ -236,16 +282,47 @@ install_dx() (
   [[ -x $tools/dx && -s $tools/lib/dx.wasm && -f $tools/std/array.dx ]] ||
     { echo 'Incomplete dX toolchain.' >&2; exit 1; }
 
-  # Catch a damaged compiler before the launcher can try a different host.
-  if $native; then
-    wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$tools/lib/dx.wasm"
+  local managed=$tools/lib/managed validator=wasm-tools
+  if [[ $mode != system ]]; then
+    if [[ ! -f $tools/tools/install-host.sh ]]; then
+      echo 'This release has no managed host tools. Install Wasmtime and use --tools system.' >&2
+      if [[ $system == Darwin ]]; then echo 'On macOS with Homebrew, use brew install wasmtime.' >&2; fi
+      exit 1
+    fi
+    if [[ $(cd -P -- "$tools" && pwd) == *:* ]]; then
+      echo 'Choose an installation path without a colon for private tools.' >&2
+      exit 1
+    fi
+    local -a setup=(bash "$tools/tools/install-host.sh" "$mode" "$managed" "${destination%/}/share/dx/archives")
+    if [[ -n $source_dir ]]; then setup+=(--from "$source_dir")
+    elif [[ -n $archive ]]; then setup+=(--offline)
+    fi
+    if ! DX_PREVIOUS_HOST="$prior_host" "${setup[@]}" </dev/null; then
+      if [[ $system == Darwin ]]; then echo 'For a system runtime, try brew install wasmtime.' >&2; fi
+      exit 1
+    fi
+    if [[ $mode == native ]]; then validator=$managed/bin/wasm-tools; fi
   fi
-  # Older archives predate the optional session hosts.
-  if $sessions && { $installed || [[ -f $tools/tools/compile-host.sh ]]; }; then
-    bash "$tools/tools/build-host.sh" </dev/null
-    bash "$tools/tools/test-host.sh" --install </dev/null
-    [[ -x $tools/lib/build-host && -x $tools/lib/test-host ]] ||
-      { echo 'Missing native session executable.' >&2; exit 1; }
+  # Catch a damaged compiler before the launcher can try a different host.
+  if $native || [[ $mode == native ]]; then
+    "$validator" validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$tools/lib/dx.wasm"
+  fi
+  # Keep the SDK and private tools out of the caller's environment and the staged smoke tests.
+  if [[ $mode == native ]] || { $sessions && { $installed || [[ -f $tools/tools/compile-host.sh ]]; }; }; then
+    (
+      if [[ $mode == native ]]; then
+        export WASMTIME_C_API="$managed/sdk" PATH="$managed/bin:$PATH"
+        for tool in "${CC:-cc}" xxd; do
+          type -P "$tool" >/dev/null || { echo "Native builds require $tool." >&2; exit 1; }
+        done
+      fi
+      bash "$tools/tools/build-host.sh" </dev/null || exit 1
+      if $sessions; then
+        bash "$tools/tools/test-host.sh" --install </dev/null || exit 1
+        [[ -x $tools/lib/build-host && -x $tools/lib/test-host ]] ||
+          { echo 'Missing native session executable.' >&2; exit 1; }
+      fi
+    ) || exit 1
   fi
   printf '%s\n' "$hash" > "$stage/archive.sha256"
   [[ -f $tools/install.sh ]] || { echo 'Missing dX updater.' >&2; exit 1; }

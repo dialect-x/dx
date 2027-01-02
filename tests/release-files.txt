@@ -205,7 +205,9 @@ tools/eval-helpers.txt
 tools/example.sh
 tools/examples.txt
 tools/fetch.sh
+tools/host-downloads.txt
 tools/host-import.dx
+tools/install-host.sh
 tools/locate.dx
 tools/migrate-exports.dx
 tools/monotonic-clock.wat

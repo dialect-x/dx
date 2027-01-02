@@ -321,6 +321,9 @@ Reject malformed selectors before contacting GitHub, a mismatched version in the
 Keep one checker running across a failed download, a saved checksum mismatch and a failed sample build.
 Alternate valid and invalid edits in an imported file to verify that the session still reads its dependencies.
 Check that the next upgrade uses the latest release route.
+Run [the private tools check](../../tests/install-tools.sh) with the release directory and the [pinned host archives](../../tools/host-downloads.txt) for each native runner.
+Start with no Wasmtime on the search path, upgrade to native tools offline and check that a script sees only the caller's path.
+Verify that a bad archive leaves the existing installation active, a second release shares identical binaries and missing tools can be restored.
 The external project builds the [component example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on all three runners.
 Run the generated component with Wasmtime and check both nonempty and empty results.
 The [installed tools](../../tests/release-loop.sh) also build the [Wasm reader example](../../releases/v0.7.0.md) in a fresh installation and after an upgrade.

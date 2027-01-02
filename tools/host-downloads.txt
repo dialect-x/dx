@@ -1,0 +1,9 @@
+1646cc35fb7c740c466595608588ee82e98b09f46b3976c6c79340c942df5bda  wasm-tools-1.264.0-aarch64-linux.tar.gz
+d62e818727b3ee2d7c90835ab8cf6f0c5aea3eb14e02ea883dc8332b8ee6a3f1  wasm-tools-1.264.0-aarch64-macos.tar.gz
+cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  wasm-tools-1.264.0-x86_64-linux.tar.gz
+38131da38244a637381e984a5423272f0049a89c0153cfd5e13ceee057d017b4  wasmtime-v48.0.11-aarch64-linux-c-api.tar.xz
+b849d6f371f4affed3e2ad81183dfa0ce15db71e6fdf5f1c0c65f46cd0854ec7  wasmtime-v48.0.11-aarch64-linux.tar.xz
+b9136e7a23ba1755546630808ebee3a23492f27acfdf9eb0630a582738bcede4  wasmtime-v48.0.11-aarch64-macos-c-api.tar.xz
+1fe542a81cdcd4e5fb48304142c04fede010d18e5a337111c6ba30594f477f18  wasmtime-v48.0.11-aarch64-macos.tar.xz
+e19c436df3926a5e7010fd2540e21e6d6d6e4542278bb4e8a332c8020844b8b6  wasmtime-v48.0.11-x86_64-linux-c-api.tar.xz
+662d75719d9619feb70f4b365592c195dc9f62adf9707d4c7f10b0feac938192  wasmtime-v48.0.11-x86_64-linux.tar.xz

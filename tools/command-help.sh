@@ -95,7 +95,7 @@ command_forms() {
     'dx build [--compiler FILE.wasm] [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
-  syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
+  syntax+=('dx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
     "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}]"
     'dx help [--sexp] --commands [TERM]'
     'dx help [--sexp] --targets [DIR]')
@@ -917,6 +917,10 @@ describe upgrade 'Update a managed installation of dX.' \
 Use --check first to compare archive digests without installing (0 for a match, 3 for a difference).
 Use --sha256 with --release to verify a saved archive digest.
 Add --archive FILE to install the local archive without a download.
+Use --tools runtime for a private Wasmtime or --tools native for Wasmtime, wasm-tools, the C API and runners.
+Use --tools system to require Wasmtime on PATH.
+The selected tools stay with this installation on later upgrades.
+With runtime or native, --tools-from DIR supplies the host archives from disk.
 A launcher installed with --prefix updates only that installation.
 The next plain dx upgrade follows the latest release again.'
 describe help 'Browse commands, standard library docs and local modules.' \

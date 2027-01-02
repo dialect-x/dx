@@ -97,7 +97,7 @@ fi
   done
   printf '%s\n' '#!/bin/sh' 'case $1 in -s) echo Darwin ;; -m) echo arm64 ;; esac' > missing/uname
   chmod +x missing/uname
-  if PATH="$PWD/missing" bash "$repo/install.sh" >missing.out 2>missing.err; then exit 1; fi
+  if PATH="$PWD/missing" bash "$repo/install.sh" --tools system >missing.out 2>missing.err; then exit 1; fi
   [[ ! -s missing.out ]] || exit 1
   grep -Fxq 'Missing required command: wasmtime' missing.err
   grep -Fq 'brew install wasmtime' missing.err
@@ -226,6 +226,13 @@ check_selected_release() (
     grep -Fq 'Usage: bash install.sh' usage.log
   }
   bash "$repo/install.sh" --help | grep -F -- '--release'
+  invalid_option --tools
+  invalid_option --tools unknown
+  invalid_option --tools runtime --tools-from missing-directory
+  invalid_option --tools system --tools native
+  invalid_option --tools-from .
+  invalid_option --tools system --tools-from .
+  invalid_option --tools runtime --check
   invalid_option --prefix
   invalid_option --prefix relative
   invalid_option --prefix "$HOME" --prefix "$HOME"
@@ -300,11 +307,12 @@ check_selected_release() (
   # The managed launcher shares validation with the installer and keeps help offline.
   : >| "$HOME/downloads"
   dx upgrade --help > managed-help.out
-  grep -Fq 'dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]' managed-help.out
+  grep -Fq 'dx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]]' managed-help.out
+  grep -Fq '[--release vX.Y.Z [--sha256 HEX [--archive FILE]]]' managed-help.out
   status=0
   dx upgrade --release latest 2> invalid-upgrade.log || status=$?
   [[ $status == 2 && ! -s $HOME/downloads ]] || exit 1
-  grep -Fq 'dx upgrade [--check] [--release' invalid-upgrade.log
+  grep -Fq 'dx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release' invalid-upgrade.log
   # Rehearse a switch to a different archive and a return to the default channel.
   mkdir alternate
   tar -xzf "$RELEASE/dx-tools.tar.gz" -C alternate

@@ -74,6 +74,9 @@ Status 0 means the archive matches and 3 means it differs.
 Use [`dx upgrade --release vX.Y.Z`](../../../../../docs/guide/installation.md#install-a-specific-release) to select one version and add `--sha256 HEX` to compare the archive with a saved digest.
 After the digest, add [`--archive FILE`](../../../../../docs/guide/installation.md#install-from-a-saved-archive) to use a local copy offline.
 The next plain `dx upgrade` uses the latest release.
+From v0.54.0, choose [private host tools](../../../../../docs/guide/installation.md#choose-the-host-tools) with `--tools runtime` or `--tools native` before `--release`.
+Plain upgrades preserve this choice.
+Use `dx doctor` to check the selected Wasmtime and `--tools system` to return to the copy on your search path.
 Use `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives in a temporary home.
 On Linux amd64 this check blocks Node and simulates failure during the final launcher rename.
 Append `--native` with the Wasmtime C API SDK configured to check managed session setup and rollback when the C compiler fails.

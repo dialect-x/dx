@@ -96,6 +96,11 @@ For [task pipelines](../../../../tests/project-tasks.sh) that pass through a sys
 Match the executable, arguments, working directory and granted environment.
 BSD and GNU tools can report the same failure with different text.
 
+When the launcher supplies private tools, try a second [installation](../../../../install.sh) from a guest with `PATH` granted.
+Remove the system runtime and request system tools for the second installation.
+Check that it refuses to publish even if the parent can start Wasmtime.
+A successful smoke test under the parent can hide a missing runtime in the caller’s shell.
+
 When adding a suite in a new library, run `./dx test FILE` with the default grants and check its name in [portable discovery](../../../../tests/checkout-portable.sh) before tagging.
 An explicit workspace can hide a dependency outside the library and the clean bootstrap copies only selected directories.
 Run `tests/checkout-portable.sh --test --jobs 3` in a clean tree and verify the new names as well as the final summary.
