@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Routes requests one at a time so both workers can write replies directly to the same reader.
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx-compare-session.XXXXXXXX")
+# Diagnostics name physical paths and macOS reaches its temporary directory through a symlink.
+work=$(cd -- "$work" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 label=${DX_COMPILER:-compiler/lookup.dx}
 if [[ -n ${DX_COMPILER-} ]]; then cp -- "$DX_COMPILER" "$work/current.wasm"; fi
@@ -12,7 +14,7 @@ session_worker() {
   local name=$1 compiler=$2 status=0
   case $operation in
     check) ./dx check --compiler "$compiler" --stdio "$dir/$entry" || status=$? ;;
-    build) ./dx build --compiler "$compiler" "${flags[@]}" --stdio "$dir/$entry" -o "$dir/$name.wasm" || status=$? ;;
+    build) ./dx build --compiler "$compiler" ${flags[@]+"${flags[@]}"} --stdio "$dir/$entry" -o "$dir/$name.wasm" || status=$? ;;
     query) "$runtime" "${engine[@]}" "$compiler" --std-preopen --entry lookup.dx session || status=$? ;;
   esac
   # Wake the driver if a worker exits without replying while its peer still owns the pipe.

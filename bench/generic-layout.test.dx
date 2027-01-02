@@ -40,10 +40,14 @@
       (text/= bound (text/replace phantom "[]" "[(value A)]")))))
 
 (test "only the first expanding edge is accepted for the cyclic layout"
-  (let why "layout.dx:2:21: expanding generic layout for 'G1'"
+  (let/* [
+    ; The first edge is on the second line, so its column follows from the generated text.
+    (line (array/get (text/split (layout/fixture "cycle" 2) "\n") 1))
+    (column (+ 1 (text/code-unit-length (array/get (text/split line "G1") 0))))
+    (why (text/format "layout.dx:2:" column ": expanding generic layout for 'G1'"))]
     (and
       (layout/valid "cycle" (variant result/T Err why))
-      (! (layout/valid "cycle" (variant result/T Err "layout.dx:2:20: expanding generic layout for 'G1'")))
+      (! (layout/valid "cycle" (variant result/T Err "layout.dx:2:27: expanding generic layout for 'G1'")))
       (! (layout/valid "cycle" (variant result/T Ok "")))
       (! (layout/valid "chain" (variant result/T Err why)))
       (layout/valid "chain" (variant result/T Ok "")))))
