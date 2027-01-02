@@ -39,6 +39,10 @@
   (boundary "-2.5e+2 1x 01 +1 1e 1. -0"
     "number@0-7 symbol@8-10 symbol@11-13 symbol@14-16 symbol@17-19 symbol@20-22 number@23-25"))
 
+(test "hexadecimal prefixes require a lowercase x and complete digits"
+  (boundary "0x2A 0xffffffff 0X10 -0x1 0x 0xG 0xA_B"
+    "number@0-4 number@5-15 symbol@16-20 symbol@21-25 symbol@26-28 symbol@29-32 symbol@33-38"))
+
 (test "unicode whitespace separates exact literals from longer names"
   (boundary "true\u2003true? null null/x :λ"
     "boolean@0-4 symbol@5-10 null@11-15 symbol@16-22 keyword@23-25"))
