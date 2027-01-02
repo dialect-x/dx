@@ -18,7 +18,7 @@ printf ok >grant/reports/source
 printf XokXok | cmp - result
 "$repo/dx" run "${flags[@]}" "$fixture" reports >source-result
 cmp result source-result
-python3 -IS "$driver" wait,writer,stream,overflow,scope,drain,flood,late,pipe,inner ./deadline
+python3 -IS "$driver" wait,writer,stream,overflow,scope,drain,flood,late,pipe,inner,stopped,paused ./deadline
 python3 -IS "$driver" wait,overflow,scope,drain,flood,late "$repo/dx" run "${flags[@]}" "$fixture"
 
 # Count launches as well as checking the timeout so waiting until after stage three cannot pass.

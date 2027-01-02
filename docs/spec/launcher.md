@@ -718,6 +718,7 @@ While launching, draining or waiting for synchronous children, check every enclo
 Use waitable private groups as for [batch deadlines](#batch-pipeline-deadlines).
 Observe the exit of each leader without reaping it and stop the rest of that group even on success.
 Otherwise a surviving writer can keep the next stage or a nested capture waiting for EOF.
+Check `si_code` after `waitid` because macOS also reports a stopped child when only `WEXITED` is requested.
 Reject terminal job launches with −1 during a capture.
 An escaped writer that keeps the pipe open after restoration can cause a collection error with `EBUSY`.
 
