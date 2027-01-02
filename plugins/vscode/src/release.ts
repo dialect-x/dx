@@ -14,7 +14,7 @@ export interface Release {
 
 /** Accepts exact stable release tags for the compiler picker and release requests. */
 export function stableTag(value: unknown): value is string {
-  return typeof value === 'string' && /^v\d+\.\d+\.\d+$/.test(value)
+  return typeof value === 'string' && /^v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(value)
 }
 
 /** Reads the trusted archive selection printed by the command-line installer. */

@@ -722,7 +722,8 @@ test('a saved archive pins and repairs a fresh workspace offline without downloa
     assert.ok(api.detail.includes(digest))
     assert.equal(api.input.validateInput(selection), undefined)
     for (const bad of [selection.slice(0, -1), selection + 'e', selection + ' --archive foo',
-      selection.replace(tag, 'latest'), selection.replace(tag, tag + '-rc.1'), selection.replace(digest, 'G'.repeat(64))]) {
+      selection.replace(tag, 'latest'), selection.replace(tag, tag + '-rc.1'), selection.replace(digest, 'G'.repeat(64)),
+      selection.replace(tag, 'v00.54.0'), 'v0.054.0', 'v0.54.01']) {
       assert.ok(api.input.validateInput(bad))
     }
     api.choice = 'Choose Archive'

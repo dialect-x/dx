@@ -9,7 +9,8 @@ Use Bash 5 and GNU mv on Linux.
 On Linux amd64 the installer also validates the compiler with wasm-tools when available.
 For releases through v0.13.0 on Linux, keep wasm-tools on amd64 or Node.js 26 on other architectures.
 On Apple Silicon the installer runs the packaged compiler with the system Bash, validates a sample build and uses Perl to switch the launcher.
-If Wasmtime is missing and you use Homebrew, run [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime), check `wasmtime --version` and rerun the installer.
+For a system copy of Wasmtime on macOS, run [`brew install wasmtime`](https://formulae.brew.sh/formula/wasmtime) and check `wasmtime --version`.
+With v0.54.0 or later, a new installation can download a [private copy](#choose-the-host-tools) if your system has none.
 The [checkout prerequisites](../../README.md#quick-start) link to the exact version used for release checks.
 Single-file builds [stage each output](../spec/launcher.md#single-file-publication) beside its destination before replacing it.
 
@@ -391,6 +392,7 @@ Use [manual installation](#manual-installation) for the v0.1.0 archive, which pr
 ## Save dX for an offline machine
 
 With v0.54.0 or later, use `dx upgrade --save` on the connected machine.
+If `dx --version` reports an earlier release, run `dx upgrade` there first.
 For example, prepare the native tools for Apple Silicon from a Linux installation.
 
 ```sh
