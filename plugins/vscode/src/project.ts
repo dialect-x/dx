@@ -869,7 +869,7 @@ export class Project {
     if (!this.trusted) return
     const check = this.checkpoint(token)
     const needle = query.toLowerCase()
-    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri)))
+    const uris = new Set([...this.open.keys()].filter(uri => this.root(uri) && this.named(uri)))
     for await (const paths of this.batches(uris, [...this.roots.values()], check)) {
       const outlines = await Promise.all(paths.map(uri => this.outline(uri, check)))
       check()
@@ -891,7 +891,7 @@ export class Project {
     const uris = new Set([document.uri, owner])
     if (root || (standard && this.trusted)) {
       for (const uri of this.open.keys()) {
-        if (standard ? !this.standardPath(uri) : this.root(uri) === root) uris.add(uri)
+        if (this.named(uri) && (standard ? !this.standardPath(uri) : this.root(uri) === root)) uris.add(uri)
       }
     }
     for await (const paths of this.batches(uris, roots, check)) {

@@ -1143,6 +1143,8 @@ test('a file name that dX cannot import leaves the rest of the folder usable', {
   await assert.rejects(rename(), /Cannot check a:b\.dx because its name/)
   // An open buffer under such a name cannot stop the folder check either.
   await open(odd)
+  assert.deepEqual(await names('total'), ['total'])
+  assert.deepEqual(await names('other'), [])
   assert.deepEqual(await summary(), {checked: 3, errors: 2, skipped: 2})
   assert.deepEqual(await callers(), [uri('use.dx'), uri('use.test.dx')])
   await notify('textDocument/didClose', {textDocument: id(odd)})
