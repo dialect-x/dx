@@ -261,6 +261,44 @@ Indices start at zero.
 A later failure leaves earlier file operations in place.
 See the [project tasks](../../../../../docs/guide/scripts.md#run-project-tasks) for a two-stage report and an exit policy.
 
+### Capturing a pipeline
+
+Use `process/capture-stages` to collect a small binary result with the same grants, directory and stage records as `process/pipeline-stages`.
+This example requests exactly ten bytes for the uppercase value and its newline.
+
+```dx
+(import std/array)
+(import std/cli)
+(import std/process)
+
+(fn main [] unit/T
+  (let stages (array/literal process/Stage
+    (new {argv (array/literal _ "/usr/bin/printenv" "REPORT")
+      env (array/literal _ (variant _ Set "REPORT" "two words"))})
+    (new {argv (array/literal _ "/usr/bin/tr" "a-z" "A-Z")}))
+    (match (process/capture-stages stages 10)
+      ((Ok {statuses (:array (Exited 0) (Exited 0)) :stdout}) (cli/write-bytes stdout))
+      ((Err (Command 1 (OutputLimit))) (cli/exit 2))
+      (_ (cli/exit 1)))))
+```
+
+Save this as `report.dx` and grant only the two executables.
+
+```sh
+dx run --allow-run /usr/bin/printenv --allow-run /usr/bin/tr report.dx
+```
+
+Read `stdout` as raw bytes and check `statuses` in launch order, including nonzero exits and signals.
+The host connects the final stdout to the capture pipe before applying the stage’s stream actions.
+Writing stdout to a file leaves the capture empty.
+Duplicating stdout onto stderr first sends the diagnostics to the capture even after stdout changes.
+Stdin and stderr stay inherited unless an action replaces them.
+
+The limit is inclusive.
+With nine bytes the example exits with status 2 and prints nothing.
+An overflow stops the pipeline, reaps its direct children and returns `Command` with the final stage index and `OutputLimit`.
+See the [capture protocol](../../../../../docs/spec/launcher.md#pipeline-output-capture) for the result layout.
+
 ## Capturing stdout
 
 Use `(process/capture program arguments limit)` or `(process/capture-shell script arguments limit)` with the same grants as above.

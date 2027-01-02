@@ -536,7 +536,7 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.read-record`, `dx_process_v1.child` and `dx_process_v1.terminal`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.capture-stages`, `dx_process_v1.read-record`, `dx_process_v1.child` and `dx_process_v1.terminal`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
 
@@ -654,6 +654,19 @@ On success, write the same contiguous array of `count` status words starting at 
 On failure, write the stage index, environment edit index and stream action index into the first three words when the request provides that space.
 Use zero-based indices and −1 for each inapplicable field.
 Return the error code separately, with the same cleanup rules as `pipeline`.
+
+### Pipeline output capture
+
+`dx_process_v1.capture-stages(size, count, limit)` accepts the [typed pipeline](../../.claude/skills/dx/references/commands/processes.md#capturing-a-pipeline) request and an inclusive stdout byte limit.
+Reserve the larger of the request size and `4 * count + 4 + limit` bytes in `dx_process_memory`.
+Reject a negative limit, a response larger than 2147483647 bytes or insufficient memory with −2 before starting a stage.
+
+Connect the last stage’s stdout to a pipe before applying that stage’s stream actions.
+Start all stages, close the parent’s write descriptors and drain the pipe before waiting.
+On success, write the status words as in `pipeline-stages`, followed by a little-endian i32 length and that many raw bytes.
+Report a nonzero exit or signal in the corresponding status word.
+On failure, return the same indexed errors as `pipeline-stages`.
+For excess output, report −4 with the final stage index, stop and reap the direct children and discard the partial frame.
 
 ### Timed process capture
 

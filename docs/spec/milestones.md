@@ -1190,6 +1190,8 @@ Run a selected command from another project while keeping control of the current
   Preserve the invoking directory, stdin, program and directory grants, arguments and exit status even inside a different project.
 - Read a bounded record from stdin and let the next stage consume the remaining bytes.
   Check a pipe with the writer still open and a file larger than the runtime’s input buffer.
+- Capture a bounded result from a typed pipeline under the same grants and keep every status in launch order.
+  Check stream action order, exact limits and cleanup after overflow.
 - Start a pipeline as a job in an invocation-local scope.
   Hand the terminal to a foreground group, observe stops and per-stage outcomes and resume a job in the foreground or background.
 - Preserve terminal settings across stops, collect children during input waits and clean up failed launches and unfinished jobs on scope exit.

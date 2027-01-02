@@ -26,6 +26,9 @@
 ; Requests a pipeline with environment edits and stream actions for each stage.
 (export/import/fn spawn-stages "dx_process_v1" "pipeline-stages" [i32/T i32/T] i32/T)
 
+; Requests the statuses and a bounded stdout frame for a packed pipeline of typed stages.
+(export/import/fn capture-plan "dx_process_v1" "capture-stages" [i32/T i32/T i32/T] i32/T)
+
 ; Reads one record from inherited stdin without buffering bytes past the delimiter.
 ; Passes a delimiter byte and the maximum payload length to the process host.
 (export/import/fn read-stdin "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
@@ -68,6 +71,9 @@
 ; Locates a pipeline failure by zero-based command and, when available, environment edit or stream action.
 ; Setup covers the shared working directory and the stage count.
 (export/enum PipelineError (Setup Error) (Command i32/T Error) (Environment i32/T i32/T Error) (Redirect i32/T i32/T Error))
+
+; Keeps statuses in stage order alongside the bytes sent to the final capture pipe.
+(export/struct PipelineOutput [(statuses (array/T Status)) (stdout byte-array/T)])
 
 ; Identifies a child for the duration of its with-child callback.
 (export/struct/opaque Child [(id i32/T)])
@@ -285,23 +291,27 @@
         (if (>= action 0) (variant _ Redirect stage action why)
           (variant _ Command stage why))))))
 
+(fn setup-error [(why Error)] PipelineError (variant _ Setup why))
+
+(fn stage-request [(stages (array/T Stage)) (cwd text/T)] (result/T i32/T PipelineError)
+  (let count (array/length stages)
+    (match count
+      (0 (raise (variant PipelineError Setup (variant Error InvalidArgument))))
+      (_ :when (> count 32) (raise (variant PipelineError Setup (variant Error TooLarge))))
+      (_
+        (let start (try/result (push (* 12 count) cwd) :map-error setup-error)
+          (pack-plan stages 0 start 4096))))))
+
 ; Runs a foreground pipeline with independent environment edits and ordered stream actions for each stage.
 ; Installs the pipes before applying each stage's actions and returns one status per stage in input order.
 ; @param cwd Selects a working directory under the directory grant or inherits the current directory when empty.
 ; Empty cwd resolves file actions from the grant itself.
 (export/fn pipeline-stages [(stages (array/T Stage)) (cwd text/T :default "")]
   (result/T (array/T Status) PipelineError)
-  (let count (array/length stages)
-    (match count
-      (0 (raise (variant PipelineError Setup (variant Error InvalidArgument))))
-      (_ :when (> count 32) (raise (variant PipelineError Setup (variant Error TooLarge))))
-      (_
-        (let/* [
-          (start (try/result (push (* 12 count) cwd) :map-error (lambda [why] (variant PipelineError Setup why))))
-          (size (try/result (pack-plan stages 0 start 4096)))]
-          (do
-            (try/result (checked (spawn-stages size count)) :map-error pipeline-error)
-            (variant _ Ok (statuses count))))))))
+  (let size (try/result (stage-request stages cwd))
+    (do
+      (try/result (checked (spawn-stages size (array/length stages))) :map-error pipeline-error)
+      (variant _ Ok (statuses (array/length stages))))))
 
 ; Runs a shell script with positional parameters.
 ; Invokes /bin/sh with the supplied script and passes arguments starting at $1.
@@ -312,6 +322,29 @@
   (if (= at (byte-array/length out)) out
     (do (byte-array/set out at (memory/load-byte arguments (+ start at)))
       (read-output start out (+ at 1)))))
+
+; Captures the last stage's stdout as raw bytes and returns every status in launch order.
+; Installs the capture pipe before applying the final stage's stream actions.
+; Stops and reaps the direct children on overflow and reports OutputLimit at the final stage.
+; @param limit Inclusive maximum number of captured bytes.
+; @param cwd Selects a directory just as in pipeline-stages.
+(export/fn capture-stages [(stages (array/T Stage)) (limit i32/T) (cwd text/T :default "")]
+  (result/T PipelineOutput PipelineError)
+  (let/* [
+    (size (try/result (stage-request stages cwd)))
+    (count (array/length stages))
+    (at (* count 4))
+    (start (+ at 4))]
+    (if (or (< limit 0) (> limit (- 2147483647 start)))
+      (raise (variant PipelineError Setup (variant Error InvalidArgument)))
+      (let/* [
+        (_ (try/result (reserve (+ start limit)) :map-error setup-error))
+        (_ (try/result (checked (capture-plan size count limit)) :map-error pipeline-error))
+        (n (memory/load-i32 arguments at))]
+        (if (i32/greater-unsigned n limit)
+          (raise (variant PipelineError Command (- count 1) (variant Error OutputLimit)))
+          (let bytes (read-output start (byte-array/repeat 0 n) 0)
+            (variant _ Ok (new PipelineOutput (statuses count) bytes))))))))
 
 ; Reads raw stdin up to and including a delimiter and leaves the suffix for the next child.
 ; Use this before any buffered stdin reads and reserve it for short headers or commands.

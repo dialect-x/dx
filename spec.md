@@ -255,6 +255,7 @@ For [one edit at absolute offsets](docs/spec/embedding.md), use `text-change/rep
 The [dialect-X 0.17.0 extension and language server](releases/v0.57.0.md#edit-source-without-losing-text) preserve partial UTF-16 edits.
 
 In the checkout, [read one stdin record](.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) with `process/read-record` before handing the remaining bytes to a child.
+Use [`process/capture-stages`](.claude/skills/dx/references/commands/processes.md#capturing-a-pipeline) to collect bounded stdout and every stage’s status.
 The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) adds project selection and control of foreground and background jobs.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.

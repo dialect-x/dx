@@ -203,7 +203,8 @@ done:
 }
 
 static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
-    const struct process_grants *grants, bool extended, struct pipeline_location *where) {
+    const struct process_grants *grants, bool extended, int32_t limit,
+    struct pipeline_location *where) {
   if (count > PIPELINE_LIMIT || size > 1048576) return -3;
   uint32_t width = extended ? 12 : 4;
   if (!count || !buffer || size <= width * count) return -2;
@@ -250,7 +251,7 @@ static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
   while (!failure && started < count) {
     where->command = (int32_t)started;
     int output[2] = {-1, -1};
-    if (started + 1 < count) {
+    if (started + 1 < count || limit >= 0) {
       int error = process_pipe(output);
       if (!error) error = pipeline_descriptor(&output[0]);
       if (!error) error = pipeline_descriptor(&output[1]);
@@ -263,6 +264,9 @@ static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
     input = output[0];
     if (!failure) started++;
   }
+  // Drain the last pipe before waiting so its writer cannot block on a full buffer.
+  if (!failure && limit >= 0)
+    failure = drain_output(input, -1, buffer + 4 * count, (uint32_t)limit, -1, 0);
   if (input >= 0) close(input);
   if (directory >= 0 && directory != grants->directory) close(directory);
   if (failure) {
@@ -281,12 +285,24 @@ static int32_t pipeline_run(char *buffer, uint32_t size, uint32_t count,
   return failure;
 }
 
+enum pipeline_kind { PIPELINE_ARGV, PIPELINE_TYPED, PIPELINE_CAPTURE };
+
 static wasm_trap_t *pipeline_request(void *data, wasmtime_caller_t *caller,
-    const wasmtime_val_t *args, wasmtime_val_t *results, bool extended) {
+    const wasmtime_val_t *args, wasmtime_val_t *results, enum pipeline_kind kind) {
   uint32_t size = (uint32_t)args[0].of.i32;
+  uint32_t count = (uint32_t)args[1].of.i32;
+  bool extended = kind != PIPELINE_ARGV;
   char *buffer = process_buffer(caller, size);
   struct pipeline_location where = {-1, -1, -1};
-  int32_t code = pipeline_run(buffer, size, (uint32_t)args[1].of.i32, data, extended, &where);
+  int32_t code = 0, limit = -1;
+  if (kind == PIPELINE_CAPTURE) {
+    limit = args[2].of.i32;
+    // The output frame follows one status per stage and can exceed the input request.
+    if (count > PIPELINE_LIMIT) code = -3;
+    else if (limit < 0 || limit > INT32_MAX - 4 * ((int32_t)count + 1) ||
+             !process_buffer(caller, 4 * (count + 1) + (uint32_t)limit)) code = -2;
+  }
+  if (!code) code = pipeline_run(buffer, size, count, data, extended, limit, &where);
   if (extended && code < 0 && buffer && size >= 12) {
     memcpy(buffer, &where.command, 4);
     memcpy(buffer + 4, &where.edit, 4);
@@ -300,11 +316,17 @@ static wasm_trap_t *pipeline_request(void *data, wasmtime_caller_t *caller,
 static wasm_trap_t *pipeline_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
   (void)nargs; (void)nresults;
-  return pipeline_request(data, caller, args, results, false);
+  return pipeline_request(data, caller, args, results, PIPELINE_ARGV);
 }
 
 static wasm_trap_t *stage_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
   (void)nargs; (void)nresults;
-  return pipeline_request(data, caller, args, results, true);
+  return pipeline_request(data, caller, args, results, PIPELINE_TYPED);
+}
+
+static wasm_trap_t *capture_stage_callback(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  (void)nargs; (void)nresults;
+  return pipeline_request(data, caller, args, results, PIPELINE_CAPTURE);
 }

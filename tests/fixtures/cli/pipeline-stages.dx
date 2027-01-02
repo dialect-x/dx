@@ -1,4 +1,5 @@
 (import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/process)
 (import std/text)
@@ -53,6 +54,51 @@
       (match (cli/env "DX_REMOVE") ((Some "retained") ()) (_ (trap)))
       (match (cli/env "PROFILE") ((None) ()) (_ (trap))))))
 
+(fn capture-report [] unit/T
+  (let/* [
+    (plan (array/literal process/Stage
+      (new {argv (array/literal _ "/usr/bin/printenv" "REPORT")
+        env (array/literal _ (variant _ Set "REPORT" "two words"))})
+      (new {argv (array/literal _ "/usr/bin/tr" "a-z" "A-Z")})))
+    (outcome (process/capture-stages plan 10))]
+    (do
+      (match (process/capture-stages plan 9)
+        ((Err (Command 1 (OutputLimit))) ())
+        (_ (trap)))
+      (match outcome
+        ((Ok {statuses (:array (Exited 0) (Exited 0)) :stdout})
+          (if (= (byte-array/length stdout) 10) (cli/write-bytes stdout) (trap)))
+        (_ (trap))))))
+
+(fn capture-file [(cwd text/T) (path text/T)] unit/T
+  (let/* [
+    (both (array/literal _ (write path) (merge)))
+    (split (array/literal _ (merge) (write path)))
+    (emit "printf AB; printf x >&2; exit 23")
+    (plan (array/literal _ (command "exit 27") (command emit :streams split)))]
+    (do
+      (match (process/capture-stages (array/literal _ (command emit :streams both)) 0 :cwd cwd)
+        ((Ok {statuses (:array (Exited 23)) :stdout}) :when (= 0 (byte-array/length stdout)) ())
+        (_ (trap)))
+      (match (process/capture-stages plan 1 :cwd cwd)
+        ((Ok {statuses (:array (Exited 27) (Exited 23)) :stdout})
+          (if (= 1 (byte-array/length stdout)) (cli/write-bytes stdout) (trap)))
+        (_ (trap))))))
+
+(fn capture-byte-stream [] unit/T
+  (match (process/capture-stages (array/literal _ (cat) (cat)) 262144)
+    ((Ok {statuses (:array (Exited 0) (Exited 0)) :stdout})
+      (if (= 262144 (byte-array/length stdout)) (cli/write-bytes stdout) (trap)))
+    (_ (trap))))
+
+(fn capture-line [(producer text/T) (reader text/T)] unit/T
+  (let stages (array/literal process/Stage
+    (new {argv (array/literal _ producer "x")})
+    (new {argv (array/literal _ reader "-n" "1")}))
+    (match (process/capture-stages stages 2)
+      ((Ok {statuses (:array (Signaled 13) (Exited 0)) :stdout}) (cli/write-bytes stdout))
+      (_ (trap)))))
+
 ; Every invalid plan has a visible first action if the host executes before completing preflight.
 (fn forbidden [(mode text/T) (cwd text/T) (path text/T)] unit/T
   (let/* [
@@ -61,20 +107,30 @@
       ("denied" (new process/Stage {argv (array/literal _ "/bin/../bin/cat")}))
       ("read" (cat (array/literal _ (read path))))
       (_ (cat (array/literal _ (merge) (write path))))))]
-    (match (process/pipeline-stages (array/literal _ first last) :cwd cwd)
-      ((Err (Command 1 (Denied))) :when (text/= mode "denied") ())
-      ((Err (Redirect 1 0 (Denied))) :when (text/= mode "read") ())
-      ((Err (Redirect 1 1 (Denied))) :when (text/= mode "write") ())
-      ((Err (Redirect 1 1 (InvalidArgument))) :when (text/= mode "invalid") ())
-      ((Err (Redirect 1 1 (Host _))) :when (text/= mode "parent") ())
-      (_ (trap)))))
+    (do
+      (match (process/capture-stages (array/literal _ first last) 0 :cwd cwd)
+        ((Err (Command 1 (Denied))) :when (text/= mode "denied") ())
+        ((Err (Redirect 1 0 _)) :when (text/= mode "read") ())
+        ((Err (Redirect 1 1 _)) :when (! (text/= mode "denied")) ())
+        (_ (trap)))
+      (match (process/pipeline-stages (array/literal _ first last) :cwd cwd)
+        ((Err (Command 1 (Denied))) :when (text/= mode "denied") ())
+        ((Err (Redirect 1 0 (Denied))) :when (text/= mode "read") ())
+        ((Err (Redirect 1 1 (Denied))) :when (text/= mode "write") ())
+        ((Err (Redirect 1 1 (InvalidArgument))) :when (text/= mode "invalid") ())
+        ((Err (Redirect 1 1 (Host _))) :when (text/= mode "parent") ())
+        (_ (trap))))))
 
 ; A missing leaf is an open error after a producer has been launched.
-(fn repeat [(stages (array/T process/Stage)) (left i32/T)] unit/T
+(fn repeat [(stages (array/T process/Stage)) (left i32/T) (overflow bool/T :default false)] unit/T
   (if (> left 0)
-    (match (process/pipeline-stages stages)
-      ((Err (Redirect 1 1 (Host 2))) (repeat stages (- left 1)))
-      (_ (trap)))
+    (if overflow
+      (match (process/capture-stages stages 0)
+        ((Err (Command 1 (OutputLimit))) (repeat stages (- left 1) true))
+        (_ (trap)))
+      (match (process/pipeline-stages stages)
+        ((Err (Redirect 1 1 (Host 2))) (repeat stages (- left 1)))
+        (_ (trap))))
     (do
       (success (array/literal _ (command "printf ready")) "")
       (cli/read-bytes)
@@ -88,6 +144,13 @@
     (cwd (array/get args 1))
     (path (array/get args 2))]
     (match mode
+      ("report" (capture-report))
+      ("bytes" (capture-byte-stream))
+      ("file" (capture-file cwd path))
+      ("line" (capture-line cwd path))
+      ("overflow" (repeat (array/literal process/Stage
+        (new {argv (array/literal _ cwd "30")})
+        (new {argv (array/literal _ path "forever")})) 48 true))
       ("environment" (environment path))
       ("redirect" (success (array/literal _ (cat (array/literal _ (read "input bytes")))
         (cat (array/literal _ (write path))) (cat)) cwd))

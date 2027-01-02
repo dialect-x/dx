@@ -50,6 +50,11 @@
   (result/T (array/T process/Status) process/PipelineError)
   (process/pipeline-stages stages :cwd cwd))
 
+; Captures the final pipe of a typed request.
+(export/fn collect [(stages (array/T process/Stage)) (limit i32/T) (cwd text/T)]
+  (result/T process/PipelineOutput process/PipelineError)
+  (process/capture-stages stages limit :cwd cwd))
+
 ; Forwards the stage vectors and working directory to the public pipeline operation.
 (export/fn pipeline [(stages (array/T (array/T text/T))) (cwd text/T)]
   (result/T (array/T process/Status) process/Error)

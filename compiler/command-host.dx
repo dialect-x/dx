@@ -15,7 +15,7 @@
 (export/fn process-import [(owner text/T) (name text/T)] bool/T
   (and (text/= owner "dx_process_v1")
     (match name
-      ((:or "run" "capture" "capture-streams" "capture-with-timeout" "measure-streams" "pipeline" "pipeline-stages" "read-record" "child" "terminal") true)
+      ((:or "run" "capture" "capture-streams" "capture-with-timeout" "measure-streams" "pipeline" "pipeline-stages" "capture-stages" "read-record" "child" "terminal") true)
       (_ false))))
 
 ; Recognizes the bounded loopback operations supplied by the TCP host.

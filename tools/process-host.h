@@ -479,6 +479,8 @@ static void link_process(wasmtime_linker_t *linker, struct process_grants *grant
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
   type = process_signature(3);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture-stages", 14,
+    type, capture_stage_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "terminal", 8,
     type, terminal_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "capture", 7,

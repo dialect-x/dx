@@ -194,7 +194,9 @@ mkfifo "$folder/fifo"
   "$head_bin" -c 16777208 /dev/zero
   printf '\377end'
 } > "$folder/input bytes"
-plans=(--write-dir "$PWD/grant" --env DX_SENT --env DX_REMOVE --allow-run /bin/sh --allow-run /bin/cat --allow-run "$sleep_bin")
+plans=(--write-dir "$PWD/grant" --env DX_SENT --env DX_REMOVE --allow-run /bin/sh --allow-run /bin/cat --allow-run "$sleep_bin"
+  --allow-run "$yes_bin" --allow-run "$head_bin" --allow-run /usr/bin/printenv --allow-run /usr/bin/tr)
+{ printf '\377\000in'; head -c 262136 /dev/zero; printf 'end\000'; } >capture-in
 "$repo/dx" build "${plans[@]}" "$planned" --format native -o staged
 for format in run native; do
   if [[ $format == run ]]; then
@@ -240,6 +242,21 @@ for format in run native; do
   printf xB | cmp - out
   [[ ! -s err ]] || false
 
+  # Inspect the captured bytes only after the guest checked every status.
+  run_pipeline report '' ''
+  printf 'TWO WORDS\n' | cmp - out
+  [[ ! -s err ]] || false
+  run_pipeline file "$base" 'capture file'
+  printf x | cmp - out
+  printf AB | cmp - "$folder/capture file"
+  [[ ! -s err ]] || false
+  run_pipeline bytes '' '' <capture-in
+  cmp capture-in out
+  [[ ! -s err ]] || false
+  (trap '' PIPE; run_pipeline line "$yes_bin" "$head_bin")
+  printf 'x\n' | cmp - out
+  [[ ! -s err ]] || false
+
   # A later denied command or invalid path must prevent the first stage from truncating anything.
   printf safe > "$folder/untouched"
   run_pipeline denied "$base" unused
@@ -272,19 +289,26 @@ printf xB | cmp - "$target"
 printf x | cmp - err
 printf AB | cmp - "$target"
 
-# Force an open error after the first launch and check cleanup and reuse in the same live host.
-mkfifo stage-gate
-exec 9<>stage-gate
-(ulimit -n 48; exec ./staged partial '' "$sleep_bin") <stage-gate 9>&- >stage-state 2>err &
-host=$!
-for ((i=0; i<500; i++)); do
-  if [[ -s stage-state ]] || ! kill -0 "$host" 2>/dev/null; then break; fi
-  sleep 0.02
-done
-printf ready | cmp - stage-state
-[[ -f grant/started && ! -s err ]] || false
-ps -A -o ppid= | awk -v host="$host" '$1 == host { found=1 } END { exit found }'
-exec 9>&-
-wait "$host"
-host=
+# Count children while the same host stays alive after repeated failures under a low descriptor limit.
+check_stage_cleanup() {
+  local gate="stage-gate-$1" state="stage-state-$1" diagnostics="stage-error-$1"
+  mkfifo "$gate"
+  exec 9<>"$gate"
+  (ulimit -n 48; exec ./staged "$@") <"$gate" 9>&- >"$state" 2>"$diagnostics" &
+  host=$!
+  for ((i=0; i<500; i++)); do
+    if [[ -s $state ]] || ! kill -0 "$host" 2>/dev/null; then break; fi
+    sleep 0.02
+  done
+  printf ready | cmp - "$state"
+  [[ ! -s $diagnostics ]] || false
+  ps -A -o ppid= | awk -v host="$host" '$1 == host { found=1 } END { exit found }'
+  exec 9>&-
+  wait "$host"
+  host=
+}
+check_stage_cleanup partial '' "$sleep_bin"
+[[ -f grant/started ]] || false
+check_stage_cleanup overflow "$sleep_bin" "$yes_bin"
 echo 'Verified stage environments, ordered stream actions, file grants and open failure cleanup'
+echo 'Verified bounded capture, ordered statuses, stream routing and overflow cleanup'

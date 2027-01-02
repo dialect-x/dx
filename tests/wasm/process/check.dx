@@ -14,7 +14,7 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 8)
+(export/import/table calls "dx_process_v1" "calls" funcref 9)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
@@ -25,6 +25,9 @@
 ; Runs a typed pipeline with explicit environment edits and stream actions.
 (export/import/fn launch "provider" "launch" [(array/T process/Stage) text/T]
   (result/T (array/T process/Status) process/PipelineError))
+; Reads the ordered statuses and the captured final stream.
+(export/import/fn collect "provider" "collect" [(array/T process/Stage) i32/T text/T]
+  (result/T process/PipelineOutput process/PipelineError))
 ; Runs a pipeline and returns every status in launch order.
 (export/import/fn pipeline "provider" "pipeline" [(array/T (array/T text/T)) text/T]
   (result/T (array/T process/Status) process/Error))
@@ -72,6 +75,7 @@
         {module "dx_process_v1" name "measure-streams" descriptor (Function _)}
         {module "dx_process_v1" name "pipeline" descriptor (Function _)}
         {module "dx_process_v1" name "pipeline-stages" descriptor (Function _)}
+        {module "dx_process_v1" name "capture-stages" descriptor (Function _)}
         {module "dx_process_v1" name "read-record" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
@@ -177,6 +181,18 @@
           (memory/store-i32 buffer 8 (if (= code -258) 2 -1))))
       code)))
 
+(fn capture-stages [(size i32/T) (count i32/T) (limit i32/T)] i32/T
+  (let code (stage-callback size count)
+    (do
+      (expect "capture capacity" (>= (* 65536 (memory/size buffer)) (+ 12 limit)))
+      (if (!= code 0) ()
+        (do
+          (memory/store-i32 buffer 8 3)
+          (memory/store-byte buffer 12 255)
+          (memory/store-byte buffer 13 0)
+          (memory/store-byte buffer 14 10)))
+      code)))
+
 (fn record-callback [(delimiter i32/T) (limit i32/T)] i32/T
   (do
     (expect "stdin capacity" (>= (* 65536 (memory/size buffer)) limit))
@@ -211,7 +227,7 @@
         (_ false))))))
 
 ; Installs all callbacks before the first provider call.
-(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback record-callback])
+(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback record-callback capture-stages])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -302,6 +318,25 @@
       ((Some request) request)
       (_ (trap))))]
     (do
+      (expect "negative stage limit" (match (collect plan -1 "dir")
+        ((Err (Setup (InvalidArgument))) true) (_ false)))
+      (expect "capture frame too large" (match (collect plan 2147483636 "dir")
+        ((Err (Setup (InvalidArgument))) true) (_ false)))
+      (prepare bytes :limit 2)
+      (expect "capture status and bytes" (match (collect plan 65536 "dir")
+        ((Ok {statuses (:array (Signaled 13) (Exited 255)) :stdout})
+          (and (= (byte-array/length stdout) 3) (= (byte-array/get stdout 0) 255)
+            (= (byte-array/get stdout 1) 0) (= (byte-array/get stdout 2) 10)))
+        (_ false)))
+      (prepare bytes :limit 2)
+      (expect "capture length exceeds frame" (match (collect plan 2 "dir")
+        ((Err (Command 1 (OutputLimit))) true) (_ false)))
+      (prepare bytes :limit 2 :response -4)
+      (expect "capture overflow" (match (collect plan 2 "dir")
+        ((Err (Command 1 (OutputLimit))) true) (_ false)))
+      (prepare bytes :limit 2 :response -258)
+      (expect "capture redirect" (match (collect plan 0 "dir")
+        ((Err (Redirect 1 2 (Host 2))) true) (_ false)))
       (expect "stage count" (match (launch (array/literal process/Stage) "")
         ((Err (Setup (InvalidArgument))) true) (_ false)))
       (expect "bad command" (match (bad (new process/Stage {argv (array/literal text/T "relative")}))
