@@ -61,6 +61,11 @@
     "(a \"x\"\"y\")" "(a (b)" "(a) (b)" "(a bare)" "(k \"\\uD800\")" "(k \"\\q\")")
     rejects))
 
+(test "tree tags include both ends of each letter and digit range"
+  (and
+    (array/all (array/literal text/T "(a)" "(z)" "(A)" "(Z)" "(azAZ09)") (lambda [s] (round-trip s s)))
+    (array/all (array/literal text/T "(a`)" "(a{)" "(a@)" "(a[)" "(a:)") rejects)))
+
 (test "invalid escape offsets refer to the source even inside a nested node"
   (match (sexp/try-read "(x (y \"🍋\\q\"))")
     ((Err e) (= (get e offset) 10))
@@ -75,6 +80,35 @@
       (round-trip s s)
       (round-trip (text/format open "(z )" close) (text/format open "(z)" close))
       (rejects (text/format "(b " s ")")))))
+
+(fn refuses-tag [(tag text/T)] bool/T
+  (match (sexp/write (variant sexp/T Node tag (array/literal sexp/T)))
+    ((Err (InvalidTag found)) (text/= found tag))
+    (_ false)))
+
+(test "writer rejects the characters next to each tag range and names used by other values"
+  (array/all (array/literal text/T
+    "" "a`" "a{" "a@" "a[" "a:" "a." "a b" "_^" "0a" "-a" "/a" "true" "false" "null")
+    refuses-tag))
+
+(fn nested [(depth i32/T) (leaf sexp/T)] sexp/T
+  (if (= depth 0) leaf (variant sexp/T Node "a" (array/literal sexp/T (nested (- depth 1) leaf)))))
+
+(test "writer rejects a tree with 129 child edges"
+  (let leaf (variant sexp/T String "x")
+    (and
+      (result/is-ok (sexp/write (nested 128 leaf)))
+      (match (sexp/write (nested 129 leaf)) ((Err (TooDeep)) true) (_ false)))))
+
+(fn array-view [(depth i32/T) (value text/T)] (result/T text/T text/T)
+  (sexp/json-view (text/format (text/repeat "[" depth) value (text/repeat "]" depth))))
+
+(test "JSON views accept empty nodes at the depth limit but not values with a quoted child"
+  (and
+    (array/all (array/literal text/T "null" "\"\"" "[]" "{}") (lambda [value] (result/is-ok (array-view 128 value))))
+    (array/all (array/literal text/T "true" "7") (lambda [value] (result/is-ok (array-view 127 value))))
+    (array/all (array/literal text/T "true" "7") (lambda [value]
+      (match (array-view 128 value) ((Err "tree too deep") true) (_ false))))))
 
 (test "JSON views preserve repeated keys, number spellings and UTF-16 error offsets"
   (and

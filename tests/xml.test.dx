@@ -1,4 +1,6 @@
 (import std/array)
+(import std/iter)
+(import std/pair)
 (import std/result)
 (import std/text)
 (import std/xml)
@@ -145,6 +147,49 @@
     (rejected "<?xml version='2.0'?><r/>" 6)
     (rejected "<?xml version='1&#46;0'?><r/>" 15)
     (rejected "<?xml version='1.1'?><r>&#1;</r>" 24)))
+
+(test "standalone declarations follow the version and accept only yes or no"
+  (and
+    (result/is-ok (xml/tokenize "<?xml version='1.0' standalone='yes'?><r/>"))
+    (result/is-ok (xml/tokenize "<?xml version='1.0' standalone='no'?><r/>"))
+    (rejected "<?xml version='1.0' standalone='maybe'?><r/>" 20)
+    (rejected "<?xml version='1.0' standalone=''?><r/>" 20)
+    (rejected "<?xml standalone='yes'?><r/>" 6)))
+
+(test "encoding declarations use ASCII names that start with a letter"
+  (and
+    (array/all (array/literal text/T "A" "Z" "a" "z" "azAZ09._-")
+      (lambda [name] (result/is-ok (xml/tokenize (text/format "<?xml version='1.0' encoding='" name "'?><r/>")))))
+    (array/all (array/literal text/T "" "0" "-a" "a b" "a@" "a[" "a`" "a{" "a/" "a:")
+      (lambda [name] (rejected (text/format "<?xml version='1.0' encoding='" name "'?><r/>") 20)))))
+
+(fn accepts-name [(prefix text/T) (code i32/T)] bool/T
+  (match (text/of-iter (iter/of-array (array/literal i32/T code)))
+    ((Ok last) (result/is-ok (xml/tokenize (text/format "<" prefix last "/>"))))
+    (_ (trap))))
+
+; Each pair holds the first and last character of a range in the XML 1.0 name productions.
+(fn name-ranges [(ranges (array/T (pair/T i32/T i32/T))) (prefix text/T)] bool/T
+  (array/all ranges (lambda [range]
+    (let [first last] range
+      (and (accepts-name prefix first) (accepts-name prefix last)
+        (! (accepts-name prefix (- first 1))) (! (accepts-name prefix (+ last 1))))))))
+
+(test "element names include both ends of every start range"
+  (and
+    (name-ranges (array/literal _
+      (pair/make 65 90) (pair/make 95 95) (pair/make 97 122) (pair/make 192 214) (pair/make 216 246)
+      (pair/make 248 767) (pair/make 880 893) (pair/make 895 8191) (pair/make 8204 8205)
+      (pair/make 8304 8591) (pair/make 11264 12271) (pair/make 63744 64975)) "")
+    (accepts-name "" 12289) (! (accepts-name "" 12288)) (accepts-name "" 55295)
+    (accepts-name "" 65008) (! (accepts-name "" 65007)) (accepts-name "" 65533)
+    (accepts-name "" 65536) (accepts-name "" 983039) (! (accepts-name "" 983040))))
+
+(test "element names continue with digits, hyphens, dots and combining marks"
+  (and
+    (name-ranges (array/literal _ (pair/make 48 57) (pair/make 183 183) (pair/make 8255 8256)) "a")
+    (accepts-name "a" 45) (accepts-name "a" 46) (accepts-name "a" 768) (accepts-name "a" 879)
+    (array/all (array/literal i32/T 45 46 48 57 183 768 879 8255 8256) (lambda [code] (! (accepts-name "" code))))))
 
 (test "diagnostics distinguish namespace failures and unsupported declarations"
   (and (match (xml/tokenize "<x:a/>") ((Err {problem (UnboundPrefix) offset 1}) true) (_ false))

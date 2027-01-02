@@ -70,6 +70,13 @@
     (! (wit-id/is-label "a0-1bC"))
     (! (wit-id/is-label "a0-1Bc"))))
 
+(test "labels include both ends of each letter and digit range"
+  (and
+    (wit-id/is-identifier "az-za09")
+    (wit-id/is-label "AZ-ZA09")
+    (array/all (array/literal _ "a`" "a{" "A@" "A[" "a/" "a:")
+      (lambda [name] (! (wit-id/is-label name))))))
+
 (test "an unpaired surrogate cannot start or continue a word"
   (and
     (! (wit-id/is-label (ref/cast text/T (u16-array/literal 65 45 55296 90))))

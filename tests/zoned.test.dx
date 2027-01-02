@@ -1,4 +1,6 @@
 (import calendar-zone)
+(import std/array)
+(import std/byte-array)
 (import std/datetime)
 (import std/duration)
 (import std/iter)
@@ -11,6 +13,16 @@
   (match (tzif/try-parse (calendar-zone/bytes))
     ((Ok z) (new zoned/Zone "Test/Central" z))
     (_ (trap))))
+
+; Gives the only zone type another offset and replaces the seasonal rule with an empty footer.
+(fn fixed-zone [(offset i32/T)] zoned/Zone
+  (let data (byte-array/create 110)
+    (do
+      (byte-array/copy data 0 (calendar-zone/bytes) 0 108)
+      (byte-array/set data 108 10)
+      (byte-array/set data 109 10)
+      (if (byte-array/write-i32-be data 98 offset) () (trap))
+      (match (tzif/try-parse data) ((Ok z) (new zoned/Zone "Test/Fixed" z)) (_ (trap))))))
 
 (fn wall [(s text/T)] datetime/T
   (match (datetime/try-parse s) ((Ok t) t) (_ (trap))))
@@ -34,6 +46,16 @@
   (and
     (compare-day "2026-03-28T12:00:00" "2026-03-29T12:00:00+02:00[Test/Central]" "2026-03-29T13:00:00+02:00[Test/Central]")
     (compare-day "2026-10-24T12:00:00" "2026-10-25T12:00:00+01:00[Test/Central]" "2026-10-25T11:00:00+01:00[Test/Central]")))
+
+(test "an offset must be less than 26 hours in either direction"
+  (let project (lambda [(offset i32/T)]
+    (zoned/maybe-of-timestamp (fixed-zone offset)
+      (zoned/instant (at "1970-01-01T01:00:00"))))
+    (and
+      (match (project 93599) ((Some t) (text/= (zoned/format t) "1970-01-02T01:59:59+25:59:59[Test/Fixed]")) (_ false))
+      (match (project -93599) ((Some t) (text/= (zoned/format t) "1969-12-30T22:00:01-25:59:59[Test/Fixed]")) (_ false))
+      (array/all (array/literal i32/T -93600 93600) (lambda [offset]
+        (match (project offset) ((None) true) (_ false)))))))
 
 (test "a gap needs a choice and projects back to the actual local date and time"
   (let t (at "2026-03-28T02:30:00.125")

@@ -1,4 +1,5 @@
 (import std/argument)
+(import std/array)
 (import std/duration)
 (import std/enum)
 (import std/equal)
@@ -499,6 +500,15 @@
       (and (text/contains message "--jobs <N> (range: 1..8)")
         (! (text/contains message "default:"))))
     (_ false)))
+
+(test "an integer fallback may equal either bound but not lie outside"
+  (let parse (lambda [(fallback i32/T)]
+    (argument/parse "demo" "" (array/literal _ (argument/integer "n" :min 2 :max 8 :fallback fallback)) (array/literal _)))
+    (and
+      (array/all (array/literal i32/T 2 8) (lambda [n]
+        (match (parse n) ((Ok (Run opts)) (= (argument/expect-number opts "n") n)) (_ false))))
+      (array/all (array/literal i32/T 1 9) (lambda [n]
+        (match (parse n) ((Err (BadSpec "n")) true) (_ false)))))))
 
 (test "optional integer rejects reversed bounds even without an argument"
   (match (argument/parse "demo" "" (array/literal _ (argument/integer "n" :min 2 :max 1)) (array/literal _))
