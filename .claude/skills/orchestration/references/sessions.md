@@ -255,6 +255,9 @@ For a process timeout, test both a slow sequence with steady replies and a worke
 For [session shutdown](../../../../tests/portable-check.sh), check a worker that stalls after the last reply with stdout open and another that closes it first.
 Include a delayed cleanup marker to catch premature termination.
 
+When a [relay](../../../../tests/commands/eval-prompt.sh) simulates a missed EOF, run it against the original launcher with a space in the temporary path.
+Require the relay to find a named pipe and the original launcher to miss the wakeup before accepting a passing result.
+
 If a synchronous [fixture tool](../../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.
 When migrating to file input, reject stdin in a test wrapper and compare the command, input bytes and result with the original run.
 

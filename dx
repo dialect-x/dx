@@ -93,9 +93,12 @@ open_worker_pipes() {
   worker=$!
   exec 3>"$work/send" 4<"$work/receive"
   send=3 receive=4
-  # Keep a second name that close_worker_pipes can open on macOS.
-  if [[ $OSTYPE == darwin* ]]; then mv -f -- "$work/send" "$work/wake"; fi
-  rm -f -- "$work/send" "$work/receive"
+  # Only the macOS evaluator reopens its request pipe during shutdown.
+  if [[ $OSTYPE == darwin* && $mode == eval ]]; then
+    rm -f -- "$work/receive"
+  else
+    rm -f -- "$work/send" "$work/receive"
+  fi
 }
 # Send EOF without waiting for the worker to exit.
 # A macOS reader can miss the last writer closing a named pipe and stay blocked.
@@ -107,10 +110,10 @@ close_worker_pipes() {
     # The reply pipe ends as soon as the worker exits, so an ordinary shutdown adds no delay.
     while IFS= read -r -n 1 -t 1 ignored <&4; do :; done
     while kill -0 "$worker" 2>/dev/null; do
-      : 5<>"$work/wake"
+      : 5<>"$work/send"
       sleep 0.05
     done
-    rm -f -- "$work/wake"
+    rm -f -- "$work/send"
   fi
   exec 4<&-
 }

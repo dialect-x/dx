@@ -180,7 +180,8 @@ reject_preview 1 'candidate lib.dx:' "${proposal[@]}" '(offer/today)'
 # macOS can leave a reader blocked after the last writer closes a named pipe.
 # The relay withholds the first EOF from the real worker until the launcher opens the pipe again.
 if [[ $OSTYPE == darwin* ]]; then
-  mkdir "$work/scratch"
+  scratch="$work/relay files"
+  mkdir "$scratch"
   DX_TEST_ENGINE=$(type -P wasmtime)
   export DX_TEST_ENGINE
   cat > "$work/relay.pl" <<'PERL'
@@ -192,9 +193,11 @@ close $in;
 while (sysread STDIN, my $bytes, 4096) { syswrite $out, $bytes; }
 $SIG{ALRM} = sub { open my $mark, '>', "$ENV{HOME}/missed"; kill 'KILL', $child; exit 1 };
 alarm 15;
-my ($wake) = glob "$ENV{TMPDIR}/.dx-tool-*/wake";
+# Perl's glob splits a pattern on spaces, so keep the temporary path out of it.
+chdir $ENV{TMPDIR} or die;
+my ($wake) = glob '.dx-tool-*/send';
 # This open returns only when another process opens the pipe for writing.
-if (defined $wake) { open my $again, '<', $wake or die; } else { sleep 20; }
+if (defined $wake && -p $wake) { open my $again, '<', $wake or die; } else { sleep 20; }
 alarm 0;
 close $out;
 waitpid $child, 0;
@@ -210,10 +213,10 @@ SH
   chmod +x "$work/bin/wasmtime"
   printf '%s\n' '(+ 40 2)' '(+ 1' > unfinished
   status=0
-  TMPDIR=$work/scratch "$bundle/dx" eval < unfinished >| out 2>| err || status=$?
+  TMPDIR=$scratch "$bundle/dx" eval < unfinished >| out 2>| err || status=$?
   [[ -s $HOME/relayed && ! -e $HOME/missed ]] || { echo 'The evaluator missed the end of its input' >&2; exit 1; }
   # The worker must still report an unfinished expression after the delayed EOF.
   [[ $status == 1 && $(<out) == '42 : i32/T' ]] && grep -Fq 'unclosed delimiter' err || { cat out err >&2; exit 1; }
-  [[ -z $(ls -A "$work/scratch") ]] || exit 1
+  [[ -z $(ls -A "$scratch") ]] || exit 1
   rm "$work/bin/wasmtime"
 fi
