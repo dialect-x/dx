@@ -35,6 +35,11 @@ Verify both the discovered names and the pass count.
 For the [first command project](../../../../docs/guide/cli.md#start-a-command-project), run `tests/commands.sh guide-examples` before the installer rehearsal.
 Replay the affected walkthrough with the extracted CLI on `PATH` before running the full upgrade check.
 
+For a change to a shipped example, find its callers in both installer scripts and the command checks.
+Reuse the [project assertions](../../../../tests/project-tasks.sh) when the same example runs under several installations.
+The [private installer check](../../../../tests/install-tools.sh) runs separately from `tests/release.sh`.
+Run `bash tests/install-tools.sh RELEASE ARCHIVES` with the packaged release and the host archives saved by the [runner setup](../../../../.github/wasmtime-c-api.sh).
+
 Check the [package marker](../../../../tools/version.txt) separately from the [seed](../../../../tools/seed.txt).
 After code generation changes, package the reproduced command saved by `node tests/bootstrap.mjs SEED.wasm --save-command COMMAND.wasm`.
 If a focused `tools/bootstrap.sh --command FIRST.wasm SEED.wasm` differs from that command, build once more with `FIRST.wasm` as the seed.

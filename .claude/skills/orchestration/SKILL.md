@@ -54,6 +54,7 @@ Search the selected reference for the affected command or data type and include 
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
 For a test of a new output format, give the worker the exact expected bytes and an example in that format.
+When a definition has several uses, specify which lines produce diagnostics and check the exact row count.
 Check the empty output and the final separator independently.
 
 For a small finite set of boundary cases, try local enumeration before requesting a minimal example.
