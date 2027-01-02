@@ -269,7 +269,9 @@
         ((:or "--list" "--print0")
           (and (set/contains seen "--changed") (! (or (set/contains seen "--rule")
             (set/contains seen "--sexp") (set/contains seen "--deny-warnings")))))
-        ("--stdin-file" (! (set/contains seen "--changed")))
+        ; An unsaved source ends the options, so --explain needs its flow rule first.
+        ("--stdin-file" (and (! (set/contains seen "--changed"))
+          (or (! (set/contains seen "--explain")) (set/contains seen "--rule"))))
         ("--preview-fix"
           (! (or (set/contains seen "--changed") (set/contains seen "--sexp") (set/contains seen "--deny-warnings") (set/contains seen "--explain")
             (and (set/contains seen "--rule") (! (set/contains seen "unused-local"))))))
