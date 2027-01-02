@@ -124,7 +124,14 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   link_command_exit(linker);
 
 #ifdef DX_PROCESS
-  struct process_grants grants = {paths, env};
+  struct process_grants grants = {paths, env, -1};
+  if (paths && *paths && directory && *directory) {
+    grants.directory = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (grants.directory < 0 || pipeline_descriptor(&grants.directory)) {
+      perror("Cannot open the process directory grant");
+      return 1;
+    }
+  }
   if (paths) link_process(linker, &grants);
 #endif
 #ifdef DX_WITH_TCP
@@ -159,6 +166,9 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   run_start(context, &instance);
 #ifdef DX_WITH_TCP
   tcp_close(&server);
+#endif
+#ifdef DX_PROCESS
+  if (grants.directory >= 0) close(grants.directory);
 #endif
   wasmtime_module_delete(module);
   wasmtime_linker_delete(linker);

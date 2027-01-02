@@ -1157,13 +1157,19 @@ function checkStreamValidation() {
 // Verify the standalone import classifier with an isolated process operation.
 function checkStandaloneProcessRouting() {
   const dir = mkdtempSync(join(work, 'process routing '))
-  const output = join(dir, 'command.wasm')
-  const input = '(export/import/fn child "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)\n' +
-    '(fn main [] unit/T (do (child 0 0 0 0) ()))'
   try {
-    const flags = execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'),
-      compiler, '', '', '-', output, 'run'], {cwd: app, input, encoding: 'utf8', env: {...env, PATH: process.env.PATH}})
-    assert.equal(flags, 'false true false\n')
+    for (const input of [
+      '(export/import/fn child "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)\n' +
+      '(fn main [] unit/T (do (child 0 0 0 0) ()))',
+      '(export/import/fn pipeline "dx_process_v1" "pipeline" [i32/T i32/T] i32/T)\n' +
+      '(fn main [] unit/T (do (pipeline 0 0) ()))',
+    ]) {
+      const output = join(dir, 'command.wasm')
+      const flags = execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'),
+        compiler, '', '', '-', output, 'run'], {cwd: app, input, encoding: 'utf8', env: {...env, PATH: process.env.PATH}})
+      assert.equal(flags, 'false true false\n')
+      rmSync(output, {force: true})
+    }
   } finally {
     rmSync(dir, {recursive: true})
   }

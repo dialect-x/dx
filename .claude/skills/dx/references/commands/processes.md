@@ -104,11 +104,58 @@ When building with `--format native`, the allowed paths are embedded in the bina
 The embedded host runs and captures processes on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
 On ARM64, use v0.16.0 or later with the [Wasmtime C SDK](../../../../../docs/guide/scripts.md#native-build-tools).
 Even a denied call needs the embedded host.
-Standalone modules using `std/process` retain all six `dx_process_v1` imports and export `dx_process_memory`.
+Standalone modules using `std/process` retain all seven `dx_process_v1` imports and export `dx_process_memory`.
 Runnable commands keep only the functions they call.
 Ordinary WASI Preview 1 runtimes need an additional adapter for these imports.
 Portable builds reject embedded grants.
-The host reads a NUL-terminated sequence of program and arguments from byte zero, checks the path against the grants and closes nonstandard descriptors for the child.
+For `run` and capture operations the host reads a NUL-terminated sequence of program and arguments from byte zero, checks the path against the grants and closes nonstandard descriptors for the child.
+
+## Streaming a pipeline
+
+Use `process/pipeline` when one command should read another's output as it arrives.
+Each stage receives an argument vector with an absolute path first.
+This example passes two lines to `wc` through a pipe and checks both statuses.
+
+```dx
+(import std/array)
+(import std/cli)
+(import std/process)
+
+(fn main [] unit/T
+  (let stages (array/literal _
+    (array/literal text/T "/usr/bin/printf" "red\nblue\n")
+    (array/literal text/T "/usr/bin/wc" "-l"))
+    (match (process/pipeline stages)
+      ((Ok (:array (Exited 0) (Exited 0))) ())
+      (_ (cli/exit 1)))))
+```
+
+Save this as `lines.dx` and grant both executables.
+
+```sh
+./dx run --allow-run /usr/bin/printf --allow-run /usr/bin/wc lines.dx
+```
+
+The first program inherits stdin, the last writes to stdout and each writes directly to stderr.
+Intermediate bytes stay in operating system pipes.
+All stages start before the host waits and the returned array follows the input order.
+An early reader can leave the producer with `(Signaled 13)` for a broken pipe even when the reader exits successfully.
+A pipeline runs in the foreground without a deadline or a capture limit.
+Use [timed capture](#limiting-a-childs-lifetime) when one process needs both.
+
+Omit `:cwd` or pass an empty string to inherit the command's working directory.
+With `--read-dir project` or `--write-dir project`, pass `:cwd "."` for the granted directory or `:cwd "build files"` for a subdirectory.
+Absolute paths, parent components and symbolic links below the grant are rejected.
+The working directory selects where each executable starts.
+A child still has the host user's filesystem permissions.
+Each stage receives the same environment names granted with `--env`.
+
+Use one to 32 stages and up to 4,096 strings across all argument vectors.
+The packed request, including the directory and stage offsets, must fit in 1 MiB.
+The host checks every executable grant before starting any stage.
+If a later launch fails, it stops and reaps all direct children already started and returns a host error.
+Earlier programs may already have written output or changed files.
+See the [pipeline protocol](../../../../../docs/spec/launcher.md#process-pipeline-protocol) for the wire layout and validation rules.
 
 ## Capturing stdout
 

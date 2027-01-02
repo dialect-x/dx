@@ -72,6 +72,7 @@ static int32_t drain_output(int out, int err, char *buffer, uint32_t limit, int3
 struct process_grants {
   const char *paths;
   char **env;
+  int directory;
 };
 
 // Stage stdin before spawning so a child can fill stdout before reading any input.
@@ -154,10 +155,13 @@ static int redirect_stream(posix_spawn_file_actions_t *actions, int source, int 
   return error;
 }
 
+enum launch_mode { INHERIT_GROUP, TIMED_GROUP, PIPELINE_STAGE };
+
 static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
-                         char **argv, char **env, struct timespec *start, bool group) {
+                         char **argv, char **env, struct timespec *start, enum launch_mode mode) {
   posix_spawnattr_t attr, *attributes = NULL;
-  short flags = group ? POSIX_SPAWN_SETPGROUP : 0;
+  short flags = mode == TIMED_GROUP ? POSIX_SPAWN_SETPGROUP : 0;
+  if (mode == PIPELINE_STAGE) flags |= POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
   int error = 0;
 #ifdef __APPLE__
   flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
@@ -168,7 +172,19 @@ static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
     error = posix_spawnattr_init(&attr);
     if (error) return error;
     attributes = &attr;
-    if (group) error = posix_spawnattr_setpgroup(attributes, 0);
+    if (mode == TIMED_GROUP) error = posix_spawnattr_setpgroup(attributes, 0);
+    if (mode == PIPELINE_STAGE) {
+      // A reader that exits early must break the writer even if the caller ignores SIGPIPE.
+      sigset_t signals;
+      sigemptyset(&signals);
+      sigaddset(&signals, SIGPIPE);
+      error = posix_spawnattr_setsigdefault(attributes, &signals);
+      if (!error) error = pthread_sigmask(SIG_BLOCK, NULL, &signals);
+      if (!error) {
+        sigdelset(&signals, SIGPIPE);
+        error = posix_spawnattr_setsigmask(attributes, &signals);
+      }
+    }
     if (!error) error = posix_spawnattr_setflags(attributes, flags);
   }
   if (!error && start && clock_gettime(CLOCK_MONOTONIC, start) < 0) error = errno;
@@ -239,6 +255,12 @@ static int32_t finish_process(pid_t child, int *status, struct rusage *usage,
   return failure;
 }
 
+static int32_t process_status(int status) {
+  if (WIFEXITED(status)) return WEXITSTATUS(status);
+  if (WIFSIGNALED(status)) return 256 + WTERMSIG(status);
+  return -256 - ECHILD;
+}
+
 static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char *input, size_t length,
                       const struct process_grants *grants, char *metrics, int32_t timeout) {
   int error = 0, source = -1;
@@ -259,7 +281,8 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
       if (!error) error = redirect_stream(&actions, output[1], STDOUT_FILENO);
       if (!error) error = redirect_stream(&actions, diagnostic[1], STDERR_FILENO);
       if (!error) error = spawn_command(&child, &actions, argv, grants->env,
-                                       metrics || timeout ? &start : NULL, timeout != 0);
+                                       metrics || timeout ? &start : NULL,
+                                       timeout ? TIMED_GROUP : INHERIT_GROUP);
       posix_spawn_file_actions_destroy(&actions);
     }
   }
@@ -300,9 +323,7 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
     memcpy(metrics, &elapsed, 8);
     memcpy(metrics + 8, &peak, 8);
   }
-  if (WIFEXITED(status)) return WEXITSTATUS(status);
-  if (WIFSIGNALED(status)) return 256 + WTERMSIG(status);
-  return -256 - ECHILD;
+  return process_status(status);
 }
 
 static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
@@ -319,23 +340,32 @@ static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
   return buffer;
 }
 
-static int32_t process_args(char *buffer, uint32_t size, char **argv,
-                            const struct process_grants *grants) {
+// Return the number of arguments so a pipeline can share one bounded vector.
+static int32_t process_vector(char *buffer, uint32_t size, char **argv, size_t room,
+                              const struct process_grants *grants) {
   if (!grants->paths[0]) return -1;
   if (size > 1048576) return -3;
   if (!size) return -2;
   if (!buffer || buffer[0] != '/' || buffer[size - 1] != 0) return -2;
   size_t count = 0;
   for (size_t i = 0; i < size; i += strlen(buffer + i) + 1) {
-    if (count == 4096) return -3;
+    if (count == room) return -3;
     argv[count++] = buffer + i;
   }
   argv[count] = NULL;
   for (const char *p = grants->paths; *p; p += strlen(p) + 1) {
-    if (!strcmp(argv[0], p)) return 0;
+    if (!strcmp(argv[0], p)) return (int32_t)count;
   }
   return -1;
 }
+
+static int32_t process_args(char *buffer, uint32_t size, char **argv,
+                            const struct process_grants *grants) {
+  int32_t count = process_vector(buffer, size, argv, 4096, grants);
+  return count < 0 ? count : 0;
+}
+
+#include "pipeline-host.h"
 
 #ifdef __APPLE__
 // Scoped child sessions rely on Linux process descriptors and lifetime tracking.
@@ -405,6 +435,8 @@ static wasm_functype_t *process_signature(size_t count) {
 
 static void link_process(wasmtime_linker_t *linker, struct process_grants *grants) {
   wasm_functype_t *type = process_signature(2);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline", 8,
+    type, pipeline_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "run", 3,
     type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);

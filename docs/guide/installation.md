@@ -363,6 +363,13 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.52.0
+
+Rebuild checkout runners with `bash tools/build-host.sh` before [running a pipeline](../../.claude/skills/dx/references/commands/processes.md#streaming-a-pipeline).
+Rebuild native commands that forward exit codes above 125.
+Hosts for standalone modules using `std/process` must add [`dx_process_v1.pipeline`](../spec/launcher.md#process-pipeline-protocol).
+A command that uses only earlier operations still imports only those operations.
+
 ## Upgrading from v0.36.0
 
 In a terminal, `dx` alone now starts the [interactive evaluator](../../.claude/skills/dx/references/commands/evaluate.md).

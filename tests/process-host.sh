@@ -2,6 +2,7 @@
 set -euo pipefail
 unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+bash "$repo/tests/pipeline.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -149,6 +150,7 @@ done
 # Reject malformed host calls before attempting to launch a child.
 cat >bounds.dx <<'DX'
 (import std/cli)
+(import/fn pipeline "dx_process_v1" "pipeline" [i32/T i32/T] i32/T)
 (import/fn feed "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
 (import/fn streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
 (import/fn timed "dx_process_v1" "capture-with-timeout" [i32/T i32/T i32/T i32/T i32/T] i32/T)
@@ -157,6 +159,16 @@ cat >bounds.dx <<'DX'
 (export "dx_process_memory" (memory arguments))
 (fn main [] unit/T
   (do
+    (memory/store-i32 arguments 0 12)
+    (if (and
+      (= (pipeline 0 0) -2)
+      (= (pipeline 12 33) -3)
+      (= (pipeline -1 1) -3)
+      (= (pipeline 65537 1) -2)
+      (= (pipeline 4 1) -2)
+      (= (pipeline 11 1) -2)
+      (= (pipeline 12 1) -2)) () (cli/exit 1))
+    (memory/store-i32 arguments 0 0)
     (memory/store-byte arguments 0 47)
     (if (and (= (feed 2 -1 0) -2) (= (feed 2 0 -1) -2)
       (= (feed 2 0 65535) -2) (= (feed 2 65533 0) -2)

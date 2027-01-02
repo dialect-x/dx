@@ -529,9 +529,39 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams` and `dx_process_v1.child`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline` and `dx_process_v1.child`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
+
+### Process pipeline protocol
+
+The [pipeline operation](../../.claude/skills/dx/references/commands/processes.md#streaming-a-pipeline) calls `dx_process_v1.pipeline(size, count)` with two i32 values and one i32 result.
+The [host](../../tools/pipeline-host.h) reads `size` bytes from offset zero in `dx_process_memory`.
+
+1. Reserve one little-endian i32 per stage for its exclusive end offset from the start of memory.
+2. Write the NUL-terminated UTF-8 working directory after these words.
+   An empty string inherits the host's working directory.
+   A relative path walks the directory grant without parent components or symbolic links.
+3. Append the NUL-terminated UTF-8 strings of each argument vector in order.
+   Each vector starts with a granted absolute program path.
+   Empty arguments after the path occupy one zero byte.
+   The offsets must increase, the first vector starts after the working directory and the final vector ends at `size`.
+
+The limits are 32 stages, 4,096 strings across the vectors and 1 MiB for the entire request.
+At least one stage is required.
+Check the entire request and every executable grant before launching.
+Connect adjacent stages with blocking pipes, close unused descriptors and start every stage before waiting.
+The launcher preserves the outer standard streams and gives each stage only the granted environment.
+A broken pipe uses the default signal handling in the child even when the parent ignores SIGPIPE.
+
+On success, replace each end offset with the corresponding exit code or 256 plus the terminating signal number and return zero.
+The caller ignores these words on failure.
+Return −1 for a denied grant, −2 for invalid framing, −3 for a size or count limit and −256 minus the host error number for an operating system failure.
+After a partial launch failure close the pipes, kill the direct children and reap them before returning.
+This does not undo side effects or stop descendants that a program launched itself.
+
+Run `tests/run-wasm.sh process` for the shared memory layout.
+Run `tests/commands.sh --native process-host` for [streaming, grant and cleanup checks](../../tests/pipeline.sh).
 
 ### Timed process capture
 

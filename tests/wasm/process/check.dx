@@ -12,11 +12,14 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 5)
+(export/import/table calls "dx_process_v1" "calls" funcref 6)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
 (export/import/fn feed "provider" "feed" [i32/T i32/T] i32/T)
+; Runs a pipeline and returns every status in launch order.
+(export/import/fn pipeline "provider" "pipeline" [(array/T (array/T text/T)) text/T]
+  (result/T (array/T process/Status) process/Error))
 ; Runs the direct request.
 (export/import/fn run "provider" "run" [text/T text/T] i32/T)
 ; Runs the shell request.
@@ -59,6 +62,7 @@
         {module "dx_process_v1" name "capture-streams" descriptor (Function _)}
         {module "dx_process_v1" name "capture-with-timeout" descriptor (Function _)}
         {module "dx_process_v1" name "measure-streams" descriptor (Function _)}
+        {module "dx_process_v1" name "pipeline" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
 
@@ -146,8 +150,15 @@
     (expect "capture timeout" (= timeout 9876))
     (exchange-streams size out length err)))
 
+(fn stages [(size i32/T) (count i32/T)] i32/T
+  (let r (request size count -1)
+    (do
+      (memory/store-i32 buffer 0 269)
+      (memory/store-i32 buffer 4 255)
+      (get r response))))
+
 ; Installs all callbacks before the first provider call.
-(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed])
+(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -186,6 +197,33 @@
     (expect "negative stderr limit" (= (streams-state (streams 2 0 -1)) -2))
     (expect "combined capture limit" (= (streams-state (streams 2 2147483639 1)) -2))
     (expect "combined capture limit overflow" (= (streams-state (streams 2 2147483647 2147483647)) -2))))
+
+(fn pipelines [] unit/T
+  (let/* [
+    (a (array/literal text/T "/a" ""))
+    (b (array/literal text/T "/b" "x"))
+    (pair (array/literal _ a b))
+    (bytes (ascii "\u0010\u0000\u0000\u0000\u0015\u0000\u0000\u0000dir\u0000/a\u0000\u0000/b\u0000x\u0000"))]
+    (do
+      (expect "empty pipeline" (match (pipeline (array/literal (array/T text/T)) "")
+        ((Err (InvalidArgument)) true) (_ false)))
+      (expect "empty stage" (match (pipeline (array/literal _ a (array/literal text/T)) "")
+        ((Err (InvalidArgument)) true) (_ false)))
+      (expect "relative last stage" (match (pipeline (array/literal _ a (array/literal text/T "b")) "")
+        ((Err (InvalidArgument)) true) (_ false)))
+      (expect "directory NUL" (match (pipeline pair "a\u0000b")
+        ((Err (InvalidArgument)) true) (_ false)))
+      (expect "too many stages" (match (pipeline (array/repeat a 33) "")
+        ((Err (TooLarge)) true) (_ false)))
+      (expect "shared argument limit" (match (pipeline (array/literal _ (array/repeat "/a" 4095) b) "")
+        ((Err (TooLarge)) true) (_ false)))
+      (prepare bytes :limit 2)
+      (expect "pipeline status order" (match (pipeline pair "dir")
+        ((Ok (:array (Signaled 13) (Exited 255))) true) (_ false)))
+      (prepare bytes :limit 2 :response -1)
+      (expect "pipeline grant" (match (pipeline pair "dir") ((Err (Denied)) true) (_ false)))
+      (prepare bytes :limit 2 :response -258)
+      (expect "pipeline launch" (match (pipeline pair "dir") ((Err (Host 2)) true) (_ false))))))
 
 (fn arguments [] unit/T
   (let/* [
@@ -324,6 +362,7 @@
     (measurements)
     (validate)
     (arguments)
+    (pipelines)
     (status -1 -1)
     (status -258 -1002)
     (status 255 255)

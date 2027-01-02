@@ -222,6 +222,8 @@ Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 They also need [`dx_process_v1.measure-streams`](docs/spec/launcher.md#measured-process-capture) for [per-invocation duration and peak memory](.claude/skills/dx/references/commands/processes.md#measuring-one-invocation).
 For [timed capture](docs/spec/launcher.md#timed-process-capture), add `dx_process_v1.capture-with-timeout` with a fifth i32 argument for the millisecond budget.
+On this checkout, [stream between executables](.claude/skills/dx/references/commands/processes.md#streaming-a-pipeline) with `process/pipeline`.
+[Rebuild existing runners](docs/guide/installation.md#upgrading-from-v0520) and add [`dx_process_v1.pipeline`](docs/spec/launcher.md#process-pipeline-protocol) to standalone module hosts.
 Existing commands using only `process/capture-streams` keep their original host import.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.

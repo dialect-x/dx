@@ -222,6 +222,7 @@ tools/operation/i64-2.dx
 tools/operation/i64-3.dx
 tools/operation/immutable-array-0.dx
 tools/operation/text-0.dx
+tools/pipeline-host.h
 tools/portable-session.sh
 tools/preview.dx
 tools/process-host.h

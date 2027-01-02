@@ -1,0 +1,50 @@
+(import std/array)
+(import std/cli)
+(import std/process)
+(import std/text)
+(import std/vector)
+
+(fn stages [(args (array/T text/T)) (out (vector/T (array/T text/T))) (start i32/T) (at i32/T)]
+  (array/T (array/T text/T))
+  (if (or (= at (array/length args)) (text/= (array/get args at) "|"))
+    (do
+      (match (array/slice args start at)
+        ((Some argv) (vector/push out argv))
+        (_ (trap)))
+      (if (= at (array/length args))
+        (array/of-vector out)
+        (stages args out (+ at 1) (+ at 1))))
+    (stages args out start (+ at 1))))
+
+(fn report [(status process/Status)] unit/T
+  (match status
+    ((Exited code) (cli/eprintln (text/format "exit " code)))
+    ((Signaled signal) (cli/eprintln (text/format "signal " signal)))))
+
+(fn repeat [(commands (array/T (array/T text/T))) (left i32/T)] unit/T
+  (if (= left 0)
+    (do
+      (cli/println "ready")
+      (cli/read-bytes)
+      ())
+    (do
+      (match (process/pipeline commands)
+        ((Err (Host 2)) ())
+        (_ (trap)))
+      (repeat commands (- left 1)))))
+
+; Runs argument vectors separated by a literal pipe and reports statuses independently of stdout.
+(export/fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (cwd (array/get args 0))
+    (commands (stages args ((vector/create (array/T text/T))) 1 1))]
+    (if (text/= cwd ":repeat")
+      (repeat commands 32)
+      (match (process/pipeline commands :cwd cwd)
+        ((Ok statuses) (array/for-each statuses report))
+        ((Err (Denied)) (cli/eprintln "denied"))
+        ((Err (Host code)) (cli/eprintln (text/format "host " code)))
+        ((Err (InvalidArgument)) (cli/eprintln "invalid"))
+        ((Err (TooLarge)) (cli/eprintln "large"))
+        (_ (trap))))))
