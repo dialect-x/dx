@@ -254,12 +254,14 @@ Recall and edit completed commands without taking over stdin.
 For [one edit at absolute offsets](docs/spec/embedding.md), use `text-change/replace-at` to keep UTF-16 pairs and CRLF intact.
 The [dialect-X 0.17.0 extension and language server](releases/v0.57.0.md#edit-source-without-losing-text) preserve partial UTF-16 edits.
 
-In the checkout, [read one stdin record](.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) with `process/read-record` before handing the remaining bytes to a child.
+With [dX v0.58.0](releases/v0.58.0.md), [read one stdin record](.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) with `process/read-record` before handing the remaining bytes to a child.
 Use [`process/capture-stages`](.claude/skills/dx/references/commands/processes.md#capturing-a-pipeline) to collect bounded stdout and every stage’s status.
 Use [`process/with-jobs`](.claude/skills/dx/references/commands/processes.md#terminal-jobs) to suspend a foreground pipeline, retain its stage statuses and resume it with its own terminal settings.
 Use [`process/capture-job`](.claude/skills/dx/references/commands/processes.md#capturing-a-foreground-job) to collect a foreground result and cancel the group on Ctrl-C or Ctrl-Z.
 Try `stream` and `jobs` in [the tasks project](docs/guide/scripts.md#read-a-report-and-its-names-from-one-pipe) to run a report from another directory, suspend it and save a second report.
-The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) groups these changes for release.
+The [dialect-X 0.18.0 extension and language server](releases/v0.58.0.md#upgrade-process-code-and-editor-tools) include these operations.
+
+The [v0.59.0 milestone](docs/spec/milestones.md#v0590-release-milestone) will process several input files with a time budget per pipeline.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

@@ -74,7 +74,8 @@ Each preview still needs a [numbered candidate and verified downloads](organizat
 | v0.55.0 | [Find and try a package from a pinned Git registry](https://github.com/dialect-x/dx/milestone/64) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.55.0) |
 | v0.56.0 | [Trace a dependency and review its removal offline](https://github.com/dialect-x/dx/milestone/65) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.56.0) |
 | v0.57.0 | [Run a pipeline from an editable prompt](https://github.com/dialect-x/dx/milestone/66) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.57.0) |
-| v0.58.0 | [Launch a project command and manage its jobs](https://github.com/dialect-x/dx/milestone/67) | [Next release](#v0580-release-milestone) |
+| v0.58.0 | [Launch a project command and manage its jobs](https://github.com/dialect-x/dx/milestone/67) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.58.0) |
+| v0.59.0 | [Process a batch of files with bounded pipelines](https://github.com/dialect-x/dx/milestone/68) | [Next release](#v0590-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -1201,6 +1202,23 @@ Run a selected command from another project while keeping control of the current
 - Demonstrate the workflow with an ordinary dX command.
   Keep command parsing and job selection in dX and leave expression evaluation unchanged.
   In the [tasks walkthrough](../guide/scripts.md#read-a-report-and-its-names-from-one-pipe), start a command from a separate directory, pipe a header and names into `stream` and use `jobs` to save a background report while the foreground one is stopped.
+
+## v0.59.0 release milestone
+
+[Process a batch of files with bounded pipelines](https://github.com/dialect-x/dx/milestone/68).
+Run a project command over several input files and produce one output without reopening it for each report.
+
+- Open grant-relative streams once for a callback and its children.
+  Let a command consume a header before a stage reads the rest.
+  Restore the enclosing descriptors after failure, interruption or a nested call.
+- Supply bytes to any stage or a shared callback without a directory grant.
+  Preserve binary data, apply actions in order and leave the caller’s input available.
+- Run a typed pipeline with one monotonic time budget across all stages.
+  Bound captured output separately, retain ordered statuses on success and stop unfinished groups on timeout or overflow.
+- Let a user select several report files and set a time budget on the command line.
+  Make errors identify the failing input, distinguish invalid data from a timeout and avoid writing a partial captured report.
+- Verify the workflow with a copied project, a native executable and an offline installation.
+  Exercise missing grants, ordered redirection, a busy writer and a child that outlives its parent on Linux and Apple Silicon.
 
 ## v0.5.1 release milestone
 
