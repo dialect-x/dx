@@ -162,6 +162,42 @@ The [record read](../../.claude/skills/dx/references/commands/processes.md#handi
 The header can be `list` or `duplicates`.
 The command [captures up to 1 MiB](../../.claude/skills/dx/references/commands/processes.md#capturing-a-pipeline) of output and writes it only after both stages succeed.
 
+### Combine several report files
+
+Stay in `incoming` and create two files with the same header format as `stream`.
+Use `files` to process them in the order given and create one new output file.
+
+```sh
+printf 'list\nLin\nAda\nLin\n' >'north west'
+printf 'duplicates\nSam\nLin\nSam\n' >south
+"$project_dx" run --write-dir . --allow-run /usr/bin/sort --allow-run /usr/bin/uniq \
+  --project "$report_project" --target tasks files \
+  --timeout-ms 5000 --output combined.txt 'north west' south
+cat combined.txt
+```
+
+Expect one heading per file.
+
+```text
+==> north west <==
+Ada
+Lin
+==> south <==
+Sam
+```
+
+Omit `--output` to write to stdout with just `--read-dir .`.
+Use `--` before the first input if a name starts with a dash.
+The command [shares each open input](../../.claude/skills/dx/references/commands/processes.md#sharing-open-streams-with-a-callback) between the dX header reader and `sort`.
+The positive `--timeout-ms` budget [covers both stages](../../.claude/skills/dx/references/commands/processes.md#giving-a-batch-pipeline-a-deadline) for one file and defaults to 5000.
+The [1 MiB output limit](../../.claude/skills/dx/references/commands/processes.md#capturing-a-whole-callback) includes every heading and the results of all pipelines.
+
+A bad header, missing input or failed pipeline names the file on stderr and exits with status 2.
+These errors and an oversized batch leave stdout empty and create no output file.
+After all inputs succeed, `--output` opens the destination once with exclusive creation.
+An existing path is never overwritten.
+A write error such as a full disk can still leave a partial file.
+
 ### Suspend one report while another runs
 
 Stay in `incoming` and create a name list for the background report.

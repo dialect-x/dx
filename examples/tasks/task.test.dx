@@ -1,5 +1,6 @@
 (import name)
 (import task)
+(import std/array)
 (import std/command)
 (import std/option)
 (import std/process)
@@ -51,6 +52,30 @@
       (_ false))
     (option/is-none (task/report "jobs"))
     (option/is-none (task/report "fg save"))))
+
+(test "files keeps path order and assigns a positive budget to each pipeline"
+  (and
+    (match (command/parse "tasks" "" (task/arguments) (array/literal _ "files" "north" "south"))
+      ((Ok (Run (Files (:array "north" "south") 5000 (None)))) true)
+      (_ false))
+    (match (command/parse "tasks" "" (task/arguments)
+      (array/literal _ "files" "--timeout-ms" "250" "-o" "all" "--" "a b" "-c"))
+      ((Ok (Run (Files (:array "a b" "-c") 250 (Some "all")))) true)
+      (_ false))
+    (option/is-none (task/report "files"))))
+
+(test "files rejects missing inputs, invalid budgets and options attached to another mode"
+  (array/all (array/literal (array/T text/T)
+    (array/literal _ "files")
+    (array/literal _ "files" "--timeout-ms" "0" "a")
+    (array/literal _ "files" "--timeout-ms" "2147483648" "a")
+    (array/literal _ "stream" "--timeout-ms" "40")
+    (array/literal _ "jobs" "/filter" "--output" "log")
+    (array/literal _ "jobs" "/filter" "extra"))
+    (lambda [args]
+      (match (command/parse "tasks" "" (task/arguments) args)
+        ((Err _) true)
+        (_ false)))))
 
 (test "interactive reports use a resumable reader for both stages"
   (and

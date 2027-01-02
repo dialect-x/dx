@@ -8,7 +8,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx-project-tasks.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
 "$dx" test . > "$work/tests"
-grep -Fxq '7 passed, 0 failed, 0 file errors' "$work/tests"
+grep -Fxq '9 passed, 0 failed, 0 file errors' "$work/tests"
 "$dx" build . -o "$work/tasks.wasm"
 [[ ${2-} == --native ]] || exit 0
 
@@ -31,6 +31,56 @@ project=$PWD
   [[ $code == 2 && ! -s refused ]] || false
   grep -Fq 'expected list or duplicates' reason
 )
+
+# Leave all results in memory until the last named input succeeds.
+(
+  mkdir "$work/incoming"
+  cd "$work/incoming"
+  printf 'list\r\nLin\nAda\nLin\n' > 'north west'
+  printf 'duplicates\nSam\nLin\nSam\n' > ./-south
+  printf '==> north west <==\nAda\nLin\n==> -south <==\nSam\n' > expected
+  flags=(--allow-run /usr/bin/sort --allow-run /usr/bin/uniq)
+  reports=("$dx" run --read-dir . "${flags[@]}" --project "$project" --target tasks files)
+  "${reports[@]}" --timeout-ms 5000 -- 'north west' -south | cmp - expected
+  "$dx" build --write-dir . "${flags[@]}" "$project" --format native -o tasks
+  ./tasks files -o all.txt -- 'north west' -south > saved
+  cmp expected all.txt
+  [[ ! -s saved ]] || exit 1
+
+  attempt=0
+  rejected() {
+    local message=$1 code=0
+    shift
+    attempt=$((attempt + 1))
+    "$@" > "out-$attempt" 2> "err-$attempt" || code=$?
+    if [[ $code != 2 || -s out-$attempt ]] || ! grep -Fq -- "$message" "err-$attempt"; then
+      echo "Expected status 2 and $message, got status $code." >&2
+      cat "err-$attempt" >&2
+      return 1
+    fi
+    [[ ! -e partial ]] || return 1
+  }
+
+  rejected 'output already exists' ./tasks files --output 'north west' 'north west'
+  printf 'list\r\nLin\nAda\nLin\n' | cmp - 'north west'
+  rejected '--write-dir' "${reports[@]}" -o partial 'north west'
+  rejected '--read-dir' "$dx" run "${flags[@]}" "$project" files 'north west'
+  rejected '--allow-run /usr/bin/uniq' "$dx" run --read-dir . --allow-run /usr/bin/sort "$project" files 'north west'
+  rejected 'absent: cannot open input' ./tasks files 'north west' absent
+  printf 'save\nAda\n' > invalid
+  rejected 'invalid: expected list or duplicates' ./tasks files -o partial 'north west' invalid
+  printf '\377\n' > broken
+  rejected 'broken: expected a UTF-8 report name' ./tasks files 'north west' broken
+
+  # The sort cannot finish a million lines within a single millisecond.
+  { printf 'list\n'; awk 'BEGIN { for (i = 0; i < 1048576; i++) print "Ada" }'; } > slow
+  rejected 'slow: pipeline timed out after 1 ms' ./tasks files --timeout-ms 1 -o partial slow
+  # Both sections fit individually but their combined output crosses the limit.
+  { printf 'list\n'; awk 'BEGIN { for (i = 0; i < 65536; i++) printf "%08d\n", i }'; } > large
+  ./tasks files large | cmp - <(printf '==> large <==\n'; tail -n +2 large)
+  rejected 'combined reports exceed 1 MiB' ./tasks files -o partial large large
+)
+
 status=0
 "$dx" run --allow-run /usr/bin/sort . jobs "$work/name-filter" > "$work/jobs" 2> "$work/no-terminal" || status=$?
 [[ $status == 2 && ! -s $work/jobs ]] || false
@@ -73,4 +123,4 @@ printf 'Ada\nLin\n' | cmp - "$work/data/report.txt"
 task . list | cmp - <(printf 'Ada\nLin\nSam\n')
 "$dx" build . -o "$work/repeated.wasm"
 cmp "$work/tasks.wasm" "$work/repeated.wasm"
-echo 'Verified the task pipeline, a missing input, a saved report and a repeated offline run'
+echo 'Verified the task pipeline, bounded multi-file reports, a saved report and a repeated offline run'

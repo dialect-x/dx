@@ -2,13 +2,16 @@
 (import std/command)
 (import std/option)
 (import std/process)
+(import std/result)
 (import std/text)
 
 ; Names the reports the project can generate.
 (export/enum T (List) (Duplicates) (Save))
 
-; Selects a report directly or reads report names from a stream or prompt.
-(export/enum Request (Report T) (Batch) (Prompt) (Stream) (Jobs text/T))
+; Selects a report or an input mode.
+; Files carries the paths in order, the deadline per pipeline in milliseconds and an optional new output file.
+(export/enum Request (Report T) (Batch) (Prompt) (Stream) (Jobs text/T)
+  (Files (array/T text/T) i32/T (option/T text/T)))
 
 (fn selection [] (command/Parser Request)
   (command/required-choice "task"
@@ -19,7 +22,8 @@
       (variant _ Batch)
       (variant _ Prompt)
       (variant _ Stream)
-      (variant _ Jobs ""))
+      (variant _ Jobs "")
+      (variant _ Files (array/literal _) 5000 (variant _ None)))
     (lambda [request] (match request
       ((Report (List)) "list")
       ((Report (Duplicates)) "duplicates")
@@ -27,22 +31,31 @@
       ((Batch) "batch")
       ((Prompt) "prompt")
       ((Stream) "stream")
-      ((Jobs _) "jobs")))
-    "List names, find duplicates or save a report. Use stream for a header and names or jobs for interactive control."))
+      ((Jobs _) "jobs")
+      ((Files _ _ _) "files")))
+    "Use stream for one report on stdin, files for several inputs or jobs for interactive control."))
 
-; Parses a task and requires the absolute path to the native name filter only for jobs.
+(fn request [(mode Request) (paths (array/T text/T)) (timeout (option/T i32/T)) (output (option/T text/T))]
+  (result/T Request text/T)
+  (match mode
+    ((Files _ fallback _)
+      (if (= (array/length paths) 0) (raise "files requires at least one input file")
+        (variant _ Ok (variant _ Files paths (option/value-or timeout fallback) output))))
+    (_ :when (or (option/is-some timeout) (option/is-some output))
+      (raise "only files accepts --timeout-ms or --output"))
+    ((Jobs _)
+      (match paths
+        ((:array path) :when (text/starts-with path "/") (variant _ Ok (variant _ Jobs path)))
+        (_ (raise "jobs requires the absolute path to the name filter"))))
+    (_ (if (= (array/length paths) 0) (variant _ Ok mode) (raise "only files and jobs accept paths")))))
+
+; Parses a report, an interactive session or a batch of files.
 (export/fn arguments [] (command/Parser Request)
-  (command/validate (command/combine (selection)
-    (command/optional "filter" "Absolute path to the native name filter for jobs.")
-    (lambda [request filter]
-      (match request
-        ((Jobs _)
-          (match filter
-            ((Some path) :when (text/starts-with path "/") (variant _ Ok (variant Request Jobs path)))
-            (_ (raise "jobs requires the absolute path to the name filter"))))
-        (_ (match filter
-          ((None) (variant _ Ok request))
-          (_ (raise "only jobs takes a name filter")))))))))
+  (command/validate (command/combine4 (selection)
+    (command/rest "path" "Report paths in files mode or the absolute path of the native name filter in jobs mode.")
+    (command/integer "timeout-ms" :min 1 :label "MS" :help "Limit each pipeline in files mode to this many milliseconds (default 5000).")
+    (command/option "output" :short "o" :label "FILE" :help "Write the combined reports to a new file instead of stdout.")
+    request)))
 
 ; Accepts only a single report name within a batch or an interactive session.
 (export/fn report [(line text/T)] (option/T T)

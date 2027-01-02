@@ -1,6 +1,8 @@
 (import session)
 (import task)
+(import std/array)
 (import std/cli)
+(import std/option)
 (import std/process)
 (import std/result)
 (import std/terminal)
@@ -26,17 +28,20 @@
     ((Err (Command stage (Host code))) (raise (text/format "cannot start stage " stage ", system error " code)))
     ((Err _) (raise "invalid pipeline"))))
 
-; Read only the report header so sort inherits every byte of the name list.
-(fn stream [] (result/T i32/T text/T)
+; Reads only the header so sort inherits every byte of the name list.
+(fn header [] (result/T task/T text/T)
   (let/* [
-    (header (match (process/read-record 10 32)
-      ((Ok (Some {terminated true :bytes})) (utf8/decode bytes))
+    (bytes (match (process/read-record 10 32)
+      ((Ok (Some {terminated true :bytes})) bytes)
+      ((Err (OutputLimit)) (return (raise "report name exceeds 32 bytes")))
       (_ (return (raise "expected a report name and a newline")))))
-    (report (match header
-      ((Ok name) (match (task/report (text/trim name))
-        ((Some (:as (:or (List) (Duplicates)) report)) report)
-        (_ (return (raise "expected list or duplicates")))))
-      (_ (return (raise "expected a UTF-8 report name")))))]
+    (name (try/result (utf8/decode bytes) :map-error (lambda [_] "expected a UTF-8 report name")))]
+    (match (task/report (text/trim name))
+      ((Some (:as (:or (List) (Duplicates)) report)) (variant _ Ok report))
+      (_ (raise "expected list or duplicates")))))
+
+(fn stream [] (result/T i32/T text/T)
+  (let report (try/result (header))
     (match (process/capture-stages (task/stages report :stdin true) 1048576)
       ((Ok output)
         (let code (task/exit-code (get output statuses))
@@ -46,6 +51,48 @@
       ((Err (Command _ (Denied))) (raise "grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq"))
       ((Err (Command _ (OutputLimit))) (raise "report exceeds 1 MiB"))
       (_ (raise "cannot collect the report")))))
+
+; Sends the heading and both stages to the same enclosing capture.
+(fn section [(path text/T) (timeout i32/T)] (result/T unit/T text/T)
+  (let/* [
+    (report (try/result (header)))
+    (_ (cli/println (text/format "==> " path " <==")))]
+    (match (process/pipeline-stages-with-timeout (task/stages report :stdin true) timeout)
+      ((Ok statuses)
+        (let code (task/exit-code statuses)
+          (if (= code 0) (variant _ Ok ()) (raise (text/format "pipeline exited with status " code)))))
+      ((Err (Command _ (Denied))) (raise "grant --allow-run /usr/bin/sort --allow-run /usr/bin/uniq"))
+      ((Err (Setup (TimeLimit))) (raise (text/format "pipeline timed out after " timeout " ms")))
+      ((Err (Command stage (Host code))) (raise (text/format "stage " stage " failed, system error " code)))
+      (_ (raise "cannot run the pipeline")))))
+
+(fn one-file [(path text/T) (timeout i32/T)] (result/T unit/T text/T)
+  (let input (variant process/StreamAction Read (variant _ Stdin) path)
+    (match (process/with-streams (array/literal _ input) (lambda [] (section path timeout)))
+      ((Ok _) (variant _ Ok ()))
+      ((Err (Consumer why)) (raise (text/format path ": " why)))
+      ((Err (Action _ (Denied))) (raise (text/format path ": use a regular file under --read-dir . or --write-dir .")))
+      ((Err (Action _ (Host code))) (raise (text/format path ": cannot open input, system error " code)))
+      ((Err (Action _ _)) (raise (text/format path ": expected a relative input path")))
+      (_ (raise (text/format path ": cannot switch input streams"))))))
+
+; Keeps the destination untouched until every report succeeds.
+(fn files [(paths (array/T text/T)) (timeout i32/T) (output (option/T text/T))] (result/T unit/T text/T)
+  (let data (match (process/with-capture 1048576 (lambda []
+    (array/try-for-each paths (lambda [path] (one-file path timeout)))))
+    ((Ok {:stdout}) stdout)
+    ((Err (Consumer why)) (return (raise why)))
+    ((Err (Collect (OutputLimit))) (return (raise "combined reports exceed 1 MiB")))
+    (_ (return (raise "cannot collect the reports"))))
+    (match output
+      ((None) (match (cli/write-chunk (cli/stdout) data)
+        ((Ok _) (variant _ Ok ()))
+        ((Err code) (raise (text/format "cannot write stdout, error " code)))))
+      ((Some file)
+        (match (cli/with-create-new file (lambda [writer] (cli/write-chunk writer data)))
+          ((Ok _) (variant _ Ok ()))
+          ((Err 20) (raise (text/format file ": output already exists")))
+          ((Err code) (raise (text/format file ": cannot write a new file, check --write-dir . (error " code ")"))))))))
 
 (fn batch [(status i32/T) (line text/T)] (result/T i32/T text/T)
   (let name (text/trim line)
@@ -76,9 +123,11 @@
             (prompt input)))))))
 
 (fn main [] unit/T
-  (match (cli/parse-as "tasks" "Report names from data/names.txt." (task/arguments))
+  (match (cli/parse-as "tasks" "Report names from data/names.txt, stdin or a group of files." (task/arguments))
     ((Report report) (match (run report) ((Ok status) (cli/exit status)) ((Err why) (fail why))))
     ((Stream) (match (stream) ((Ok status) (cli/exit status)) ((Err why) (fail why))))
+    ((Files paths timeout output)
+      (match (files paths timeout output) ((Ok _) ()) ((Err why) (fail why))))
     ((Jobs filter) (match (session/run filter) ((Ok _) ()) ((Err why) (fail why))))
     ((Batch)
       (match (cli/fold-stdin-lines 0 batch)

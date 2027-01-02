@@ -1217,7 +1217,7 @@ Run a project command over several input files and produce one output without re
   Bound captured output separately, retain ordered statuses on success and stop unfinished groups on timeout or overflow.
 - [Capture one callback’s stdout](../../.claude/skills/dx/references/commands/processes.md#capturing-a-whole-callback) across dX writes and several synchronous pipelines.
   Keep the callback result, reject overflow without partial output and restore the enclosing streams.
-- Let a user select several report files and set a time budget on the command line.
+- [Select several report files](../guide/scripts.md#combine-several-report-files) and set a time budget on the command line.
   Make errors identify the failing input, distinguish invalid data from a timeout and avoid writing a partial captured report.
 - Verify the workflow with a copied project, a native executable and an offline installation.
   Exercise missing grants, ordered redirection, a busy writer and a child that outlives its parent on Linux and Apple Silicon.
