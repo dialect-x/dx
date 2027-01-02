@@ -171,3 +171,19 @@
       (= (kind (eq/of-ref ((none (FnRef bool/T i32/T))))) 1)
       (= (kind (eq/of-ref ((none (FnRef i32/T bool/T))))) 2)
       (= (kind (eq/of-ref ((none (-> i32/T bool/T))))) 3))))
+
+(struct Cell [(item i32/T)])
+
+; No value has these types, so each guarded call checks only that the ascription supplies the named type.
+(fn ascribed [(value none/T) (callback nofunc/T)] i32/T
+  (+ (array/get (as (array/T i32/T) value) 0)
+    (+ (byte-array/get (as byte-array/T value) 0)
+      (+ (get (as Cell value) item)
+        (apply (as (FnRef i32/T) callback))))))
+
+(test "an ascription gives a null-only reference the named type"
+  (let/* [
+    (value (ref/null none/T))
+    (callback (ref/null nofunc/T))]
+    (or (ref/is-null value)
+      (= 0 (ascribed (ref/require-non-null value) (ref/require-non-null callback))))))

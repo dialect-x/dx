@@ -4472,7 +4472,13 @@
   (result/T Expression ExpressionError)
   (let/* [
     (nullable (match operand ((Reference (Dynamic ty _)) (get ty nullable)) (_ true)))
-    (record (try/result (slot-operand ctx (variant SlotType Gc (with ref {:nullable}) label) operand position)))]
+    (input (try/result (slot-operand ctx (variant SlotType Gc (with ref {:nullable}) label) operand position)))
+    ; The bottom type has no fields or elements, so name the type that the instruction reads or writes.
+    (record (match operand
+      ((Reference (Dynamic {heap (None)} _))
+        (let name (if nullable (text/format "(Nullable " label ")") label)
+          (variant Expression Unary (variant Operator Numeric (text/format "(as " name " ")) input)))
+      (_ input)))]
     (variant _ Ok (if nullable
       (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") record)
       record))))
@@ -6292,7 +6298,7 @@
     (variant Expression Fragment label)))
 
 (fn widen-gc [(ref RefType) (target RefType) (operand Expression)] Expression
-  (if (and (match (get ref heap) ((:or (TypeIndex _) (Exact _)) true) (_ false))
+  (if (and (match (get ref heap) ((:or (TypeIndex _) (Exact _) (None)) true) (_ false))
     (match (get target heap) ((:or (Struct) (Array)) true) (_ false)))
     ; Static widening also keeps a call in tail position.
     (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-type-name target) " ")) operand)
