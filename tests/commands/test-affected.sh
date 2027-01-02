@@ -175,18 +175,19 @@ run_selected 1 --workspace . --list --affected target/word.dx app lazy
 [[ ! -s out ]]
 printf '%s\n' 'No tests found' | cmp - err
 # A complete listing keeps its table while the other suite only records its inputs.
+# Match bytes because records start with a binary digest that is invalid UTF-8.
 if [[ -d $DX_CACHE_DIR/dx-tests-v4 ]]; then
   saved=0 partial=0
   for record in "$DX_CACHE_DIR"/dx-tests-v4/*.bin; do
-    if grep -aFq '/app/shadow.test.dx"' "$record"; then
-      grep -aFq '"tests":[' "$record"
+    if LC_ALL=C grep -aFq '/app/shadow.test.dx"' "$record"; then
+      LC_ALL=C grep -aFq '"tests":[' "$record"
       saved=1
-    elif grep -aFq '/lazy/shadow.test.dx"' "$record"; then
-      if grep -aFq '"tests":' "$record"; then exit 1; fi
+    elif LC_ALL=C grep -aFq '/lazy/shadow.test.dx"' "$record"; then
+      if LC_ALL=C grep -aFq '"tests":' "$record"; then exit 1; fi
       partial=1
     fi
   done
-  (( saved && partial ))
+  (( saved && partial )) || exit 1
 fi
 printf '%s\n' '(library "changed" (depend view (path "../target")))' > app/lib.dx
 cp app/lib.dx lazy/lib.dx
@@ -224,7 +225,7 @@ for (( i=0; i<35; ++i )); do
 done
 run_selected 0 --jobs 2 --list --filter batch batch
 cp out names
-[[ $(wc -l < names) == 3 ]]
+(( $(wc -l < names) == 3 )) || exit 1
 for mode in --find-library --as-module; do
   run_selected 0 --workspace . "$mode" --affected batch/value.dx --list batch/*.test.dx
   cmp names out

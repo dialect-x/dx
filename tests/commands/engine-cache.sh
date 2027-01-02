@@ -54,7 +54,10 @@ expect_cache() {
 # A regular file blocks directory creation even for root.
 printf 'file\n' > "$work/blocked"
 expect_cache off home-file HOME="$work/blocked"
-expect_cache off cache-file HOME="$work/home" XDG_CACHE_HOME="$work/blocked/cache"
+# Wasmtime on macOS keeps its cache under HOME and ignores XDG_CACHE_HOME.
+blocked_xdg=off
+if [[ $OSTYPE == darwin* ]]; then blocked_xdg=on; fi
+expect_cache "$blocked_xdg" cache-file HOME="$work/home" XDG_CACHE_HOME="$work/blocked/cache"
 expect_cache off relative-home HOME=relative
 [[ ! -e relative ]] || exit 1
 expect_cache off opt-out HOME="$work/home" DX_WASMTIME_CACHE=0
