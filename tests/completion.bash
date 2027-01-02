@@ -204,6 +204,22 @@ check_viewer() (
   check_launcher '' run --workspace .. --target vi
 )
 check_viewer
+
+# Bash supplies each word as typed, so quoted project names must match the directory on disk.
+check_quoted_project() (
+  work=$(mktemp -d "${TMPDIR:-/tmp}/dx-completion.XXXXXXXX")
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  mkdir "it's a \$HOME"
+  printf '%s\n' '(library "demo" (target greet (command "main.dx")))' > "it's a \$HOME/lib.dx"
+  check_launcher 'greet' run --project "it\\'s\\ a\\ \\\$HOME" --target ''
+  check_launcher 'greet' run --project "\"it's a \\\$HOME\"" --target gr
+  check_launcher 'greet' run --project "'it'\\''s a \$HOME'" --target ''
+  # Completion must not run a substitution from an unfinished command.
+  check_launcher '' run --project '"$(touch ran)"' --target ''
+  [[ ! -e ran ]] || exit 1
+)
+check_quoted_project
 COMP_WORDS=(dx test --filter 'part one' --wa ignored)
 COMP_CWORD=4
 _dx_launcher_complete
