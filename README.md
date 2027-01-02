@@ -42,6 +42,7 @@ Other editors can [start the same language server over stdio](plugins/vscode/REA
 ## Coding agents
 
 Run one command from your project with dX v0.38.0 or later.
+For a [project installation](docs/guide/installation.md#install-dx-for-one-project), use `.local/bin/dx` in place of `dx`.
 Use `dx upgrade` to update an older managed installation.
 
 | Agent | This project | All your projects |

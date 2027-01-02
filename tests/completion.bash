@@ -147,9 +147,16 @@ check_launcher '' lint --changed --print0 --explain --ex
 check_launcher '--sexp' lint --changed --s
 check_launcher '--origins' bindings --as-module --o
 check_launcher '--stdin-file' bindings --origins --
+check_launcher 'show' skill sh
 check_launcher '--copilot' skill install --co
 check_launcher 'fish' completion f
 check_launcher '--check' update --ch
+check_launcher 'native' upgrade --tools n
+check_launcher 'linux-amd64 linux-arm64' update --save 'kit file' --target l
+check_launcher 'darwin-arm64' upgrade --save kit --target d
+check_launcher '' upgrade --save kit --tools s
+check_launcher '--tools-from' upgrade --tools runtime --to
+check_launcher '--release' upgrade --check --
 check_launcher '' search --he
 check_viewer() (
   cd "$repo/examples/viewer"

@@ -304,6 +304,7 @@ Omit `--from-seed` to use only local packages and fixtures.
 
 The [offline check](../../tests/offline-help.sh) runs `dx --version` with only Bash and a checksum reader on the search path.
 Compare the selected digest with the compiler bytes and reject an unavailable override.
+Run `dx skill show` without Wasmtime, check its output against the bundled Markdown and verify that a customized project copy stays untouched.
 In a portable rehearsal, the help verifier reads the captured pages through a Wasmtime directory grant without the C SDK.
 Use `tests/release.sh release --native` on Linux amd64 to check the same pages through the embedded host.
 The [Node comparisons](../../tests/release-node.sh) run separately in the release workflow.

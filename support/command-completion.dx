@@ -80,6 +80,10 @@
 (fn values [(name text/T) (key text/T) (seen (set/T text/T)) (menu Menu)] (array/T text/T)
   (match key
     ((:or "--import" "--example") (get menu names))
+    ("--tools" :when (text/= name "upgrade")
+      (if (set/contains seen "--save") (array/literal _ "runtime" "native")
+        (array/literal _ "system" "runtime" "native")))
+    ("--target" :when (text/= name "upgrade") (array/literal _ "linux-amd64" "linux-arm64" "darwin-arm64"))
     ("--target"
       (if (or (set/contains seen "--candidate") (set/contains seen "--dependency")) (array/literal _)
         (project-target/names (apply (get menu manifest))
@@ -135,9 +139,24 @@
     ((:or "--locked" "--plan" "--print-lock" "--accept-lock" "--prepare-update" "--accept-update" "--resolve-update") true)
     (_ false)))
 
+; A release selection finishes the command with an optional digest and archive.
+(fn upgrade-flag [(key text/T) (seen (set/T text/T))] bool/T
+  (match key
+    (_ :when (set/contains seen "--archive") false)
+    (_ :when (set/contains seen "--sha256") (text/= key "--archive"))
+    (_ :when (set/contains seen "--release") (text/= key "--sha256"))
+    (_ :when (set/contains seen "--check") (text/= key "--release"))
+    ("--check" (= (set/size seen) 0))
+    ("--save" (! (set/contains seen "system")))
+    ("--target" (set/contains seen "--save"))
+    ("--tools-from" (and (set/contains seen "--tools") (! (set/contains seen "system"))))
+    ((:or "--tools" "--release") true)
+    (_ false)))
+
 ; Keep the compiler and workspace ahead of the command-specific options.
 (fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
   (match name
+    ("upgrade" (upgrade-flag key seen))
     ((:or "lint" "bindings" "eval" "fetch")
       (match key
         ("--compiler" first)
@@ -181,7 +200,7 @@
   (match name
     ("completion" (array/literal _ "bash" "zsh" "fish"))
     ("example" menu)
-    ("skill" (if (= (array/length words) 2) (array/literal _ "install") (array/literal _)))
+    ("skill" (if (= (array/length words) 2) (array/literal _ "install" "show") (array/literal _)))
     ("help"
       (if (text/starts-with prefix "std/") menu
         (if (= (array/length words) 2) (array/prepend "std" names) (array/literal _ "std"))))
@@ -210,10 +229,11 @@
             (if (> next last)
               (if (= (+ i 1) last) (matching (values name word seen menu) prefix) (array/literal _))
               (match word
-                ("--rule" :when (text/= name "lint")
-                  (let rule (array/get words (+ i 1))
-                    (if (contains (values name word seen menu) rule)
-                      (do (set/insert seen rule) (arguments topic names keys words menu seen next))
+                (_ :when (or (and (text/= name "lint") (text/= word "--rule"))
+                  (and (text/= name "upgrade") (text/= word "--tools")))
+                  (let value (array/get words (+ i 1))
+                    (if (contains (values name word seen menu) value)
+                      (do (set/insert seen value) (arguments topic names keys words menu seen next))
                       (array/literal _))))
                 ("--stdio" :when (text/= name "eval") (array/literal _))
                 ("--stdin-file" :when (match name ((:or "lint" "bindings") true) (_ false)) (array/literal _))
@@ -224,7 +244,7 @@
         (match name
           ("help" :when (and (text/= word "std") (= (+ i 1) last))
             (matching (get menu names) prefix))
-          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings" "fetch") (array/literal _))
+          ((:or "run" "cli" "jsonrpc" "mcp" "rest" "eval" "help" "search" "completion" "example" "lint" "bindings" "fetch" "upgrade") (array/literal _))
           ("skill" :when (! (and (= i 1) (text/= word "install"))) (array/literal _))
           (_ (arguments topic names keys words menu seen (+ i 1))))))))
 

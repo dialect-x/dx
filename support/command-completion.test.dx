@@ -30,7 +30,8 @@
       "eval\tDevelop\tTry.\tdx eval [--compiler FILE] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]\n"
       "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
-      "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\n")))
+      "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\tdx skill show\n"
+      "upgrade\tManage\tUpdate.\tdx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release TAG [--sha256 HEX [--archive FILE]]]\tdx upgrade --save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]]\n")))
     (menu (new command-completion/Menu (array/literal _ "json-csv" "json-patch") manifest))]
     (text/join (command-completion/suggest index args menu) " ")))
 
@@ -39,7 +40,7 @@
 
 (test "command names and flags come from the selected command"
   (and
-    (text/= (choices (array/literal _ "")) "test build run deps lint bindings eval fetch help skill")
+    (text/= (choices (array/literal _ "")) "test build run deps lint bindings eval fetch help skill upgrade")
     (text/= (choices (array/literal _ "--v")) "--version")
     (text/= (choices (array/literal _ "te")) "test")
     (text/= (choices (array/literal _ "help" "r")) "run")
@@ -58,11 +59,28 @@
     (text/= (choices (array/literal _ "test" "--filter" "--w")) "")
     (text/= (choices (array/literal _ "test" "--" "--w")) "")
     (text/= (choices (array/literal _ "skill" "i")) "install")
+    (text/= (choices (array/literal _ "skill" "s")) "show")
+    (text/= (choices (array/literal _ "skill" "show" "--c")) "")
     (text/= (choices (array/literal _ "skill" "install" "--copilot" "--c")) "")
     (text/= (choices (array/literal _ "run" "--workspace" "a b" "demo.dx" "--w")) "")
     (text/= (choices (array/literal _ "run" "--example" "j")) "json-csv json-patch")
     (text/= (choices (array/literal _ "run" "--example" "json-csv" "--ex")) "")
     (text/= (choices (array/literal _ "run" "--target" "demo" "--ex")) "")))
+
+(test "saved toolchains use platform names without opening a project manifest"
+  (and
+    (text/= (choices (array/literal _ "upgrade" "--tools" "")) "system runtime native")
+    (text/= (choices (array/literal _ "update" "--save" "kit" "--tools" "")) "runtime native")
+    (text/= (choices (array/literal _ "upgrade" "--save" "kit" "--target" "")) "linux-amd64 linux-arm64 darwin-arm64")
+    (text/= (choices (array/literal _ "upgrade" "--target" "")) "")
+    (text/= (choices (array/literal _ "upgrade" "--save" "kit" "--ch")) "")
+    (text/= (choices (array/literal _ "upgrade" "--tools" "native" "--to")) "--tools-from")
+    (text/= (choices (array/literal _ "upgrade" "--tools" "system" "--to")) "")
+    (text/= (choices (array/literal _ "upgrade" "--tools" "system" "--sa")) "")
+    (text/= (choices (array/literal _ "upgrade" "--check" "--")) "--release")
+    (text/= (choices (array/literal _ "update" "--release" "v1.2.3" "--")) "--sha256")
+    (text/= (choices (array/literal _ "upgrade" "--release" "v1.2.3" "--sha256" "hex" "--")) "--archive")
+    (text/= (choices (array/literal _ "upgrade" "--release" "v1.2.3" "--sha256" "hex" "--archive" "tool" "--")) "")))
 
 (test "changed lint accepts a base for reports and previews with separate output modes"
   (and

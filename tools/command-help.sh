@@ -72,6 +72,7 @@ command_forms() {
     'dx doctor [--compiler FILE.wasm]'
     'dx completion {bash|zsh|fish}'
     'dx skill install [--claude | --copilot] [--global | DIR]'
+    'dx skill show'
     'dx compose CLIENT.wasm --with PROVIDER.wasm [--with PROVIDER.wasm]... -o OUTPUT'
     'dx run --list-examples'
     'dx run [--compiler FILE.wasm] [GRANT ...] --example NAME [ARG ...]'
@@ -905,8 +906,9 @@ describe completion 'Print shell completion setup for the dX launcher.' \
 In Zsh, run source <(dx completion zsh) after compinit.
 In Fish, run dx completion fish | source.
 Use the same dx on your search path when pressing Tab.'
-describe skill 'Install the bundled dX skill for a coding agent.' \
-'Run dx skill install in a project or give an existing project directory.
+describe skill 'Read or install the bundled dX skill for a coding agent.' \
+  'Use dx skill show to print the bundled Markdown without changing any files.
+Run dx skill install in a project or give an existing project directory.
 Use --global to install for your user across projects.
 
 The default path for Codex is .agents/skills/dx/SKILL.md.

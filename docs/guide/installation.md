@@ -428,6 +428,9 @@ bash dx-offline/install.sh --prefix "$PWD/.local"
 
 The last command prints `Ada` and `Lin` on separate lines.
 
+The [agent skill](#copy-the-skill) is in the same archive.
+Run `.local/bin/dx skill show` to read it and `.local/bin/dx skill install` to add it to this project offline.
+
 For [VS Code](../../plugins/vscode/README.md#install-a-compiler-offline), keep the line beginning with `--release` from the save command separately.
 Paste it into **dX: Select Workspace Compiler...** and choose `dx-offline/dx-tools.tar.gz`.
 This line identifies the inner archive so the editor can check it offline.
@@ -771,8 +774,18 @@ It leaves an identical copy in place and refuses to overwrite an edited skill or
 
 Start a new agent session and ask it to use the dX skill to write a small test and run `dx test`.
 Commit a project copy to share it with collaborators.
-After `dx upgrade`, rerun the same skill command to check your copy.
-If it differs, compare your changes with the bundled skill in a temporary project before replacing it.
+
+With v0.54.0 or later, read the bundled instructions with `dx skill show`.
+After `dx upgrade`, compare a project copy for Codex with the new version.
+
+```sh
+dx skill show | diff -u .agents/skills/dx/SKILL.md -
+```
+
+A difference prints the proposed changes and gives status 1.
+Both files stay untouched.
+Substitute the [path for your agent](#copy-the-skill) as needed.
+With an older release, install the bundled skill in a temporary project to compare the two files.
 
 ### Use a plugin
 

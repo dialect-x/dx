@@ -373,11 +373,11 @@ if [[ ${1-} == completion ]]; then
   exit 2
 fi
 if [[ ${1-} == skill ]]; then
-  if [[ $# == 3 && $2 == install && ( $3 == -h || $3 == --help ) ]]; then
+  if [[ $# == 3 && ( $2 == install || $2 == show ) && ( $3 == -h || $3 == --help ) ]]; then
     command_help help skill
   else
     source "$repo/tools/skill.sh"
-    install_skill "${@:2}"
+    skill_command "${@:2}"
   fi
   exit
 fi

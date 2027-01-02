@@ -44,11 +44,11 @@ check_setup() (
   done
   skill=$repo/plugins/dx-language/skills/dx/SKILL.md
   cd "$project"
-  install_agent() { PATH="$work/skill-bin" "$root/dx" skill "$@"; }
+  run_skill() { PATH="$work/skill-bin" "$root/dx" skill "$@"; }
   reject_agent() {
     local expected=$1 status=0
     shift
-    install_agent "$@" >| out 2>| err || status=$?
+    run_skill "$@" >| out 2>| err || status=$?
     [[ $status == "$expected" && ! -s out && -s err ]] || exit 1
   }
   for shell in bash zsh fish; do
@@ -59,6 +59,10 @@ check_setup() (
   PATH="$work/skill-bin" "$root/dx" completion unknown > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fq 'Usage: dx completion {bash|zsh|fish}' err
+  run_skill show > bundled
+  cmp "$skill" bundled
+  reject_agent 2 show --global
+  reject_agent 2 show "$project"
   reject_agent 2
   reject_agent 2 install --global .
   reject_agent 2 install --unknown
@@ -69,23 +73,23 @@ check_setup() (
   reject_agent 2 install --global --global
   reject_agent 1 install missing
   [[ ! -e .agents && ! -e $HOME/.agents && ! -e missing ]] || exit 1
-  install_agent install > installed
+  run_skill install > installed
   cmp "$skill" .agents/skills/dx/SKILL.md
   [[ ! -e $HOME/.agents && ! -e .claude ]] || exit 1
-  install_agent install "$project" > repeated
+  run_skill install "$project" > repeated
   grep -Fq 'up to date' repeated
-  install_agent install --global > global
+  run_skill install --global > global
   cmp "$skill" "$HOME/.agents/skills/dx/SKILL.md"
-  install_agent install --claude --global > user
+  run_skill install --claude --global > user
   cmp "$skill" "$HOME/.claude/skills/dx/SKILL.md"
-  install_agent install --claude "$project" > local
+  run_skill install --claude "$project" > local
   cmp "$skill" .claude/skills/dx/SKILL.md
-  install_agent install --copilot "$project" > copilot
+  run_skill install --copilot "$project" > copilot
   cmp "$skill" .github/skills/dx/SKILL.md
   [[ ! -e .copilot && ! -e $HOME/.github && ! -e $HOME/.copilot ]] || exit 1
-  install_agent install --copilot > again
+  run_skill install --copilot > again
   grep -Fq 'up to date' again
-  install_agent install --global --copilot > personal
+  run_skill install --global --copilot > personal
   cmp "$skill" "$HOME/.copilot/skills/dx/SKILL.md"
   [[ ! -e $HOME/.github ]] || exit 1
   printf '%s\n' 'custom' >| "$HOME/.copilot/skills/dx/SKILL.md"
@@ -93,6 +97,8 @@ check_setup() (
   grep -Fxq 'custom' "$HOME/.copilot/skills/dx/SKILL.md"
   printf '%s\n' 'local edits' >| .agents/skills/dx/SKILL.md
   reject_agent 1 install
+  grep -Fq 'dx skill show' err
+  run_skill show | cmp - bundled
   grep -Fxq 'local edits' .agents/skills/dx/SKILL.md
   mkdir outside linked
   ln -s "$project/outside" linked/.agents
@@ -329,6 +335,7 @@ for flag in -h --help; do
   cmp "$work/pages/completion$flag.out" "$work/pages/topic-completion.out"
   [[ ! -s $work/pages/completion$flag.err && $(cat "$work/pages/completion$flag.status") == 0 ]] || exit 1
   cmp "$work/pages/skill$flag.out" "$work/pages/topic-skill.out"
+  help_contains "$work/pages/skill$flag.out" 'dx skill show'
   help_contains "$work/pages/skill$flag.out" '--copilot --global'
   help_contains "$work/pages/skill$flag.out" '.github/skills/dx/SKILL.md'
   help_contains "$work/pages/skill$flag.out" '~/.copilot/skills/dx/SKILL.md'

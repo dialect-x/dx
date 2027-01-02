@@ -6,6 +6,8 @@ description: Write, inspect and test dX scripts and libraries when working with 
 # Writing dX
 
 Use the project's dX command.
+For a trusted installation under `.local`, run `.local/bin/dx --version` from the project root and use that launcher in place of `dx` below.
+Run `.local/bin/dx doctor` to check its compiler and host tools before installing anything else.
 Start with `dx help` and check `dx help COMMAND` for the flags available in that installation.
 In the dX source checkout use `./dx` and follow the contributor instructions.
 
