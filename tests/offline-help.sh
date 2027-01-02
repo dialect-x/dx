@@ -398,9 +398,13 @@ LIBRARY
       cd "$work"
       capture target-directory help --targets 'complete here'
       capture target-other help --sexp --targets 'complete here'
+      complete_words 'announce\0' run --read-dir . --project 'complete here' --target a
+      complete_words 'announce\0' run --project "$work/complete here" --target a
     )
     complete_words 'announce\0answer\0' check --target a
     complete_words 'announce\0' run --target a
+    complete_words '' run --project missing --target a
+    complete_words '' run --project . --target announce --target a
     complete_words 'answer\0' build --module --target a
     complete_words 'answer\0' deps --wit --target a
     complete_words '' deps --dependency spare --target a

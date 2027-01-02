@@ -66,7 +66,7 @@ command_forms() {
     'dx jsonrpc [--workspace DIR] [--port PORT [--count N] [--timeout MS]] FILE.dx'
     'dx mcp [--workspace DIR] FILE.dx'
     'dx rest [--workspace DIR] --port PORT [--count N] [--timeout MS] FILE.dx'
-    'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (DIR | --target NAME) [ARG ...]'
+    'dx run [--compiler FILE.wasm] [--workspace DIR] [GRANT ...] (DIR | [--project DIR] --target NAME) [ARG ...]'
     'dx build [--compiler FILE.wasm] [--workspace DIR] (DIR | --target NAME) [-o OUTPUT]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-terminal] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx new [--lib] [--name NAME] DIR'
@@ -313,7 +313,18 @@ if [[ $1 == complete ]]; then
         grant=(--dir "$repo/std::std" --dir "$operations::operation")
       fi ;;
     run|check|build|deps)
-      if [[ $previous == --target && -f lib.dx && ! -L lib.dx ]]; then grant=(--dir .::project); fi ;;
+      if [[ $previous == --target ]]; then
+        directory=.
+        if [[ $requested == run && $# -ge 5 ]]; then
+          index=$(($#-3))
+          if [[ ${!index} == --project ]]; then
+            index=$(($#-2))
+            directory=${!index}
+            [[ -n $directory && $directory != -* && $directory != *::* ]] || exit 0
+          fi
+        fi
+        if [[ -f $directory/lib.dx && ! -L $directory/lib.dx ]]; then grant=(--dir "$directory::project"); fi
+      fi ;;
   esac
   set -o pipefail
   {
@@ -662,6 +673,7 @@ describe run 'Run a script, build target or Wasm command.' "$project_note" \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.
 Use --list-examples to list installed scripts and --example NAME to run one with the same grants.
+Use --project DIR --target NAME after grants to run a command from DIR without changing the working directory.
 Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE with --invoke CALL to run a composed component export.
 Use --bundle DIR --invoke CALL to verify and run a published composed bundle.
 Use --verify-plan FILE to check the staged components against a recorded composition plan before running.

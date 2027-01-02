@@ -1555,9 +1555,10 @@ if [[ $mode == fmt ]]; then
 fi
 # Resolve from the caller even for a literal dash or a path ending in a newline.
 workspace_root() {
-  local requested=$1
-  # A parent component after a link can require lexical resolution first.
-  [[ /$requested/ != */../* || $requested =~ ^(\.\./)*\.\.$ ]] || return 1
+  local requested=$1 rest=$1
+  # Leading parents can select a sibling workspace, but a parent after a link can need lexical resolution.
+  while [[ $rest == ../* ]]; do rest=${rest#../}; done
+  [[ $rest == .. || /$rest/ != */../* ]] || return 1
   physical_directory "$requested"
 }
 # Preserve trailing newlines in a directory name and treat a literal dash as a path.
@@ -3979,7 +3980,11 @@ if [[ $mode == build && ( ${1-} == --publish-pinned-provider ||
 fi
 # Resolve a project through the same compiler and manifest as an explicit target.
 command_directory=
-if [[ ( $mode == check || $mode == run || $mode == build ) && ${1-} != -* && -d ${1-} ]]; then
+if [[ $mode == run && ${1-} == --project ]]; then
+  [[ $# -ge 4 && -n $2 && $2 != -* && $3 == --target ]] || { usage; exit 2; }
+  command_directory=$2
+  shift 2
+elif [[ ( $mode == check || $mode == run || $mode == build ) && ${1-} != -* && -d ${1-} ]]; then
   (( ! find_library )) || { usage; exit 2; }
   if [[ $1 != . && $1 != ./ ]]; then command_directory=$1; fi
   shift
@@ -4004,7 +4009,7 @@ if [[ ${1-} == --target ]]; then
     elif [[ $? == 1 ]]; then exit 1
     fi
   fi
-  if [[ ( $mode == build || $mode == run ) && $2 != . && ${3-} == --compose-providers ]]; then
+  if [[ ( $mode == build || $mode == run ) && -z $command_directory && $2 != . && ${3-} == --compose-providers ]]; then
     require_provider_tools
     [[ $# -ge 8 && ${#module_flags[@]} == 0 && -n $4 && $4 != -* && -n $5 && $5 != -* && -n $6 && $6 != -* ]] ||
       { usage; exit 2; }
@@ -4101,7 +4106,7 @@ if [[ ${1-} == --target ]]; then
     fi
     resolve_target "$standalone" "$2" component "${workspace:-.}" --proposal
   elif [[ -n $command_directory ]]; then
-    resolve_target "$standalone" . project "$command_directory"
+    resolve_target "$standalone" "$2" project "$command_directory"
   else
     resolve_target "$standalone" "$2"
   fi

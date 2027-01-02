@@ -19,6 +19,7 @@ With dX v0.20.0 or later, [check several named buffers](docs/spec/commands.md#ch
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
 With dX v0.38.0 or later, `dx check .`, `dx run .` and `dx build .` select the [only command](docs/spec/components.md#named-commands) declared by the current project's `lib.dx`.
 Use `--target NAME` to choose among several commands.
+With `--project` in `dx run --help`, `dx run --project DIR --target NAME` keeps the caller’s working directory and selects `DIR/lib.dx`.
 List the [declared targets](docs/spec/documentation.md#project-targets) with `./dx help --targets [DIR]` and enable [Tab completion](docs/guide/installation.md#complete-commands-with-tab) for Bash, Zsh or Fish.
 Find a command from a flag with [`./dx help --commands --watch`](docs/spec/documentation.md) and add `--sexp` before `--commands` to query its usage lines.
 Check the [installation](docs/guide/installation.md#check-the-installation) with `./dx doctor` before building a project.

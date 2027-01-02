@@ -143,6 +143,8 @@ check_launcher 'json-csv json-patch' run --example j
 check_launcher '' run --example catalog --ex
 check_launcher 'wasm wat' build --format w
 check_launcher '--allow-terminal' run --allow-t
+check_launcher '--project' run --proj
+check_launcher '--target' run --project here --
 check_launcher '--allow-terminal' build --allow-t
 check_launcher '--sexp --stdin-file' lint --s
 check_launcher 'unused-local unit' lint --rule un

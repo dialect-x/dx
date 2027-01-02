@@ -12,7 +12,8 @@ Matching uses the exact case and lists each spelling once in help order, includi
 Completion stops at `--` or a guest entry so the launcher leaves program arguments alone.
 Ordinary paths still use the shell's file completion.
 
-For `--target`, the reader only opens a regular `lib.dx` in the current directory.
+For `--target`, the reader only opens a regular `lib.dx` in the current directory or in the directory selected by `dx run --project DIR`.
+For example, type `dx run --project demo --target ` and press Tab to list the commands in `demo/lib.dx`.
 It offers command and component names for `check` and `build`.
 For `run` it suggests commands and for `deps` and `build --module` it suggests components.
 It skips selections from dependencies and candidate manifests.

@@ -74,7 +74,7 @@
     ((:or "--commands" "--targets") 1)
     (_ (if (has-value (get topic forms) key) 1 0))))
 
-; A completion request only needs the current library declaration for a target value.
+; A completion request only needs the chosen project declaration for a target value.
 ; Other requests use the packaged example or module names and leave this callback untouched.
 (export/struct Menu [(names (array/T text/T)) (manifest (-> text/T))])
 
@@ -249,6 +249,7 @@
       ("--all" (array/all (set/values seen) (lambda [item]
         (match item ((:or "--compiler" "--workspace" "--candidate") true) (_ false)))))
       (_ true)))
+    ("run" (or (! (set/contains seen "--project")) (text/= key "--target")))
     ("fix" (fix-flag key seen first))
     ("upgrade" (upgrade-flag key seen))
     ("deps" (dependency-flag key seen))

@@ -194,6 +194,7 @@ all markdown-fences script tests/commands/markdown-fences.sh --compiler
 all doc-test node tests/doc-test.mjs
 all build-session node tests/build-session.mjs --compiler @compiler @native
 all run-map script tests/commands/run-map.sh --native
+all run-project script tests/commands/run-project.sh --native
 linux-amd64 checkout-commands bash tests/checkout-commands.sh @compiler
 linux-amd64 eval-terminal bash tests/eval-terminal.sh
 linux-amd64 check-session node tests/build-session.mjs --compiler @compiler --native-check

@@ -1413,6 +1413,13 @@ The self-hosted compiler supports [named commands](../../.claude/skills/dx/refer
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
 With a single command, `dx check .`, `dx run .` and `dx build .` select it even if the same manifest declares component targets.
 Use a directory to select the only command from its own `lib.dx`, such as `dx run hello Ada` after [creating a project](commands.md#creating-a-project).
+Use `dx run --project DIR --target NAME` to select one of several commands in another project's `lib.dx`.
+Place the compiler, workspace and runtime grants before `--project`.
+The directory and target name are both required in this form.
+Every subsequent argument belongs to the command, even if it looks like a launcher option.
+The command inherits the caller's working directory, stdin and output streams and returns its own exit status.
+Selecting a project grants no additional file or process access.
+
 The launcher resolves the manifest on every invocation.
 The selected project must be inside any explicit `--workspace`.
 Relative workspace, grant and output paths still start at the caller's working directory.

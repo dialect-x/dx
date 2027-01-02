@@ -23,7 +23,7 @@
     (index (command-topic/read (text/format
       "test\tDevelop\tTest.\tdx test [--watch] [--inline | --markdown] [--changed [--base REV]] [--filter TEXT] [--affected FILE]...\n"
       "build\tDevelop\tBuild.\tdx build --target NAME [--format wasm|wat|native]\tdx build --module --target NAME\n"
-      "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run --target NAME\n"
+      "run\tDevelop\tRun.\tdx run [--workspace DIR] FILE\tdx run --example NAME\tdx run [--project DIR] --target NAME\n"
       "deps\tLibraries\tList.\tdx deps [--json] [--candidate DIR|FILE|-] [--why NAME] [DIR]\tdx deps --compare-lock FILE\tdx deps --target NAME\tdx deps --dependency NAME --target NAME\tdx deps [--json | --print0] --registry [[--name NAME] [--exposes NAMESPACE] [--subject NAME] | --affected PACKAGE | --pin-group PACKAGE] [DIR]\n"
       "lint\tDevelop\tLint.\tdx lint [--compiler FILE] [--workspace DIR] [--rule NAME] [--explain] [--sexp] [--deny-warnings] (PATH... | --stdin-file FILE.dx)\tdx lint --preview-fix (FILE.dx | --stdin-file FILE.dx)\tdx lint --changed [--base REV] (--list | --print0) [--explain] [PATH...]\n"
       "fix\tDevelop\tRepair.\tdx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)\tdx fix [--compiler FILE.wasm] --import MODULE [--as NAME] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | - | --write FILE)\tdx fix [--compiler FILE.wasm] --suggest-import [--json] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | -)\n"
@@ -209,6 +209,14 @@
     "  (target show (command \"show.dx\"))\n"
     "  (target web (component \"a.dx\") (world \"x:y/w@1.0.0\"))\n"
     "  (target a$HOME (command \"ignored.dx\")))"))
+
+(test "project selection completes a command target and leaves later arguments to the guest"
+  (and
+    (text/= (choices (array/literal _ "run" "--proj")) "--project")
+    (text/= (choices (array/literal _ "run" "--project" "other" "--")) "--target")
+    (text/= (choices-in (array/literal _ "run" "--workspace" ".." "--project" "other" "--target" "s") library) "show")
+    (text/= (choices (array/literal _ "run" "--project" "other" "--target" "show" "--pr")) "")
+    (text/= (choices (array/literal _ "run" "guest.dx" "--project" "other" "--target" "")) "")))
 
 (test "target lookup filters component selections through the manifest reader"
   (and

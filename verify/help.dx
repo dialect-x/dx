@@ -521,7 +521,7 @@
           (contains page (array/literal _ "--review PLAN.json" "changed lines" "without writing files"))
           (contains page (array/literal _ "implicitWasmExport" "automatic Wasm export")))))
       (includes "topic-check" "(DIR | --target NAME)")
-      (includes "topic-run" "(DIR | --target NAME) [ARG ...]")
+      (includes "topic-run" "(DIR | [--project DIR] --target NAME) [ARG ...]")
       (includes "topic-build" "(DIR | --target NAME) [-o OUTPUT]")
       (includes "topic-run" "Use a directory for the only command in its lib.dx, or . for the current project.")
       (contains "topic-run" (array/literal _ "dx run " "--allow-run"))
