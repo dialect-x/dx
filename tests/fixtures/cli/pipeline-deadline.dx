@@ -64,9 +64,22 @@
         (process/with-streams (array/literal _ merge) (lambda []
           (process/capture-stages (array/literal _ (stage "drain")) 10)))))))))
 
+; Each successful launch spends six of the ten seconds, so the third stage must never start.
+(fn clock [(capture bool/T)] unit/T
+  (let stages (array/repeat (command "exit 0") 3)
+    (if capture
+      (match (process/capture-stages-with-timeout stages 0 10000)
+        ((Err (Setup (TimeLimit))) ())
+        (_ (trap)))
+      (match (process/pipeline-stages-with-timeout stages 10000)
+        ((Err (Setup (TimeLimit))) ())
+        (_ (trap))))))
+
 (fn main [] unit/T
   (match (array/get (cli/args) 0)
     ("reports" (do (invalid) (reports)))
+    ("clock" (clock false))
+    ("clock-capture" (clock true))
     ("scope" (overflow (process/with-capture 3 (lambda []
       (process/pipeline-stages (array/literal _ (stage "leader") (stage "overflow")))))))
     ("drain" (drain))
