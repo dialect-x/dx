@@ -499,6 +499,12 @@
         (new Expr form result (variant Op Do args))))
     (null (new Expr form type op))))
 
+; Stops an operation at its exiting operand and keeps the operation's own result type.
+; Returning the operand itself would also hand its written type to later bindings.
+(fn stopped [(form reader/Form) (type signature/Type) (value Expr)] Expr
+  (let result (if (signature/exits type) type (with (get value type) {head (variant _ Exit type)}))
+    (new Expr form result (variant Op Do (array/literal Expr value)))))
+
 ; Preserve a common native signature when possible and erase only incompatible signatures.
 (fn join-result [(scope Scope) (form reader/Form) (prior signature/Type) (next Expr) (label text/T)]
   (result/T signature/Type signature/Error)
@@ -640,7 +646,7 @@
     (type (try/result (join-result scope form (get left type) right
       (choice-operand form false))))]
     (variant _ Ok (if eager (strict form type "select" (array/literal Expr left right test))
-      (if (signature/exits (get test type)) (do (omit scope right) (omit scope left) test)
+      (if (signature/exits (get test type)) (do (omit scope right) (omit scope left) (stopped form type test))
         (new Expr form type (variant Op If test left right)))))))
 
 (fn check-guard [(scope Scope) (guard (option/T reader/Form))]
@@ -675,11 +681,13 @@
       (_ (set covered rows (coverage/after-guard (get covered rows) shape))))
       (variant _ Ok (new Draft pattern guard value)))))
 
-(fn collect-arms [(scope Scope) (form reader/Form) (subject signature/Type) (items (array/T reader/Form))
+(fn collect-arms [(scope Scope) (form reader/Form) (value Expr) (items (array/T reader/Form))
   (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))
   (recipient (option/T signature/Type))] (result/T (array/T Arm) signature/Error)
   (let/* [
+    ; An exiting subject can still have a declared type for its patterns.
+    (subject (declared-type value))
     (input (pattern/subject (get scope context) (get scope source) subject))
     (covered (new Coverage (list/empty) (variant _ None)))
     (drafts (try/result (array/try-init (- (array/length items) 2)
@@ -687,10 +695,22 @@
     (_ (try/result (match/exhaustive (get scope context) (get scope source) subject
       (array/get items 0) (get covered rows))))
     (hint (try/result (sibling-hint (array/map drafts (lambda [arm] (get arm body)))
-      :site (if (signature/exits subject) (variant _ None) (variant _ Some form)))))]
+      :site (if (signature/exits (get value type)) (variant _ None) (variant _ Some form)))))]
     (array/try-map drafts (lambda [(arm Draft)] (result/T Arm signature/Error)
       (let body (try/result (resolve-branch (get arm body) hint true recipient))
         (variant _ Ok (new Arm (get arm pattern) (get arm guard) body (variant _ Source))))))))
+
+; A subject can have a declared type and still exit before any pattern runs.
+; Retain every checked guard and body and report the removed match once.
+(fn skip-match [(scope Scope) (expr Expr) (type signature/Type) (subject Expr) (arms (array/T Arm))] Expr
+  (if (or (! (signature/exits (get subject type))) (signature/exits (declared-type subject))) expr
+    (do
+      (array/for-each arms (lambda [arm]
+        (do
+          (match (get arm guard) ((Some guard) (omit scope guard)) (_ ()))
+          (if (ref/same arm (array/get arms 0)) (omit scope (get arm body) :parent expr)
+            (omit scope (get arm body))))))
+      (stopped (get expr form) type subject))))
 
 ; Check each arm in its own scope.
 ; Coverage errors precede branch type disagreements, but a diagnostic inside an arm still gets its exact site.
@@ -700,13 +720,13 @@
   (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
     (subject (try/result (infer scope (array/get items 1))))
-    (checked (try/result (collect-arms scope form (get subject type) items expected guide recipient)))
+    (checked (try/result (collect-arms scope form subject items expected guide recipient)))
     (result (try/result (iter/try-fold (iter/range 1 (array/length checked)) (get (get (array/get checked 0) body) type)
       (lambda [prior i] (join-result scope form prior (get (array/get checked i) body)
         (match (get (array/get items 0) value)
           ((Symbol "if/let") "else branch of 'if/let'")
           (_ (text/format "match arm " (+ i 1)))))))))]
-    (variant _ Ok (new Expr form result (variant Op Match subject checked)))))
+    (variant _ Ok (skip-match scope (new Expr form result (variant Op Match subject checked)) result subject checked))))
 
 ; Group a conditional binding as a match arm while retaining each written child.
 (fn conditional-arm [(scope Scope) (items (array/T reader/Form)) (name text/T)
@@ -952,7 +972,7 @@
     (result (try/result (apply rest (enter scope (get binding parameters)))))
     (match-expr (projected form value binding result))]
     (variant _ Ok (if (signature/exits (get value type))
-      (do (omit scope result :parent match-expr) value)
+      (do (omit scope result :parent match-expr) (stopped form (get result type) value))
       match-expr))))
 
 ; Map parameter names to the target's input types without reordering caller expressions.
@@ -2747,7 +2767,7 @@
       ((Some _) (infer scope token hint))
       ((None) (infer scope token :guide (option/and-then guide (lambda [ctor]
         (option/map hint (lambda [type] (with ctor {type type}))))))))))]
-    (match (try/result (native-heap scope (get value type)))
+    (match (try/result (native-heap scope (declared-type value)))
       ((:as {head (Builtin) name "FnRef"} type)
         (let result (match target
           ((Some dest) :when (signature/named-continuation dest)
@@ -2758,7 +2778,8 @@
                   " expects " (signature/render-in (get scope index) (get scope owner) callback)
                   ", got " (signature/render-in (get scope index) (get scope owner) type)))))))
           (_ (with type {name "cont/T"})))
-          (variant _ Ok (new Expr form result (variant Op Primitive "cont/new" (array/literal Expr value))))))
+          (variant _ Ok (if (signature/exits (get value type)) (stopped form result value)
+            (new Expr form result (variant Op Primitive "cont/new" (array/literal Expr value)))))))
       ({head (Exit _)} (variant _ Ok value))
       (_ (raise (error scope token "expected a typed function reference"))))))
 
@@ -2924,8 +2945,11 @@
 (fn nullable-result [(scope Scope) (form reader/Form) (arg reader/Form) (name text/T) (value Expr)]
   (result/T Expr signature/Error)
   (let/* [
-    (type (get value type))
-    (_ (if (signature/exits type) (return (variant _ Ok value)) ()))
+    ; A written operand type still determines the result when the operand exits.
+    (type (declared-type value))
+    (exits (signature/exits (get value type)))
+    (_ (if (signature/exits type)
+      (return (variant _ Ok (if (text/= name "ref/is-null") (stopped form (builtin scope form "bool/T") value) value))) ()))
     (result (match name
       ("ref/nullable" (match (signature/underlying type)
         ({head (Builtin) name "non-null-funcref"} (builtin scope form "funcref"))
@@ -2937,7 +2961,8 @@
           (if (text/= name "ref/is-null") (builtin scope form "bool/T") (reference/heap type)))
         ({head (Builtin) name (:or "FnRef" ":wasm/exact" "non-null-funcref")} :when (text/= name "ref/is-null") (builtin scope form "bool/T"))
         (_ (raise (error scope arg (text/format "expected a nullable reference, got " (signature/render-type type)))))))))]
-    (variant _ Ok (new Expr form result (variant Op Primitive name (array/literal Expr value))))))
+    (variant _ Ok (if exits (stopped form result value)
+      (new Expr form result (variant Op Primitive name (array/literal Expr value)))))))
 
 (fn reference-operand [(scope Scope) (form reader/Form) (arg Expr)
   (allow-any bool/T :default false)]
@@ -2968,9 +2993,9 @@
       ("extern/of-any" "extern/T")
       ("eq/of-ref" "eq/T")
       (_ "any/T"))))
-    (type (if (reference/nullable (get arg type))
+    (type (if (reference/nullable (declared-type arg))
       (try/result (signature/nullable (get scope source) form target)) target))]
-    (variant _ Ok (if (signature/exits (get arg type)) arg
+    (variant _ Ok (if (signature/exits (get arg type)) (stopped form type arg)
       (new Expr form type (variant Op Primitive name (array/literal Expr arg)))))))
 
 (fn descriptor [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
@@ -2987,7 +3012,7 @@
       ((None) (raise invalid))))
     (site (array/get items 2))
     (arg (try/result (infer scope site)))
-    (_ (if (signature/exits (get arg type)) (return (variant _ Ok arg)) ()))
+    (_ (if (signature/exits (get arg type)) (return (variant _ Ok (stopped form info arg))) ()))
     (heap (reference/heap (get arg type)))
     (bottom (match heap ({head (Builtin) name "none/T"} true) (_ false)))
     (_ (if (or bottom (try/result (record/widens ctx target heap))) ()
@@ -3031,7 +3056,7 @@
     (result (if test-only (builtin scope form "bool/T") selected))]
     (if attached
       (descriptor-cast scope form annotation arg selected (array/get items (+ start 3)) test-only result)
-      (variant _ Ok (if (signature/exits (get arg type)) arg
+      (variant _ Ok (if (signature/exits (get arg type)) (stopped form result arg)
         (new Expr form result (variant Op Cast test-only exact target arg)))))))
 
 ; An exact alias carries the same descriptor requirement as an explicit exact cast.
@@ -3048,7 +3073,7 @@
     (exact (match heap ({head (Builtin) name ":wasm/exact"} true) (_ false)))
     (value (try/result (infer scope site (variant _ Some descriptor))))
     (info (try/result (descriptor-operand scope (new Attachment site descriptor) value :exact exact)))]
-    (variant _ Ok (if (signature/exits (get arg type)) (do (omit scope info) arg)
+    (variant _ Ok (if (signature/exits (get arg type)) (do (omit scope info) (stopped form result arg))
       (if (signature/exits (get info type))
         (new Expr form (get info type) (variant Op Interrupted result (array/literal Expr arg info)))
         (new Expr form result (variant Op CastDescriptor test-only selected arg info)))))))
@@ -3159,7 +3184,8 @@
       ((:or "and" "or")
         (match args
           ((:array first :rest tail) :when (signature/exits (get first type))
-            (do (array/for-each tail (lambda [value] (omit scope value))) first))
+            (do (array/for-each tail (lambda [value] (omit scope value)))
+              (stopped form (builtin scope form output) first)))
           (_ (literal scope form output (variant Op Primitive name args)))))
       (_ (strict form (builtin scope form output) name args))))))
 
@@ -4440,7 +4466,7 @@
   (group reader/Form) (entries (array/T reader/Form))] (result/T Expr signature/Error)
   (let/* [
     (value (try/result (infer scope base)))
-    (type (signature/ordinary-reference (get value type)))
+    (type (signature/ordinary-reference (declared-type value)))
     (label (signature/render-type type))
     (_ (if (record/described type) (raise (error scope base "copying requires a custom descriptor")) ()))
     (fields (try/result (record/fields (get scope context) (get scope owner) type (get scope source) base)))
@@ -4452,7 +4478,10 @@
       (lambda [i] (get (get (array/get inputs i) field) type)))
       :map-error (lambda [problem] (record-problem scope state label plan true problem))))
     (updates (try/result (initializers scope plan state values label true)))]
-    (variant _ Ok (new Expr form (get value type) (variant Op With value updates)))))
+    (if (and (signature/exits (get value type)) (! (signature/exits type)))
+      (do (array/for-each updates (lambda [update] (omit scope (get update value))))
+        (variant _ Ok value))
+      (variant _ Ok (new Expr form (get value type) (variant Op With value updates))))))
 
 (fn enum-constructor [(scope Scope) (head reader/Form) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))]
@@ -4853,7 +4882,7 @@
       (_ (do (try/result (check-count scope items 1 "try/option" 1)) (variant _ None)))))
     (input (array/get items 1))
     (value (try/result (infer scope input (option-hint scope input expected))))
-    (item (match (default/payload (get value type))
+    (item (match (default/payload (declared-type value))
       ((non-null type) type)
       (null (raise (error scope input (text/format "argument 1 of 'try/option' expects "
         (standard-label scope "std/option" "option/T") ", got " (signature/render-type (get value type))))))))]
@@ -4870,13 +4899,15 @@
             (failure (get target failure))
             (reason (try/result (infer scope arg (variant _ Some failure))))]
             (do (try/result (require-type scope failure reason "argument :error of 'try/option'"))
-              (variant _ Ok (new Expr form item (variant Op TryOption (get target type) value (variant _ Some reason)))))))
+              (variant _ Ok (if (signature/exits (get value type)) (do (omit scope reason) (stopped form item value))
+                (new Expr form item (variant Op TryOption (get target type) value (variant _ Some reason))))))))
         ((None)
           (match (get scope output)
             ((None) (raise (error scope head "cannot infer lambda result for 'try/option'")))
             ((Some target)
               (match (default/payload target)
-                ((non-null _) (variant _ Ok (new Expr form item (variant Op TryOption target value (variant _ None)))))
+                ((non-null _) (variant _ Ok (if (signature/exits (get value type)) (stopped form item value)
+                  (new Expr form item (variant Op TryOption target value (variant _ None))))))
                 (null (raise (error scope head (text/format "'try/option' requires a function or lambda returning "
                   (standard-label scope "std/option" "option/T") ", got " (signature/render-type target))))))))))))))
 
@@ -4991,7 +5022,7 @@
               (try/result (result-input scope operand base expected failure))))
           (_ (raise problem))))
       ((Err problem) (raise problem))))
-    (input (match (propagation/parts (get value type))
+    (input (match (propagation/parts (declared-type value))
       ((Some parts) parts)
       ((None) (raise (error scope (get value form)
         (text/format "argument 1 of 'try/result' expects " (standard-label scope "std/result" "result/T") ", got " (signature/render-type (get value type))))))))
@@ -5008,7 +5039,10 @@
             (return (variant _ Ok (new Expr form (get input success) (variant Op Trap)))))))
       (_ (try/result (result-target scope head "try/result")))))
     (translate (try/result (translate-error scope value (get input failure) (get target failure) mapper)))]
-    (variant _ Ok (new Expr form (get input success) (variant Op TryResult (get target type) value translate)))))
+    (variant _ Ok (if (signature/exits (get value type))
+      (do (match translate ((Some callback) (omit scope callback)) (_ ()))
+        (stopped form (get input success) value))
+      (new Expr form (get input success) (variant Op TryResult (get target type) value translate))))))
 
 (fn wide-op [(value reader/Wide)] Op
   (match value
@@ -5429,7 +5463,7 @@
     (hint (get target result))
     (operand (match (try/result (branch scope arg hint (variant _ None)))
       ((Ready value)
-        (do (if (signature/exits (get value type)) (return (variant _ Ok value)) ())
+        (do (if (signature/exits (get value type)) (return (variant _ Ok (stopped form (exit-type scope form) value))) ())
           (match hint
             ((Some type) (try/result (require-type scope type value (text/format "leave :" name))))
             (_ (set target result (variant _ Some (get value type)))))
@@ -5510,7 +5544,7 @@
     (unit (builtin scope form "unit/T"))
     (body (try/result (infer inner (array/get items (+ start 1)) (variant _ Some unit))))
     (_ (try/result (check-argument inner "while" start unit body)))]
-    (variant _ Ok (if (signature/exits (get condition type)) (do (omit inner body) condition)
+    (variant _ Ok (if (signature/exits (get condition type)) (do (omit inner body) (stopped form unit condition))
       (new Expr form unit (variant Op While condition body))))))
 
 ; Check the subject outside the loop label and lower a failed pattern or guard to a break.
@@ -5523,7 +5557,7 @@
     (start (match label ((Some _) 2) (_ 1)))
     (written (try/result (conditional-arm scope items "while/let" start 0)))
     (subject (try/result (infer scope (array/get items (+ start 1)))))
-    (arm (try/result (pattern/arm (pattern/subject (get scope context) (get scope source) (get subject type)) written)))
+    (arm (try/result (pattern/arm (pattern/subject (get scope context) (get scope source) (declared-type subject)) written)))
     (_ (try/result (match/reachable (get scope source) (get arm pattern) (list/empty))))
     (inner (with scope {labels (list/prepend (variant _ Loop form label) (get scope labels))}))
     (local (enter inner (get arm parameters)))
@@ -5534,11 +5568,11 @@
     (head (array/get items 0))
     (token (with head {end (get head start)}))
     (stop (new Expr token (exit-type scope token) (variant Op Break form)))
-    (wildcard (new declaration/Pattern token (get subject type) (variant _ Wildcard)))
+    (wildcard (new declaration/Pattern token (declared-type subject) (variant _ Wildcard)))
     (arms (array/literal Arm (new Arm (get arm pattern) guard value (variant _ Source)) (new Arm wildcard (variant _ None) stop (variant _ Source))))
     (step (new Expr token unit (variant Op Match subject arms)))
     (always (literal scope token "bool/T" (variant Op Bool true)))]
-    (variant _ Ok (new Expr form unit (variant Op While always step)))))
+    (variant _ Ok (skip-match scope (new Expr form unit (variant Op While always step)) unit subject arms))))
 
 (fn loop-transfer [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (op text/T)]
   (result/T Expr signature/Error)
@@ -5922,7 +5956,7 @@
         (let/* [
           (_ (try/result (check-count scope items 1 name 1)))
           (arg (try/result (exception-operand scope (array/get items 1))))]
-          (variant _ Ok (if (signature/exits (get arg type)) arg
+          (variant _ Ok (if (signature/exits (get arg type)) (stopped form (exit-type scope form) arg)
             (new Expr form (exit-type scope form) (variant Op Rethrow arg))))))
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))
@@ -6279,10 +6313,11 @@
     (if (signature/exits (get value type))
       (let/* [
         (rest (try/result (binding-rest inner site i)))
-        (parent (new Expr (get site form) (get rest type) (variant Op Let (array/literal Binding entry) rest)))]
+        (parent (new Expr (get site form) (get rest type) (variant Op Let (array/literal Binding entry) rest)))
+        (result (stopped (get site form) (get rest type) value))]
         (do
           (omit scope rest :parent parent)
-          (finish-values stack (variant _ Ok (if (= i 0) value (wrap-bindings site value))))))
+          (finish-values stack (variant _ Ok (if (= i 0) result (wrap-bindings site result))))))
       (do (vector/push (get site out) entry)
         (bindings inner site (if (= i 0) 0 (+ i 1)) stack)))))
 
