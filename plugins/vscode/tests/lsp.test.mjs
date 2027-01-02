@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises'
+import {chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {after, test} from 'node:test'
@@ -1148,6 +1148,42 @@ test('a file name that dX cannot import leaves the rest of the folder usable', {
   assert.deepEqual(await summary(), {checked: 3, errors: 2, skipped: 2})
   assert.deepEqual(await callers(), [uri('use.dx'), uri('use.test.dx')])
   await notify('textDocument/didClose', {textDocument: id(odd)})
+})
+
+test('a directory the server cannot read leaves the rest of the folder usable', {
+  // Windows ignores these modes and the superuser can read the directory anyway.
+  timeout: 15000, skip: process.platform === 'win32' || process.getuid() === 0
+}, async t => {
+  const {at, events, open, request, uri} = await server(t, {
+    'lib.dx': '(library "shop")',
+    'price.dx': '(export/fn value [] i32/T 1)',
+    'use.dx': '(import price)\n(fn total [] i32/T (price/value))',
+    'use.test.dx': '(import price)\n(test "value" (= (price/value) 1))',
+    'data/store/hidden.dx': '(import price)\n(fn other [] i32/T (price/value))'
+  }, {workspace: {workspaceEdit: {documentChanges: true}}})
+  const store = new URL(uri('data/store'))
+  const rename = () => request('textDocument/rename', {...at('price.dx', 0, 12), newName: 'cost'})
+  await chmod(store, 0)
+  try {
+    await open('price.dx')
+    assert.deepEqual((await request('workspace/symbol', {query: 'total'})).map(s => s.name), ['total'])
+    assert.deepEqual((await request('textDocument/references',
+      {...at('price.dx', 0, 12), context: {includeDeclaration: false}})).map(r => r.uri), [uri('use.dx'), uri('use.test.dx')])
+    const {suites} = await request('dx/affectedTests', {uri: uri('price.dx'), version: 1})
+    assert.deepEqual(suites.map(s => s.uri), [uri('use.test.dx')])
+    const packages = await request('workspace/executeCommand', {command: 'dx.listPackages'})
+    assert.deepEqual(packages.map(p => p.name), ['shop'])
+    assert.deepEqual(await request('workspace/executeCommand', {command: 'dx.checkWorkspace'}), {checked: 3, errors: 1, skipped: 1})
+    assert.match(events.find(e => e.uri === uri('data/store')).diagnostics[0].message, /^Could not read this directory/)
+    await assert.rejects(rename(), /Cannot check data\/store\/ because the directory cannot be read/)
+  } finally {
+    await chmod(store, 0o755)
+  }
+  assert.deepEqual(await request('workspace/executeCommand', {command: 'dx.checkWorkspace'}), {checked: 4, errors: 0, skipped: 0})
+  assert.deepEqual(events.filter(e => e.uri === uri('data/store')).at(-1).diagnostics, [])
+  const {documentChanges} = await rename()
+  assert.deepEqual(documentChanges.map(e => e.textDocument.uri).sort(),
+    [uri('data/store/hidden.dx'), uri('price.dx'), uri('use.dx'), uri('use.test.dx')])
 })
 
 test('explicit checks compare disk contents when a client sends no file notifications', {timeout: 15000}, async t => {

@@ -355,7 +355,8 @@ The first error per entry appears at its source, so callers that share a broken 
 The summary counts unreadable or oversized entries as skipped and includes an error for each in **Problems**.
 It treats a file with a colon, backslash or control character in its name the same way because dX cannot import it.
 Workspace searches skip the file even when it is open.
-A project rename stops and reports the file because it could contain a caller.
+The standalone server also skips a directory that it has no permission to read and reports it once.
+A project rename stops and names such a file or directory because it could contain a caller.
 Cancel a long check from the notification.
 An edit during the scan also stops it before it can publish partial results.
 
