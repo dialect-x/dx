@@ -157,21 +157,23 @@
   (Heading i32/T i32/T (array/T Inline))
   (Pre i32/T text/T text/T))
 
-; A run of width w starts no later than length minus w.
-; Remember its previous start in that slot, which is still at or ahead of the cursor.
-; Completed pairs write forward links strictly behind the cursor.
-(fn link-ticks [(s text/T) (at i32/T) (links (array/T i32/T))] unit/T
-  (if (= at (text/code-unit-length s)) ()
-    (if (!= (text/code-unit-at s at) 96) (link-ticks s (+ at 1) links)
+(fn run-start [(s text/T) (end i32/T)] i32/T
+  (if (and (> end 0) (= (text/code-unit-at s (- end 1)) 96)) (run-start s (- end 1)) end))
+
+; Links each possible opening run to the next run of the same width, scanning from the end.
+; A backslash can escape the first backtick, so also link the rest of such a run from its second one.
+(fn link-ticks [(s text/T) (end i32/T) (links (array/T i32/T)) (nearest (array/T i32/T))] unit/T
+  (if (= end 0) ()
+    (if (!= (text/code-unit-at s (- end 1)) 96) (link-ticks s (- end 1) links nearest)
       (let/* [
-        (end (run s at 96))
-        (width (- end at))
-        (slot (- (array/length links) width))
-        (earlier (array/get links slot))]
+        (at (run-start s end))
+        (width (- end at))]
         (do
-          (if (< earlier 0) () (array/set links earlier at))
-          (array/set links slot at)
-          (link-ticks s end links))))))
+          (array/set links at (array/get nearest width))
+          (if (and (> width 1) (> at 0) (= (text/code-unit-at s (- at 1)) 92))
+            (array/set links (+ at 1) (array/get nearest (- width 1))) ())
+          (array/set nearest width at)
+          (link-ticks s at links nearest))))))
 
 (fn plain [(out (vector/T Inline)) (s text/T) (first i32/T) (end i32/T)] unit/T
   (if (= first end) ()
@@ -187,8 +189,12 @@
   (first i32/T) (at i32/T)] unit/T
   (if (= at (array/length links)) (plain out s first at)
     (let close (array/get links at)
-      ; Only forward links identify pairs, even when the final run occupies its own slot.
-      (if (<= close at) (spans out s links first (+ at 1))
+      (if (< close 0)
+        ; Skip an escaped character or a whole unmatched run so that its tail cannot open a span.
+        (spans out s links first (match (text/code-unit-at s at)
+          (92 :when (< (+ at 1) (array/length links)) (+ at 2))
+          (96 (run s at 96))
+          (_ (+ at 1))))
         (let/* [
           (body (run s at 96))
           (after (+ close (- body at)))]
@@ -202,9 +208,10 @@
     (if (! (text/contains s "`")) (array/literal Inline (variant _ Plain s))
       (let/* [
         (links (array/repeat -1 (text/code-unit-length s)))
+        (nearest (array/repeat -1 (+ (text/code-unit-length s) 1)))
         (out ((vector/create Inline)))]
         (do
-          (link-ticks s 0 links)
+          (link-ticks s (text/code-unit-length s) links nearest)
           (spans out s links 0 0)
           (array/of-vector out))))))
 
@@ -300,6 +307,7 @@
 
 ; Groups prose into paragraphs and ATX headings and preserves fenced code with LF line endings.
 ; Soft line breaks become spaces and equal-width backtick runs delimit inline code.
+; A backslash before an opening run escapes its first backtick and stays in the plain text.
 ; Set `keep-breaks` to preserve each soft break as LF for source line diagnostics.
 (export/fn blocks [(source text/T) (keep-breaks bool/T :default false)] (array/T Block)
   (let out ((vector/create Block))
