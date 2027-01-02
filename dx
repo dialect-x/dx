@@ -3681,21 +3681,56 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
     exit 2
   fi
 fi
+if [[ $mode == check && ${1-} == --candidate && ${3-} == --all ]]; then
+  set -- --all --candidate "$2" "${@:4}"
+fi
 if [[ $mode == check && ${1-} == --all ]]; then
   shift
-  overlay=
-  if [[ ${1-} == --stdio ]]; then
-    overlay=--stdio
+  overlay= review=
+  while (( $# )); do
+    case $1 in
+      --workspace)
+        [[ -z $workspace && -n ${2-} ]] || { usage; exit 2; }
+        workspace=$2
+        shift ;;
+      --candidate)
+        [[ -z $review && -n ${2-} && ( $2 != -* || $2 == - ) ]] || { usage; exit 2; }
+        review=$2
+        shift ;;
+      --stdio)
+        [[ -z $overlay ]] || { usage; exit 2; }
+        overlay=--stdio ;;
+      --stdin-file)
+        [[ -z $overlay && ${2-} == *.dx && $2 != -* ]] || { usage; exit 2; }
+        overlay=$2
+        shift ;;
+      *) break ;;
+    esac
     shift
-  elif [[ ${1-} == --stdin-file ]]; then
-    [[ $# -ge 2 && $2 == *.dx && $2 != -* ]] || { usage; exit 2; }
-    overlay=$2
-    shift 2
-  fi
+  done
   [[ $# == 0 || ( $# == 1 && -n $1 && $1 != -* ) ]] || { usage; exit 2; }
+  if [[ -n $review && -n $overlay ]]; then
+    [[ $overlay != --stdio && $review != - && -d $review ]] || { usage; exit 2; }
+  fi
   project_entry "$workspace" "${1-.}"
-  # Pass one optional overlay to the same compiler process that visits every caller.
+  if [[ -n $review ]]; then
+    readable_manifest "${1-.}" 'project directory' || exit 1
+    readable_candidate "$review" || exit 1
+  fi
   set -- --std-preopen --entry "$entry" check -- --all "$root" "$repo"
+  plain_compiler+=(--dir "$root::." --dir "$repo/std::std")
+  if [[ -n $review ]]; then
+    if [[ $review != - && -d $review ]]; then
+      # Only the proposed declaration and optional lock may cross this extra grant.
+      stream_work || exit 1
+      stage_proposal "$review" "$work" || exit 1
+      plain_compiler+=(--dir "$work::proposal")
+      set -- "$@" --proposal
+    else
+      if [[ $review != - ]]; then exec <"$review"; fi
+      set -- "$@" --candidate
+    fi
+  fi
   if [[ $overlay == --stdio ]]; then
     set -- "$@" --stdio
   elif [[ -n $overlay ]]; then
@@ -3705,7 +3740,7 @@ if [[ $mode == check && ${1-} == --all ]]; then
     set -- "$@" "${resolved#"${root%/}/"}"
   fi
   if [[ -n $local_seed ]]; then standalone=$(manifest_compiler </dev/null); fi
-  "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$standalone" "$@"
+  "${plain_compiler[@]}" "$standalone" "$@"
   exit
 fi
 find_library=0

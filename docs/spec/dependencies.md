@@ -431,7 +431,7 @@ JSON has `root`, `why` and a `libraries` array.
 Each library has its `name`, relative `manifest` and a `dependencies` object mapping nicknames to library names.
 A pin adds the same `git` object as the full graph, including its digest.
 These reports describe manifest declarations even if no source file imports them.
-Use [project tests](tests.md#testing-a-proposed-lock) to check the effect of a removal on callers.
+[Check all project sources](commands.md#checking-a-proposed-project) to find remaining imports before you [run the tests](tests.md#testing-a-proposed-lock).
 
 ### Sharing source files with other tools
 
@@ -658,6 +658,7 @@ dx fetch --prepare-update ../review --remove factory
 dx fetch --plan --summary --candidate ../review
 dx fetch --resolve-update ../review --offline
 dx deps --compare-lock --candidate ../review
+dx check --all --candidate ../review .
 dx test --candidate ../review .
 ```
 

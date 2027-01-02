@@ -470,7 +470,8 @@
         (many "In a project with several commands, use --target NAME.")]
         (do
           (direct "check" (array/literal text/T one many
-            "Use --all to check every source and test in a directory without running it."))
+            "Use --all to check every source and test in a directory without running it."
+            "Use --all --candidate DIR to check a proposed project, including an optional --stdin-file edit."))
           (direct "build" (array/literal text/T one many))))
       (direct "select" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag"
@@ -545,6 +546,7 @@
       (includes "topic-check" "--stdin-file FILE.dx")
       (includes "topic-check" "--all [--stdio | --stdin-file FILE.dx] [DIR]")
       (contains "topic-check" (array/literal _ "--all --stdio" "check-entry" "whole folder"))
+      (contains "topic-check" (array/literal _ "--all --candidate DIR|LOCK|-" "nested libraries"))
       (includes "topic-check" "checked and reused counts")
       (includes "topic-check" "one unsaved change")
       (contains "topic-check" (array/literal _ "--candidate LOCK FILE.dx" "offline" "without installing it"))

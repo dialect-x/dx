@@ -129,6 +129,21 @@ printf '(lock-changes)\n' | cmp - ../out
   printf 'title\nshared\n' > "$cache/$digest/names.csv"
   check 0 fetch --resolve-update "$draft" --offline
   [[ ! -s ../out ]]
+  check 0 check --all --candidate ../original
+  grep -Fxq '1 checked, 0 errors, 0 skipped' ../out
+  check 0 check --candidate - --all < dx.lock
+  grep -Fxq '1 checked, 0 errors, 0 skipped' ../out
+  check 1 check --all --candidate - < '../previous lock'
+  grep -Fq 'candidate lock:' ../err
+  check 1 check --all --candidate "$draft"
+  grep -Fq 'factory/api.dx: not found' ../err
+  printf 'title\nchanged\n' > "$cache/$digest/names.csv"
+  check 1 check --all --candidate "$draft" --stdin-file main.dx <<<'(fn main [] unit/T (trap))'
+  grep -Fq 'differs from dx.lock' ../err
+  cmp dx.lock ../original
+  printf 'title\nshared\n' > "$cache/$digest/names.csv"
+  check 0 check --all --candidate "$draft" --stdin-file main.dx <<<'(fn main [] unit/T (trap))'
+  grep -Fxq '1 checked, 0 errors, 0 skipped' ../out
   check 0 deps --candidate "$draft"
   grep -Fq '(depend "data" "common")' ../out
   if grep -Fq '"left"' ../out; then exit 1; fi

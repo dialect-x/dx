@@ -53,6 +53,39 @@
         ((Ok {checked 3 skipped 0 errors (:array)}) true)
         (_ false)))))
 
+(test "one project review uses the same dependency for all entries and never loads the installed lock"
+  (let/* [
+    (reads ((vector/create text/T)))
+    (list (files (array/literal _ "lib.dx" "orders.dx" "prices.test.dx")))
+    (read (lambda [(name text/T)] (result/T text/T text/T)
+      (match name
+        ("app/lib.dx" (variant _ Ok "(library \"shop\" (depend fees (path \"../next\")))"))
+        ("app/dx.lock" (trap))
+        ("next/lib.dx" (do (vector/push reads name) (variant _ Ok "(library \"future\" (expose quote))")))
+        ("next/quote.dx" (variant _ Ok "(export/fn shipping [] i32/T 1)"))
+        ("app/orders.dx" (variant _ Ok "(import fees/quote) (fn cost [] i32/T (quote/shipping))"))
+        ("app/prices.test.dx" (variant _ Ok "(import fees/quote) (test \"never runs\" (= (quote/shipping) 0))"))
+        (_ (raise "not found")))))
+    (new-file (new project-check/Edit "app/more.dx" "(import fees/quote) (fn more [] i32/T (quote/shipping))"))
+    (answer (project-check/review "app" list read (variant _ None) :edit (variant _ Some new-file)))]
+    (and
+      (match answer ((Ok {checked 3 errors (:array) reused 0 skipped 0}) true) (_ false))
+      (= (vector/length reads) 1)
+      (result/is-err (project-check/review "app" list read (variant _ Some "{}")))
+      (result/is-err (project-check/review "app" list read (variant _ None)
+        :edit (variant _ Some (with new-file {file "app/lib.dx"}))))
+      (result/is-err (project-check/review "app" list read (variant _ None)
+        :edit (variant _ Some (with new-file {file "app/_build/copy.dx"})))))))
+
+(test "project review verifies the manifest even when no caller imports anything"
+  (let read (lambda [(name text/T)] (result/T text/T text/T)
+    (match name
+      ("lib.dx" (variant _ Ok "(library \"shop\" (depend unused (path \"missing\")))"))
+      (_ (raise "not found"))))
+    (match (project-check/review "." (files (array/literal _ "lib.dx")) read (variant _ None))
+      ((Err why) (text/contains why "missing/lib.dx"))
+      (_ false))))
+
 (test "a project session reuses exact inputs and clears a shared failure after the draft closes"
   (let/* [
     (list (files (array/literal text/T "price.dx" "main.test.dx" "main.dx" "other.dx" "lib.dx")))

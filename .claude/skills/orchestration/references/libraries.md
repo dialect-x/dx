@@ -5,6 +5,11 @@
 Run the [offline reader byte check](compiler.md#command-help-and-self-hosting) after standard library changes.
 The [offline help examples](../../../../tests/offline-help.sh) can pass with a stale reader when the output stays the same.
 
+When assigning project discovery, include both a [source module named `src/lib.dx`](../../../../tests/commands/project-check.sh) and a [nested library](../../../../tests/commands/manifest-review.sh).
+Check the exact file or suite names because a walk that skips both can still finish successfully.
+For unsaved project checks, repair one module in memory and leave an independent error in another source.
+Require that error alone, then repair the second file and repeat the same check.
+
 For vendored libraries with their own tests, check discovery from the parent with plain `dx test --list` before testing the libraries with an explicit workspace.
 A [packaged example](../../../../tests/commands/vendor.sh) can omit dependency tests that import sibling packages outside the default grant.
 

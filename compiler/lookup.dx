@@ -22,6 +22,7 @@
 (import std/manifest)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/path)
 (import suite)
 (import test-output)
@@ -2681,23 +2682,40 @@
           (cli/eprintln (session-request/diagnostic (variant _ None) why (locations base standard false)))
           (cli/exit 1))))))
 
-; Checks a directory with one compiler and the same two read grants as an individual entry.
+; Reads one proposed graph before checking files and keeps stdin available for an optional source overlay.
+(fn project-report [(root text/T) (base text/T) (directory text/T) (args (array/T text/T))] (result/T project-check/Report text/T)
+  (let/* [
+    ([review rest] (match args
+      ((:array "--proposal" :rest tail)
+        (pair/make (variant option/T Some (try/result (library-input/proposal 5))) tail))
+      ((:array "--candidate")
+        (let lock (try/result (library-input/candidate-text (cli/read-stdin-text)))
+          (pair/make (variant _ Some (new library-input/Candidate (variant _ None) (variant _ Some lock))) (array/literal text/T))))
+      (_ (pair/make (variant _ None) args))))
+    ((edit (option/T project-check/Edit)) (match rest
+      ((:array) (variant _ None))
+      ((:array file) :when (text/ends-with file ".dx")
+        (let code (try/result (cli/read-stdin-text) :map-error (lambda [why]
+          (text/format file ": " (library-input/read-error why))))
+          (variant _ Some (new project-check/Edit file code))))
+      (_ (raise "Expected one project source overlay."))))]
+    (match review
+      ((Some {:manifest :lock})
+        (let read (library-input/manifest-reader root manifest project-read :local true)
+          (project-check/review root cli/read-directory read lock :workspace base :edit edit :standard directory)))
+      (_ (project-check/check root cli/read-directory project-read :edit edit :standard directory)))))
+
+; Routes session requests separately so a proposed graph lasts for only one scan.
 (fn check-project [(root text/T) (base text/T) (standard text/T) (args (array/T text/T))] unit/T
   (let/* [
     (locate (locations base standard false))
     (directory (option/value-or (path/maybe-relative base (path/join standard "std")) ""))
-    ((change (option/T project-check/Edit)) (match args
-      ((:array) (variant _ None))
+    (report (match args
       ((:array "--stdio")
         (return (stream-project (project-check/session root cli/read-directory project-read :standard directory) locate)))
-      ((:array file)
-        (match (cli/read-stdin-text)
-          ((Ok code) (variant _ Some (new project-check/Edit file code)))
-          ((Err why) (return (do (cli/eprintln (text/format file ": " (library-input/read-error why))) (cli/exit 1))))))
-      (_ (return (cli/exit 2)))))
-    (report (match (project-check/check root cli/read-directory project-read :edit change :standard directory)
-      ((Ok value) value)
-      ((Err why) (return (do (cli/eprintln why) (cli/exit 1))))))
+      (_ (match (project-report root base directory args)
+        ((Ok value) value)
+        ((Err why) (return (do (cli/eprintln why) (cli/exit 1))))))))
     (errors (array/length (get report errors)))
     (summary (text/format (get report checked) " checked, " errors
       (if (= errors 1) " error, " " errors, ") (get report skipped) " skipped"))]

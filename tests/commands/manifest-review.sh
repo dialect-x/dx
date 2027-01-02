@@ -97,6 +97,40 @@ done
 extra='a/app/more tests/saved.test.dx'
 printf '%s\n' '(import fees/quote)' '(test "second inside" (= (quote/amount) 11))' > "$extra"
 printf '%s\n' '(import fees/quote)' '(test "second inline" (= (quote/delivery) 2))' > a/app/inline.dx
+# A buffer can fix one caller while another unopened module still uses the wrong API.
+mkdir a/app/_build
+echo '(' > a/app/_build/generated.dx
+echo '(fn stale [] i32/T true)' >a/app/old.dx
+echo '(fn broken [] i32/T "wrong")' >a/app/broken.dx
+edit='(import fees/quote) (fn cost [] i32/T (quote/delivery))'
+check 1 check --workspace . --all --candidate "$proposal" --stdin-file a/app/old.dx a/app <<<"$edit"
+grep -Fq 'a/app/broken.dx:' ../err
+grep -Fxq '6 checked, 1 error, 0 skipped' ../err
+if grep -Eq '(old|invalid|generated)\.dx:' ../err; then exit 1; fi
+rm a/app/broken.dx
+check 0 check --candidate "$proposal" --all --workspace . --stdin-file a/app/old.dx a/app <<<"$edit"
+grep -Fxq '5 checked, 0 errors, 0 skipped' ../out
+check 1 check --all --workspace . --candidate "$proposal" a/app
+grep -Fq 'a/app/old.dx:' ../err
+rm a/app/old.dx
+check 0 check --workspace . --all --candidate "$proposal" a/app
+grep -Fxq '4 checked, 0 errors, 0 skipped' ../out
+check 0 check --all --workspace . --stdin-file a/app/new.dx --candidate "$proposal" a/app <<<"$edit"
+grep -Fxq '5 checked, 0 errors, 0 skipped' ../out
+[[ ! -e a/app/new.dx ]]
+for excluded in a/app/lib.dx a/app/child/entry.dx a/app/other/entry.dx a/app/_build/new.dx a/quote.dx; do
+  check 1 check --workspace . --all --candidate "$proposal" --stdin-file "$excluded" a/app <<<"$edit"
+  grep -Fq 'expected a source in the selected project' ../err
+done
+check 2 check --all --candidate "$proposal" --stdio a/app
+check 2 check --all --candidate "$proposal" --candidate "$proposal" a/app
+check 2 check --all --candidate - --stdin-file a/app/new.dx a/app
+check 1 check --all --candidate "$proposal" a/app/notes
+grep -Fq 'readable lib.dx in the project directory' ../err
+cmp a/app/lib.dx ../accepted
+rm a/app/_build/generated.dx
+rmdir a/app/_build
+
 check 0 test --workspace . --find-library --list --filter second --candidate "$proposal" "$extra" "$suite"
 cp ../out ../two-suites
 check 0 test --jobs 2 --candidate "$proposal" --workspace . --list --filter second a/app

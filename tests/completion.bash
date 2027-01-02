@@ -69,6 +69,12 @@ check_launcher '--base' test --changed --b
 check_launcher '' test --inline --mark
 check_launcher '' test --markdown --in
 check_launcher '' check --find-library --as
+check_launcher '--candidate' check --all --ca
+check_launcher '--all' check --candidate review --al
+check_launcher '--stdin-file' check --all --candidate review --st
+check_launcher '' check --all --stdio --ca
+check_launcher '' check --find-library --al
+check_launcher '' check --all --candidate review --tar
 check_launcher '' eval --timeout 10 --ty
 check_launcher '--workspace' eval --wor
 check_launcher '--project' eval --workspace . --pro

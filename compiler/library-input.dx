@@ -60,12 +60,15 @@
     (variant _ Ok (new Candidate (variant _ Some manifest) lock))))
 
 ; Substitutes only the selected project's declaration and keeps all other reads in its workspace.
-(export/fn manifest-reader [(dir text/T) (manifest (option/T text/T)) (load source/Loader)] source/Loader
+; @param local Distinguishes a project folder named `std` from the separate standard library grant.
+(export/fn manifest-reader [(dir text/T) (manifest (option/T text/T)) (load source/Loader) (local bool/T :default false)] source/Loader
   (match manifest
     ((None) load)
     ((Some data)
-      (let file (path/resolve dir "lib.dx")
-        (lambda [path] (if (text/= path file) (variant _ Ok data) (apply load path)))))))
+      (let/* [
+        (file (path/resolve dir "lib.dx"))
+        (key (if local (source/local-path file) file))]
+        (lambda [path] (if (text/= path key) (variant _ Ok data) (apply load path)))))))
 
 ; Records discovery inputs even when a sibling lib.dx contains ordinary source.
 ; A review supplies its own lock state and never records it as a project input.

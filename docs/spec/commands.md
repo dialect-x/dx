@@ -122,6 +122,32 @@ An unreadable file contributes both an error and a skip.
 A clean CLI check prints the summary on standard output and returns status 0.
 An empty directory, a failed check or an unused edit reports the errors and summary on standard error and returns status 1.
 
+### Checking a proposed project
+
+When `dx check --help` lists `--all --candidate`, check every regular dX source in one project against a [proposed manifest and lock](dependencies.md#accepting-a-manifest-and-lock-together).
+This includes modules with no tests.
+The checker verifies the graph once, type-checks the files and leaves tests and commands unexecuted.
+
+```sh
+dx check --all --candidate review shop
+dx check --workspace . --candidate review --all shop
+dx check --workspace . --all --candidate review --stdin-file shop/src/order.dx shop < revised.dx
+```
+
+Choose a project directory containing a regular `lib.dx` or omit it for the current directory.
+The candidate directory supplies `lib.dx` and its optional `dx.lock`.
+Relative dependencies still start in the project, even if the proposal sits beside a different library.
+An absent lock in the proposal replaces the installed lock with no pins for this check.
+Give a lock file or `-` instead of a directory to pair a proposed lock with the project's saved manifest.
+
+The scan uses the same project boundary as [testing a proposal](tests.md#testing-a-proposed-lock).
+It skips generated files and nested libraries and keeps ordinary source modules named `lib.dx`.
+With a proposal directory, add `--stdin-file FILE.dx` to replace or add one source in memory.
+Choose a file inside the selected project in an existing directory.
+The project declaration, nested libraries and dependencies outside the project keep their reviewed contents.
+Use a separate invocation for each proposal.
+[Project sessions](#rechecking-a-project) continue to follow the installed graph.
+
 ### Rechecking a project
 
 Use `dx check --all --stdio [DIR]` to check successive changes in one process.

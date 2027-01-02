@@ -2,12 +2,14 @@
 ; Checks the sources of one project without building commands or running tests.
 
 (import caller)
+(import library)
 (import pipeline)
 (import project)
 (import source)
 (import std/array)
 (import std/directory)
 (import std/iter)
+(import std/manifest)
 (import std/map)
 (import std/option)
 (import std/path)
@@ -48,7 +50,8 @@
 
 (struct Scan [(mut checked i32/T) (mut reused i32/T) (mut skipped i32/T)
   (modules (set/T text/T)) (errors (vector/T Issue)) (edit (option/T Edit)) (mut used bool/T)
-  (mut remaining i32/T) (current Snapshot) (same (set/T text/T)) (mut space i32/T) (visit Visitor)])
+  (mut remaining i32/T) (current Snapshot) (same (set/T text/T)) (mut space i32/T) (visit Visitor)
+  (fixed (option/T library/Graph))])
 
 (fn issue [(scan Scan) (message text/T) (relative text/T :default "")] unit/T
   (vector/push (get scan errors) (new Issue message relative)))
@@ -126,11 +129,12 @@
             data)))))))
 
 (fn verify [(answer Answer) (file text/T) (name text/T) (load source/Loader) (cache source/Cache) (history pipeline/History)
-  (visit Visitor)]
+  (visit Visitor) (fixed (option/T library/Graph))]
   (result/T unit/T text/T)
   (let/* [
     (standard (text/starts-with name "std/"))
-    (graph (if standard (variant _ None) (try/result (project/discover file load))))
+    (graph (if standard (variant _ None)
+      (match fixed ((Some _) fixed) (_ (try/result (project/discover file load))))))
     (loaded (if standard
       (source/load-entry name load true (variant _ None) (variant _ None) :reuse (variant _ Some cache))
       (project/program file graph load cache)))
@@ -191,13 +195,14 @@
       (answer (new Answer (project/metadata file content) (array/literal _) (variant _ None)))]
       (do
         (set/insert paths name)
-        (match (verify answer file name track cache history (get scan visit))
+        (match (verify answer file name track cache history (get scan visit) (get scan fixed))
           ((Err why) (set answer problem (variant _ Some (new Issue why ""))))
           (_ ()))
         (if (> (get scan space) 0) (remember scan file (new Saved (set/values-unsorted paths) answer)) ())
         answer)))))
 
-(fn run [(state Session) (edit (option/T Edit)) (budget i32/T) (visit (option/T Visitor))]
+(fn run [(state Session) (edit (option/T Edit)) (budget i32/T) (visit (option/T Visitor))
+  (fixed (option/T library/Graph) :optional)]
   (result/T Report text/T)
   (let/* [
     (root (get state root))
@@ -213,9 +218,15 @@
       ((Some custom) custom)
       (_ (let history (caller/cache (get state limit))
         (lambda [(prepared pipeline/Prepared)] (pipeline/verify-caller history prepared))))))
-    (scan (new Scan 0 0 0 (set/create) (vector/create) change false (get state limit) (empty) (set/create) budget validate))
+    (scan (new Scan 0 0 0 (set/create) (vector/create) change false (get state limit) (empty) (set/create) budget validate fixed))
     (load (loader scan state))
-    (names (entries root (get state list) edit (lambda [message] (issue scan message))))
+    ; A proposal supplies new files through the directory reader so they obey the same traversal boundaries.
+    (names (entries root (get state list) (if (option/is-some fixed) (variant _ None) edit)
+      (lambda [message] (issue scan message))))
+    (_ (match edit
+      ((Some {:file}) :when (and (option/is-some fixed) (! (array/any names (lambda [name] (text/= name file)))))
+        (raise (text/format file ": expected a source in the selected project")))
+      (_ ())))
     (cache (source/cache))
     (history (pipeline/history))]
     (do
@@ -256,6 +267,37 @@
   (edit (option/T Edit) :default (variant _ None)) (standard text/T :default "")]
   (result/T Report text/T)
   (run (session root list read :standard standard) edit 0 (variant _ None)))
+
+(fn include-buffer [(list directory/Reader) (edit (option/T Edit))] directory/Reader
+  (match edit
+    ((None) list)
+    ((Some {:file})
+      (let/* [
+        (parent (path/parent file))
+        (name (option/value-or (path/file-name file) ""))]
+        (lambda [dir]
+          (let items (try/result (apply list dir))
+            (if (or (! (text/= parent dir)) (array/any items (lambda [entry] (text/= name (get entry name)))))
+              (variant _ Ok items)
+              (variant _ Ok (array/prepend (new directory/Entry name (variant _ File)) items)))))))))
+
+; Verifies one proposed dependency graph and checks its project without entering nested libraries.
+; The reader supplies the selected manifest at the original project path.
+; An absent lock removes the installed lock from this check.
+(export/fn review [(root text/T) (list directory/Reader) (read source/Loader) (lock (option/T text/T))
+  (workspace text/T :default ".") (edit (option/T Edit) :default (variant _ None)) (standard text/T :default "")]
+  (result/T Report text/T)
+  (let/* [
+    (_ (if (or (text/= root ".") (path/is-module root)) () (raise "invalid project directory")))
+    (_ (match edit
+      ((Some {:file}) :when (or (! (source-path file)) (text/= file (path/resolve root "lib.dx")))
+        (raise (text/format file ": expected a source in the selected project")))
+      (_ ())))
+    (local (lambda [(file text/T)] (apply read (source/local-path file))))
+    (graph (try/result (library/resolve root local lock workspace) :map-error (lambda [why]
+      (text/format "candidate lock: " why))))
+    (files (manifest/project-reader root (include-buffer list edit) local))]
+    (run (session root files read :standard standard) edit 0 (variant _ None) :fixed graph)))
 
 ; Runs a custom validation pass over every prepared entry without reusing prior results.
 ; The visitor checks the entire entry and can collect related facts during the same pass.

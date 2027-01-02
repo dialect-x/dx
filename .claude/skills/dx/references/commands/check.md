@@ -58,6 +58,8 @@ Use `dx check` for full syntax and type checking.
 Use `./dx check FILE` to validate a library or script and its imports.
 With dX v0.40.0 or later, use [`./dx check --all DIR`](../../../../../docs/spec/commands.md#checking-a-project) for every source and test in a project.
 Pipe a proposed edit to `./dx check --workspace . --all --stdin-file prices/rate.dx shop` to find affected commands and tests without saving or running them.
+If `dx check --help` lists `--all --candidate`, run [`dx check --all --candidate review shop`](../../../../../docs/spec/commands.md#checking-a-proposed-project) to catch remaining imports in untested modules before accepting a removal.
+Add `--stdin-file shop/src/order.dx` after the proposal directory to try the unsaved repair with the same graph and all its project callers.
 For repeated edits use [`./dx check --all --stdio DIR`](../../../../../docs/spec/commands.md#rechecking-a-project) and send `check` or `check-entry PATH_JSON SOURCE_JSON` on separate lines.
 Read each reply's `ok` field and compare `reused` with `checked` to see how many source results were reused.
 For a single command target, `./dx check .` keeps its existing meaning.

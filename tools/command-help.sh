@@ -60,6 +60,8 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] --candidate DIR --stdin-file FILE.dx'
     'dx check [--compiler FILE.wasm] [--workspace DIR] (DIR | --target NAME)'
     'dx check [--compiler FILE.wasm] [--workspace DIR] --all [--stdio | --stdin-file FILE.dx] [DIR]'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] --all --candidate DIR|LOCK|- [PROJECT]'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] --all --candidate DIR --stdin-file FILE.dx [PROJECT]'
     'dx cli [--workspace DIR] FILE.dx [ARG ...]'
     'dx jsonrpc [--workspace DIR] [--port PORT [--count N] [--timeout MS]] FILE.dx'
     'dx mcp [--workspace DIR] FILE.dx'
@@ -128,7 +130,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
   print_command_forms "$2" 'Usage: ' "$1" || exit 2
   if [[ $1 == synopsis ]]; then return; fi
   case $2 in
-    check) printf '%s\n' "$project_note" 'Use --all to check every source and test in a directory without running it.' ;;
+    check) printf '%s\n' "$project_note" 'Use --all to check every source and test in a directory without running it.' \
+      'Use --all --candidate DIR to check a proposed project, including an optional --stdin-file edit.' ;;
     build) printf '%s\n' "$project_note" ;;
     compose) printf '%s\n' \
       'Link a client component with provider files without running them.' \
@@ -666,6 +669,8 @@ Use --provider-dependency NAME and --provider-target NAME TARGET to use a publis
 describe check 'Check types and diagnostics.' "$project_note" "$source_note" \
 'Use --all to check the current folder or DIR, including unopened commands and tests.
 Add --stdin-file FILE.dx after --all to try one unsaved change across the project.
+Use --all --candidate DIR|LOCK|- to check one proposed project without visiting nested libraries.
+A proposal directory leaves stdin available for --stdin-file FILE.dx inside that project.
 With --all --stdio, send check or check-entry PATH_JSON SOURCE_JSON to recheck the whole folder.
 Each reply reports the checked and reused counts, skipped files and errors.
 Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.

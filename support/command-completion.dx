@@ -239,6 +239,16 @@
 (fn allowed [(name text/T) (key text/T) (seen (set/T text/T)) (first bool/T)] bool/T
   (match name
     (_ :when (inspection name) (inspection-flag key seen first))
+    ("check" (match key
+      (_ :when (set/contains seen "--all")
+        (match key
+          ("--workspace" true)
+          ("--stdio" (and (! (set/contains seen "--candidate")) (! (set/contains seen "--stdin-file"))))
+          ((:or "--candidate" "--stdin-file") (! (set/contains seen "--stdio")))
+          (_ false)))
+      ("--all" (array/all (set/values seen) (lambda [item]
+        (match item ((:or "--compiler" "--workspace" "--candidate") true) (_ false)))))
+      (_ true)))
     ("fix" (fix-flag key seen first))
     ("upgrade" (upgrade-flag key seen))
     ("deps" (dependency-flag key seen))
