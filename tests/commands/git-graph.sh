@@ -107,6 +107,59 @@ chmod +x ../blocked/git
 PATH="$work/blocked:$PATH" check 0 deps --compare-lock ../original
 printf '(lock-changes)\n' | cmp - ../out
 
+# A removed root may leave a shared package reachable through another nickname.
+(
+  export PATH="$work/blocked:$PATH"
+  draft='../keep right'
+  check 2 fetch --prepare-update "$draft" --offline
+  check 0 fetch --prepare-update "$draft" --remove factory
+  check 2 fetch --resolve-update "$draft" --offline --offline
+  check 2 fetch --accept-update "$draft" --offline
+  cmp dx.lock "$draft/dx.lock"
+  # Removing the last grant for a retained package must still fail.
+  printf '(library "app" %s)' "$(depend view ../repos/right "$right")" > "$draft/lib.dx"
+  check 1 fetch --resolve-update "$draft" --offline
+  grep -Fq 'not allowed by root' ../err
+  cmp "$draft/dx.lock" ../original
+  printf '(library "app" %s%s)' "$allow" "$(depend view ../repos/right "$right")" > "$draft/lib.dx"
+  printf 'title\nchanged\n' > "$cache/$digest/names.csv"
+  check 1 fetch --resolve-update "$draft" --offline
+  grep -Fq 'differs from dx.lock' ../err
+  cmp "$draft/dx.lock" ../original
+  printf 'title\nshared\n' > "$cache/$digest/names.csv"
+  check 0 fetch --resolve-update "$draft" --offline
+  [[ ! -s ../out ]]
+  check 0 deps --candidate "$draft"
+  grep -Fq '(depend "data" "common")' ../out
+  if grep -Fq '"left"' ../out; then exit 1; fi
+  check 0 deps --compare-lock --candidate "$draft"
+  grep -Fq '"left"' ../out
+  if grep -Fq '(package "common"' ../out; then exit 1; fi
+  check 0 fetch --prepare-update ../promote --remove factory --remove view --add-git tables ../repos/common "$shared"
+  check 0 fetch --resolve-update ../promote --offline
+  cmp ../promote/dx.lock '../previous lock'
+  check 0 fetch --prepare-update ../unavailable --add-git new ../repos/common "$other"
+  check 1 fetch --resolve-update ../unavailable --offline
+  grep -Fq 'No matching pin in the accepted dx.lock for new' ../err
+  cmp ../unavailable/dx.lock ../original
+  # An editable library cannot bind a Git import through a transitive lock entry alone.
+  mkdir ../editable
+  printf '(library "editable" %s)' "$(depend need ../repos/common "$shared")" > ../editable/lib.dx
+  check 0 fetch --workspace .. --prepare-update ../unbound --add-path local ../editable
+  check 1 fetch --workspace .. --resolve-update ../unbound --offline
+  grep -Fq "Git dependency 'need' requires a matching direct root pin" ../err
+  cmp ../unbound/dx.lock ../original
+  check 0 fetch --workspace .. --prepare-update ../bound --add-path local ../editable --add-git tables ../repos/common "$shared"
+  check 0 fetch --workspace .. --resolve-update ../bound --offline
+  check 0 deps --workspace .. --candidate ../bound
+  grep -Fq '(depend "need" "common")' ../out
+  check 0 fetch --prepare-update ../empty --remove view --remove factory
+  check 0 fetch --resolve-update ../empty --offline
+  [[ ! -e ../empty/dx.lock && ! -e ../blocked/called ]]
+  cmp lib.dx "$draft/base/lib.dx"
+  cmp dx.lock ../original
+)
+
 # Reject unknown lock fields before a fetch can contact Git or rewrite a reviewed file.
 sed '1s/^{/{"extra":true,/' ../original > ../unknown
 cp ../unknown dx.lock

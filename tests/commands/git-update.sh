@@ -62,6 +62,11 @@ project 1 --prepare-update "$review" --add-path words ../local --add-git books .
 project 1 --prepare-update "$review" --add-git n ../store "$pin" --directory a --add-path 'bad nickname' ../local
 [[ ! -e $review ]]
 original
+project 0 --prepare-update ../no-lock --add-git archived ../store "$pin"
+project 1 --resolve-update ../no-lock --offline
+grep -Fq 'Offline resolution needs an accepted dx.lock' ../err
+[[ ! -e ../no-lock/dx.lock ]]
+original
 project 0 --prepare-update "$review"
 cmp lib.dx "$review/lib.dx"
 cmp lib.dx "$review/base/lib.dx"

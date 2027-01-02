@@ -611,6 +611,35 @@ An unknown or repeated nickname, two edits to the same nickname or a WIT binding
 The editor preserves comments outside removed fields and leaves explicit `allow-git` declarations alone.
 When the project has a lock, review the plan and resolve the proposal before checking it.
 
+#### Resolving a proposal without Git
+
+When `dx fetch --help` lists `--offline` under `--resolve-update`, try a removal against the packages already installed in the project.
+
+```sh
+dx fetch --prepare-update ../review --remove factory
+dx fetch --plan --summary --candidate ../review
+dx fetch --resolve-update ../review --offline
+dx deps --compare-lock --candidate ../review
+dx test --candidate ../review order.test.dx
+```
+
+Review the proposed changes before running the tests.
+The resolver reads the accepted lock, even if someone has replaced the proposed lock with a different one.
+Each remaining Git pin must match a repository, normalized package directory and full commit in the accepted lock.
+You can give a package another nickname or make a transitive dependency direct at its existing revision.
+A different revision requires [connected resolution](#updating-existing-pins).
+
+Only packages reachable from the proposed roots stay in the lock.
+If both `factory` and `view` depend on the same library, removing `factory` leaves the shared library reachable through `view`.
+The resolver still checks the proposed repository grants, bindings from [editable libraries](#resolving-dependencies) and contents of the retained snapshots.
+Losing the last grant for a repository or the direct pin an editable library needs fails the proposal.
+A missing or damaged snapshot fails without trying Git.
+A failure leaves the draft lock and both installed files untouched.
+
+If no Git pin remains, resolution removes only the draft lock.
+It keeps the snapshot cache.
+[Acceptance](#accepting-a-manifest-and-lock-together) rechecks the baseline and installs the reviewed files offline.
+
 #### Updating existing pins
 
 To change an existing direct Git dependency, pass its nickname and the new full commit ID after the destination.

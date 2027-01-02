@@ -29,7 +29,7 @@
       "fix\tDevelop\tRepair.\tdx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)\tdx fix [--compiler FILE.wasm] --import MODULE [--as NAME] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | - | --write FILE)\tdx fix [--compiler FILE.wasm] --suggest-import [--json] [--workspace DIR] [--find-library | --as-module] ([--candidate DIR] (FILE | --stdin-file FILE) | -)\n"
       "bindings\tDevelop\tRead.\tdx bindings [--compiler FILE] [--workspace DIR] [--find-library | --as-module] [--candidate DIR] [--origins] (FILE | --stdin-file FILE.dx)\n"
       "eval\tDevelop\tTry.\tdx eval [--compiler FILE] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]\n"
-      "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--remove NAME ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\tdx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH] [--with-lock]] [DIR]\n"
+      "fetch\tLibraries\tFetch.\tdx fetch [--workspace DIR] --prepare-update DIR [--pin NAME COMMIT ...] [--remove NAME ...] [--add-path NAME PATH ...] [--add-git NAME REPO COMMIT [--directory DIR] ...] [DIR]\tdx fetch --resolve-update DIR [--offline] [DIR]\tdx fetch [--workspace DIR] --plan [--summary] [--compare FILE | --candidate DIR] [DIR]\tdx fetch --locked --plan [DIR]\tdx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH] [--with-lock]] [DIR]\n"
       "help\tManage\tHelp.\tdx help [--sexp] --commands [TERM]\n"
       "skill\tManage\tInstall.\tdx skill install [--claude | --copilot] [--global | DIR]\tdx skill show\n"
       "upgrade\tManage\tUpdate.\tdx upgrade [--check | --tools {system|runtime|native} [--tools-from DIR]] [--release TAG [--sha256 HEX [--archive FILE]]]\tdx upgrade --save FILE [--target {linux-amd64|linux-arm64|darwin-arm64}] [--tools {runtime|native} [--tools-from DIR]] [--installed | --release TAG [--sha256 HEX [--archive FILE]]]\n")))
@@ -139,6 +139,8 @@
   (let suggest (lambda [(line text/T)] (choices (text/split line " ")))
     (and
       (text/= (apply suggest "fetch --add") "")
+      (text/= (apply suggest "fetch --resolve-update draft --") "--offline")
+      (text/= (apply suggest "fetch --resolve-update draft --offline --") "")
       (text/= (apply suggest "fetch --prepare-update draft --dir") "")
       (text/= (apply suggest "fetch --prepare-update draft --remove x --rem") "--remove")
       (text/= (apply suggest "fetch --prepare-update draft --remove --") "")

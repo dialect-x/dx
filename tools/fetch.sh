@@ -164,7 +164,7 @@ fetch_update() (
   fi
   fetch_prepare --dir "$project::." --dir "$update_dir::update"
   invocation+=(-- "$update_action" ${report_options[@]+"${report_options[@]}"})
-  if [[ $update_action == --resolve-update ]]; then
+  if [[ $update_action == --resolve-update && ${report_options[0]-} != --offline ]]; then
     fetch_connected
   elif [[ -n $observations ]]; then
     if [[ $observations != - ]]; then exec < "$observations"; fi

@@ -176,6 +176,8 @@ Use only one edit per nickname and check remaining imports with `dx test --candi
 For other edits, change `DIR/lib.dx` and keep `DIR/base` intact.
 Review the Git requests with `dx fetch --plan --candidate DIR`.
 Run `dx fetch --resolve-update DIR` after approval to replace only the draft lock.
+For removals and existing revisions, use [`dx fetch --resolve-update DIR --offline`](../../../../../docs/spec/dependencies.md#resolving-a-proposal-without-git) when the installed command lists it.
+Check that the remaining direct pins still authorize every repository and editable import.
 It removes that lock when the approved graph has no Git pins.
 Check the proposal with `--candidate DIR` and pause readers and writers before installing it with `dx fetch --accept-update DIR`.
 This verifies both baseline files and the proposed graph offline.

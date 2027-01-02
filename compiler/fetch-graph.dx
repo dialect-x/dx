@@ -120,6 +120,17 @@
 (fn serialize [(doc lock/Document)] (result/T text/T text/T)
   (result/map-error (json/write doc) (lambda [_] "Cannot encode dx.lock")))
 
+; Encodes the canonical candidate and checks for drift when replaying an exact lock.
+(export/fn write [(doc lock/Document) (baseline (option/T lock/Document) :default (variant _ None))] (result/T text/T text/T)
+  (let/* [
+    (bytes (try/result (serialize doc)))
+    (_ (match baseline
+      ((Some previous)
+        (if (text/= bytes (try/result (serialize previous))) () (raise "Resolved graph differs from dx.lock")))
+      (_ ())))
+    (pretty (try/result (json/try-format bytes) :map-error (lambda [_] "Cannot format dx.lock")))]
+    (variant _ Ok (text/format pretty "\n"))))
+
 ; Carries a fully traversed graph and its deterministic lockfile text.
 (export/struct Candidate [(document lock/Document) (bytes text/T)])
 
@@ -145,8 +156,5 @@
     (_ (vector/push (get state queue)
       (new Node root (list/prepend (get root name) (list/empty)) (get output roots) (get previous roots))))
     (_ (try/result (visit state 0)))
-    (bytes (try/result (serialize output)))
-    (_ (if (and locked (! (text/= bytes (try/result (serialize previous)))))
-      (raise "Resolved graph differs from dx.lock") ()))
-    (pretty (try/result (json/try-format bytes) :map-error (lambda [_] "Cannot format dx.lock")))]
-    (variant _ Ok (new Candidate output (text/format pretty "\n")))))
+    (bytes (try/result (write output :baseline (if locked (variant _ Some previous) (variant _ None)))))]
+    (variant _ Ok (new Candidate output bytes))))

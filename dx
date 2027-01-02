@@ -3056,6 +3056,10 @@ dependencies() {
         update_action=$1
         update_dir=$2
         shift 2
+        if [[ $update_action == --resolve-update && ${1-} == --offline ]]; then
+          report_options+=(--offline)
+          shift
+        fi
         local width argument
         while [[ $update_action == --prepare-update ]]; do
           case ${1-} in

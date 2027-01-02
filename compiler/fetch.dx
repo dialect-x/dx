@@ -366,15 +366,22 @@
     (if (text/= action "--registry") (return (browse options)) ())
     (try/result (match action
       ("--prepare-update" (update/prepare dir options))
-      ("--resolve-update" :when (= (array/length options) 0)
-        (update/resolve dir (lambda [root old]
-          (result/map (resolve dir root old (variant _ PrintLock)) (lambda [candidate] (get candidate bytes))))))
+      ("--resolve-update" (match options
+        ((:array "--offline")
+          (update/resolve dir (lambda [root old]
+            (fetch-graph/write (try/result (lock-change/retain root old))))))
+        ((:array)
+          (do
+            (try/result (update/resolve dir (lambda [root old]
+              (result/map (resolve dir root old (variant _ PrintLock)) (lambda [candidate] (get candidate bytes))))))
+            (return (variant _ Ok (array/literal text/T "done")))))
+        (_ (raise "Invalid package resolution options"))))
       ("--accept-update" (match options
         ((:array "--min-age" age "--as-of" at) (update/accept dir :minimum (new update/Minimum age at)))
         ((:array) (update/accept dir))
         (_ (raise "Invalid package acceptance options"))))
       (_ (raise "Invalid package update action"))))
-    (variant _ Ok (if (text/= action "--resolve-update") (array/literal text/T "done") (array/literal text/T)))))
+    (variant _ Ok (array/literal text/T))))
 
 ; Serves the launcher's fetch protocol without loading the full compiler.
 (fn main [] unit/T

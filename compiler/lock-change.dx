@@ -20,17 +20,20 @@
 
 (struct Graph [(doc lock/Document) (paths (map/T text/T (list/T text/T)))])
 
+(struct Index [(names (map/T text/T text/T)) (edges (digraph/T text/T))])
+
+(fn new-index [] Index (new Index (map/create) (digraph/create)))
+
 (fn inventory [(files (array/T text/T))] bool/T
   (and (array/any files (lambda [file] (text/= file "lib.dx")))
     (result/is-ok (array/try-fold files "" (lambda [(previous text/T) (file text/T)] (result/T text/T unit/T)
       (if (lock/valid-file previous file) (variant _ Ok file) (variant _ Err ())))))))
 
 ; Checks the identities and inventories a lock can describe without access to old snapshots.
-(fn check-entries [(doc lock/Document)] (result/T unit/T text/T)
+(fn check-entries [(doc lock/Document) (packages (map/T text/T text/T))] (result/T unit/T text/T)
   (let/* [
     (libraries (get doc libraries))
     (allowed ((map/create text/T (set/T text/T))))
-    (packages ((set/create text/T)))
     (first ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each (map/entries (get doc roots))
       (lambda [[nickname name]]
@@ -47,8 +50,9 @@
           (_ (if (and (manifest/valid-name name)
             (lock/valid-source repo directory commit (get entry digest)) (inventory (get entry files))) ()
             (raise (text/format "invalid Git package " (json/quote name)))))
-          (_ (if (set/insert packages (lock/package-key repo directory)) ()
-            (raise (text/format "duplicate Git package " (json/quote name)))))
+          (key (lock/package-key repo directory))
+          (_ (if (map/contains packages key)
+            (raise (text/format "duplicate Git package " (json/quote name))) (map/put packages key name)))
           (_ (if (lock/compatible-revisions allowed repo (map/get-or first repo commit) commit) ()
             (raise (text/format "incompatible Git revisions for " (json/quote name)))))]
           (do (map/put first repo commit) (variant result/T Ok ())))))))
@@ -81,12 +85,12 @@
                 (variant result/T Ok ())))))))]
         (walk graph edges queue (+ index 1))))))
 
-(fn read [(input text/T)] (result/T Graph text/T)
+(fn read [(input text/T) (index Index)] (result/T Graph text/T)
   (let/* [
     (doc (try/result (lock/read input)))
-    (_ (try/result (check-entries doc)))
+    (_ (try/result (check-entries doc (get index names))))
     (graph (new Graph doc (map/create)))
-    (edges ((digraph/create text/T)))
+    (edges (get index edges))
     (queue ((vector/create text/T)))
     (_ (vector/push queue ""))
     (_ (try/result (walk graph edges queue 0)))
@@ -98,8 +102,32 @@
 
 (fn graph [(input (option/T text/T)) (label text/T)] (result/T Graph text/T)
   (match input
-    ((Some raw) (result/map-error (read raw) (lambda [why] (text/format label " dx.lock: " why))))
+    ((Some raw) (result/map-error (read raw (new-index)) (lambda [why] (text/format label " dx.lock: " why))))
     ((None) (variant _ Ok (new Graph (new lock/Document 2 (map/create) (map/create)) (map/create))))))
+
+; Selects the old entries reachable from the proposed exact pins, including new aliases.
+; The caller must verify the proposed grants, manifests and snapshot bytes before saving this lock.
+(export/fn retain [(root manifest/T) (input (option/T text/T))] (result/T lock/Document text/T)
+  (let/* [
+    (raw (try/option input :error "Offline resolution needs an accepted dx.lock for Git dependencies"))
+    (index (new-index))
+    (doc (get (try/result (read raw index) :map-error (lambda [why] (text/format "baseline dx.lock: " why))) doc))
+    (libraries (get doc libraries))
+    (roots ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each (get root git) (lambda [pin]
+      (let/* [
+        (key (lock/package-key (get pin repository) (get pin directory)))
+        (why (text/format "No matching pin in the accepted dx.lock for " (get pin nickname)))
+        (name (try/option (map/get (get index names) key) :error why))
+        (entry (try/option (map/get libraries name) :error why))]
+        (if (text/= (get pin commit) (get entry commit))
+          (variant result/T Ok (map/put roots (get pin nickname) name))
+          (raise why)))))))
+    (keep (set/of-iter (digraph/breadth-first-many (get index edges) (map/values-unsorted roots))))]
+    (do
+      (array/for-each (map/keys-unsorted libraries) (lambda [name]
+        (if (set/contains keep name) () (let _ (map/remove libraries name) ()))))
+      (variant _ Ok (with doc {roots roots})))))
 
 ; Lists the snapshot digests named by a valid earlier graph without opening any of its files.
 (export/fn snapshot-digests [(input text/T)] (result/T (set/T text/T) text/T)

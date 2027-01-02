@@ -129,7 +129,8 @@
     (_ :when (set/contains seen "--accept-update")
       (if (set/contains seen "--as-of") (text/= key "--observations")
         (if (set/contains seen "--min-age") (text/= key "--as-of") (text/= key "--min-age"))))
-    (_ :when (or (set/contains seen "--resolve-update") (set/contains seen "--accept-lock")) false)
+    (_ :when (set/contains seen "--resolve-update") (text/= key "--offline"))
+    (_ :when (set/contains seen "--accept-lock") false)
     (_ :when (set/contains seen "--print-lock") (text/= key "--candidate"))
     (_ :when (set/contains seen "--locked")
       (match key
