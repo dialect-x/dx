@@ -536,7 +536,7 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
 The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
-Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.child` and `dx_process_v1.terminal`.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`, `dx_process_v1.capture`, `dx_process_v1.capture-streams`, `dx_process_v1.capture-with-timeout`, `dx_process_v1.measure-streams`, `dx_process_v1.pipeline`, `dx_process_v1.pipeline-stages`, `dx_process_v1.read-record`, `dx_process_v1.child` and `dx_process_v1.terminal`.
 The [two-stream operation](../../.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr) drains both pipes concurrently and limits each stream independently.
 The `run` and `capture` operations inherit stderr.
 
@@ -565,6 +565,26 @@ It owns prompt text, history, editing and continuation policy.
 Failures return −1 for denial, −2 for an invalid request, −3 for no terminal, −4 for a background group, −5 for a busy session or −6 for a closed handle.
 An operating system failure returns `-256 - errno`.
 The host also restores active modes at process exit and before repeating a terminating HUP, INT, QUIT or TERM signal with its default action.
+
+### Stdin record protocol
+
+`dx_process_v1.read-record(delimiter, limit)` reads from the inherited stdin descriptor, one byte per system call.
+It requires the [process host](../../tools/process-host.h) and uses the same stdin available to the command.
+It grants no access to the controlling terminal or to additional programs.
+Use [`process/read-record`](../../.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) before any buffered stdin access.
+The host cannot return bytes already held by another reader.
+
+The two arguments and the result are i32 values.
+Reject a delimiter outside 0 through 255, a negative limit or a missing or short `dx_process_memory` with -2.
+Reject a limit greater than 1048576 with -3.
+Validate capacity before taking any input.
+Start writing payload bytes at offset zero.
+Return twice the payload length plus one on a delimiter or twice the length on EOF.
+An immediate EOF returns zero and an immediate delimiter returns one.
+A payload at the exact limit still accepts either terminator.
+On the first excess payload byte, consume that byte and return -4.
+Retry interrupted reads and report other errors as -256 minus the host errno.
+Never read ahead after the delimiter.
 
 ### Process pipeline protocol
 

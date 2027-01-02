@@ -1,5 +1,10 @@
+(import std/option)
 (import std/process)
 (import std/result)
+
+; Reads one header and returns a snapshot of the bytes and delimiter state.
+(export/fn header [(delimiter i32/T) (limit i32/T)] (result/T (option/T process/InputRecord) process/Error)
+  (process/read-record delimiter limit))
 
 (fn payload [(n i32/T)] byte-array/T
   (let data (byte-array/repeat 0 n)

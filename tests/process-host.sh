@@ -151,6 +151,7 @@ done
 cat >bounds.dx <<'DX'
 (import std/cli)
 (import/fn pipeline "dx_process_v1" "pipeline" [i32/T i32/T] i32/T)
+(import/fn record "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
 (import/fn stages "dx_process_v1" "pipeline-stages" [i32/T i32/T] i32/T)
 (import/fn feed "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
 (import/fn streams "dx_process_v1" "capture-streams" [i32/T i32/T i32/T i32/T] i32/T)
@@ -175,6 +176,11 @@ cat >bounds.dx <<'DX'
     (memory/store-byte arguments 21 65)
     (memory/store-byte arguments 23 49)
     (if (and
+      (= (record -1 0) -2)
+      (= (record 256 1) -2)
+      (= (record 10 -1) -2)
+      (= (record 10 1048577) -3)
+      (= (record 10 65537) -2)
       (= (stages 0 0) -2)
       (= (stages 12 33) -3)
       (= (stages -1 1) -3)

@@ -345,6 +345,35 @@ static char *process_buffer(wasmtime_caller_t *caller, size_t capacity) {
 }
 
 // Return the number of arguments so a pipeline can share one bounded vector.
+// Reading one byte at a time keeps the shared file offset exact even on a pipe.
+// The low bit reports a delimiter and the remaining bits count payload bytes.
+static int32_t read_record(wasmtime_caller_t *caller, int32_t delimiter, int32_t limit) {
+  if (delimiter < 0 || delimiter > 255 || limit < 0) return -2;
+  if (limit > 1048576) return -3;
+  char *buffer = process_buffer(caller, (size_t)limit);
+  if (!buffer) return -2;
+  int32_t length = 0;
+  for (;;) {
+    unsigned char byte;
+    ssize_t count = read(STDIN_FILENO, &byte, 1);
+    if (count < 0) {
+      if (errno == EINTR) continue;
+      return -256 - errno;
+    }
+    if (!count) return 2 * length;
+    if (byte == delimiter) return 2 * length + 1;
+    if (length == limit) return -4;
+    buffer[length++] = (char)byte;
+  }
+}
+
+static wasm_trap_t *record_callback(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = read_record(caller, args[0].of.i32, args[1].of.i32);
+  return NULL;
+}
+
 static int32_t process_vector(char *buffer, uint32_t size, char **argv, size_t room,
                               const struct process_grants *grants) {
   if (!grants->paths[0]) return -1;
@@ -440,6 +469,8 @@ static wasm_functype_t *process_signature(size_t count) {
 
 static void link_process(wasmtime_linker_t *linker, struct process_grants *grants) {
   wasm_functype_t *type = process_signature(2);
+  check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "read-record", 11,
+    type, record_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline", 8,
     type, pipeline_callback, grants, NULL), NULL);
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "pipeline-stages", 15,

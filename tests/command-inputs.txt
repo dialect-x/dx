@@ -257,6 +257,7 @@ tests/fixtures/bound-method.dx lint packed-view
 tests/fixtures/cli/capture.dx process-host
 tests/fixtures/cli/copy.dx files process-host
 tests/fixtures/cli/csv-row.dx formats
+tests/fixtures/cli/input-record.dx process-host
 tests/fixtures/cli/json-total.dx formats
 tests/fixtures/cli/list-directory.dx directory
 tests/fixtures/cli/number-lines.dx lines

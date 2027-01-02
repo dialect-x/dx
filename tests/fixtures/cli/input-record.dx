@@ -1,0 +1,37 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/process)
+(import std/text)
+
+(fn forward [] unit/T
+  (match (process/pipeline (array/literal _ (array/literal _ "/bin/cat")))
+    ((Ok (:array (Exited 0))) ())
+    (_ (cli/exit 7))))
+
+; Writes the suffix first so the next process request also tests ownership of the record bytes.
+(fn read [(delimiter i32/T) (limit i32/T)] unit/T
+  (match (process/read-record delimiter limit)
+    ((Ok (Some record))
+      (do
+        (cli/eprintln (text/format (if (get record terminated) "complete " "last ")
+          (byte-array/length (get record bytes))))
+        (forward)
+        (cli/write-bytes (get record bytes))))
+    ((Ok (None)) (cli/eprintln "end"))
+    ((Err (OutputLimit)) (do (cli/eprintln "overflow") (forward)))
+    ((Err (Host code)) (cli/eprintln (text/format "host " code)))
+    (_ (cli/exit 8))))
+
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "empty") (read 10 0))
+    ((:array "binary") (read 255 1048576))
+    ((:array "nul") (read 0 5))
+    ((:array "invalid")
+      (if (and
+        (match (process/read-record 256 0) ((Err (InvalidArgument)) true) (_ false))
+        (match (process/read-record 10 -1) ((Err (InvalidArgument)) true) (_ false))
+        (match (process/read-record 10 1048577) ((Err (TooLarge)) true) (_ false)))
+        (read 10 3) (cli/exit 9)))
+    (_ (read 10 3))))

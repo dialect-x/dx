@@ -3,6 +3,7 @@
 (import std/cli)
 (import std/duration)
 (import std/iter)
+(import std/option)
 (import std/process)
 (import std/result)
 (import std/text)
@@ -13,11 +14,14 @@
 ; Describes a captured stdout and stderr result shared with the provider.
 (export/type Streams (result/T process/Streams process/Error))
 ; Connects the checker to the process callbacks.
-(export/import/table calls "dx_process_v1" "calls" funcref 7)
+(export/import/table calls "dx_process_v1" "calls" funcref 8)
 ; Contains the arguments, binary input and captured output.
 (export/import/memory buffer "provider" "dx_process_memory" 1)
 ; Supplies a binary payload to capture.
 (export/import/fn feed "provider" "feed" [i32/T i32/T] i32/T)
+; Reads one bounded record through the provider's process memory.
+(export/import/fn header "provider" "header" [i32/T i32/T]
+  (result/T (option/T process/InputRecord) process/Error))
 ; Runs a typed pipeline with explicit environment edits and stream actions.
 (export/import/fn launch "provider" "launch" [(array/T process/Stage) text/T]
   (result/T (array/T process/Status) process/PipelineError))
@@ -68,6 +72,7 @@
         {module "dx_process_v1" name "measure-streams" descriptor (Function _)}
         {module "dx_process_v1" name "pipeline" descriptor (Function _)}
         {module "dx_process_v1" name "pipeline-stages" descriptor (Function _)}
+        {module "dx_process_v1" name "read-record" descriptor (Function _)}
         {module "dx_process_v1" name "child" descriptor (Function _)}) true)
       (_ false)))))
 
@@ -172,8 +177,41 @@
           (memory/store-i32 buffer 8 (if (= code -258) 2 -1))))
       code)))
 
+(fn record-callback [(delimiter i32/T) (limit i32/T)] i32/T
+  (do
+    (expect "stdin capacity" (>= (* 65536 (memory/size buffer)) limit))
+    (memory/store-byte buffer 0 delimiter)
+    (match delimiter
+      (0 0)
+      (1 1)
+      (2 2)
+      (255 (if (= limit 1048576) 3 (trap)))
+      (10 -261)
+      (11 -4)
+      (12 5)
+      (_ (trap)))))
+
+(fn records [] unit/T
+  (let saved (header 255 1048576)
+    (do
+      (expect "immediate EOF" (match (header 0 0) ((Ok (None)) true) (_ false)))
+      (expect "empty record" (match (header 1 0)
+        ((Ok (Some r)) (and (get r terminated) (= (byte-array/length (get r bytes)) 0)))
+        (_ false)))
+      (expect "final record" (match (header 2 1)
+        ((Ok (Some r)) (and (! (get r terminated)) (= (byte-array/get (get r bytes) 0) 2)))
+        (_ false)))
+      (expect "unreadable stdin" (match (header 10 1) ((Err (Host 5)) true) (_ false)))
+      (expect "long record" (match (header 11 1) ((Err (OutputLimit)) true) (_ false)))
+      (expect "inflated byte count" (match (header 12 1) ((Err (OutputLimit)) true) (_ false)))
+      (expect "invalid delimiter" (match (header -1 1) ((Err (InvalidArgument)) true) (_ false)))
+      (expect "record snapshot" (match saved
+        ((Ok (Some r)) (and (get r terminated) (= (byte-array/length (get r bytes)) 1)
+          (= (byte-array/get (get r bytes) 0) 255)))
+        (_ false))))))
+
 ; Installs all callbacks before the first provider call.
-(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback])
+(elements calls 0 [spawn exchange exchange-streams exchange-measured exchange-timed stages stage-callback record-callback])
 
 ; Converts ASCII test literals without invoking the provider's UTF-8 encoder.
 (fn ascii [(s text/T)] byte-array/T
@@ -429,6 +467,7 @@
 (export/fn main [] unit/T
   (do
     (imports)
+    (records)
     (measurements)
     (validate)
     (arguments)

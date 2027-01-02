@@ -114,6 +114,70 @@ wait "$host"
 host=
 echo 'Verified pipeline streaming, grants, stage statuses and partial launch cleanup'
 
+# Read one header without losing the next child's input to the WASI read buffer.
+header=$repo/tests/fixtures/cli/input-record.dx
+"$repo/dx" build --allow-run /bin/cat "$header" --format native -o header
+printf 'abc\n' >record
+head -c 65536 /dev/zero >payload
+printf '\377\nrest' >>payload
+cat payload >>record
+{ cat payload; printf abc; } >expected
+for format in run native; do
+  if [[ $format == run ]]; then
+    command=("$repo/dx" run --allow-run /bin/cat "$header")
+  else
+    command=(./header)
+  fi
+  read_header() {
+    "${timed[@]}" "${command[@]}" "$@" >out 2>err
+  }
+  read_header invalid <record
+  grep -Fxq 'complete 3' err
+  cmp expected out
+  cat record | read_header
+  cmp expected out
+  printf '\377x\000abc' | read_header nul
+  printf 'abc\377x' | cmp - out
+  grep -Fxq 'complete 2' err
+  printf 'eof' | read_header
+  grep -Fxq 'last 3' err
+  printf eof | cmp - out
+  read_header empty </dev/null
+  grep -Fxq end err
+  [[ ! -s out ]] || false
+  printf '\nnext' | read_header empty
+  grep -Fxq 'complete 0' err
+  printf next | cmp - out
+  printf 'abcdtail\n' | read_header
+  grep -Fxq overflow err
+  printf 'tail\n' | cmp - out
+  read_header <.
+  grep -Eq '^host [1-9][0-9]*$' err
+  [[ ! -s out ]] || false
+
+  # Keep the writer open until the guest has announced its record.
+  mkfifo "record-$format"
+  exec 9<>"record-$format"
+  "${timed[@]}" "${command[@]}" <"record-$format" 9>&- >out 2>"status-$format" &
+  host=$!
+  printf 'id\n' >&9
+  for ((i=0; i<300; i++)); do
+    if [[ -s status-$format ]] || ! kill -0 "$host" 2>/dev/null; then break; fi
+    sleep 0.02
+  done
+  grep -Fxq 'complete 2' "status-$format"
+  printf 'later' >&9
+  exec 9>&-
+  wait "$host"
+  host=
+  printf 'laterid' | cmp - out
+done
+# Grow past the first memory page and accept the full inclusive bound.
+{ head -c 1048576 /dev/zero; printf '\377ok'; } | read_header binary
+grep -Fxq 'complete 1048576' err
+{ printf ok; head -c 1048576 /dev/zero; } | cmp - out
+echo 'Verified exact stdin handoff, record boundaries and open writers'
+
 # Check per-stage edits in both the launcher and an independently packaged native command.
 planned=$repo/tests/fixtures/cli/pipeline-stages.dx
 export DX_SENT=original DX_REMOVE=retained

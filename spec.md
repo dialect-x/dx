@@ -253,6 +253,8 @@ Run the [project tasks](docs/guide/scripts.md#run-project-tasks) example from a 
 Recall and edit completed commands without taking over stdin.
 For [one edit at absolute offsets](docs/spec/embedding.md), use `text-change/replace-at` to keep UTF-16 pairs and CRLF intact.
 The [dialect-X 0.17.0 extension and language server](releases/v0.57.0.md#edit-source-without-losing-text) preserve partial UTF-16 edits.
+
+In the checkout, [read one stdin record](.claude/skills/dx/references/commands/processes.md#handing-off-stdin-after-a-header) with `process/read-record` before handing the remaining bytes to a child.
 The [v0.58.0 milestone](docs/spec/milestones.md#v0580-release-milestone) adds project selection and control of foreground and background jobs.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.

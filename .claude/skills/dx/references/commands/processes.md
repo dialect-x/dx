@@ -157,6 +157,46 @@ If a later launch fails, it stops and reaps all direct children already started 
 Earlier programs may already have written output or changed files.
 See the [pipeline protocol](../../../../../docs/spec/launcher.md#process-pipeline-protocol) for the wire layout and validation rules.
 
+### Handing off stdin after a header
+
+Use `process/read-record` when a child must inherit the rest of the same pipe or file.
+Choose a delimiter byte and a maximum number of payload bytes.
+This command reads a short line and sends only the remaining input to `cat`.
+
+```dx
+(import std/array)
+(import std/cli)
+(import std/process)
+
+(fn main [] unit/T
+  (match (process/read-record 10 4096)
+    ((Ok (Some header)) :when (get header terminated)
+      (match (process/pipeline (array/literal _ (array/literal _ "/bin/cat")))
+        ((Ok (:array (Exited 0))) ())
+        (_ (cli/exit 1))))
+    (_ (cli/exit 2))))
+```
+
+Save it as `header.dx` and run the following command.
+It prints `payload`.
+
+```sh
+printf 'header\npayload\n' | ./dx run --allow-run /bin/cat header.dx
+```
+
+Call this operation before any buffered reads from stdin.
+Even a one-byte WASI read can move the underlying stream past the delimiter.
+Use the ordinary [stream readers](streams.md) for bulk input that stays in the command.
+
+The [native operation](../../../../../docs/spec/launcher.md#stdin-record-protocol) consumes the delimiter and excludes it from `bytes`.
+A delimiter on its own returns an empty payload with `terminated` set to true.
+Immediate EOF returns `None`.
+EOF after data returns the last record with `terminated` set to false.
+A limit of zero accepts an empty record and the largest supported limit is 1 MiB.
+An oversized payload consumes one extra byte and returns `OutputLimit` without scanning the rest of the record.
+Stop or explicitly discard the rest of that record before handing off stdin after an overflow.
+`Host` carries the operating system error if the read fails.
+
 ### Configuring individual stages
 
 Use `process/pipeline-stages` to change a child’s environment or redirect a stream.

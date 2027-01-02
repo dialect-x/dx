@@ -26,6 +26,10 @@
 ; Requests a pipeline with environment edits and stream actions for each stage.
 (export/import/fn spawn-stages "dx_process_v1" "pipeline-stages" [i32/T i32/T] i32/T)
 
+; Reads one record from inherited stdin without buffering bytes past the delimiter.
+; Passes a delimiter byte and the maximum payload length to the process host.
+(export/import/fn read-stdin "dx_process_v1" "read-record" [i32/T i32/T] i32/T)
+
 ; Dispatches an operation on a scoped child through the process buffer.
 (export/import/fn child-operation "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)
 
@@ -71,6 +75,9 @@
 ; Describes the next event from a child’s output streams or termination.
 ; Stdout and Stderr carry independent byte snapshots, Idle signals that the read wait elapsed and Done reports termination.
 (export/enum Event (Stdout byte-array/T) (Stderr byte-array/T) (Idle) (Done Status))
+
+; Stores a snapshot of the input payload and whether the delimiter was consumed.
+(export/struct InputRecord [(bytes byte-array/T) (terminated bool/T)])
 
 ; Inspects captured output after a child exits.
 ; Keeps raw stdout bytes alongside the termination status.
@@ -305,6 +312,28 @@
   (if (= at (byte-array/length out)) out
     (do (byte-array/set out at (memory/load-byte arguments (+ start at)))
       (read-output start out (+ at 1)))))
+
+; Reads raw stdin up to and including a delimiter and leaves the suffix for the next child.
+; Use this before any buffered stdin reads and reserve it for short headers or commands.
+; Returns None at immediate EOF and Some for a complete empty record or a final unterminated record.
+; Consumes the first excess byte on OutputLimit and leaves the rest unread.
+; @param delimiter A byte from 0 through 255.
+; @param limit Maximum payload in bytes, from 0 through 1048576.
+(export/fn read-record [(delimiter i32/T) (limit i32/T)] (result/T (option/T InputRecord) Error)
+  (match limit
+    (_ :when (or (i32/greater-unsigned delimiter 255) (< limit 0)) (raise (variant Error InvalidArgument)))
+    (_ :when (> limit 1048576) (raise (variant Error TooLarge)))
+    (_
+      (let/* [
+        (_ (try/result (reserve (if (= limit 0) 1 limit))))
+        (code (try/result (checked (read-stdin delimiter limit))))
+        (size (i32/>>> code 1))]
+        (match code
+          (0 (variant _ Ok (variant _ None)))
+          (_ :when (> size limit) (raise (variant Error OutputLimit)))
+          (_
+            (let bytes (read-output 0 (byte-array/repeat 0 size) 0)
+              (variant _ Ok (variant _ Some (new InputRecord bytes (!= (i32/& code 1) 0)))))))))))
 
 (fn prepare [(limit i32/T)] (result/T unit/T Error)
   (if (or (< limit 0) (> limit 2147483643)) (raise (variant Error InvalidArgument))
