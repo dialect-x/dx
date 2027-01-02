@@ -243,18 +243,12 @@ When upgrading from v0.46.0 or earlier, [regenerate WIT adapters](docs/spec/comp
 In [dialect-X 0.14.0](plugins/vscode/README.md#install-a-compiler-offline), run **dX: Select Workspace Compiler...** and paste the saved `--release` line.
 Choose the verified inner archive to build, run and test in a fresh workspace without network access.
 
-[Try a package before accepting it](releases/v0.55.0.md) with the [v0.55.0 toolchain](docs/spec/milestones.md#v0550-release-milestone).
-Use `dx fetch --registry REPOSITORY COMMIT --exposes MODULE --json` to find a package at a full revision.
-Review its proposed lock and [try a checked import](releases/v0.55.0.md#try-an-import-before-accepting) in an unsaved test before changing the project.
-In a checkout, [find the same declarations](plugins/vscode/README.md#find-a-workspace-package) from VS Code or another language client.
-A [finite record](docs/spec/specialization.md) can repeat a parameter inside a wrapper and beside it when compiled or displayed by the evaluator.
-
-The [v0.56.0 milestone](docs/spec/milestones.md#v0560-release-milestone) follows a dependency from its import path to its entry in the lock.
-From a trusted editor workspace, [follow a local path to its provider](docs/spec/dependencies.md#following-editable-dependencies-in-an-editor) or find the direct consumers of a library.
-In a checkout, [trace every chain to a library](docs/spec/dependencies.md#explaining-a-dependency) with `dx deps --why NAME`.
+[Trace a shared library and try a removal offline](releases/v0.56.0.md) with the [v0.56.0 toolchain](docs/spec/milestones.md#v0560-release-milestone).
+Use `dx deps --why NAME` to [trace every chain to a library](docs/spec/dependencies.md#explaining-a-dependency).
 Use `dx fetch --prepare-update ../review --remove NICKNAME` to [remove a direct dependency](docs/spec/dependencies.md#removing-direct-dependencies) from a proposed manifest.
 [Resolve the proposal offline](docs/spec/dependencies.md#resolving-a-proposal-without-git) with `dx fetch --resolve-update ../review --offline`.
 [Check every source](docs/spec/commands.md#checking-a-proposed-project) with `dx check --all --candidate ../review .` and [run the project’s tests](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate ../review .` before accepting it.
+In an editor, [follow a path to its provider](docs/spec/dependencies.md#following-editable-dependencies-in-an-editor) or find its direct consumers in the same trusted workspace folder.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

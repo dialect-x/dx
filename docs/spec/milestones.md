@@ -1163,6 +1163,8 @@ Explain how a package reaches a project and check what would break before removi
 - Follow a local dependency nickname or path to its provider and find the direct consumers of a package in VS Code and the standalone language server.
   Distinguish duplicate names by path, honor unsaved buffers and stop when the workspace changes.
 
+[Try the offline removal workflow](../../releases/v0.56.0.md) from an empty directory.
+
 ## v0.5.1 release milestone
 
 The [maintenance milestone](https://github.com/dialect-x/dx/milestone/10) addresses the [v0.5.0 prerelease](https://github.com/dialect-x/dx/releases/tag/v0.5.0) failures.
