@@ -47,6 +47,9 @@ link_pair stored slot
 link_pair invoke invoke
 link_pair callback callback
 link_pair deep apply
+# Pairs keep the type of each component, so the recovered source must name the wider one.
+assemble result-pairs
+prepare result-pairs
 source "$fixtures/limits.sh"
 source "$fixtures/callbacks.sh"
 source "$fixtures/workers.sh"
