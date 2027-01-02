@@ -34,6 +34,15 @@
       "{\"op\":\"remove\",\"path\":\"/old\"}]")
     "{\"x\":[null],\"y\":[10],\"z\":42}"))
 
+(test "moves between branches that share leading tokens are not moves into a descendant"
+  (and
+    (changes "{\"a\":{\"b\":1,\"c\":{}}}" "[{\"op\":\"move\",\"from\":\"/a/b\",\"path\":\"/a/c/d\"}]" "{\"a\":{\"c\":{\"d\":1}}}")
+    (changes "{\"a\":{\"b\":{\"c\":1,\"d\":{}}}}" "[{\"op\":\"move\",\"from\":\"/a/b/c\",\"path\":\"/a/b/d/e\"}]"
+      "{\"a\":{\"b\":{\"d\":{\"e\":1}}}}")
+    (match (patch/edit (parse "[{\"op\":\"move\",\"from\":\"/a/b\",\"path\":\"/a/b/c\"}]") (read "{\"a\":{\"b\":{}}}") 20)
+      ((Err (AtIndex 0 (Descendant))) true)
+      (_ false))))
+
 (test "moves use the array after removal and leave an identical source and target in place"
   (and
     (changes "[0,1,2,3]" "[{\"op\":\"move\",\"from\":\"/1\",\"path\":\"/3\"}]" "[0,2,3,1]")
