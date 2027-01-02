@@ -73,9 +73,7 @@
         (_ (trap))))))
 
 (fn reader [(scope process/Jobs)] unit/T
-  (let/* [
-    (cat (new process/Stage {argv (array/literal _ "/bin/cat")}))
-    (job (value (process/start-job scope (array/literal _ cat) :foreground false)))]
+  (let job (one scope "reader" false)
     (do
       (match (get (value (process/wait-job job)) statuses)
         ((:array (Stopped n)) (next (text/format "read " n)))

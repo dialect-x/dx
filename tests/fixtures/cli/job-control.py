@@ -17,6 +17,14 @@ import time
 
 def stage(name):
     """Runs inside the group and synchronizes with the terminal driver without using its streams."""
+    if name == "reader":
+        # A resumed terminal read can report EINTR on macOS.
+        # Python retries it while the system cat command can exit with an error.
+        line = os.read(0, 64)
+        assert os.tcgetpgrp(0) == os.getpgrp()
+        assert line == b"hello\n", line
+        os.write(1, line)
+        return
     if name == "plan":
         assert Path.cwd().name == "grant"
         print(input(), os.environ["WORD"])
@@ -156,7 +164,7 @@ def terminal(case, command):
             p, parent, group, cmd = row.split(None, 3)
             yield int(p), int(parent), int(group), os.path.basename(cmd)
 
-    source = subprocess.PIPE if case == "pipe" else slave
+    source, writer = os.pipe() if case == "pipe" else (slave, None)
     os.environ["DX_TEST_JOB_FAULT"] = case
     child = subprocess.Popen([*command, case, sys.executable, __file__, os.environ["SLEEP_BIN"]],
                              stdin=source, stdout=subprocess.PIPE, bufsize=0,
@@ -202,7 +210,7 @@ def terminal(case, command):
             prompt()
             send(b"\n")
             foreground()
-            send(b"hello\n\x04")
+            send(b"hello\n")
             expect("hello")
         elif case == "idle":
             echo(b"job> ")
@@ -226,11 +234,11 @@ def terminal(case, command):
                 send(b"partial")
                 echo(b"partial")
             else:
-                child.stdin.write(b"partial")
-                wait_for(lambda: fcntl.ioctl(child.stdin, termios.FIONREAD, bytes(4)) == bytes(4), "pipe not read")
+                os.write(writer, b"partial")
+                wait_for(lambda: fcntl.ioctl(source, termios.FIONREAD, bytes(4)) == bytes(4), "pipe not read")
             send(b"\x03")
             expect("cancelled")
-            (child.stdin.write if case == "pipe" else send)(b"\n")
+            os.write(writer if case == "pipe" else master, b"\n")
         elif case == "wait":
             expect("waiting")
             prompt()
@@ -275,6 +283,9 @@ def terminal(case, command):
             child.kill()
             child.wait()
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        if writer is not None:
+            os.close(writer)
+            os.close(source)
         os.close(master)
         os.close(slave)
 
@@ -291,8 +302,14 @@ if __name__ == "__main__":
     elif sys.argv[1] == "--session":
         terminal(sys.argv[2], sys.argv[3:])
     else:
+        failed = []
         for case in sys.argv[1].split(","):
             with tempfile.TemporaryDirectory() as directory:
-                subprocess.run([sys.executable, "-IS", __file__, "--session", case, *sys.argv[2:]],
-                               cwd=directory, start_new_session=True, check=True, timeout=45)
-            print("Verified", case, flush=True)
+                result = subprocess.run([sys.executable, "-IS", __file__, "--session", case, *sys.argv[2:]],
+                                        cwd=directory, start_new_session=True, timeout=45)
+            if result.returncode:
+                failed.append(case)
+            else:
+                print("Verified", case, flush=True)
+        if failed:
+            sys.exit("Failed terminal sessions: " + ", ".join(failed))
