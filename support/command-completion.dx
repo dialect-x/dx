@@ -48,7 +48,7 @@
   (match key
     ("--select" (text/= name "deps"))
     ((:or "--add-git" "--add-path" "--affected" "--against" "--against-module" "--allow-run" "--env" "--feature"
-      "--from" "--grant" "--import" "--pin" "--pin-group" "--provider" "--provider-dependency"
+      "--from" "--grant" "--import" "--pin" "--pin-group" "--remove" "--provider" "--provider-dependency"
       "--provider-target" "--select-provider" "--test" "--test-module" "--with") true)
     (_ false)))
 
@@ -124,7 +124,7 @@
     (_ :when (set/contains seen "--prepare-update")
       (match key
         ("--directory" (set/contains seen "--add-git"))
-        ((:or "--add-git" "--add-path" "--pin") true)
+        ((:or "--add-git" "--add-path" "--pin" "--remove") true)
         (_ false)))
     (_ :when (set/contains seen "--accept-update")
       (if (set/contains seen "--as-of") (text/= key "--observations")

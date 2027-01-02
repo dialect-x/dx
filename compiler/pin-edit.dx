@@ -12,7 +12,8 @@
 (fn key [(pin manifest/Pin)] text/T
   (lock/package-key (get pin repository) (get pin directory)))
 
-(struct Draft [(names (map/T text/T text/T)) (seen (set/T text/T)) (choices (map/T text/T text/T))
+(struct Draft [(pins (map/T text/T manifest/Pin)) (seen (set/T text/T)) (removals (set/T text/T))
+  (choices (map/T text/T text/T))
   (additions text/Builder) (newline text/T)])
 
 ; Check aliases against one revision per normalized repository and package directory.
@@ -25,12 +26,11 @@
 
 (fn pin [(draft Draft) (nickname text/T) (commit text/T)] (result/T unit/T text/T)
   (let/* [
-    (package (try/option (map/get (get draft names) nickname)
+    (package (try/option (map/get (get draft pins) nickname)
       :error (text/format "Expected a direct Git dependency named " nickname)))
-    (_ (if (set/insert (get draft seen) nickname) () (raise (text/format "Repeated --pin for " nickname))))
     (_ (if (manifest/valid-commit commit) ()
       (raise (text/format "Expected a full lowercase Git commit for " nickname))))]
-    (agree (get draft choices) package nickname commit)))
+    (agree (get draft choices) (key package) nickname commit)))
 
 ; Require the entire argument to be one written name before inserting it without quotes.
 (fn append [(draft Draft) (nickname text/T) (source text/T)] (result/T unit/T text/T)
@@ -62,13 +62,25 @@
             (_ (try/result (append draft name
               (text/format "(git " (json/quote value) " " (json/quote commit) directory ")"))))]
             (variant _ Ok (+ at (if (text/= directory "") 4 6)))))
-        (_ (raise "Expected --pin, --add-path or --add-git"))))))
+        (_ (raise "Expected --pin, --remove, --add-path or --add-git"))))))
 
 (fn collect [(draft Draft) (args (array/T text/T)) (at i32/T)] (result/T unit/T text/T)
   (if (= at (array/length args)) (variant _ Ok ())
-    (collect draft args (try/result (change draft args at)))))
+    (let/* [
+      (name (try/option (array/maybe-get args (+ at 1)) :error "Expected a dependency nickname"))
+      (_ (if (set/insert (get draft seen) name) () (raise (text/format "Repeated dependency edit for " name))))
+      (next (if (text/= (array/get args at) "--remove")
+        (let _ (set/insert (get draft removals) name) (+ at 2))
+        (try/result (change draft args at))))]
+      (collect draft args next))))
 
-; Leave a separate closing line and its indentation after the new fields.
+(fn before-space [(input text/T) (at i32/T)] i32/T
+  (if (= at 0) at
+    (match (text/code-unit-at input (- at 1))
+      ((:or 9 32) (before-space input (- at 1)))
+      (_ at))))
+
+; Includes a leading line break when only indentation precedes the delimiter or field.
 (fn insertion [(input text/T) (close i32/T)] i32/T
   (let line (text/scan-back-to-unit input 10 close)
     (if (and (> line 0) (text/= (text/trim (text/slice-code-units input line close)) ""))
@@ -84,35 +96,57 @@
       (agree choices (key p) (get p nickname) (get p commit))))))]
     (variant _ Ok input)))
 
-; Replaces selected Git revisions and appends new direct dependencies in request order.
-; Preserves all other code units, including comments and unchanged escape sequences.
+; Applies removals and revision changes in source order, ignoring nested WIT bindings.
+(fn edit-field [(draft Draft) (input text/T) (out text/Builder) (at i32/T) (item reader/Form)]
+  (result/T i32/T text/T)
+  (let/* [
+    (name (match (get item value)
+      ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)} _)) name)
+      (_ (return (variant _ Ok at)))))
+    (_ (if (set/remove (get draft removals) name)
+      (let/* [
+        (end (get item end))
+        (start (get item start))
+        (cut (match (text/code-unit-at input end)
+          ((:or 10 13) (insertion input start))
+          ((:or 9 32 41) (before-space input start))
+          (_ start)))]
+        (do (text/append out (text/slice-code-units input at cut)) (return (variant _ Ok end))))
+      ()))
+    (pin (match (map/get (get draft pins) name)
+      ((Some pin) pin)
+      (_ (return (variant _ Ok at)))))]
+    (match (map/get (get draft choices) (key pin))
+      ((Some commit) :when (! (text/= commit (get pin commit)))
+        (let token (try/option (get pin literal) :error "Expected a written Git commit")
+          (do
+            (text/append out (text/slice-code-units input at (get token start)))
+            (text/append out (text/format "\"" commit "\""))
+            (variant _ Ok (get token end)))))
+      (_ (variant _ Ok at)))))
+
+; Replaces Git revisions, removes direct dependencies and appends additions in request order.
+; Preserves comments outside removed declarations and unchanged escape sequences.
 (export/fn rewrite [(input text/T) (dir text/T) (args (array/T text/T))] (result/T text/T text/T)
   (let/* [
     (doc (try/result (reader/read input) :map-error (lambda [e] (reader/format-error "manifest" input e))))
     (root (try/result (manifest/from-document input doc :directory dir)))
-    (pins (get root git))
-    (draft (new Draft (map/create) (set/create) (map/create) (text/builder)
+    (form (array/get (get doc roots) 0))
+    (items (match (get form value) ((Group 40 children) children) (_ (raise "Expected a library"))))
+    (draft (new Draft (map/create) (set/create) (set/create) (map/create) (text/builder)
       (if (text/contains input "\r\n") "\r\n" "\n")))
-    (_ (array/for-each pins (lambda [p] (map/put (get draft names) (get p nickname) (key p)))))
+    (_ (array/for-each (get root git) (lambda [p] (map/put (get draft pins) (get p nickname) p))))
     (_ (try/result (collect draft args 0)))
     (out (text/builder))
-    (end (try/result (array/try-fold pins 0 (lambda [(at i32/T) (pin manifest/Pin)] (result/T i32/T text/T)
-      (match (map/get (get draft choices) (key pin))
-        ((Some commit) :when (! (text/= commit (get pin commit)))
-          (let token (try/option (get pin literal) :error "Expected a written Git commit")
-            (do
-              (text/append out (text/slice-code-units input at (get token start)))
-              (text/append out (text/format "\"" commit "\""))
-              (variant _ Ok (get token end)))))
-        (_ (variant _ Ok at)))))))]
-    (if (= (text/builder-length (get draft additions)) 0)
-      (if (= end 0) (variant _ Ok input)
-        (do
-          (text/append out (text/slice-code-units input end (text/code-unit-length input)))
-          (variant _ Ok (text/of-builder out))))
-      (let at (insertion input (- (get (array/get (get doc roots) 0) end) 1))
-        (do
-          (text/append out (text/slice-code-units input end at))
-          (text/append out (text/of-builder (get draft additions)))
-          (text/append out (text/slice-code-units input at (text/code-unit-length input)))
-          (validate (text/of-builder out) dir))))))
+    (end (try/result (array/try-fold items 0 (lambda [at item] (edit-field draft input out at item)))))
+    (_ (match (set/values (get draft removals))
+      ((:array name :rest) (raise (text/format "Expected a direct dependency named " name)))
+      (_ ())))
+    (length (text/code-unit-length input))
+    (at (if (= (text/builder-length (get draft additions)) 0) length (insertion input (- (get form end) 1))))]
+    (if (and (= end 0) (= at length)) (variant _ Ok input)
+      (do
+        (text/append out (text/slice-code-units input end at))
+        (text/append out (text/of-builder (get draft additions)))
+        (text/append out (text/slice-code-units input at length))
+        (validate (text/of-builder out) dir)))))

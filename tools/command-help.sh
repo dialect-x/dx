@@ -6,7 +6,7 @@ command_forms() {
     'dx eval [--compiler FILE.wasm] [--workspace DIR [--project DIR] [--candidate DIR]] [--import NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked | --plan [--summary] [--compare FILE | --candidate DIR] | --print-lock [--candidate DIR] | --accept-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --registry REPOSITORY COMMIT [--name NAME] [--exposes NAMESPACE] [--subject NAME] [--json | --propose NICKNAME DIR [--directory PATH] [--with-lock]] [DIR]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --prepare-update DIR [--pin NICKNAME COMMIT ...] [--add-path NAME PATH ...] [--add-git NAME REPOSITORY COMMIT [--directory DIR] ...] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] --prepare-update DIR [--pin NICKNAME COMMIT ...] [--remove NICKNAME ...] [--add-path NAME PATH ...] [--add-git NAME REPOSITORY COMMIT [--directory DIR] ...] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] (--resolve-update DIR | --accept-update DIR [--min-age AGE --as-of TIME --observations FILE]) [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [--candidate FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
@@ -165,6 +165,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin.' \
       'Use --prepare-update DIR to copy the project manifest and optional lock into a new directory with a separate base.' \
       'Repeat --pin NICKNAME COMMIT during preparation to change selected Git dependencies and their aliases.' \
+      'Use --remove NICKNAME to drop one direct dependency from the proposed manifest.' \
       'Use --add-path NAME PATH during preparation for a library path relative to the project.' \
       'Use --add-git NAME REPOSITORY COMMIT and optional --directory DIR to propose a new pin offline.' \
       'Use --resolve-update DIR to fetch approved pins and update only the proposed lock after verification.' \
@@ -831,7 +832,7 @@ Add --name, --exposes or --subject to narrow the search and --json for a machine
 Use --propose NICKNAME DIR to stage one match for review and --directory PATH to choose between matches.
 Add --with-lock to resolve the proposed graph now and reuse the registry fetch without accepting the update.
 Use --prepare-update DIR to create an offline proposal with its original files in DIR/base.
-Repeat --pin, --add-path or --add-git to change the proposed manifest.
+Repeat --pin, --remove, --add-path or --add-git to change the proposed manifest.
 Review the plan with --plan --candidate DIR before using --resolve-update DIR.
 Add --summary right after --plan for a readable comparison.
 Use --accept-update DIR to install the reviewed files offline.'

@@ -3059,6 +3059,7 @@ dependencies() {
         local width argument
         while [[ $update_action == --prepare-update ]]; do
           case ${1-} in
+            --remove) width=2 ;;
             --pin|--add-path) width=3 ;;
             --add-git) width=4 ;;
             *) break ;;

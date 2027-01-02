@@ -42,6 +42,17 @@ grep -Fq "(depend archived (git \"../store\" \"$pin\"))" ../root-review/lib.dx
 original
 project 2 --accept-update
 project 2 --prepare-update "$review" . .
+project 2 --prepare-update "$review" --remove
+project 2 --prepare-update "$review" --remove --pin
+project 1 --prepare-update "$review" --remove missing
+grep -Fq 'Expected a direct dependency named missing' ../err
+project 1 --prepare-update "$review" --remove rates --add-path rates ../local
+project 0 --prepare-update ../without --remove rates
+cmp ../original ../without/base/lib.dx
+printf '(library "shop")\r\n' | cmp - ../without/lib.dx
+check 1 check --workspace .. --candidate ../without quote.dx
+grep -Fq 'rates/price' ../err
+original
 project 2 --prepare-update "$review" --add-path name
 project 2 --prepare-update "$review" --add-git n ../store "$pin" --directory
 project 2 --prepare-update "$review" --add-git n ../store --pin rates "$pin"

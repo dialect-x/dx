@@ -109,3 +109,36 @@
     (text/= "" (proposed (array/literal _ "--add-git" "name" "../repo")))
     (text/= "" (proposed (array/literal _ "--add-git" "name" "../repo" (old) "--directory")))
     (text/= "" (proposed (array/literal _ "--add-path" "name" "dir" "--directory" "test")))))
+
+(test "removing direct fields preserves siblings, comments, escaped strings and CRLF"
+  (let/* [
+    (header "; Keep 🌱.\r\n(library \"app\"\r\n  ; Keep the note.\r\n")
+    (tail "  (depend b (path \"../b\\u0020dir\"))) ; Keep the tail.\r\n")
+    (input (text/format header "  (depend a (path \"../a\"))\r\n  (depend g\r\n    (git \"../repo\" \"" (old) "\"))\r\n" tail))]
+    (text/= (add input (array/literal _ "--remove" "g" "--remove" "a")) (text/format header tail))))
+
+(test "a removed alias no longer follows the revision of its surviving sibling"
+  (let/* [
+    (next (text/repeat "c" 64))
+    (edited (proposed (array/literal _ "--remove" "prices" "--add-path" "new" "../extra" "--pin" "alias" next)))
+    (prefix (text/format "  (depend prices (git \"../store\" \"" (old) "\" \"grid/price\"))\r\n"))
+    (kept (text/replace (source (old) next (old)) prefix ""))]
+    (text/= edited (text/replace kept "))) ; Keep" "))\r\n  (depend new (path \"../extra\"))) ; Keep"))))
+
+(test "a removal cannot name a missing dependency or share a nickname with another edit"
+  (and
+    (text/= "" (proposed (array/literal _ "--remove")))
+    (text/= "" (proposed (array/literal _ "--remove" "rates" "--remove" "missing")))
+    (text/= "" (proposed (array/literal _ "--remove" "rates" "--remove" "rates")))
+    (text/= "" (proposed (array/literal _ "--pin" "rates" (old) "--remove" "rates")))
+    (text/= "" (proposed (array/literal _ "--remove" "rates" "--pin" "rates" (old))))
+    (text/= "" (proposed (array/literal _ "--remove" "rates" "--add-path" "rates" "../draft")))
+    (text/= "" (proposed (array/literal _ "--add-git" "new" "../repo" (old) "--remove" "new")))))
+
+(test "removing a field keeps a trailing comment and never edits nested WIT names"
+  (let/* [
+    (input "(library \"app\" (depend a (path \"../a\")) ; Keep this.\n  (depend b (path \"../b\")) (wit (depend b)))")
+    (kept "(library \"app\" ; Keep this.\n  (depend b (path \"../b\")) (wit (depend b)))")]
+    (and
+      (text/= kept (add input (array/literal _ "--remove" "a")))
+      (text/= "" (add input (array/literal _ "--remove" "b"))))))

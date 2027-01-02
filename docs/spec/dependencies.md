@@ -589,6 +589,28 @@ You can mix additions with `--pin` for existing dependencies in any order.
 Every new nickname must be unused and each new Git alias must request the final revision of that repository and package directory.
 A conflicting commit, repeated nickname or invalid field rejects the entire proposal.
 
+#### Removing direct dependencies
+
+When `dx fetch --help` lists `--remove`, use a direct nickname from the [root plan](#comparing-root-fetch-plans).
+For example, try removing `words` after the local library example above.
+
+```sh
+dx fetch --workspace . --prepare-update without --remove words hello
+dx fetch --workspace . --plan --summary --candidate without hello
+dx deps --workspace . --candidate without hello
+dx test --workspace . --candidate without hello/greeting.test.dx
+```
+
+Only the proposal loses the declaration.
+If an import still needs `words`, fix the caller and test again before [accepting the update](#accepting-a-manifest-and-lock-together).
+Checking the graph with `dx deps` alone does not check source imports.
+
+Repeat `--remove` to drop several dependencies or combine it with edits for other nicknames.
+Removing one alias leaves the other aliases in place.
+An unknown or repeated nickname, two edits to the same nickname or a WIT binding that still needs the declaration rejects the entire proposal.
+The editor preserves comments outside removed fields and leaves explicit `allow-git` declarations alone.
+When the project has a lock, review the plan and resolve the proposal before checking it.
+
 #### Updating existing pins
 
 To change an existing direct Git dependency, pass its nickname and the new full commit ID after the destination.
