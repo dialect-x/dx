@@ -14,6 +14,10 @@ on:
         description: Space-separated command groups
         type: string
         required: true
+      private_tools:
+        description: Test installation and offline repairs using the pinned host tools
+        type: boolean
+        default: false
       native:
         description: Build the Wasmtime host and exercise native command paths
         type: boolean
@@ -40,13 +44,14 @@ jobs:
         with:
           version: '1.264.0'
       - name: Prepare the pinned Wasmtime C API
-        if: inputs.native
-        run: /bin/bash .github/wasmtime-c-api.sh
+        if: inputs.native || inputs.private_tools
+        run: /bin/bash .github/wasmtime-c-api.sh ${{ inputs.private_tools && 'native' || 'sdk' }}
       - name: Run the selected groups with the system Bash
         shell: /bin/bash -eo pipefail {0}
         env:
           COMMAND_GROUPS: ${{ inputs.groups }}
           NATIVE: ${{ inputs.native }}
+          PRIVATE_TOOLS: ${{ inputs.private_tools }}
         run: |
           set -u
           test "$RUNNER_ARCH" = ARM64
@@ -56,6 +61,15 @@ jobs:
           [[ $COMMAND_GROUPS =~ $names ]] || { echo 'Expected command group names.' >&2; exit 2; }
           read -r -a selected <<< "$COMMAND_GROUPS"
           tools/seed.sh
+          if [[ $PRIVATE_TOOLS == true ]]; then
+            release=$RUNNER_TEMP/private-tools
+            mkdir "$release"
+            ./dx build --compiler lib/dx.wasm compiler/lookup.dx -o "$release/dx.wasm"
+            tools/distribute.sh "$release/dx.wasm" "$release/dx-tools"
+            COPYFILE_DISABLE=1 tar -czf "$release/dx-tools.tar.gz" -C "$release" dx-tools
+            /bin/bash tests/install-tools.sh "$release" "$RUNNER_TEMP/dx-archives"
+            selected=(--compiler "$release/dx.wasm" "${selected[@]}")
+          fi
           if [[ $NATIVE == true ]]; then
             /bin/bash tools/build-host.sh
             tests/commands.sh --native --jobs 2 --timings "${selected[@]}"

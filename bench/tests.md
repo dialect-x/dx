@@ -13,7 +13,15 @@ gh workflow run command-checks.yml --ref main -f platform=macOS -f groups=projec
 ```
 
 The workflow builds the checkout command using the pinned seed.
-Use the [release workflow](../docs/spec/self-checks.md#release-checks) for a complete archive and the native host fixtures.
+Add `-F private_tools=true` to [test the installer](../tests/install-tools.sh) with a temporary toolchain before running the selected groups.
+It downloads the pinned host archives once and exercises private installation, offline upgrades and repairs.
+The installer and command groups share the same compiler.
+
+```sh
+gh workflow run command-checks.yml --ref main -f platform=Linux -f groups='offline-help completion' -F private_tools=true
+```
+
+Use the [release workflow](../docs/spec/self-checks.md#release-checks) to check the exact Linux-built archive on all three native hosts.
 
 ## Installed test workers
 
