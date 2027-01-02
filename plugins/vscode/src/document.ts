@@ -78,19 +78,32 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     return buffer(uri, languageId, version, text, api.open(pack(uri), pack(languageId), version, pack(text)))
   }
 
+  // Validate coordinates before the Wasm boundary can truncate a fraction or wrap an integer.
+  function valid({line, character}: Position) {
+    return Number.isInteger(line) && line >= 0 && line <= 0x7fffffff &&
+      Number.isInteger(character) && character >= 0 && character <= 0x7fffffff
+  }
+
   // LSP reads a character past the end of its line as the line length.
   // Read a line past the end of the document as its end, as the reference document library does.
   function nearest(file: TextDocument, position: Position) {
-    if (position.line < 0 || position.character < 0) return position
     return file.positionAt(file.offsetAt(position))
   }
 
   // Each range refers to the text after the preceding edits.
   function limited(before: Buffer, {contentChanges, textDocument}: DidChangeTextDocumentParams): DidChangeTextDocumentParams {
     const current = TextDocument.create(before.uri, before.languageId, before.version, before.getText())
-    return {textDocument, contentChanges: contentChanges.map(edit => {
-      const next = 'range' in edit ?
-        {...edit, range: {start: nearest(current, edit.range.start), end: nearest(current, edit.range.end)}} : edit
+    return {textDocument, contentChanges: contentChanges.map((edit, index) => {
+      let next = edit
+      if ('range' in edit) {
+        const {start, end} = edit.range
+        // Reject a reversed range before both endpoints can collapse to an insertion.
+        if (!valid(start) || !valid(end) || start.line > end.line ||
+            (start.line === end.line && start.character > end.character)) {
+          throw new Error('invalid LSP edit at index ' + index)
+        }
+        next = {...edit, range: {start: nearest(current, start), end: nearest(current, end)}}
+      }
       TextDocument.update(current, [next], textDocument.version)
       return next
     })}
@@ -111,15 +124,19 @@ export function protocol(bytes: Uint8Array<ArrayBuffer>, standard: Map<string, s
     const {uri, languageId} = before
     const {version} = event.textDocument
     let reply = send(before, event)
-    // Dropping an edit would leave this copy behind the client's until the file is reopened.
-    if (text(api.failure(reply))) reply = send(before, limited(before, event))
-    const error = text(api.failure(reply))
+    let error = text(api.failure(reply))
+    // Retry an edit on a temporary document only for a new version of this buffer.
+    if (error && version > before.version && event.textDocument.uri === uri) {
+      reply = send(before, limited(before, event))
+      error = text(api.failure(reply))
+    }
     if (error) throw new Error(error)
     const next = api.updated(reply)
     return buffer(uri, languageId, version, text(api.content(next)), next)
   }
 
   function offset(file: Buffer, position: Position) {
+    if (!valid(position)) throw new Error('Invalid dX editor position')
     let at = api.offset(file.snapshot, position.line, position.character)
     if (at < 0) {
       const {line, character} = nearest(file, position)

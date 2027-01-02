@@ -1714,6 +1714,9 @@ test('positions past a line or the document stop at its end', {timeout: 15000}, 
     assert.deepEqual(await request('textDocument/' + method, at('m.dx', 1, 999)), await request('textDocument/' + method, at('m.dx', 1, 23)))
   }
   assert.equal(await request('textDocument/hover', at('m.dx', 99, 0)), null)
+  for (const [line, character] of [[-1, 0], [0, 1.5], [2 ** 32, 0], [1, 2 ** 32]]) {
+    await assert.rejects(request('textDocument/hover', at('m.dx', line, character)), /Invalid dX editor position/)
+  }
   // The second edit refers to the shorter first line and must keep the line break.
   await change('m.dx', 2, replace([0, 0], [0, 999], ' (fn uno [] i32/T 1)'), replace([0, 20], [0, 2147483647], ' ; done'))
   assert.deepEqual(await names(), ['uno', 'two'])
@@ -1726,7 +1729,12 @@ test('positions past a line or the document stop at its end', {timeout: 15000}, 
   await change('m.dx', 4, replace([0, 3], [0, 999], ''))
   await change('m.dx', 5, replace([1, 999], [0, 0], ''))
   assert.deepEqual(await names(), ['three'])
-  await change('m.dx', 6, replace([999, 0], [999, 0], '\n(fn four [] i32/T 4)'))
+  // Reversed endpoints can both resolve to the same line end.
+  await change('m.dx', 6, replace([1, 999], [1, 998], '\n(fn bad [] i32/T 1)'))
+  await change('m.dx', 7, replace([1, 999], [1, 999], '\n(fn partial [] i32/T 1)'),
+    replace([4, 0], [3, 0], '\n(fn worse [] i32/T 2)'))
+  assert.deepEqual(await names(), ['three'])
+  await change('m.dx', 8, replace([999, 0], [999, 0], '\n(fn four [] i32/T 4)'))
   assert.deepEqual(await names(), ['three', 'four'])
 })
 
