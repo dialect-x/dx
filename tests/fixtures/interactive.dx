@@ -189,6 +189,8 @@
                 (cli/read-bytes)
                 (expect (match (process/read child 0) ((Err (TimeLimit)) true) (_ false)))
                 (round-trip-byte sibling 81)))))
+          ("nested-exit" (lifetime "exit"))
+          ("exit" (do (cli/exit 255) (trap)))
           ("nested-trap" (lifetime "trap"))
           ("nested-early" (lifetime "early"))
           ("trap" (trap))

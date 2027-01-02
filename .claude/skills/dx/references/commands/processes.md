@@ -83,6 +83,10 @@ The command waits for termination.
 Match `(Ok (Exited code))` even on nonzero exit, `(Ok (Signaled number))` for a signal, or `Err` for a launch failure.
 Errors include `Denied`, `InvalidArgument`, `TooLarge` and `(Host errno)`.
 
+To forward a child's status, pass its `Exited` code or 128 plus its `Signaled` number to `cli/exit`.
+The embedded process runner supports the full Unix status byte.
+For scripts without process imports, check the [runner's exit range](../../../../../docs/guide/scripts.md#choose-a-distribution-format).
+
 `process/shell` invokes `/bin/sh -c SCRIPT dx ARG...`.
 Supply data through positional parameters such as `"$1"` or `"$@"` and keep it out of the script string.
 See [shell.dx](../../../../../tests/fixtures/cli/shell.dx).

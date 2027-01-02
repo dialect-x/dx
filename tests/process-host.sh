@@ -79,6 +79,47 @@ check_script_host() (
 if [[ $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ]]; then check_script_host; fi
 
 "$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/printf "$repo/tests/fixtures/cli/capture.dx" --format native -o capture
+# Exercise proc_exit independently of process grants and forward real child statuses.
+cat >status.dx <<'DX'
+(import std/array)
+(import std/cli)
+(import std/text)
+(fn main [] unit/T
+  (match (text/parse-i32 (array/get (cli/args) 0))
+    ((Some code) (cli/exit code))
+    (_ (trap))))
+DX
+"$repo/dx" build status.dx --format native -o status-byte
+"$repo/dx" build status.dx -o status.wasm
+expect_status() {
+  local expected=$1 code=0
+  shift
+  "$@" >out 2>err || code=$?
+  if [[ $code != "$expected" || -s out ]]; then
+    printf 'Expected status %s and empty stdout, received %s from %s\n' "$expected" "$code" "$*" >&2
+    cat err >&2
+    exit 1
+  fi
+}
+for n in 0 125 126 127 143 255; do
+  expect_status "$n" ./status-byte "$n"
+  [[ ! -s err ]] || exit 1
+  expect_status "$n" ./capture -- /bin/sh -c "exit $n"
+  [[ ! -s err ]] || exit 1
+  if (( n < 126 )); then
+    expect_status "$n" wasmtime run status.wasm "$n"
+    [[ ! -s err ]] || exit 1
+  else
+    expect_status 1 wasmtime run status.wasm "$n"
+    grep -Fq 'invalid exit status' err
+  fi
+done
+expect_status 143 "$repo/dx" run --allow-run /bin/sh "$repo/tests/fixtures/cli/capture.dx" -- /bin/sh -c 'kill -TERM $$'
+[[ ! -s err ]] || exit 1
+for n in -1 256; do
+  expect_status 1 ./status-byte "$n"
+  grep -Fq 'exit status must be between 0 and 255' err
+done
 ./capture --help >help
 ./capture -h | cmp help -
 ./capture -- /usr/bin/printf default >out
@@ -433,13 +474,15 @@ grep -Fq 'wasm trap' failure
 read -r pid <pid
 [[ $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
 
-# Both active scopes must release their direct children on return and on a guest trap.
-for mode in nested-early nested-trap; do
+# Both active scopes must release their direct children on return, exit and trap.
+for mode in nested-early nested-exit nested-trap; do
   status=0
   ./live "$mode" >pids 2>diagnostics || status=$?
   if [[ $mode == nested-trap ]]; then
     [[ $status != 0 ]]
     grep -Fq 'wasm trap' diagnostics
+  elif [[ $mode == nested-exit ]]; then
+    [[ $status == 255 && ! -s diagnostics ]]
   else
     [[ $status == 0 && ! -s diagnostics ]]
   fi

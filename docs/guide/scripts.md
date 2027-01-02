@@ -116,6 +116,12 @@ Use `--format wat` to inspect the generated command.
 Without a library manifest, file imports resolve relative to the entry file.
 The command forwards arguments, standard streams and the guest exit status.
 
+For portable scripts use `cli/exit` with a status from 0 through 125.
+The standalone Wasmtime runner used by plain `dx run` rejects higher statuses.
+Use `--format native` to return any Unix exit status from 0 through 255.
+Scripts that run a child through `std/process` also use this [embedded runner](../../tools/native-command.c).
+They can forward an `Exited` code directly or pass `128 + signal` to report a signal as a shell status.
+
 Scripts start with an empty guest environment.
 Use `./dx run --env LANG script.dx` to make `(cli/env "LANG")` available.
 The embedded runner gives each child the same granted variables as the script.

@@ -492,6 +492,12 @@ A build requires `-o OUTPUT` to avoid writing beside the packaged source by defa
 For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.
 The [native runner](../../tools/native-command.c) receives the current permissions on every invocation.
 
+Native commands and scripts using the embedded runner handle `wasi_snapshot_preview1.proc_exit` in the command process.
+A status from 0 through 255 terminates the command with that exact exit code and runs the cleanup handlers for scoped children.
+Any other value traps without wrapping.
+Portable Wasm retains the WASI import and the receiving runtime sets the supported range.
+The standalone Wasmtime v48.0.11 runner accepts 0 through 125.
+
 With `sha256sum` and `wasm-tools` on Linux, the installed command or a verified checkout compiler can build a new loose command or module directly.
 This includes extensionless scripts with a shebang.
 On Linux amd64, `dx run` and Wasm and WAT builds can request a proof directly from a selected compiler for a loose `.dx` file or an extensionless script with a shebang.

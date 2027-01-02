@@ -24,6 +24,8 @@
 (export/import/fn fd-write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
 
 ; Terminates the process with the supplied status.
+; Uses 0 through 255 in native commands and embedded script runners.
+; Use 0 through 125 for portability with the standalone Wasmtime runner.
 (export/import/fn exit "wasi_snapshot_preview1" "proc_exit" [i32/T] unit/T)
 
 ; Asks WASI for the argument count and total string storage.

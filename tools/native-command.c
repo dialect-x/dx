@@ -26,6 +26,28 @@
 #include "process-host.h"
 #endif
 
+// The embedded command owns its process and can return the full Unix status byte.
+static wasm_trap_t *command_exit(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  (void)data; (void)caller; (void)nargs; (void)results; (void)nresults;
+  int32_t status = args[0].of.i32;
+  if (status < 0 || status > 255) {
+    static const char message[] = "exit status must be between 0 and 255";
+    return wasmtime_trap_new(message, sizeof message - 1);
+  }
+  // Run the exit handlers that stop and reap scoped children.
+  exit(status);
+}
+
+static void link_command_exit(wasmtime_linker_t *linker) {
+  wasm_functype_t *type = wasm_functype_new_1_0(wasm_valtype_new_i32());
+  wasmtime_linker_allow_shadowing(linker, true);
+  check(wasmtime_linker_define_func(linker, "wasi_snapshot_preview1", 22, "proc_exit", 9,
+    type, command_exit, NULL, NULL), NULL);
+  wasmtime_linker_allow_shadowing(linker, false);
+  wasm_functype_delete(type);
+}
+
 static bool use_cache(void) {
 #ifdef DX_SCRIPT
   return true;
@@ -99,6 +121,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   wasi_config_inherit_stderr(wasi);
   check(wasmtime_context_set_wasi(context, wasi), NULL);
   check(wasmtime_linker_define_wasi(linker), NULL);
+  link_command_exit(linker);
 
 #ifdef DX_PROCESS
   struct process_grants grants = {paths, env};
