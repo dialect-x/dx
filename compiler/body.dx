@@ -213,7 +213,7 @@
   (let/* [
     (value (get arm body))
     (type (get value type))
-    (exit (if (signature/exits type) type (with type {head (variant _ Exit type)})))]
+    (exit (if (signature/exits type) type (with type {head (variant _ Exit (ref/nullable type))})))]
     (with arm {body (new Expr (get value form) exit (variant _ Trap))})))
 
 ; Reads a checked leave operand after its enclosing block has resolved all exits.
@@ -495,14 +495,14 @@
 (fn strict-value [(form reader/Form) (type signature/Type) (op Op) (args (array/T Expr))] Expr
   (match (first-exit args 0)
     ((non-null exit)
-      (let result (with exit {head (variant _ Exit type)})
+      (let result (with exit {head (variant _ Exit (ref/nullable type))})
         (new Expr form result (variant Op Do args))))
     (null (new Expr form type op))))
 
 ; Stops an operation at its exiting operand and keeps the operation's own result type.
 ; Returning the operand itself would also hand its written type to later bindings.
 (fn stopped [(form reader/Form) (type signature/Type) (value Expr)] Expr
-  (let result (if (signature/exits type) type (with (get value type) {head (variant _ Exit type)}))
+  (let result (if (signature/exits type) type (with (get value type) {head (variant _ Exit (ref/nullable type))}))
     (new Expr form result (variant Op Do (array/literal Expr value)))))
 
 ; Preserve a common native signature when possible and erase only incompatible signatures.
@@ -769,15 +769,19 @@
   (let arm (new Arm (get binding pattern) (variant _ None) result (variant _ Source))
     (new Expr form (get result type) (variant Op Match value (array/literal Arm arm)))))
 
-; Returns the declared type for checking unreachable uses of an annotated initializer.
+; Returns the available result type for checking later uses of an initializer.
+; An inferred result can type a local without giving a sibling callback evidence from unreachable code.
 (export/fn declared-type [(value Expr)] signature/Type
   (match (get value op)
     ((Interrupted type _) type)
+    ((Do _) (match (get (get value type) head)
+      ((Exit (non-null type)) type)
+      (_ (get value type))))
     (_ (get value type))))
 
 (fn ascribed [(value Expr) (type signature/Type)] Expr
   (if (and (signature/exits (get value type)) (! (signature/exits type)))
-    (let exit (with (get value type) {head (variant _ Exit type)})
+    (let exit (with (get value type) {head (variant _ Exit (ref/nullable type))})
       (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
     ; Widening hides exactness from later checks while preserving the operand's type for emission.
     (if (and (or
@@ -3012,17 +3016,19 @@
       ((None) (raise invalid))))
     (site (array/get items 2))
     (arg (try/result (infer scope site)))
-    (_ (if (signature/exits (get arg type)) (return (variant _ Ok (stopped form info arg))) ()))
-    (heap (reference/heap (get arg type)))
+    (input (declared-type arg))
+    (_ (if (signature/exits input) (return (variant _ Ok (stopped form info arg))) ()))
+    (heap (reference/heap input))
     (bottom (match heap ({head (Builtin) name "none/T"} true) (_ false)))
     (_ (if (or bottom (try/result (record/widens ctx target heap))) ()
       (raise (error scope site (text/format "ref/descriptor expects a reference to " (signature/render-type target)
-        ", got " (signature/render-type (get arg type)))))))
+        ", got " (signature/render-type input))))))
     (exact (or bottom (match heap
       ({head (Builtin) name ":wasm/exact" args (:array inner)} (signature/same target inner))
-      (_ false))))]
-    (variant _ Ok (new Expr form (if exact (signature/exact-reference info) info)
-      (variant Op Descriptor target arg)))))
+      (_ false))))
+    (result (if exact (signature/exact-reference info) info))]
+    (variant _ Ok (if (signature/exits (get arg type)) (stopped form result arg)
+      (new Expr form result (variant Op Descriptor target arg))))))
 
 (fn cast [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -4034,7 +4040,12 @@
 ; Keep the exit in the operation so evaluation still stops at the same point.
 (fn as-result [(expr Expr)] Expr
   (match (get (get expr type) head)
-    ((Exit type) (new Expr (get expr form) type (variant Op Do (array/literal Expr expr))))
+    ((Exit result)
+      ; Keep a bare exit usable as a zero-width operand without declaring a local of that type.
+      (let type (match result
+        ((non-null type) type)
+        (null (with (get expr type) {name "unit/T" head (variant _ Builtin)})))
+        (new Expr (get expr form) type (variant Op Do (array/literal Expr expr)))))
     (_ expr)))
 
 (fn array-value [(scope Scope) (form reader/Form) (name text/T) (element signature/Type)
@@ -4850,7 +4861,7 @@
     (new Expr form type (variant Op Lambda params value))))
 
 (fn exit-type [(scope Scope) (form reader/Form)] signature/Type
-  (signature/make (get scope source) form "never" (variant _ Exit (builtin scope form "unit/T")) (array/literal signature/Type)))
+  (signature/make (get scope source) form "never" (variant _ Exit (ref/null signature/Type)) (array/literal signature/Type)))
 
 (fn standard-label [(scope Scope) (path text/T) (fallback text/T)] text/T
   (match (symbol/lookup (get scope index) path (variant _ Type) "T")

@@ -244,6 +244,7 @@ The workspace can build, run and test offline with its own copy of the compiler.
 
 The [v0.54.0 milestone](docs/spec/milestones.md#v0540-release-milestone) brings dX and its host tools to a machine without network access.
 Check a fresh installation, a project task and an offline editor build with the same compiler.
+The checker uses the [result type of a stopped operation](docs/spec/inference-pass.md) for later local checks while leaving unreachable values out of callback inference.
 
 Run `dx new hello`, `dx run hello Ada` and `dx test hello` to try a command and its first test.
 [Build an HTML greeting and transfer it offline](docs/guide/first-package.md) with a local library and a Git package.

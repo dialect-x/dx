@@ -4321,6 +4321,18 @@
         "(ref/require-non-null (as R (return 1))) (get v x")
         (lambda [body] (! (accepts body)))))))
 
+(test "unreachable bindings can use only the stopped operation's result type"
+  (let accepts (lambda [(body text/T)] bool/T
+    (result/is-ok (check (text/format
+      "(struct A [] :wasm/descriptor D) (struct D [(score i32/T)]) (wasm/rec [A D]) "
+      "(fn/type Step (FnRef i32/T)) (export/fn f [] i32/T " body ")") "")))
+    (and
+      (accepts "(let d (ref/descriptor A (as A (return 42))) (get d score))")
+      (accepts "(let k (cont/new (as Step (return 43))) (cont/resume k))")
+      (accepts "(let d (if (as bool/T (return 42)) (new D 1) (new D 2)) (get d score))")
+      (! (accepts "(let n (if (as bool/T (return 42)) 2 3) (if n 1 2))"))
+      (! (accepts "(let d (ref/descriptor A (as D (return 42))) (get d score))")))))
+
 (test "patterns and copies read the written type of an operand that exits"
   (let accepts (lambda [(body text/T)] bool/T
     (result/is-ok (check (text/format

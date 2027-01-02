@@ -1112,7 +1112,7 @@
         ((Ok {type result op (Do (:array {type left} {type right}))})
           (and (ref/same (get result token) (get left token))
             (! (ref/same (get result token) (get right token)))
-            (match (get result head) ((Exit {name "bool/T"}) true) (_ false))))
+            (match (get result head) ((Exit (non-null {name "bool/T"})) true) (_ false))))
         (_ false))
       (match (check "(pair :y (return 1) :x (return 2))")
         ((Ok {type result op (Interrupted {name "i32/T"} (:array {type first} {type second}))})
@@ -1510,6 +1510,7 @@
     "(match flag (true (return 42)) (false (trap)))"
     "(do (return 7) 41)"
     "(let n (trap) 41)"
+    "(if (as bool/T (return 42)) 1 2)"
     "(let x (let y (do (trap) 41) y) 41)")
     (lambda [value]
       (sibling-error value "3:22: cannot infer the type of lambda parameter 'n'. Add an annotation such as '(n i32/T)'"))))

@@ -175,8 +175,8 @@
         (right (array/literal signature/Type y))
         (a (signature/make (get x source) (get x token) "array/T" (variant _ Builtin) left))
         (b (signature/make (get y source) (get y token) "array/T" (variant _ Builtin) right))
-        (first (signature/make (get x source) (get x token) "exit" (variant _ Exit x) empty))
-        (second (signature/make (get x source) (get x token) "exit" (variant _ Exit x) empty))
+        (first (signature/make (get x source) (get x token) "exit" (variant _ Exit (ref/nullable x)) empty))
+        (second (signature/make (get x source) (get x token) "exit" (variant _ Exit (ref/nullable x)) empty))
         (outer (array/literal signature/Type first a))
         (other (array/literal signature/Type first b))]
         (and
